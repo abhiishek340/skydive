@@ -1,0 +1,258 @@
+# Implementation plan
+
+Tasks per milestone. P0 and P1 milestones are broken down to task level; P2 and P3 at deliverable level, refined
+when their dependencies land. IDs: `T<milestone>.<n>`. Finding IDs (S-, B-, A-) are defined in
+[../audit/SECURITY_AUDIT.md](../audit/SECURITY_AUDIT.md) and [../audit/TECHNICAL_DEBT.md](../audit/TECHNICAL_DEBT.md).
+Upstream PR numbers are from [../audit/UPSTREAM_REVIEW.md](../audit/UPSTREAM_REVIEW.md).
+
+## Working rules for every task
+
+- One feature branch per task or tight group of tasks (`skydive/<milestone>-<topic>`); `main` stays green.
+- A task is done only when:
+  - its acceptance criteria hold;
+  - its tests are written and pass;
+  - the full Python suite, and the Swift suite if Swift changed, pass locally;
+  - ruff is clean;
+  - [PROGRESS.md](PROGRESS.md) is updated with the real results.
+- **Integrating an upstream PR:**
+  - Bring the change in, keeping the contributor's credit: their own commit (cherry-pick or patch) where it applies as is, else a SkyDive commit with a `Co-authored-by:` trailer for them.
+  - Otherwise re-implement and credit with a `Co-authored-by:` trailer only when their code is substantially reused, or "Based on upstream #N by @user" when only the idea is reused.
+  - Every integration is listed in `docs/UPSTREAM_INTEGRATIONS.md` (created with the first one).
+- No new dependency without a recorded reason in [DECISIONS.md](DECISIONS.md).
+
+---
+
+## M0 — Baseline and workspace (P0)
+
+| Task | Description | Acceptance criteria | Tests |
+|---|---|---|---|
+| T0.1 | Local workspace: upstream remote fetch-only with push disabled, feature branch, PR refs fetched | `git remote -v` shows upstream push disabled | — |
+| T0.2 | Python baseline on macOS | Recorded pass/skip/fail counts and environment in PROGRESS.md | `pytest` |
+| T0.3 | Swift baseline | Recorded counts per target | `app/scripts/test.sh` |
+| T0.4 | Rust baseline (install pinned toolchain 1.98.1 with clippy, rustfmt) | `cargo test --locked` result recorded; `make check-windows` and `make check-linux` type-check | `make test-clients` |
+| T0.5 | Lint/type baseline: ruff, ruff format check, mypy error count | Counts recorded | `make ci-lint`, `make ci-types` |
+| T0.6 | SkyDive GitHub repository and CI | **Needs the target repository from the owner.** Workflows run on PRs; branch protection on `main` | CI run link |
+
+## M1 — Identity and provenance (P0, blocked on D-001)
+
+| Task | Description | Acceptance criteria | Tests |
+|---|---|---|---|
+| T1.1 | `NOTICE` and `docs/PROVENANCE.md`: upstream URL, commit `736c837`, MIT notice, list of inherited components, contributor attribution | Upstream MIT text preserved verbatim in `LICENSE`; SkyDive copyright line added, not substituted | `tests/test_release_files.py` extended to require NOTICE |
+| T1.2 | Python package rename `freefall` → `skydive`; `freefall` console script and `import freefall` kept as deprecated aliases | `skydive --help` works; `freefall --help` works with a deprecation note | New `test_compat_aliases.py`; full suite |
+| T1.3 | Env vars `SKYDIVE_*` with `FREEFALL_*` fallback and one warning per variable | Both forms honoured; the new name wins if both are set | Unit tests for config resolution |
+| T1.4 | Data dirs: `~/.skydive`, `~/.config/skydive`, `~/Library/Logs/SkyDive`; first-run copy migration from old paths with 0700 checks | Old data visible after upgrade; old dirs untouched | Migration tests with tmp homes |
+| T1.5 | macOS: targets, bundle IDs (new reverse-DNS owned by the project), Keychain service with read-fallback from `ai.freefall.app`, app name, UI strings | App builds; existing Keychain keys found once and re-saved under the new service | Swift tests for Keychain fallback and strings |
+| T1.6 | Rust crates and binaries, MSI/AppImage names | `cargo test` green | Rust suite |
+| T1.7 | Protocol: `$id`, title, MCP tool names `skydive_*` with `freefall_*` aliases | Schema tests pass in all three languages | `make test-protocol` |
+| T1.8 | Docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue templates; remove SEO comparison pages; correct install domain | No unsupported claims; every feature claim maps to FEATURE_INVENTORY | Link check |
+| T1.9 | `docs/BREAKING_CHANGES.md` for 0.3.0 | Lists every renamed surface and its alias lifetime | — |
+
+## M2 — Critical safety and trust fixes (P0)
+
+| Task | Finding | Description | Upstream input | Acceptance criteria | Tests |
+|---|---|---|---|---|---|
+| T2.1 ✅ `71f0583` | S-04 | MCP `run_task` cannot select a decider or provider weaker than the brain's; `fake` decider and scripted provider only when `SKYDIVE_TESTING=1`/tests | #479 (keep 16 MiB bridge limit) | `run_task(decider="fake"/"local")` is rejected or ignored with a logged reason; tests can still use fakes | MCP unit tests; registry test |
+| T2.2 ✅ `fc599c6` | S-02 | Shell deny list: split `rm` flags, long options, downloads piped to interpreters, base64-to-shell, split-across-lines, Windows `^`/backtick, Linux privilege commands | #417, #665, #314 (re-implement), #607, #402 | Each listed bypass string is denied; no regression in existing deny tests | Parametrised deny tests per bypass |
+| T2.3 | S-02 | Terminal and script-runner policy: typing or Return in a terminal, code editor or script runner (bundle-ID list, plus AX role) always asks | — | `type` + `press return` into Terminal/iTerm/VS Code terminal asks even in a benign task | Gate tests with synthetic client state |
+| T2.4 | S-01 | **Blocked on DECISIONS D-012** (the prototype was lost with the original .git; its design is in D-012). Fail closed without a model decider: in acting modes, pixel clicks, Return/Space with unknown focus and `open` ask; app and CLI show "offline safety checker" | #408 (offline decider returns None for questions it cannot judge) | With `decider=local`, an untranslated button click asks; benign scroll/type into a named text field does not | Gate tests across modes |
+| T2.5 ✅ `0e851ef` | S-03 | Per-launch session token: app generates it and passes it to the brain via stdin; `session.create.auth`; brain verifies with `compare_digest`; app refuses an unauthenticated brain; `serve --host` non-loopback refused without `--allow-remote` | #615 | A second local client without the token is refused; port-squatter brain is refused by the app | Server tests; Swift `BrainProcess` tests |
+| T2.6 ✅ `5a16f71` | S-06 | Drive + Private: target must be frontmost before every keyboard event | #614 | Keys never post while another app is frontmost in Private Drive | Swift executor tests with fake frontmost |
+| T2.7 | S-07 | Refuse `--live --no-tap` on every OS; CLI live forces risk check `mutating`; Background without tap shows a persistent warning | — | `run --live --no-tap` exits non-zero on macOS | CLI tests |
+| T2.8 | S-08 | `brain.json` interpreter path passes trusted-executable checks (owner, mode, symlink target) | reuse Codex checks | Group/world-writable or foreign-owned interpreter refused | Swift `BrainLaunch` tests |
+| T2.9 | S-09 | Clients ignore brain-supplied `ax.query` app; Private mode guard | — | `ax.query` returns only the target/frontmost app | Swift `LiveSupport` tests |
+| T2.10 | S-12, S-15 | Redaction: mask typed text in history and run logs; runs dir under data dir; redact every logged error; broaden token patterns (`ghp_`, `gho_`, `xox?-`, `AKIA`, `gsk_`, `Bearer v1:`) | #571 (split), #213, #261 | No typed text or key-shaped string in `runs/*.jsonl`, `history.json` or `brain.log` from a scripted session | Redaction tests; end-to-end fake session log scan |
+| T2.11 | S-05 (interim) | Installer: verify code signature/attestation before clearing quarantine; otherwise leave quarantine and print Gatekeeper steps | — | Unsigned or ad-hoc app keeps quarantine | `tests/test_install_script.py` cases |
+
+### M2a — Universal session authentication (P0 before the first public release)
+
+T2.5 made authentication mandatory for app-started brains and optional for hand-started ones. Hand-started
+brains stay optional because the Windows and Linux preview clients send no proof yet.
+
+| Phase | Task | Description | Needs | Acceptance criteria | Tests |
+|---|---|---|---|---|---|
+| A | T2.5a | `serve` requires auth by default. A new `--allow-unauthenticated` flag is logged loudly on each session. The Windows `freefall-brain.cmd` and Linux `AppRun` launchers, the Rust e2e tests, `scripts/check_dmg.sh` and any other brain starters pass it until phase B. | Python and shell only | A hand-started brain refuses clients without a proof; packaged Windows/Linux launches keep working | `test_session_auth.py`; launcher script tests |
+| B | T2.5b | Rust core reads `~/.freefall/session-<port>.token` (owner-only checks with the same rules as Swift `SessionAuth.readToken`) and sends the proof; it verifies the brain's proof before streaming | Rust toolchain | Rust clients authenticate; `spec.rs` covers `auth` | `cargo test` incl. `brain_e2e.rs` |
+| C | T2.5c | Remove `--allow-unauthenticated` from the launchers; keep the flag one release for developers, then delete it | A and B | No unauthenticated path in shipped artifacts | Release-file checks |
+
+Token lifecycle covered by T2.5 tests:
+- a per-run random 256-bit token;
+- stdin delivery from the app;
+- a 0600 file in a 0700, owner-checked folder;
+- atomic replace;
+- removal on normal exit and on SIGTERM, but only if the file is still this run's;
+- nonce replay refused for the life of the brain.
+
+A file left behind after a SIGKILL is harmless: a new brain overwrites it, and an impostor cannot produce proofs
+from it.
+
+## M3 — Critical correctness fixes (P0)
+
+| Task | Bug | Description | Upstream input | Acceptance criteria | Tests |
+|---|---|---|---|---|---|
+| T3.1 | B-P1 | Live `task stop` no longer cancels its own tool task | #287 | Session idle after Live stop during delegated job | Live agent test |
+| T3.2 | B-P2 | Truncated output: `StreamTiming.truncated` across providers; partial last line is never executed; `response.incomplete` and Anthropic `max_tokens` continue to the next turn | #470, #722, #364 | A stream cut mid-line runs no partial command; task continues | Provider SSE tests per vendor |
+| T3.3 ✅ `47e296d` | B-P4 | Parser rejects trailing tokens on key and pointer verbs | — | "Press Enter to search." is rejected as prose | `test_commands` additions |
+| T3.4 | B-R1 | Rust parser accepts legacy ink lines and `copy`, or the brain stops sending them to clients without the `draw` capability | — | Guide session on Rust client produces no `bad_command` for ink lines | Rust `lines.rs` tests; brain dispatch test |
+| T3.5 | B-R2 | Rust session treats capture and AX errors as retryable, with a bounded retry budget | — | A single transient grab error does not end the run | Rust fake-backend tests |
+| T3.6 | B-M1 | `halt()` never blocks main: generation bump plus async drain; AX calls get a short messaging timeout | — | Esc-twice responds within 100 ms while an AX call hangs (fake) | Swift client test with blocking fake |
+| T3.7 | B-M3 | `BrainConnection.close()` invalidates its `URLSession` | — | No leaked sessions across 100 reconnects | Swift test via weak reference |
+| T3.8 | B-M4 | Data races: audio callback hops to a serial queue; `ScreenCapturer` state behind a lock or actor; `executor.held` snapshot under `work` | — | Thread Sanitizer clean on the client test target | `swift test --sanitize=thread` |
+| T3.9 | B-P10 | Offline `step_done` returns "unknown" so done is unverified, not verified | #408 | `local` decider never reports verified done | Loop tests |
+| T3.10 | — | Selected high-value upstream fixes (UPSTREAM_REVIEW §3):<ul><li>Live: wrong-target click #307, pump death #204</li><li>Decisions: malformed decisions #255</li><li>Streaming: SSE U+2028 #475, Codex interrupted turn #693</li><li>Ordering: takeover drops a gated line #327, skip turn after a rejected element line #289, refused lines start no watchers #328</li><li>Voice: whole PTT recording dropped after a bad chunk #292</li><li>macOS: Background `type` false success #250, lost frame change #681, monotonic frame seq #319</li><li>Rust: scroll units #322, CI: skipped Windows privacy e2e #99</li></ul> | listed | Each lands with its tests and attribution | Per PR |
+
+## M4 — Core decomposition and typing (P1)
+
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T4.1 | Extract `InputState` (held keys, buttons, hold points, planned focus) from `Brain` into one typed object shared by loop and dispatch | No behaviour change; full suite green |
+| T4.2 | Split `Brain` into `Observer` (frames, element tables), `Planner` (prompt + stream + parse), `Dispatcher` (ordered gate + execute), `Verifier` (settle, step_done), `Recovery` (repeat guard, interrupts with a distinct brain-interrupt reason, fixing B-P7) | `brain/loop.py` < 500 lines; each collaborator unit-tested |
+| T4.3 | Split `Session` into gateway (transport, auth), `TaskService` (pruned store, publish deltas, fixing B-P5), `VoiceService`, `LiveService` | `receive` dispatches to handlers; no handler > 60 lines |
+| T4.4 | CLI built on the same services (no duplicate wiring) | `cli.py` < 600 lines |
+| T4.5 | Type the server package; complete `FrameSource`/`CommandSink` protocols; mypy gate on `agent`, `policy`, `providers`, `gateway` | mypy 0 errors on gated packages in CI |
+| T4.6 | `FrameRing` waiters use `asyncio.Condition` (A-10); frame decode and crop compare off the event loop (P-01) | Latency bench no worse; CPU lower in idle bench |
+
+## M5 — Policy engine v2 and audit log (P1)
+
+**Deliverables:**
+- A `policy/` package with:
+  - action normalisation into `Action(kind, target, app, text, url, chord)`;
+  - categories `send | delete | pay | credentials | shell | settings | egress | misaligned | benign`;
+  - a rule pipeline:
+    1. hard deny;
+    2. client-mirrored floor;
+    3. category classifier, combining model and heuristic;
+    4. task-alignment check;
+    5. per-app policy from user settings;
+  - decision `allow | ask | deny` with a reason and evidence;
+  - fail-closed on any error.
+- An append-only, redacted audit log (JSONL with a hash chain) of every policy decision and confirmation answer.
+
+**Acceptance:**
+- Every finding S-01, S-02 and S-14 has a policy test.
+- The existing gate tests pass unchanged or are migrated one to one.
+- Benign-task false-positive rate is measured on a scripted corpus and recorded.
+
+## M6 — Model router (P1)
+
+**Deliverables:**
+- `ProviderCapabilities` (vision, tools, coordinate space, context, cost table, streaming).
+- Declarative presets for OpenAI-compatible vendors (replacing the one-module-per-gateway PRs #27, #170, #444, #546, #641, #649, #396).
+- Fallback chain on 429, 5xx and timeouts (#137).
+- Native tool-call mode next to the line grammar.
+- Cost meter with a daily cap (#152).
+- `openai_responses.py` moved onto the shared `_http` client (#656, #433).
+
+**Acceptance:** fallback proven with mocked failures; cost recorded per task; every adapter passes one shared conformance test.
+
+## M7 — Perception and grounding (P1)
+
+**Deliverables:**
+- Element ranking by request (#127).
+- Set-of-mark numbered overlay on frames (#125).
+- On-device OCR fallback when the AX tree is thin (#123, upstream #611/#668; OCR click path behind policy).
+- All displays in one turn (#126, #657, with a per-display stale check).
+- Never-touch apps blacked out and refused (#150).
+
+**Acceptance:** an offline grounding benchmark on FixtureApp and recorded frames shows the accuracy change; numbers are published only from real runs.
+
+## M8 — Verification and recovery (P1)
+
+**Deliverables:**
+- Pre-send target check and post-action evidence (#131; re-implement #188 so it only adds caution).
+- Ask-when-unsure threshold (#132).
+- Undo of the last typed or changed step (#133).
+- Context compaction (#136).
+- Distinct terminal states with user-visible reasons (#96).
+- Takeover wins over in-flight verification (#495).
+
+**Acceptance:** scripted failure scenarios end in the right state, with a receipt.
+
+## M9 — Voice experience (P2)
+
+**Deliverables:**
+- Streaming STT where providers support it.
+- Barge-in on spoken replies (#149).
+- Voice yes/no for confirmations (#148), never for categories marked "click only".
+- Dictation shortcut (#147).
+- Custom vocabulary (#146).
+- Hands-free opt-in with a visible microphone indicator (#145, #585 after a security review).
+- Voice fails closed on incomplete decisions (#445).
+- Multi-channel input fix (#713).
+- Memory fix for long utterances (#674).
+
+## M10 — Native app quality and UX (P2)
+
+**Deliverables:**
+- `AppState` split into feature stores.
+- Swift 6 language mode with strict concurrency.
+- Receipts view (#144).
+- Diagnostics bundle with adversarially tested redaction (#153, #394).
+- Clear error reporting.
+- Localization scaffold (#159).
+- Settings for provider presets and fallback.
+- History without plaintext typed text.
+
+## M11 — Automation layer (P2)
+
+**Deliverables:**
+- Routines with review before save (#138, #745).
+- Recording by demonstration (#139).
+- Schedules with brain-enforced first-run dry-run and an unlocked-session check (#140; #749 needs the brain to enforce that first run).
+- Watchers (#141).
+- Request queue (#142).
+- macOS Shortcuts actions, opt-in (#155, #678).
+- `skydive://` URL scheme (#156).
+- External MCP servers as tools with a per-tool allow-list (#158, #474, #471).
+
+## M12 — Protocol v2 (P2)
+
+Typed actions with policy annotations, an auth handshake, a closed error enum and generated types for Swift and
+Rust, as sketched in SYSTEM_ARCHITECTURE §2.3. The v1 adapter is kept for one release.
+
+## M13 — Windows and Linux parity (P3)
+
+**Deliverables:**
+- Drive mode with held-input tracking.
+- Drawing.
+- Voice output (#161).
+- `open`.
+- Display-layout refresh (#748).
+- No focus stealing in Background mode (#747).
+- Wayland runtime verification.
+- Owner-only ACLs on Windows (#575, #632, after testing on real hosts).
+- Codex trust check on Windows (#282, #633 after review).
+- Signed MSI and AppImage.
+
+## M14 — Trusted distribution (P2)
+
+**Deliverables:**
+- Developer ID signing and notarization.
+- SHA256SUMS signed with an offline key.
+- An update key shipped in `update_keys.json`.
+- Release workflow gated on CI success for the tagged commit.
+- Hashed installs for the MSI and AppImage brains.
+- A Homebrew tap.
+- An owned install domain.
+
+## M15 — Ecosystem (P3)
+
+**Deliverables:**
+- Browser lane over CDP (#135; #728 and #742 with DOM roles excluded from the gate fast path).
+- Phone pairing redesigned with mutual authentication and no remote approval of high-risk categories (#154; upstream #673 rejected as built).
+- A plugin and tool SDK.
+- An MCP registry entry (#163).
+
+---
+
+## First five tasks to implement
+
+| Order | Task | Why first |
+|---|---|---|
+| 1 | **T2.1** MCP decider/provider downgrade and test-only fakes | Smallest change that closes a verified bypass; touches few files |
+| 2 | **T2.2** Shell deny-list bypasses | Verified bypasses with ready test strings from upstream PRs; contained in `safety/gate.py` |
+| 3 | **T3.3** Parser rejects trailing tokens | Prose turning into `press delete` is a correctness and safety bug in one place |
+| 4 | **T2.4** Fail closed without a model decider | Largest real-world safety gap; builds on T2.2 tests |
+| 5 | **T2.5** Authenticated brain session | Closes the local attack surface; needs Swift and Python together, so it follows the smaller Python-only fixes |
+
+T0.4 (Rust toolchain) and T0.6 (repository and CI) run alongside these as soon as the owner provides the
+repository and confirms installing the Rust toolchain.

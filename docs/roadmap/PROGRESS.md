@@ -1,0 +1,221 @@
+# Progress
+
+Real results only. Every test result below was run on the machine named, with the command shown. Anything not run
+is labeled **not run**.
+
+## Environment of record
+
+| Item | Value |
+|---|---|
+| Machine | macOS 27.0.1 (build 26A434), Apple Silicon |
+| Python | 3.12.16 (uv-managed `.venv`) |
+| Swift | Apple Swift 6.4 (swiftlang-6.4.0.34.1), Command Line Tools |
+| Rust | **not installed**: Rust suites not run |
+| Upstream base | `walidboulanouar/freefall` `736c837` (0.2.0) |
+
+## Milestone status
+
+| Milestone | Status | Notes |
+|---|---|---|
+| M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
+| M1 Identity and provenance | Blocked | SkyDive accepted as internal codename (D-001); the public name is still open |
+| M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6 done; T2.4 prototyped and blocked on D-012 |
+| M3 Critical correctness fixes | In progress | T3.3 done |
+| M4–M15 | Not started | |
+
+## Log
+
+### 2026-12-15 — Audit and planning (M0 start)
+
+**Done:**
+- **Workspace.** Cloned upstream. Renamed the remote to `upstream` with its push URL disabled, created branch
+  `skydive/phase-1-audit`, and fetched all 661 available PR heads as `refs/upstream-pr/<N>`. These are local refs;
+  no files changed.
+- **Code review.** A full review across the brain, safety and security, the macOS app, the Rust clients, tests,
+  CI and release. Key findings were re-verified by reading the code.
+- **Upstream review.** All 662 PRs and 86 issues reviewed; verdicts in `docs/audit/UPSTREAM_REVIEW.md` and
+  `docs/audit/data/upstream_pr_verdicts.jsonl`.
+- **Documents written:**
+  - `docs/audit/`: MASTER_AUDIT, FEATURE_INVENTORY, TECHNICAL_DEBT, SECURITY_AUDIT, UPSTREAM_REVIEW, FILE_INVENTORY.
+  - `docs/architecture/SYSTEM_ARCHITECTURE.md`.
+  - `docs/roadmap/`: MASTER_ROADMAP, IMPLEMENTATION_PLAN, PROGRESS, DECISIONS.
+  - `docs/DEVELOPMENT.md`.
+
+**Baseline results (upstream code, unmodified):**
+
+| Suite | Command | Result |
+|---|---|---|
+| Python | `.venv/bin/python -m pytest -p no:cacheprovider -q` | **2,462 passed, 36 skipped, 0 failed** |
+| Swift: FreefallCoreTests | `app/scripts/test.sh` | **258 passed**, 0 failed |
+| Swift: FreefallClientTests | same run | **148 passed**, 0 failed |
+| Swift: FreefallAppTests | same run | **32 passed**, 0 failed |
+| Swift build warnings | same run | 12 warnings |
+| ruff 0.17.6 check | `uvx ruff@0.17.6 check .` | All checks passed |
+| ruff 0.17.6 format | `uvx ruff@0.17.6 format --check .` | 260 files already formatted |
+| mypy 2.4.1 (report-only upstream) | `mypy` with project deps | 121 errors in 31 files (94 files checked) |
+| Rust workspace | `cargo test --locked` | **not run** (no toolchain) |
+| Protocol cross-check | `make test-protocol` | Python and Swift parts ran inside the suites above; Rust part **not run** |
+
+**Not tested** (needs hardware, permissions or credentials): real screen capture, real input injection, microphone,
+real model APIs, Windows and Linux clients on real machines, DMG/MSI/AppImage packaging.
+
+**Owner decisions needed:** D-001 (product name); T0.6 (target GitHub repository); permission to install the Rust
+toolchain for T0.4.
+
+### 2026-12-15 — First development tasks (M2, M3)
+
+Branches are stacked. `skydive/develop` points at the last green commit and contains all of the work below except
+the parked prototype.
+
+| Task | Commit(s) | Change | Tests |
+|---|---|---|---|
+| T2.1 (S-04) | `71f0583` | Control clients (MCP, brain_ctl) cannot override the decider or a non-scripted provider; overrides are noted in brain.log. Based on upstream #479 | `tests/test_mcp_overrides.py`: 8 cases, 5 fail without the change |
+| T2.2 (S-02) | `fc599c6` (upstream #417, #665, #402, #607 integrated with co-author credit, plus SkyDive rules) | Forced recursive `rm` in any flag spelling; downloads run by interpreters; Linux deny list and confirm combos; Windows `^`/backtick normalisation. Added: decode-and-run, download-then-run on one line, AppleScript admin rights, `find` deleting home or root. Worst hostile input about 20 ms | `tests/test_deny_list_more.py`: 37 cases; upstream tests carried with the cherry-picks |
+| T3.3 (B-P4) | `47e296d` | Words after a command's arguments are never dropped: capitalised sentences are prose, lowercase extras are rejected with a reason | `tests/test_parser_trailing_words.py`: 32 cases, 19 fail without the change |
+| T2.4 (S-01) | prototype lost with the original .git (design in D-012) | Ask for blind actions when no model can see the screen | 46 existing tests fail, by design difference; **blocked on D-012** |
+
+**Results on `skydive/develop` (`47e296d`), same machine:**
+
+| Suite | Result |
+|---|---|
+| Python (`pytest -o addopts="" -q`) | **2,659 passed, 36 skipped, 0 failed** (baseline 2,462 + 197 new or carried) |
+| ruff 0.17.6 check / format | All checks passed / 267 files formatted |
+| Swift | not re-run (no Swift changes since the baseline) |
+| Rust | **not run** (no toolchain) |
+
+**Integrations recorded** in `docs/UPSTREAM_INTEGRATIONS.md`: #479 (based on), #417, #665, #402, #607 (cherry-picked).
+
+**Next:**
+- **T2.5** (authenticated brain session, Swift and Python): needs no decision, so it is next.
+- **T2.4:** waits for D-012.
+- **T2.6** (#614, Private Drive keystrokes) and **T3.1** (#287, Live stop): candidates for cherry-pick.
+
+### 2026-12-15 — T2.5 authenticated brain session (S-03)
+
+On `skydive/develop`.
+
+**What changed:**
+- **Brain** (`src/freefall/server/auth.py`, `server/__init__.py`, `server/session.py`, `cli.py`):
+  - One random token per run. The app writes it as the first line of the brain's stdin
+    (`FREEFALL_SESSION_TOKEN_STDIN=1`), never in arguments or the environment. A hand-started brain makes its own.
+  - The token is written to `~/.freefall/session-<port>.token` (0600, atomic) and removed on exit, SIGTERM
+    included.
+  - `session.create.auth = {nonce, proof}` is checked with HMAC-SHA256 in constant time; replayed nonces are
+    refused. `session.created.auth = {proof}` returns the brain's proof.
+  - Required for an app-started brain, with `--require-auth`, or with `--allow-remote`. A non-loopback `--host`
+    is refused without `--allow-remote`.
+- **macOS app** (`FreefallCore/SessionAuth.swift`, `Protocol.swift`, `BrainLaunch.swift`,
+  `FreefallClient/ClientSession.swift`, `BrainConnection.swift`, `BrainProcess.swift`, `FreefallApp/AppState.swift`,
+  `freefall-client/Connect.swift`):
+  - The app makes the token for the brain it starts, or reads a local brain's published token.
+  - Until the brain's proof verifies:
+    - only `session.create` goes out (no frames, audio, text or client state);
+    - incoming events and media are ignored.
+  - A wrong or missing proof closes the session with a plain message.
+  - A local brain with no token is refused; a remote brain the user configured connects as before.
+- **Protocol:** `auth` added to `SessionCreate` and `SessionCreated` (2 lines in the schema). The Rust clients are
+  unaffected: they send no auth, and a hand-started brain accepts them unless `--require-auth`.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| `tests/test_session_auth.py` | 33 passed: proofs, refusals, replay, optional mode, token file modes, stdin token, host guard, serve wiring |
+| `tests/test_session_auth_e2e.py` | 2 passed: a real `freefall serve` started like the app starts it refuses an unauthenticated client and a replayed proof, returns the brain's proof, and removes its token file on exit |
+| Swift `SessionAuthTests` | 5 passed: proofs match pinned Python vectors; the token file is refused when shared, a symlink or malformed |
+| Swift `SessionHandshakeTests` | 5 tests, 8 cases, passed: nothing is sent or acted on before verification; wrong, reflected or missing proofs close |
+| Python full suite | **2,694 passed, 36 skipped, 0 failed** |
+| Swift full suite | **448 passed** (263 Core, 153 Client, 32 App), including the real-brain launch tests (`startsTheRepoBrainAndStopsIt`, `brainExitsWhenTheAppGoesAway`) |
+| ruff 0.17.6 | check clean, format clean |
+| Rust | **not run** (no toolchain); no Rust code changed |
+
+**Not tested:** the shipped Freefall.app against a real brain with real permissions (needs a manual run of
+`make app`). The headless e2e scripts (`app/scripts/e2e_*.sh`) were not run.
+
+**Remaining for S-03:** the Rust clients sending proofs (M13), after which hand-started brains can require auth by
+default.
+
+### 2026-12-15 — Roadmap housekeeping
+
+- T2.5 marked done (`0e851ef`) in IMPLEMENTATION_PLAN.
+- Added M2a (universal session authentication: phases A, B and C, with the token lifecycle).
+- Added D-013 (clean public history; plan in PUBLIC_RELEASE_PLAN.md, not executed) and D-014 (authentication by
+  default).
+- Architecture trust-boundary table updated.
+
+### 2026-12-15 — T2.6 keystroke confinement in Private Drive (S-06)
+
+**Plan:**
+- cherry-pick upstream #614 (per-key frontmost and process-identity check);
+- close its acknowledged check-then-post race by sending Private Drive keys to the shared app's process;
+- send releases to the same place;
+- test focus loss at the start, mid-chord, between text chunks, right after the check, with SkyDive itself in
+  front, and on relaunch with a reused pid.
+
+**Acceptance criteria:**
+- no Private Drive key event is ever sent to anything but the shared app's process;
+- any focus or identity mismatch stops input with `off_target_app` and releases held keys;
+- whole-screen Drive is unchanged.
+
+**Investigated:**
+- **App switch** before or while typing: refused, and the next chunk stops.
+- **Focus moving mid-shortcut:** the modifier is released.
+- **Switch between the check and the post:** delivered only to the shared app, then refused.
+- **SkyDive's own popover in front:** refused.
+- **Relaunch with a reused pid:** refused (start time differs).
+- **Capture not bound or stopped:** refused.
+- **Not distinguished:** two windows of the same app (documented).
+- **Unaffected:** mouse events in Private Drive are checked separately against the window stack.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| `DriveKeyboardTests` | 11 passed (6 from #614, 5 SkyDive) |
+| Swift full suite | **459 passed** (263 Core, 164 Client, 32 App) |
+| Python | not re-run (no Python change since T2.5: 2,694 passed) |
+| Rust | **not run** (no Rust change) |
+
+**Not tested:** real CGEvent delivery to a real app. It needs a manual Drive session in the built app, which also
+confirms that the apps people use accept process-targeted keys while frontmost.
+
+### 2026-12-15 — Repository loss and rebuild (D-015)
+
+At about 20:49 the clone's `.git` folder was deleted by something outside the work session, after T2.6 was
+finished and tested but before it was committed. The working tree was intact and was backed up first
+(`freefall-worktree-backup-20261215-205144.tgz`, beside the clone).
+
+**Rebuilt on the owner's instruction**, with only SkyDive's own commits:
+
+| Commit | Content |
+|---|---|
+| `e9c4b7c` | Plain snapshot of upstream `736c8378bb37` (MIT), labelled; no upstream history |
+| `71f0583` | T2.1 |
+| `fc599c6` | T2.2 (upstream #417, #665, #402, #607 with `Co-authored-by:` credit) |
+| `47e296d` | T3.3 |
+| `0e851ef` | T2.5 |
+| `5a16f71` | T2.6 (upstream #614 with `Co-authored-by:` credit) |
+| docs commit | All documents |
+
+**Checks:**
+- The snapshot matched the pre-loss tree in every file the work had not touched: 550 files, and only the 36
+  expected paths differed.
+- Mixed files were split by hunk, and each task commit contains only that task's lines.
+
+**Lost:** the T2.4 prototype branch, and per-commit authorship of the cherry-picks (now trailers).
+
+**Verification of the rebuilt head:** see the next entry.
+
+### 2026-12-15 — Verification of the rebuilt repository
+
+Run on `5a16f71` plus these documents:
+
+| Suite | Result |
+|---|---|
+| Python | **2,694 passed, 36 skipped, 0 failed** |
+| Swift | **459 passed** (263 Core, 164 Client, 32 App) |
+| ruff 0.17.6 | check clean, format clean |
+| Rust | **not run** (no toolchain; no Rust changes) |
+
+These results match the pre-loss results for the same code. The intermediate commits reproduce states that were
+tested before the loss; they were not re-tested one by one.

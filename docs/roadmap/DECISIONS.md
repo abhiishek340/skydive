@@ -1,0 +1,174 @@
+# Decisions
+
+Architecture and process decisions, newest last. Status: **Proposed** (needs owner sign-off), **Accepted**, or
+**Superseded**. An Accepted decision changes only by a new entry that supersedes it.
+
+---
+
+## D-001 — Product name "SkyDive" (Accepted 2026-12-15: **internal codename only**)
+
+- **Decision (owner).** Option (c): SkyDive stays the internal codename for documents, branches and plans. The
+  public name is still to be chosen. M1 renames public surfaces (package, CLI, bundle IDs, env vars, data folders)
+  only once it exists, so M1 stays blocked on choosing the public name.
+
+- **Context.** The brief names the project SkyDive. Upstream markets itself as "the #1 open-source alternative to
+  **OpenAI Skydive**" (README line 15 and the comparison pages in `docs/`). "Skydive" is therefore the name of a
+  competing commercial product, and one upstream issue (#423) already calls it "the original skydrive".
+- **Risk.** Shipping an open-source desktop agent named SkyDive invites trademark and confusion problems:
+  - users will assume an affiliation with OpenAI;
+  - app stores and package registries may refuse or take down the listing;
+  - a forced rename after release breaks bundle IDs, Keychain items, data folders and user trust.
+- **Options.**
+  - (a) Choose a distinct name before M1.
+  - (b) Keep SkyDive after a trademark search and legal advice.
+  - (c) Keep SkyDive as an internal codename only.
+- **Recommendation.** (a) or (c): choose the public name before M1 starts.
+- **Status.** M1 (rename) is **blocked** on this decision. All other work proceeds, using "SkyDive" in documents
+  as a working name.
+
+## D-002 — Documentation layout (Accepted)
+
+The second brief's layout (`docs/audit/`, `docs/architecture/`, `docs/roadmap/`) is canonical. The first brief's
+files map as follows; none are duplicated:
+
+| First brief | Canonical location |
+|---|---|
+| `docs/ARCHITECTURE.md` | `docs/architecture/SYSTEM_ARCHITECTURE.md` |
+| `docs/TECHNICAL_AUDIT.md` | `docs/audit/MASTER_AUDIT.md` + `TECHNICAL_DEBT.md` + `FEATURE_INVENTORY.md` + `FILE_INVENTORY.md` |
+| `docs/ROADMAP.md` | `docs/roadmap/MASTER_ROADMAP.md` |
+| `docs/SECURITY.md` | `docs/audit/SECURITY_AUDIT.md` (root `SECURITY.md` stays the disclosure policy) |
+| `docs/UPSTREAM_PR_AUDIT.md` | `docs/audit/UPSTREAM_REVIEW.md` |
+| `docs/DEVELOPMENT.md` | `docs/DEVELOPMENT.md` (created) |
+
+`docs/` also hosts the inherited GitHub Pages site. It will be moved to `site/` in M1, so that engineering docs and
+the product website are separate.
+
+## D-003 — Repository and remotes (Accepted)
+
+- **Superseded on 2026-12-15 by D-015** (repository rebuilt with no upstream remote or history). Originally: the local clone kept upstream as remote `upstream`, fetch-only; its push URL was set to an
+  invalid value so nothing can be pushed to the original author's repository.
+- **Branches.** Work happens on feature branches (`skydive/<milestone>-<topic>`).
+- **Owner input needed.** No SkyDive GitHub repository has been created or pushed to. The owner needs to supply the
+  target repository, and this needs owner authorization (task T0.6).
+- **History.** Upstream history is kept intact. We never rewrite it, and add our commits on top.
+
+## D-004 — Do not adopt the proposed top-level tree wholesale (Accepted)
+
+- **Context.** The brief proposes `core/`, `providers/`, `computer/`, `voice/` and so on at the top level.
+- **Decision.** Keep `src/<package>`, the macOS Swift package, `clients/` (Rust) and `protocol/`. Restructure
+  *inside* the Python package (target layout in SYSTEM_ARCHITECTURE §2.4). Move files only within the milestone
+  that changes them.
+- **Why.** The DMG packager, installers, CI workflows, protocol tests in three languages, and roughly 450 open
+  upstream PRs reference current paths. A mass move would cost weeks of fixes and make upstream fixes impossible to
+  port, and buys nothing the in-package restructure doesn't.
+
+## D-005 — Order: safety and correctness before rename (Accepted)
+
+- **Context.** The brief orders work as branding first, then build reliability, then architecture, and so on.
+- **Decision.** M2 (safety) and M3 (correctness) run before M1 (rename).
+- **Why.** They don't depend on the name, they close verified risks, and M1 is blocked by D-001. A rename afterwards
+  is mechanical.
+
+## D-006 — Integrating upstream contributions (Accepted)
+
+- **Cherry-pick or patch** (keeps the author as committer of record) when the PR applies and is the right design; or a SkyDive commit with a `Co-authored-by:` trailer (used for the rebuilt history, D-015).
+- **Re-implement** when it doesn't apply or needs redesign. Then credit the contributor:
+  - with a `Co-authored-by:` trailer when their code is substantially reused;
+  - with "Based on upstream #N by @user" in the commit body when only the idea is reused.
+- **Record** every integration in `docs/UPSTREAM_INTEGRATIONS.md`.
+- **Licence.** All upstream contributions are under the repository's MIT licence. The upstream copyright notice is
+  preserved in `LICENSE` and `NOTICE`.
+
+## D-007 — Safety direction: policy engine, fail closed (Accepted)
+
+- **Decision.** Replace keyword blocklists as the primary control with a policy engine (M5) that:
+  - classifies actions into categories;
+  - checks task alignment;
+  - applies per-app policy;
+  - fails closed whenever it cannot judge.
+- **What stays.** Blocklists remain as a backstop. M2 delivers the fail-closed behaviour on the current gate first.
+
+## D-008 — Authenticated brain sessions (Accepted)
+
+A per-launch secret is generated by the client that starts the brain and is passed over stdin. It is required in
+`session.create` and compared in constant time. Any non-loopback bind needs an explicit flag plus the token. This
+closes S-03 without adding dependencies.
+
+## D-009 — Decision-model timeout asks the user (Accepted)
+
+- **Decision.** When the risk decider times out, errors or returns a malformed answer, the action asks the user.
+  Upstream deliberately falls back to the offline heuristic; upstream #33 proposed refusing.
+- **Why.** Asking is the fail-closed choice that still lets the user proceed.
+
+## D-010 — No new dependencies in P0 (Accepted)
+
+M0–M3 add no runtime dependencies. Later additions need an entry here with the reason, licence and pin.
+
+## D-011 — Upstream is an export, not a development history (Accepted)
+
+The upstream repository is a public export from a private repository: tests cite commits and files that are absent,
+and comments mention a "dev repo". We don't infer development history from it, and SkyDive's own history starts at
+the first SkyDive commit on top of `736c837`.
+
+## D-013 — Clean public history (Accepted 2026-12-15, owner)
+
+- **Decision.** The public SkyDive repository starts with one genuine initial commit, the project at first
+  release. No upstream commits, branches, tags or PR refs are pushed to it.
+- **Provenance.** Provenance lives in `NOTICE`, `LICENSE` (upstream MIT text verbatim), `docs/PROVENANCE.md`,
+  `CONTRIBUTORS.md` and `docs/UPSTREAM_INTEGRATIONS.md`.
+- **The working clone and its history are kept** as a private backup. Nothing is deleted or rewritten, and nothing
+  is pushed to the original repository.
+- **Execution.** Execution needs owner approval at the time it runs. The plan and checklist are in
+  [PUBLIC_RELEASE_PLAN.md](PUBLIC_RELEASE_PLAN.md).
+
+## D-014 — Authentication by default for every brain (Proposed; plan in IMPLEMENTATION_PLAN M2a)
+
+- **Today (T2.5).** App-started brains require auth. Hand-started brains accept unauthenticated clients, with a
+  log line, unless started with `--require-auth`; with `--allow-remote`, auth is always required.
+- **Proposal.**
+  - **Phase A (no Rust needed):** flip the default to required, add `--allow-unauthenticated` for the packaged
+    Windows/Linux launchers and test harnesses.
+  - **Phase B:** the Rust clients send proofs.
+  - **Phase C:** remove the flag from shipped launchers.
+- **Constraint.** This does not break the preview clients: their launchers opt in until phase B ships.
+
+## D-012 — What the gate does when no model can see the screen (Proposed: **owner decision required**)
+
+- **Context.** S-01: with no model decider (no OpenAI key, `decider = "local"`), a text-only decider or a failed
+  one, the risk score comes from a keyword list that cannot read most languages, icon buttons or unlabeled
+  controls ("Invia", "Approve", "Merge" and "Skicka" all pass).
+- **Prototype.** Built on a side branch that was lost with the original .git on 2026-12-15; it is about 60 lines and can be redone from this description. With no model watching, these ask:
+  - clicks, button presses, drops and mouse releases;
+  - Return or Space outside a search field;
+  - web and mail links.
+
+  Typing into fields, focusing text fields, scrolling and moving don't. Instant commands are exempt.
+- **Impact.** 46 existing tests encode the opposite upstream design and fail. Users without a model decider would
+  see a question for nearly every click.
+- **Options.**
+  - (a) Adopt the prototype and update the tests.
+  - (b) Adopt it only in Drive mode; Background keeps today's behaviour plus a visible "offline safety check"
+    warning.
+  - (c) Refuse acting modes (Background, Drive) without a model decider; dry-run and Guide still work.
+  - (d) Keep upstream behaviour and only show the warning.
+- **Recommendation.** (c) for Drive and (a) for Background. With a vision-capable decider configured, nothing
+  changes. The onboarding flow should make configuring a decider part of choosing a model, so few users ever see
+  the offline path.
+
+## D-015 — Local repository rebuilt with only SkyDive's own commits (Accepted 2026-12-15, owner)
+
+- **Context.** At about 20:49 on 2026-12-15 the clone's `.git` folder was deleted by something outside the work
+  session. No command in the session removes files, and the Swift test script and the tests were checked. The
+  working tree survived and was backed up to `freefall-worktree-backup-20261215-205144.tgz`.
+- **Decision (owner).** Rebuild only SkyDive's own commits, nothing else:
+  - no upstream history, branches, tags, PR refs or remote;
+  - the first commit is a plain snapshot of upstream `736c8378bb37fabd003f4554ce3ec6a4c71f6af8` (MIT), labelled
+    as such;
+  - then one commit per task, rebuilt from the preserved tree with real dates and "rebuilt" notes;
+  - upstream contributions inside those commits credit their authors with `Co-authored-by:` trailers (GitHub
+    noreply addresses) and PR numbers.
+- **Lost.** The T2.4 prototype branch (design kept in D-012) and the earlier per-commit authorship of the five
+  cherry-picks (credited by trailers now).
+- **Consequence.** The upstream repository is now referenced only by URL and commit, in NOTICE-to-be,
+  PUBLIC_RELEASE_PLAN.md, UPSTREAM_REVIEW.md and UPSTREAM_INTEGRATIONS.md. Reviewing new upstream PRs needs a
+  separate scratch clone; it is never added to this repository.
