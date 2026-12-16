@@ -1,14 +1,21 @@
 """Local-only JSONL log of timings and events. Nothing ever leaves the machine.
 
-One file per session under `runs/`. Each line is a JSON object with `t`
-(session seconds), `type` and fields. Frames are not stored, only their
-sizes and timestamps. Typed text is stored, so treat runs/ as private.
+One file per session in the runs folder (`~/.skydive/runs` by default). Each
+line is a JSON object with `t` (session seconds), `type` and fields. Frames are
+not stored, only their sizes and timestamps.
+
+Every event is scrubbed before it is written, whatever the caller passes:
+secrets (configured key values, token shapes, credentials in URLs) are
+redacted, and the text of `type` commands is replaced with a placeholder,
+because it may be a password the user asked the agent to enter. There is no
+switch that turns this off.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from codecs import BOM_UTF8
@@ -16,7 +23,33 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from skydive.policy.redaction import redact
 from skydive.system.clock import SessionClock
+
+TYPED_PLACEHOLDER = '"[typed text]"'
+# The text argument of a `type` command, quoted or not, also with an element
+# number (`type #3 "..."`), wherever it appears: a command line, the model's
+# reply, a timing row. Prose that says "type" loses its tail too, which errs on
+# the safe side.
+_TYPED = re.compile(
+    r"""(\btype\s*:?[ \t]+(?:#\d+[ \t]+)?)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[^\n"']+)""", re.I
+)
+
+
+def mask_typed(text: str) -> str:
+    """`text` with the argument of every `type` command replaced by a placeholder."""
+    return _TYPED.sub(lambda m: m.group(1) + TYPED_PLACEHOLDER, text)
+
+
+def scrub(value: Any) -> Any:
+    """`value` with secrets redacted and typed text masked in every string inside it."""
+    if isinstance(value, str):
+        return mask_typed(redact(value))
+    if isinstance(value, dict):
+        return {k: scrub(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub(v) for v in value]
+    return value
 
 
 class Telemetry:
@@ -28,8 +61,8 @@ class Telemetry:
         self._fh = None
         if enabled:
             d = Path(runs_dir)
-            # Typed text lands here: a new runs dir and every log are owner-only.
-            # An existing dir keeps the mode its owner gave it.
+            # The runs dir and every log are owner-only: even scrubbed, a run log
+            # shows what the agent did. An existing dir keeps the mode its owner gave it.
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.path = d / f"{self.session_id}.jsonl"
             fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
@@ -38,7 +71,7 @@ class Telemetry:
     def event(self, type_: str, **fields: Any) -> None:
         if not self._fh:
             return
-        rec = {"t": round(self.clock.now(), 4), "type": type_, **fields}
+        rec = {"t": round(self.clock.now(), 4), "type": type_, **scrub(fields)}
         self._fh.write(json.dumps(rec, default=str) + "\n")
         self._fh.flush()
 

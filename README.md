@@ -151,7 +151,7 @@ skydive run --live --text "search for Jev in the browser"         # act for real
 skydive run --voice --provider gemini:gemini-3.1-flash-lite       # talk instead of typing
 skydive serve                                                     # engine for a client you start yourself
 skydive models                                                    # tested models per provider
-skydive replay runs/                                              # per-action timing of the last run
+skydive replay ~/.skydive/runs/                                   # per-action timing of the last run
 skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions for one app only
 ```
 
@@ -167,6 +167,8 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
   your machine.
 - **What asks first:** sending messages, deleting, payments and entering credentials; dangerous shell commands are
   refused outright.
+- **What stays private:** keys and tokens are scrubbed from every log and error; run logs (`~/.skydive/runs`) and
+  history never store what was typed or what was on screen, only timings and command shapes.
 - **What stops it:** Esc twice, or touching the mouse or keyboard in Drive and Dry-run.
 - Open security work: [`docs/project/backlog.md`](docs/project/backlog.md). Vulnerability reports:
   [`SECURITY.md`](SECURITY.md).

@@ -21,6 +21,8 @@ that brought them in:
 | Windows `^` and backtick obfuscation normalized before the deny check | @Yoosuf01 |
 | Drive keystrokes stop when the shared app loses focus (Private mode) | @ArcQian-bit |
 | Live's stop tool no longer cancels itself | @Theskr142 |
+| Redaction of GitHub, Google OAuth, AWS, Slack, GitLab, npm, PyPI and Docker tokens | @prajwalsinha-ai |
+| Ideas: redacting error text before truncation (@Duggineniakhil); header and token edge cases (@751836594) | — |
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 
 ## Bundled or linked dependencies

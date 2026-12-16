@@ -19,7 +19,7 @@ is labeled **not run**.
 |---|---|---|
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
-| M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6 done; T2.4 prototyped and blocked on D-012 |
+| M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.3, T3.1 done |
 | M4–M15 | Not started | |
 
@@ -333,3 +333,66 @@ of the built app with real permissions.
 | Python full suite | **2,701 passed, 24 skipped, 0 failed** |
 | ruff | check and format clean |
 | Swift, Rust | not re-run (no Swift or Rust change) |
+
+### 2026-12-16 — T2.10 secrets and typed text stay out of logs and history (S-12, S-15)
+
+**Audit.** Every path that writes outside memory was checked:
+- the run log (`runs/*.jsonl`, CLI and `serve --runs-dir`);
+- stdout and stderr (including the app's `brain.log`);
+- error events sent to the app;
+- task notes;
+- the app's `history.json`;
+- the app's engine-log tail shown in error messages.
+
+**What it found:**
+- **Run log:**
+  - kept everything the agent typed: in command lines, the model's replies and timing rows;
+  - kept the full per-turn context: screen text, the user's request;
+  - lived in `./runs` of whatever folder the CLI ran in;
+  - two error paths logged raw exception text.
+- **Error messages and output:**
+  - error messages to the app and many CLI messages were not redacted;
+  - redaction missed colon tokens, single-quoted headers with other schemes, `refresh_token`, `client_secret`,
+    `x-auth-token`, password fields, and prefixed tokens (GitHub, AWS, Slack, GitLab, npm, PyPI, Docker, Groq,
+    Hugging Face).
+- **App history:** `history.json` stored typed text twice per step.
+
+**Changes:**
+- **Redaction** (`policy/redaction.py`):
+  - the missing forms above;
+  - possessive matching, so an opening quote cannot leave the value plain;
+  - a trailing colon never counts as part of a token, so "Basic usage: run" stays readable;
+  - `error_text()`, which redacts before cutting.
+- **Run log** (`system/telemetry.py`):
+  - every event is scrubbed centrally: secrets redacted, the argument of every `type` command replaced with
+    `"[typed text]"`, with no switch to turn this off;
+  - the per-turn context is recorded only as `context_chars`;
+  - the default location is `~/.skydive/runs` (`Config.runs_path`, following `data_dir`).
+- **Errors:** error events to the app, task notes from failures, and CLI error output all go through `redact()`;
+  provider and decider errors use `error_text()`.
+- **macOS:**
+  - `TypedText` masks typed text, using the same rule as the engine;
+  - history is written with typed text masked, while the live popover still shows it;
+  - the engine-log tail uses the engine's token shapes, case-sensitive for prefixed tokens.
+
+**Upstream input:**
+- #261 (prajwalsinha-ai): prefixed token patterns and their tests, reused.
+- #571 (Duggineniakhil): the idea of redacting before truncating.
+- #213 (751836594): the header and token edge cases, re-implemented as targeted pattern changes instead of its
+  full rewrite.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/policy/test_secret_hygiene.py` | 36 passed: patterns, ordinary text left alone, error text, scrubbed run log, default location, and an end-to-end CLI run where the model types a password and the provider echoes the key (nothing leaks to the run log, stdout or stderr; nothing written to the current folder) |
+| Targeted mutation checks | with the run-log scrubber off, the end-to-end test fails; without the new patterns, the pattern test fails |
+| Swift | **463 passed** (new: TypedText, history on disk, log-tail redaction) |
+| Python full suite | **2,737 passed, 24 skipped, 0 failed** |
+| ruff | check and format clean |
+| mypy | 132 (unchanged) |
+| Rust | not re-run (no Rust change) |
+
+**Remaining (in the backlog):**
+- S-10: keys in the engine's environment.
+- Task titles (the user's own request) are still kept in history and the task store, by design.

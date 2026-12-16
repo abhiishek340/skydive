@@ -50,27 +50,49 @@ def _scrub_url_credentials(match: re.Match[str]) -> str:
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Authorization: Bearer <token>, Basic <token>
-    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{6,}", re.I), r"\1 " + MARK),
+    # A colon may sit between token characters (`Bearer v1:abc...`) but never ends
+    # the token, so "Basic usage: run" keeps its words.
+    (
+        re.compile(
+            r"\b(Bearer|Basic)\s+(?=(?:[A-Za-z0-9._~+/=\-]|:(?=[A-Za-z0-9])){6,})"
+            r"(?:[A-Za-z0-9._~+/=\-]|:(?=[A-Za-z0-9]))+",
+            re.I,
+        ),
+        r"\1 " + MARK,
+    ),
     # Authorization: <scheme> <token> — scrub the token, keep the scheme word, so
     # the value pattern below cannot eat the scheme and leave the token plain.
-    (re.compile(r"(authorization\"?\s*[:=]\s*\"?" + _AUTH_SCHEMES + r"\s+)[^\s\"',;&}]{6,}", re.I), r"\1" + MARK),
+    (
+        re.compile(r"((?:proxy-)?authorization[\"']?\s*[:=]\s*[\"']?" + _AUTH_SCHEMES + r"\s+)[^\s\"',;&}]{6,}", re.I),
+        r"\1" + MARK,
+    ),
     # Authorization: a scheme not listed above. An unknown scheme cannot be
     # told apart from the token, so nothing of the value survives (checking
     # only the first word let a long scheme be eaten and its token stay).
     (
         re.compile(
-            r"(authorization\"?\s*[:=]\s*\"?)"
-            r"(?!\s*(?:(?:Bearer|Basic)|" + _AUTH_SCHEMES + r")\b)[^\r\n\"']+",
+            # Possessive quantifiers: backing off the opening quote must not let
+            # the value match only the space before it.
+            r"((?:proxy-)?authorization[\"']?+\s*+[:=]\s*+[\"']?+)"
+            r"(?!(?:(?:Bearer|Basic)|" + _AUTH_SCHEMES + r")\b)[^\r\n\"']+",
             re.I,
         ),
         r"\1" + MARK,
     ),
     # ?key=... &api_key=... &access_token=...
-    (re.compile(r"([?&;](?:key|api[_-]?key|apikey|access[_-]?token|token|secret)=)[^&\s\"'<>]+", re.I), r"\1" + MARK),
+    (
+        re.compile(
+            r"([?&;](?:key|api[_-]?key|apikey|(?:access|refresh|auth|id)[_-]?token|token"
+            r"|(?:client|api)[_-]?secret|secret|password)=)[^&\s\"'<>]+",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
     # api-key: ..., x-api-key=..., "api_key": "...", Authorization: <raw token>
     (
         re.compile(
-            r"((?:x-goog-api-key|x-api-key|api[_-]?key|access[_-]?token|authorization)\"?\s*[:=]\s*\"?)"
+            r"((?:x-goog-api-key|x-api-key|x-auth-token|api[_-]?key|(?:access|refresh|auth|id)[_-]?token"
+            r"|(?:client|api)[_-]?secret|(?:proxy-)?authorization)[\"']?\s*[:=]\s*[\"']?)"
             r"(?!Bearer\b|Basic\b|" + _AUTH_SCHEMES + r"\b)[^\s\"',;&}]{6,}",
             re.I,
         ),
@@ -82,6 +104,21 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bvck_[A-Za-z0-9_\-]{16,}"), MARK),
     # Google API keys
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), MARK),
+    # Passwords in echoed request bodies or config dumps: "password": "...", passwd=...
+    (re.compile(r"((?:password|passwd)[\"']?\s*[:=]\s*[\"']?)[^\s\"',;&}]+", re.I), r"\1" + MARK),
+    # Credentials with distinctive prefixes (upstream contribution by prajwalsinha-ai):
+    # GitHub (classic and fine-grained), Google OAuth client secrets, AWS access key
+    # ids, Slack, GitLab, npm, PyPI and Docker Hub tokens; plus Groq and Hugging Face.
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})"), MARK),
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{28,}"), MARK),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), MARK),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), MARK),
+    (re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"), MARK),
+    (re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b"), MARK),
+    (re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}"), MARK),
+    (re.compile(r"\bdckr_(?:pat|oat)_[A-Za-z0-9_-]{27,}"), MARK),
+    (re.compile(r"\bgsk_[A-Za-z0-9]{20,}"), MARK),
+    (re.compile(r"\bhf_[A-Za-z0-9]{30,}"), MARK),
     # JWTs: three base64url segments, the first carrying the {"alg"... header (eyJ...)
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}"), MARK),
 ]
@@ -149,3 +186,9 @@ def redact(text: str, extra: tuple[str, ...] | list[str] = ()) -> str:
     for pattern, repl in _PATTERNS:
         text = pattern.sub(repl, text)
     return text
+
+
+def error_text(exc: BaseException, limit: int = 500) -> str:
+    """`Type: message` for an exception, with secrets scrubbed before it is cut,
+    so a truncated key can never survive at the end (idea from upstream #571)."""
+    return f"{type(exc).__name__}: {redact(str(exc))}"[:limit]

@@ -16,10 +16,8 @@ Open security, correctness and maintainability items, with the code they concern
 | S-09 | `ax.query` honours an engine-supplied app name in whole-screen mode. | `SkyDiveDesktop/Session/LiveSupport.swift` | T2.9 |
 | S-10 | API keys reach the engine as process environment, readable by same-user processes. | `SkyDiveCore/Brain/BrainLaunch.swift` | M2 follow-up: pass over the stdin pipe already used for the session token |
 | S-11 | Update rollback copies an unverified path. The DMG is not re-hashed before mount. The test feed is honoured in production builds. | `SkyDiveCore/Updates/UpdateInstall.swift`, `system/updates.py` | M14 |
-| S-12 | Typed text, possibly credentials, is kept in plaintext in `history.json` and `runs/*.jsonl` (in the current folder). Some logged errors are not redacted. | `SkyDiveApp/State/AppState.swift`, `system/config.py`, `agent/runtime.py` | T2.10 |
 | S-13 | A working-folder `skydive.toml` can raise `max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality`. | `system/config.py` | M2 follow-up |
 | S-14 | App-supplied accessibility names ("Cancel") can steer the name floor and the confirmation text. | `policy/gate.py`, `gateway/wire.py` | M5 |
-| S-15 | Token-shape redaction misses `ghp_`, `xox*`, `AKIA` and `gsk_` and some Authorization forms. | `policy/redaction.py` | T2.10 |
 | S-16 | The Linux client reads terminal text. The macOS client will type into password fields through Accessibility. | `native/linux/src/atspi.rs`, `SkyDiveDesktop/Input/Executor.swift` | M13, M5 |
 | M2a | Hand-started engines accept clients without a session proof until the Rust clients send one. | `gateway/hub.py`, `native/core` | M2a phases A–C |
 

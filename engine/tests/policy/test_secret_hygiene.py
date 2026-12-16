@@ -1,0 +1,174 @@
+"""Secrets and typed text never reach logs, run records or error output (S-12, S-15, T2.10).
+
+Covers the redaction patterns, redacted error text, the run-log scrubber, the
+default run-log location, and an end-to-end CLI run where the model types a
+password and the provider echoes a key back in an error.
+"""
+
+import json
+import os
+
+import pytest
+from test_voice_local import _fake_capture
+
+from skydive.interfaces import cli
+from skydive.models.providers.base import ProviderError
+from skydive.models.providers.fake import FakeProvider
+from skydive.policy.redaction import MARK, error_text, redact
+from skydive.system.clock import SessionClock
+from skydive.system.config import Config
+from skydive.system.telemetry import TYPED_PLACEHOLDER, Telemetry, mask_typed, read_run, scrub
+
+# Synthetic secrets, assembled at runtime so no literal token sits in the source.
+OPENAI_KEY = "sk-" + "T2p10" * 8
+PASSWORD = "hunter2-" + "Zq9" * 4
+
+
+# ---------------------------------------------------------------- patterns
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "A" * 36,  # GitHub classic token
+        "github_pat_" + "A" * 22 + "_" + "B" * 59,  # GitHub fine-grained token
+        "GOCSPX-" + "A" * 28,  # Google OAuth client secret
+        "AKIA" + "A" * 16,  # AWS access key id
+        "xoxb-" + "1" * 12 + "-" + "a" * 24,  # Slack bot token
+        "glpat-" + "A" * 20,  # GitLab token
+        "npm_" + "A" * 36,  # npm token
+        "pypi-" + "A" * 50,  # PyPI token
+        "dckr_pat_" + "A" * 27,  # Docker Hub token
+        "gsk_" + "A" * 24,  # Groq key
+        "hf_" + "A" * 34,  # Hugging Face token
+    ],
+)
+def test_prefixed_credentials_are_scrubbed(secret):
+    """Shapes from upstream PR #261 (prajwalsinha-ai), plus Groq and Hugging Face."""
+    out = redact(f"gateway said bad credential {secret} (401)")
+    assert secret not in out and MARK in out
+    assert out.startswith("gateway said bad credential") and out.endswith("(401)")
+
+
+@pytest.mark.parametrize(
+    "text, secret",
+    [
+        ("Authorization: Bearer v1:" + "a" * 20, "a" * 20),  # colon inside the token
+        ("{'Authorization': 'Bearer " + "b" * 20 + "'}", "b" * 20),  # Python dict repr
+        ("headers={'authorization': 'Token " + "c" * 20 + "'}", "c" * 20),  # other scheme, single quotes
+        ("{'authorization': '" + "d" * 20 + "'}", "d" * 20),  # raw token, single quotes
+        ("Proxy-Authorization: Basic " + "e" * 20, "e" * 20),
+        ("https://api.example.com/v1?refresh_token=" + "f" * 20, "f" * 20),
+        ('{"client_secret": "' + "g" * 20 + '"}', "g" * 20),
+        ("x-auth-token: " + "h" * 20, "h" * 20),
+        ('{"password": "' + PASSWORD + '"}', PASSWORD),
+        ("connect to https://user:" + PASSWORD + "@proxy.example:8080 failed", PASSWORD),
+    ],
+)
+def test_header_and_field_forms_are_scrubbed(text, secret):
+    assert secret not in redact(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Basic usage: run the thing",
+        "at 12:30:45Z the request finished",
+        "the password field is required",
+        "see https://example.com/path?page=2",
+        "HTTP 429: rate limited, retry in 20 s",
+    ],
+)
+def test_ordinary_text_is_left_alone(text):
+    assert redact(text) == text
+
+
+def test_configured_key_values_are_scrubbed_anywhere(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
+    assert OPENAI_KEY not in redact(f"bad key {OPENAI_KEY}, request id 42")
+
+
+def test_error_text_redacts_before_cutting():
+    """A key straddling the cut must not leave its first characters behind."""
+    exc = ProviderError("x" * 470 + " " + OPENAI_KEY)
+    out = error_text(exc, 500)
+    assert len(out) <= 500 and "sk-" not in out and out.startswith("ProviderError: ")
+
+
+# ---------------------------------------------------------------- run logs
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f'type "{PASSWORD}"',
+        f'type #4 "{PASSWORD}"',
+        f"type {PASSWORD}",
+        f"click 1 2\ntype '{PASSWORD}'\npress return",
+    ],
+)
+def test_typed_text_is_masked(line):
+    out = mask_typed(line)
+    assert PASSWORD not in out and TYPED_PLACEHOLDER in out
+
+
+def test_every_event_is_scrubbed_whatever_the_caller_passes(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
+    tele = Telemetry(tmp_path / "runs", SessionClock())
+    tele.event("turn_done", text=f'click 3 4\ntype "{PASSWORD}"\ndone "ok"', error=f"HTTP 401 {OPENAI_KEY}")
+    tele.event("timing", command=f'type "{PASSWORD}"', extra={"nested": [f"key={OPENAI_KEY}"]})
+    tele.close()
+    raw = tele.path.read_text()
+    assert PASSWORD not in raw and OPENAI_KEY not in raw
+    assert [e["type"] for e in read_run(tele.path)] == ["turn_done", "timing"]
+    assert oct(tele.path.stat().st_mode & 0o777) == oct(0o600)
+
+
+def test_scrub_keeps_structure():
+    assert scrub({"n": 3, "ok": True, "xs": [None, 1.5]}) == {"n": 3, "ok": True, "xs": [None, 1.5]}
+
+
+def test_run_logs_default_to_the_data_folder_not_the_current_one(tmp_path):
+    cfg = Config(data_dir=str(tmp_path / "data"))
+    assert cfg.runs_path == tmp_path / "data" / "runs"
+    assert Config(data_dir=str(tmp_path), runs_dir=str(tmp_path / "elsewhere")).runs_path == tmp_path / "elsewhere"
+
+
+# ---------------------------------------------------------------- end to end
+
+
+class LeakyProvider(FakeProvider):
+    """Types a password on the first turn, then fails with the key in its error."""
+
+    async def stream(self, *args, **kwargs):
+        if self.calls:
+            self.calls.append({"messages": args[0] if args else kwargs.get("messages")})
+            raise ProviderError(f"HTTP 401: invalid api key {OPENAI_KEY} for request")
+        async for chunk in super().stream(*args, **kwargs):
+            yield chunk
+
+
+def test_a_cli_run_leaks_no_secret_or_typed_text(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
+    monkeypatch.chdir(tmp_path)
+    _fake_capture(monkeypatch)
+    planner = LeakyProvider(script=[f'type "{PASSWORD}"\npress return\n', 'done "ok"\n'])
+    monkeypatch.setattr("skydive.models.providers.get_provider", lambda *_: planner)
+    cfg = cli.Config(provider="fake:scripted", decider="fake", data_dir=str(tmp_path / "data"), max_turns=3)
+    monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
+
+    cli.main(["run", "--text", "log in to the dashboard", "--no-tap"])
+
+    out = capsys.readouterr()
+    logs = list((tmp_path / "data" / "runs").glob("*.jsonl"))
+    assert len(logs) == 1, "the run log goes to the data folder"
+    assert not (tmp_path / "runs").exists(), "nothing is written to the current folder"
+    record = logs[0].read_text()
+    events = read_run(logs[0])
+    assert any(e["type"] == "provider_error" for e in events)  # the failure itself is recorded
+    assert all("context" not in e for e in events if e["type"] == "turn")
+    for text in (record, out.out, out.err):
+        assert OPENAI_KEY not in text
+    assert PASSWORD not in record
+    assert "log in to the dashboard" not in json.dumps([e for e in events if e["type"] == "turn"])
+    assert os.stat(logs[0]).st_mode & 0o077 == 0

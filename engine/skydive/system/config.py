@@ -168,6 +168,9 @@ DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
 
 
+RUNS_IN_DATA_DIR = "@data_dir/runs"
+
+
 @dataclass
 class Config:
     provider: str = "openrouter:google/gemini-3.1-flash-lite"
@@ -254,7 +257,9 @@ class Config:
     reasoning_effort: str = ""
 
     # storage
-    runs_dir: str = "runs"
+    # Default: the runs folder inside data_dir (never the current folder, where
+    # a log could end up committed to someone's repository).
+    runs_dir: str = RUNS_IN_DATA_DIR
     log_sessions: bool = False  # serve: write one JSONL timing log per app session to runs_dir
     data_dir: str = str(Path.home() / ".skydive")
     # Per-app notes (data_dir/app-notes.json, `skydive notes`): sent to the
@@ -266,6 +271,13 @@ class Config:
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))
 
     # ---- secrets (never stored, read from env at call time) ----
+    @property
+    def runs_path(self) -> Path:
+        """Where run logs go: `runs_dir`, or the runs folder inside `data_dir` by default."""
+        if self.runs_dir == RUNS_IN_DATA_DIR:
+            return Path(self.data_dir).expanduser() / "runs"
+        return Path(self.runs_dir).expanduser()
+
     def api_key(self, vendor: str) -> str | None:
         for name in self.key_envs.get(vendor, []):
             value = os.environ.get(name)

@@ -42,6 +42,7 @@ from skydive.models.deciders.base import Decider
 from skydive.models.providers.base import Message, Provider
 from skydive.policy.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
 from skydive.policy.killswitch import KillSwitch
+from skydive.policy.redaction import error_text
 from skydive.storage.tasks import TaskStore
 from skydive.system.clock import ActionTiming, SessionClock
 from skydive.system.platforms import resolve_platform
@@ -343,8 +344,8 @@ class Brain:
         try:
             answers = await asyncio.wait_for(self.decider.decide(questions, text=text, images=list(images)), 8.0)
         except Exception as exc:
-            self.print(f"decide {','.join(q.name for q in questions)} failed: {type(exc).__name__}: {str(exc)[:120]}")
-            self._log("decision_error", questions=[q.name for q in questions], error=str(exc)[:300])
+            self.print(f"decide {','.join(q.name for q in questions)} failed: {error_text(exc, 160)}")
+            self._log("decision_error", questions=[q.name for q in questions], error=error_text(exc, 300))
             return None
         ms = (time.perf_counter() - t0) * 1000
         self._log(
@@ -1071,10 +1072,6 @@ class Brain:
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
         )
         context = build_context(**parts)
-        # Private hints (the user's memory) and per-app notes reach the model but never the run log.
-        logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
-        )
         self.feedback = []
         images = list(frames) + self.extra_images
         self.extra_images = []
@@ -1100,7 +1097,9 @@ class Brain:
             frame_seq=frame.seq,
             frame_t=frame.t,
             request_t=request_t,
-            context=logged,
+            # The context holds screen text, the request, memory and app notes:
+            # the run log keeps only its size.
+            context_chars=len(context),
             elements=len(table) if table else 0,
         )
 
@@ -1195,8 +1194,8 @@ class Brain:
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:
             if isinstance(exc, Exception):
-                self.print(f"provider error: {type(exc).__name__}: {str(exc)[:300]}")
-                self._log("provider_error", error=str(exc)[:500])
+                self.print(f"provider error: {error_text(exc, 320)}")
+                self._log("provider_error", error=error_text(exc))
             children = [disp_task, *assessments, *watchers]
             for child in children:
                 child.cancel()

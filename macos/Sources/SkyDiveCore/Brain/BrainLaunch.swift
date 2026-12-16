@@ -120,12 +120,25 @@ public enum BrainLaunch {
     public static func redact(_ text: String, secrets: [String]) -> String {
         var t = text
         for s in secrets where s.count >= 8 { t = t.replacingOccurrences(of: s, with: "[redacted]") }
-        let patterns = [(#"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{6,}"#, "$1 [redacted]"),
-                        (#"\bsk-[A-Za-z0-9_\-]{8,}"#, "[redacted]"),
-                        (#"\bAIza[0-9A-Za-z_\-]{30,}"#, "[redacted]"),
-                        (#"([?&](?:key|api[_-]?key|access[_-]?token|token)=)[^&\s"']+"#, "$1[redacted]")]
-        for (p, r) in patterns {
-            t = t.replacingOccurrences(of: p, with: r, options: [.regularExpression, .caseInsensitive])
+        // The same shapes the engine scrubs (engine/skydive/policy/redaction.py).
+        let patterns = [
+            (#"\b(Bearer|Basic)\s+(?=(?:[A-Za-z0-9._~+/=\-]|:(?=[A-Za-z0-9])){6,})(?:[A-Za-z0-9._~+/=\-]|:(?=[A-Za-z0-9]))+"#, "$1 [redacted]", true),
+            (#"([?&;](?:key|api[_-]?key|apikey|(?:access|refresh|auth|id)[_-]?token|token|(?:client|api)[_-]?secret|secret|password)=)[^&\s"'<>]+"#, "$1[redacted]", true),
+            (#"((?:x-goog-api-key|x-api-key|x-auth-token|api[_-]?key|(?:access|refresh|auth|id)[_-]?token|(?:client|api)[_-]?secret|password|passwd)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b)[^\s"',;&}]{6,}"#, "$1[redacted]", true),
+            (#"\bsk-[A-Za-z0-9_\-]{8,}"#, "[redacted]", false),
+            (#"\bvck_[A-Za-z0-9_\-]{16,}"#, "[redacted]", false),
+            (#"\bAIza[0-9A-Za-z_\-]{30,}"#, "[redacted]", false),
+            (#"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})"#, "[redacted]", false),
+            (#"\bGOCSPX-[A-Za-z0-9_-]{28,}"#, "[redacted]", false),
+            (#"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#, "[redacted]", false),
+            (#"\bxox[baprs]-[A-Za-z0-9-]{10,}"#, "[redacted]", false),
+            (#"\bglpat-[A-Za-z0-9_-]{20,}"#, "[redacted]", false),
+            (#"\bgsk_[A-Za-z0-9]{20,}"#, "[redacted]", false),
+            (#"\bhf_[A-Za-z0-9]{30,}"#, "[redacted]", false),
+            (#"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}"#, "[redacted]", false),
+        ]
+        for (p, r, anyCase) in patterns {
+            t = t.replacingOccurrences(of: p, with: r, options: anyCase ? [.regularExpression, .caseInsensitive] : [.regularExpression])
         }
         return t
     }

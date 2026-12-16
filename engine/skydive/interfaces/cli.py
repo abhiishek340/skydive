@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TextIO
 
 from skydive import __version__
+from skydive.policy.redaction import redact
 from skydive.system.config import Config, ConfigError, load_config, split_spec
 
 DEFAULT_PING_MODELS = {
@@ -618,7 +619,7 @@ def cmd_doctor(args) -> int:
         cx, cy = cursor_position()
         print(f"  cursor at ({cx:.0f},{cy:.0f})")
     except Exception as exc:
-        print(f"\nDisplays: error {exc}")
+        print(f"\nDisplays: error {redact(str(exc))}")
     print("\nProvider keys (env var names only, values never printed):")
     for vendor in (
         "openai",
@@ -711,7 +712,7 @@ async def _run_async(args, cfg: Config) -> int:
     live = bool(args.live)
     clock = SessionClock()
     out = Printer(clock)
-    tele = Telemetry(cfg.runs_dir, clock)
+    tele = Telemetry(cfg.runs_path, clock)
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"skydive {__version__} | mode={mode} | session {tele.session_id}")
 
@@ -735,7 +736,7 @@ async def _run_async(args, cfg: Config) -> int:
         display = pick_display(cfg.display)
         backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
     except Exception as exc:
-        out(f"capture unavailable: {exc}")
+        out(f"capture unavailable: {redact(str(exc))}")
         tele.close()
         return 2
     killswitch = KillSwitch()
@@ -855,7 +856,7 @@ async def _run_async(args, cfg: Config) -> int:
                 )
                 return 3
             except Exception as exc:
-                out(f"voice input unavailable: {exc}")
+                out(f"voice input unavailable: {redact(str(exc))}")
                 return 2
             if task_text is None:
                 out("no utterance addressed to the agent; nothing to do")
@@ -979,7 +980,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             if not first.done():
                 first.set_exception(exc)
             elif not first.cancelled():
-                out(f"voice input stopped: {exc}")
+                out(f"voice input stopped: {redact(str(exc))}")
         else:
             if not first.done():
                 if pipe.stt_failures:
@@ -1079,7 +1080,7 @@ def cmd_replay(args) -> int:
             events.append(event)
     except RunRecordError as exc:
         if not exc.unterminated or not events:
-            emit(f"cannot replay {path}: {exc}", file=sys.stderr)
+            emit(f"cannot replay {path}: {redact(str(exc))}", file=sys.stderr)
             return 1
         incomplete = True
         emit(
@@ -1133,7 +1134,7 @@ def cmd_bench(args) -> int:
         display = pick_display(cfg.display)
         backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
     except Exception as exc:
-        print(f"capture unavailable: {exc}", file=sys.stderr)
+        print(f"capture unavailable: {redact(str(exc))}", file=sys.stderr)
         return 2
     grabs, encs, sizes = [], [], []
     for _ in range(args.n):
@@ -1166,7 +1167,7 @@ def cmd_models(args) -> int:
     try:
         cat = catalog.load(args.catalog_vendor, cfg, refresh=args.refresh)
     except (catalog.CatalogError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {redact(str(exc))}", file=sys.stderr)
         return 1
     models = cat.filtered(vision=args.vision, tools=args.tools)
     if args.json:
@@ -1409,7 +1410,7 @@ def cmd_notes(args) -> int:
                 if not cfg.app_notes:
                     print("note: app_notes is off in the config, so these are not sent to the model")
     except AppNotesError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {redact(str(exc))}", file=sys.stderr)
         return 2
     return 0
 
@@ -1557,7 +1558,7 @@ def cmd_serve(args):
         try:
             token = read_token_line(sys.stdin.buffer)
         except (OSError, ValueError) as exc:
-            print(f"error: {exc}", file=sys.stderr)
+            print(f"error: {redact(str(exc))}", file=sys.stderr)
             return 2
     require_auth = token is not None or remote or bool(getattr(args, "require_auth", False))
     if os.environ.get("SKYDIVE_EXIT_WITH_APP") == "1":
@@ -1578,7 +1579,7 @@ def cmd_serve(args):
                 flush=True,
             )
         except PointerError as exc:
-            print(f"error: {exc}", file=sys.stderr)
+            print(f"error: {redact(str(exc))}", file=sys.stderr)
             return 2
     print(
         f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider}"
@@ -1617,7 +1618,7 @@ def cmd_speech_model(args):
         try:
             local_speech.remove(args.model)
         except local_speech.LocalSpeechError as exc:
-            print(f"error {exc}", flush=True)
+            print(f"error {redact(str(exc))}", flush=True)
             return 1
         print("missing", flush=True)
         return 0
@@ -1651,7 +1652,7 @@ def cmd_speech_model(args):
             raise local_speech.LocalSpeechError(local_speech.NO_RUNTIME)
         local_speech.install(args.model, progress)
     except local_speech.LocalSpeechError as exc:
-        print(f"error {exc}", flush=True)
+        print(f"error {redact(str(exc))}", flush=True)
         return 1
     print("ready", flush=True)
     return 0
@@ -1668,7 +1669,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.func(args) or 0)
     except ConfigError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {redact(str(exc))}", file=sys.stderr)
         return 2
 
 

@@ -24,6 +24,7 @@ from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_tok
 from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
 from skydive.gateway.wire import DryRunOnly, MissingKey
+from skydive.policy.redaction import redact
 
 
 def socket_path(port):
@@ -73,9 +74,9 @@ class Hub:
                 try:
                     await s.receive(msg)
                 except DryRunOnly as exc:
-                    await s.emit("error", code="dry_run_only", message=str(exc))
+                    await s.emit("error", code="dry_run_only", message=redact(str(exc)))
                 except MissingKey as exc:
-                    await s.emit("error", code="missing_key", message=str(exc))
+                    await s.emit("error", code="missing_key", message=redact(str(exc)))
                 except (
                     ValueError,
                     TypeError,

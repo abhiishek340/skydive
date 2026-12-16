@@ -276,7 +276,7 @@ class Session:
         if getattr(cfg, "log_sessions", False):
             from skydive.system.telemetry import Telemetry
 
-            self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
+            self.telemetry = Telemetry(cfg.runs_path, self.clock, session_id=self.id)
 
     async def emit(self, kind, **data):
         if self.ws is not None:
@@ -510,12 +510,12 @@ class Session:
             )
         except LocalSpeechError as exc:
             self.last_error = str(exc)
-            await self.emit("error", code="audio", message=str(exc))
+            await self.emit("error", code="audio", message=redact(str(exc)))
         except MissingKey as exc:
             # Speech was recognized; the model has no key. Same code and words
             # as a typed request, so the app can send the user to Settings.
             self.last_error = str(exc)
-            await self.emit("error", code="missing_key", message=str(exc))
+            await self.emit("error", code="missing_key", message=redact(str(exc)))
         except Exception as exc:
             self.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches
             await self.emit("error", code="audio", message=failure or _transcription_error(self.cfg.stt, exc))
@@ -1011,8 +1011,8 @@ class Session:
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
         except instant.InstantError as exc:
             self.stopped.add(t.id)
-            self.tasks.note(str(exc), t.id)
-            await self.emit("error", code="instant", message=str(exc))
+            self.tasks.note(redact(str(exc)), t.id)
+            await self.emit("error", code="instant", message=redact(str(exc)))
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)

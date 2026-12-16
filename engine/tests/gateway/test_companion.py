@@ -205,7 +205,8 @@ def test_memory_stays_out_of_run_logs(monkeypatch):
     asyncio.run(run())
     assert "I use Arc" in prompt_text(planner)  # the model got it
     turns = [f for t, f in logged if t == "turn"]
-    assert turns and all("I use Arc" not in f["context"] and "User memory" not in f["context"] for f in turns)
+    # The run log keeps only the context's size: no memory, screen text or request.
+    assert turns and all("context" not in f and f["context_chars"] > 0 for f in turns)
     assert all("I use Arc" not in json.dumps(f, default=str) for _, f in logged)
 
 

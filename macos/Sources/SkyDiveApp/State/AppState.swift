@@ -1038,6 +1038,15 @@ final class AppState: ObservableObject {
 }
 
 extension Step {
+    /// This step as history.json keeps it: typed text replaced by a placeholder.
+    var forDisk: Step {
+        guard TypedText.hidesText(line) else { return self }
+        var s = self
+        s.line = TypedText.masked(line)
+        s.text = "Typed text"
+        return s
+    }
+
     /// Plain words for a command line ("click 712 116" -> "Clicked").
     static func words(for line: String) -> String {
         guard let c = CommandParser.parse(line)?.command else { return line }
@@ -1065,6 +1074,15 @@ extension Step {
     }
 }
 
+extension TaskRecord {
+    /// This record as history.json keeps it (see Step.forDisk).
+    var forDisk: TaskRecord {
+        var r = self
+        r.steps = steps.map(\.forDisk)
+        return r
+    }
+}
+
 enum HistoryStore {
     /// Off for `--self-test`: its dry run never reads or joins the user's history.
     static var enabled = true
@@ -1079,7 +1097,8 @@ enum HistoryStore {
     }
     static func save(_ t: [TaskRecord], session: String?) {
         guard enabled else { return }
-        if let d = try? JSONEncoder().encode(TaskBook.retainingHistory(t, session: session)) { try? d.write(to: url, options: .atomic) }
+        let kept = TaskBook.retainingHistory(t, session: session).map(\.forDisk)
+        if let d = try? JSONEncoder().encode(kept) { try? d.write(to: url, options: .atomic) }
     }
 }
 
