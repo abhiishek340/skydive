@@ -137,6 +137,7 @@
       "required": ["mode", "modes"],
       "additionalProperties": false,
       "properties": {
+        "auth": {"description": "Session authentication (S-03): the client proves it knows this brain run's token. proof = hex(HMAC-SHA256(token, \"freefall-client:\" + nonce)). A brain started by the app, or with --require-auth or --allow-remote, refuses a session.create without it; every brain refuses a wrong or replayed proof.", "type": "object", "additionalProperties": false, "required": ["nonce", "proof"], "properties": {"nonce": {"type": "string", "pattern": "^[0-9a-f]{32,128}$"}, "proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
         "client": {"type": "string", "maxLength": 128},
         "displays": {"type": "array", "items": {"$ref": "#/$defs/Display"}},
         "modes": {"type": "array", "items": {"enum": ["dry-run", "background", "drive", "guide"]}},
@@ -368,6 +369,7 @@
       "x-events": ["session.created"], "x-direction": "brain-to-client", "x-swift": "SessionCreated",
       "type": "object", "required": ["session", "brain"], "additionalProperties": false,
       "properties": {
+        "auth": {"description": "The brain's half of the handshake, present when session.create carried auth: proof = hex(HMAC-SHA256(token, \"freefall-brain:\" + nonce)). A client that sent auth streams nothing until this checks out.", "type": "object", "additionalProperties": false, "required": ["proof"], "properties": {"proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
         "session": {"type": "string"},
         "brain": {"type": "string"},
         "provider": {"type": ["string", "null"]},

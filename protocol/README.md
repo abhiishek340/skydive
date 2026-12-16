@@ -57,7 +57,13 @@ on one side and not here fails the tests.
   that draws clears its drawings on one Esc and says so (`draw.event` cleared).
 - Drawings never post input and are never drawn over a password field.
 - A client without UI denies every `confirm.request`.
-- The brain listens on loopback only unless the user opts into a remote brain.
+- The brain listens on loopback only unless the user opts into a remote brain
+  (`--allow-remote`, which makes authentication mandatory).
+- Session authentication (`session.create.auth`, `session.created.auth`): a client
+  that knows the run's token (from the brain's stdin when the client started it, else
+  `~/.freefall/session-<port>.token`) sends a proof and streams nothing, and acts on
+  nothing, until the brain's proof checks out (src/freefall/server/auth.py,
+  app/Sources/FreefallCore/SessionAuth.swift).
 
 ## Saved routines
 

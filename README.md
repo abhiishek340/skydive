@@ -457,6 +457,7 @@ Freefall acts for you and stays out of your way, and you can always stop it:
 - **Passwords stay out.** Password and secure field values are never read or sent.
 - **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the model providers you choose; use a local model if that is not acceptable.
 - **MCP stays local.** HTTP binds to `127.0.0.1` and requires a bearer token. Anyone with the token can use the same brain and see screen images. Share it only with trusted clients.
+- **Only your app talks to your brain.** Each brain run has a random session token. The app gives the brain it starts its token over a private pipe, and both sides prove they know it before anything is sent: another program on your Mac cannot drive the brain, and a program that grabbed the brain's port first gets no screen, voice or app text. A brain you start yourself writes its token to `~/.freefall/session-<port>.token` (owner-only) for your own clients; add `--require-auth` to refuse clients without it. `freefall serve` refuses a non-loopback `--host` unless you add `--allow-remote`, and then every client must authenticate.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 

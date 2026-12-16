@@ -4,6 +4,10 @@ import FreefallCore
 
 public struct SessionConfig {
     public var brainURL = URL(string: Freefall.defaultBrainURL)!
+    /// This brain run's session token (SessionAuth). Set: session.create
+    /// carries a proof and nothing streams until the brain proves it back.
+    /// nil: an older or remote brain without a known token (no handshake).
+    public var sessionToken: String?
     /// Background (acting, pointer untouched) by default; Dry-run on request.
     public var mode: InputMode = .background
     public var driveConsent = false
@@ -113,6 +117,9 @@ public final class ClientSession {
     public let connection: BrainConnection
     public let overlay: OverlayController?
     public private(set) var sessionID: String?
+    /// The nonce sent in session.create while the brain's proof is awaited.
+    private(set) var authNonce: String?
+    public static let unverifiedBrain = "The brain on this port could not prove it is the one SkyDive started, so nothing was sent to it. Quit any other brain using the port, or restart it with `freefall serve`."
     public private(set) var busy = false
     public private(set) var stopped = false
     private var planning = false
@@ -236,7 +243,7 @@ public final class ClientSession {
         connection.onOpen = { [weak self] in self?.opened() }
         connection.onEvent = { [weak self] in self?.handle($0) }
         connection.onMedia = { [weak self] m in
-            guard let self, m.kind == .voice, self.speakLive, !self.stopped else { return }
+            guard let self, m.kind == .voice, self.speakLive, !self.stopped, self.authNonce == nil else { return }
             self.voice.play(m.payload)
         }
         connection.onClose = { [weak self] why in
@@ -295,8 +302,16 @@ public final class ClientSession {
 
     func opened() {
         let displays = Displays.all().map(Displays.info)
+        var claim: SessionAuthClaim?
+        if let token = config.sessionToken {
+            let nonce = SessionAuth.newNonce()
+            authNonce = nonce
+            claim = SessionAuth.claim(token: token, nonce: nonce)
+            connection.onlyEventTypes = [EventType.sessionCreate]
+        }
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities,
+                                   auth: claim)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)
@@ -304,6 +319,13 @@ public final class ClientSession {
         }
         connection.send(Envelope(type: EventType.sessionCreate, ts: clock.now(), data: data))
         events.log("connected to brain, mode \(config.mode.rawValue)")
+        // With a token, frames, audio and client state wait for the brain's proof.
+        if authNonce == nil { beginStreaming() }
+    }
+
+    /// Frames (or blank frames) and the client-state timer: only to a brain
+    /// that proved it knows the session token, when there is one.
+    func beginStreaming() {
         if config.captureEnabled {
             startCapture()
         } else if config.blankFrames {
@@ -655,12 +677,29 @@ public final class ClientSession {
     // MARK: - Incoming
 
     func handle(_ env: Envelope) {
+        // Until the brain proves it knows the token, nothing it says is acted on.
+        if authNonce != nil, env.type != EventType.sessionCreated { return }
         switch env.type {
         case EventType.sessionCreated:
-            if let c = try? env.payload(SessionCreated.self) {
+            guard let c = try? env.payload(SessionCreated.self) else { return }
+            if let nonce = authNonce {
+                guard let token = config.sessionToken, let p = c.auth?.proof,
+                      SessionAuth.verify(token: token, role: .brain, nonce: nonce, proof: p)
+                else {
+                    events.log("brain failed the session handshake; closing without sending anything")
+                    events.disconnected(Self.unverifiedBrain)
+                    close()
+                    return
+                }
+                authNonce = nil
+                connection.onlyEventTypes = nil
                 sessionID = c.session
                 events.connected(c)
+                beginStreaming()
+                return
             }
+            sessionID = c.session
+            events.connected(c)
         case EventType.labelUpdated:
             if let l = try? env.payload(LabelUpdated.self) {
                 // The first response can take seconds. A confirmation

@@ -691,6 +691,19 @@ final class AppState: ObservableObject {
         session?.close()
         var cfg = SessionConfig()
         cfg.brainURL = url
+        switch BrainLaunch.sessionToken(url: url.absoluteString, started: brain.token, published: { SessionAuth.readToken(port: $0) }) {
+        case .token(let t):
+            cfg.sessionToken = t
+        case .remote:
+            cfg.sessionToken = nil
+        case .unverifiable(let why):
+            session = nil
+            brainNote = why
+            status = .unreachable(why)
+            failPending(why)
+            endLiveWithoutSession()
+            return
+        }
         cfg.mode = effectiveMode
         cfg.driveConsent = driveConsent
         cfg.captureMode = captureMode

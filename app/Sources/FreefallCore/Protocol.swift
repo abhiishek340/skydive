@@ -118,10 +118,13 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
+    /// The client's half of the session handshake (SessionAuth); nil for a
+    /// brain without a known token (a remote brain the user configured).
+    public var auth: SessionAuthClaim?
 
     public init(client: String = Freefall.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
                 capture: CaptureMode = .defaultMode, confirmations: Bool = true,
-                capabilities: [String]? = Freefall.capabilities) {
+                capabilities: [String]? = Freefall.capabilities, auth: SessionAuthClaim? = nil) {
         self.client = client
         self.displays = displays
         self.modes = mode == .dryRun ? ["dry-run"] : ["dry-run", mode.rawValue]
@@ -131,7 +134,24 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
         self.capabilities = capabilities
+        self.auth = auth
     }
+}
+
+/// session.create `auth` (SessionAuth).
+public struct SessionAuthClaim: Codable, Equatable, Sendable {
+    public var nonce: String
+    public var proof: String
+    public init(nonce: String, proof: String) {
+        self.nonce = nonce
+        self.proof = proof
+    }
+}
+
+/// session.created `auth`: the brain proves it knows the token (SessionAuth).
+public struct BrainAuthProof: Codable, Equatable, Sendable {
+    public var proof: String
+    public init(proof: String) { self.proof = proof }
 }
 
 // MARK: - Live mode (README: Live mode)
@@ -471,6 +491,8 @@ public struct SessionCreated: Codable, Equatable, Sendable {
     public var decider: String?
     /// The brain's speech-to-text runs on this Mac (whisper-local). Absent from older brains.
     public var voice_local: Bool?
+    /// Present when session.create carried auth (SessionAuth).
+    public var auth: BrainAuthProof?
 }
 
 public enum AgentLabel: String, Codable, CaseIterable, Sendable {

@@ -17,6 +17,12 @@ enum Connect {
             guard let u = URL(string: s) else { fail("bad --brain URL") }
             cfg.brainURL = u
         }
+        // A local brain's published token (SessionAuth); a brain without one
+        // takes this client only if it was not started with --require-auth.
+        if case .token(let t) = BrainLaunch.sessionToken(url: cfg.brainURL.absoluteString, started: nil,
+                                                         published: { SessionAuth.readToken(port: $0) }) {
+            cfg.sessionToken = t
+        }
         cfg.mode = args.mode(default: .background)
         cfg.driveConsent = args.flags.contains("drive-consent")
         if cfg.mode == .drive && !cfg.driveConsent { fail("drive mode needs --drive-consent (it moves your real pointer)") }

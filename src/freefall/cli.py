@@ -1294,6 +1294,17 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument(
+        "--require-auth",
+        action="store_true",
+        help="refuse clients that do not prove they know this run's session token "
+        "(always on for a brain the app starts, and with --allow-remote)",
+    )
+    serve.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="listen on a non-loopback --host; every client must then authenticate",
+    )
     for key in ("provider", "decider", "stt", "config"):
         serve.add_argument("--" + key)
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
@@ -1528,6 +1539,27 @@ def cmd_serve(args):
     print(interpreter_line(), flush=True)
     for note in serve_notes(cfg):
         print(f"note: {note}", flush=True)
+    from .server.auth import is_loopback, read_token_line
+
+    remote = not is_loopback(args.host)
+    if remote and not getattr(args, "allow_remote", False):
+        print(
+            f"error: --host {args.host} would let other machines drive this computer. "
+            "Use 127.0.0.1, or add --allow-remote (clients must then authenticate; "
+            "prefer an SSH tunnel to a loopback brain).",
+            file=sys.stderr,
+        )
+        return 2
+    token = None
+    if os.environ.get("FREEFALL_SESSION_TOKEN_STDIN") == "1":
+        # The app writes this run's session token as the first stdin line
+        # (server/auth.py), before the exit-with-app watcher takes over stdin.
+        try:
+            token = read_token_line(sys.stdin.buffer)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    require_auth = token is not None or remote or bool(getattr(args, "require_auth", False))
     if os.environ.get("FREEFALL_EXIT_WITH_APP") == "1":
         exit_with_app()
     from .audio import local_speech
@@ -1549,11 +1581,12 @@ def cmd_serve(args):
             print(f"error: {exc}", file=sys.stderr)
             return 2
     print(
-        f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider})",
+        f"brain listening on ws://{args.host}:{args.port}/v1/session (provider={cfg.provider} decider={cfg.decider}"
+        f" auth={'required' if require_auth else 'optional'})",
         flush=True,
     )
     try:
-        asyncio.run(serve(args.host, args.port, cfg))
+        asyncio.run(serve(args.host, args.port, cfg, token=token, require_auth=require_auth))
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
         if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):

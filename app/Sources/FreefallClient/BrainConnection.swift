@@ -14,6 +14,10 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public private(set) var isOpen = false
     public private(set) var sentFrames = 0
     public private(set) var sentEvents = 0
+    /// While set, only these event types go out and media is dropped: the
+    /// session handshake runs before anything else reaches an unverified
+    /// brain (SessionAuth). Main queue only, like the send methods.
+    public var onlyEventTypes: Set<String>?
 
     public init(url: URL) { self.url = url }
 
@@ -34,6 +38,7 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     var sentTap: ((Envelope) -> Void)?
 
     public func send(_ env: Envelope) {
+        if let only = onlyEventTypes, !only.contains(env.type) { return }
         guard let text = try? env.encoded() else { return }
         sentEvents += 1
         sentTap?(env)
@@ -43,6 +48,7 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     }
 
     public func send(media: MediaFrame) {
+        if onlyEventTypes != nil { return }
         sentFrames += 1
         task?.send(.data(media.encoded())) { [weak self] err in
             if let err { self?.closed("send failed: \(err.localizedDescription)") }

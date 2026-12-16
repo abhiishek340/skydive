@@ -160,6 +160,28 @@ public enum BrainLaunch {
         return (host == "localhost" ? "127.0.0.1" : host, u.port ?? 8765)
     }
 
+    /// Which session token a connection to `url` uses (SessionAuth).
+    public enum SessionToken: Equatable, Sendable {
+        case token(String)
+        /// A brain the user pointed the app at on another host: no token is
+        /// known, so no handshake (the user chose that brain).
+        case remote
+        /// A local brain answers but published no token: it may not be the
+        /// user's, so nothing is sent to it.
+        case unverifiable(String)
+    }
+
+    /// The token of the brain the app started (`started`), else the one a
+    /// local brain published in ~/.freefall (`published(port)`).
+    public static func sessionToken(url: String, started: String?, published: (Int) -> String?) -> SessionToken {
+        guard let ep = localEndpoint(url) else { return .remote }
+        if let t = started { return .token(t) }
+        if let t = published(ep.port) { return .token(t) }
+        return .unverifiable(
+            "A brain is answering on port \(ep.port), but it published no session token, so SkyDive cannot tell it is yours "
+                + "and sends it nothing. Quit it so SkyDive can start its own, or restart it with `freefall serve`.")
+    }
+
     /// Where `make app` / `scripts/install.sh` recorded the brain.
     public struct Install: Codable, Equatable, Sendable {
         public var python: String?

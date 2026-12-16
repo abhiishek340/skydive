@@ -20,8 +20,10 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
+from .auth import AuthError, Authenticator, new_token, remove_token, write_token
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
+from .session import log as brain_log
 
 
 def socket_path(port):
@@ -42,9 +44,11 @@ def socket_path(port):
 
 
 class Hub:
-    def __init__(self, cfg):
+    def __init__(self, cfg, auth: Authenticator | None = None):
         self.cfg = cfg
         self.sessions = set()
+        # None: no token (tests, embedded use); every client is accepted.
+        self.auth = auth
 
     async def websocket(self, ws):
         if ws.request.path != "/v1/session":
@@ -60,7 +64,10 @@ class Hub:
                 raise ValueError
             if first["type"] != "session.create":
                 raise ValueError
-            await s.create(first["data"])
+            proof = self.auth.check(first["data"]) if self.auth else None
+            if proof is None and self.auth is not None:
+                brain_log("an unauthenticated client connected (start the brain with --require-auth to refuse it)")
+            await s.create(first["data"], auth=proof)
             self.sessions.add(s)
             async for msg in ws:
                 try:
@@ -85,6 +92,9 @@ class Hub:
                         code="bad_event",
                         message="Invalid event or busy session",
                     )
+        except AuthError as exc:
+            brain_log(f"refused a session: {exc}")
+            await ws.close(1008, f"authentication failed: {exc}")
         except (ValueError, TypeError, KeyError, IndexError, RecursionError, TimeoutError):
             await ws.close(1008, "invalid session.create or missing consent")
         except ConnectionClosed:
@@ -177,13 +187,39 @@ def ws_logger() -> logging.Logger:
     return log
 
 
-async def serve(host, port, cfg):
-    hub = Hub(cfg)
+def _remove_token_on_sigterm(port, token):
+    """The app stops its brain with SIGTERM (and exit-with-app sends one), which
+    skips `finally`: remove this run's token file first, then die as before."""
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGTERM"):
+        return
+
+    def handler(signum, frame):
+        remove_token(port, token)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, handler)
+
+
+async def serve(host, port, cfg, *, token=None, require_auth=False):
+    """`token`: this run's session token (from the app's stdin, or None to make
+    one). It goes to ~/.freefall/session-<port>.token for clients the user runs.
+    `require_auth`: refuse clients without a valid proof (server/auth.py)."""
+    token = token or new_token()
+    hub = Hub(cfg, Authenticator(token, required=require_auth))
     path = socket_path(port)
-    async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
-        if sys.platform == "win32":
-            control = await _start_windows_control(hub, path)
-        else:
-            control = await asyncio.start_unix_server(hub.control, path)
-        async with control:
-            await asyncio.Future()
+    write_token(port, token)
+    _remove_token_on_sigterm(port, token)
+    try:
+        async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
+            if sys.platform == "win32":
+                control = await _start_windows_control(hub, path)
+            else:
+                control = await asyncio.start_unix_server(hub.control, path)
+            async with control:
+                await asyncio.Future()
+    finally:
+        remove_token(port, token)

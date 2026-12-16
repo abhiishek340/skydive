@@ -23,6 +23,20 @@ public final class BrainProcess {
     public private(set) var lastCommand: BrainLaunch.Command?
     private(set) var keysPrint: Int?
     private var stdinPipe: Pipe?
+    private let tokenLock = NSLock()
+    private var _token: String?
+    /// The session token of the brain this object started and still runs
+    /// (SessionAuth), or nil. Any thread.
+    public var token: String? {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        return _token
+    }
+    private func setToken(_ t: String?) {
+        tokenLock.lock()
+        _token = t
+        tokenLock.unlock()
+    }
     public var startTimeout: TimeInterval = 25
     /// Overrides for tests; the app uses the defaults.
     public var install: BrainLaunch.Install? = BrainProcess.readInstall()
@@ -123,7 +137,12 @@ public final class BrainProcess {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cmd.executable)
         p.arguments = cmd.arguments
-        p.environment = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys)
+        var env = BrainLaunch.childEnvironment(base: baseEnvironment, keys: keys)
+        // This run's session token goes down the stdin pipe as its first line,
+        // never in arguments or the environment (src/freefall/server/auth.py).
+        env["FREEFALL_SESSION_TOKEN_STDIN"] = "1"
+        p.environment = env
+        let token = SessionAuth.newToken()
         let log = logURL
         // Owner-only log (0600): it never holds keys, but it holds what the brain said.
         FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -138,6 +157,8 @@ public final class BrainProcess {
         } catch {
             return .failed("Could not start the brain (\(cmd.executable)): \(error.localizedDescription)")
         }
+        pipe.fileHandleForWriting.write(Data((token + "\n").utf8))
+        setToken(token)
         process = p
         spec = providerSpec
         args = arguments
@@ -177,6 +198,7 @@ public final class BrainProcess {
         try? stdinPipe?.fileHandleForWriting.close()
         stdinPipe = nil
         process = nil
+        setToken(nil)
         spec = nil
         args = []
         keysPrint = nil
