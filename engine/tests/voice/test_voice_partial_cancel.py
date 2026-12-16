@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from skydive.voice import FakeSTT, VoicePipeline
 from skydive.models.deciders.base import Answer
+from skydive.voice import FakeSTT, VoicePipeline
 
 RATE = 16_000
 SPEECH = b"\x40\x1f" * 1440

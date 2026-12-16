@@ -5,12 +5,11 @@ import json
 from types import SimpleNamespace
 
 import pytest
-
-from skydive.system.config import Config
-from skydive.models.providers.fake import FakeProvider
-from skydive.gateway.session import HEADER, Session
-
 from test_server import frame
+
+from skydive.gateway.session import HEADER, Session
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import Config
 
 
 @pytest.mark.parametrize("scope", ["escape", "user-input"])

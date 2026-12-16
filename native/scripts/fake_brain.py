@@ -13,8 +13,8 @@ import sys
 
 from websockets.asyncio.server import serve
 
-from skydive.system.config import Config
 from skydive.gateway.hub import Hub
+from skydive.system.config import Config
 
 
 async def main(args) -> None:

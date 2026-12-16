@@ -21,9 +21,9 @@ from jsonschema import Draft202012Validator
 from PIL import Image
 
 import skydive
-from skydive.system.config import Config
 from skydive.gateway import session as session_mod
 from skydive.gateway.session import HEADER, MODES, Session
+from skydive.system.config import Config
 
 SPEC_NAME = "spec/skydive-protocol.v1.json"
 C2B, B2C = "client-to-brain", "brain-to-client"
@@ -253,8 +253,8 @@ def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
     # client names no platform).
     from types import SimpleNamespace
 
-    from skydive.system import platforms
     from skydive.control import keys
+    from skydive.system import platforms
 
     for module in (keys, platforms):
         monkeypatch.setattr(module, "sys", SimpleNamespace(platform=brain_os))

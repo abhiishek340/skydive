@@ -9,13 +9,12 @@ run. The server already stops on each line (SessionBrain._dispatch).
 import asyncio
 
 import pytest
+from test_brain import make
 
 from skydive.control.executor import ExecResult
-from skydive.system.config import Config
 from skydive.models.deciders import get_decider
 from skydive.pointer.dexter import PointResult
-
-from test_brain import make
+from skydive.system.config import Config
 
 
 class ScriptedPointer:
@@ -52,7 +51,7 @@ def test_declined_point_line_then_return():
     result = asyncio.run(brain.run("clear it"))
     assert asked == ['type "delete all my files"'], asked
     assert backend.posted == [], "Return was posted after the user declined the point line"
-    # The declined `type` stops the run itself (public #296) before the point does.
+    # The declined `type` stops the run itself before the point does.
     assert result.status == "stopped" and "denied" in result.summary
 
 

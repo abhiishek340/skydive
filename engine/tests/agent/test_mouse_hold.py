@@ -1,8 +1,8 @@
 import asyncio
 
 from skydive.control.events import HeldState, plan_events, release_all
-from skydive.control.mapping import Mapping
 from skydive.control.grammar import Command, Rejected, parse_line
+from skydive.control.mapping import Mapping
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.gemini_computer_use import action_to_lines
 from skydive.policy.gate import SafetyGate
@@ -45,8 +45,8 @@ def test_mouse_hold_is_risk_checked():
 
 
 def test_gemini_vendors_registered(monkeypatch):
-    from skydive.system.config import Config
     from skydive.models.providers import get_provider
+    from skydive.system.config import Config
 
     monkeypatch.setenv("GEMINI_API_KEY", "g")
     assert "gemini" in get_provider("gemini-live:gemini-4-live", Config()).name

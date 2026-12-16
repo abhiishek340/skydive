@@ -31,11 +31,11 @@ import math
 import re
 from dataclasses import dataclass
 
-from skydive.control.keys import parse_combo
-from skydive.system.platforms import resolve_platform
-from skydive.control.grammar import MAX_TYPE_CHARS, quote
 from skydive.control.grammar import MAX_OPEN_CHARS as MAX_LINK_CHARS
+from skydive.control.grammar import MAX_TYPE_CHARS, quote
+from skydive.control.keys import parse_combo
 from skydive.control.links import instant_link, link_error
+from skydive.system.platforms import resolve_platform
 
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space

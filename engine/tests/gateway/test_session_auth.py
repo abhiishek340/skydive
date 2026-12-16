@@ -17,11 +17,11 @@ import pytest
 from websockets.exceptions import ConnectionClosed
 from ws_test_server import socket_dir, ws_connection
 
+from skydive.gateway import auth
+from skydive.gateway.auth import BRAIN, CLIENT, Authenticator, AuthError, proof
+from skydive.gateway.hub import Hub
 from skydive.interfaces import cli
 from skydive.system.config import Config
-from skydive.gateway.hub import Hub
-from skydive.gateway import auth
-from skydive.gateway.auth import BRAIN, CLIENT, AuthError, Authenticator, proof
 
 TOKEN = "a" * 64
 NONCE = "0123456789abcdef" * 2

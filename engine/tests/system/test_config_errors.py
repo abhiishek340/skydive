@@ -1,7 +1,7 @@
 import pytest
 
-from skydive.system import config
 from skydive.interfaces.cli import main
+from skydive.system import config
 
 
 def test_optional_default_config_files_may_be_absent(monkeypatch, tmp_path):

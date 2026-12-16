@@ -5,14 +5,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from skydive.system import platforms
+from skydive.agent import prompts as prompt
 from skydive.control import keys, windows
 from skydive.control.events import HeldState, plan_events
-from skydive.agent import prompts as prompt
-from skydive.perception import backends
 from skydive.control.grammar import parse_line
 from skydive.models.deciders.fake import FakeDecider
+from skydive.perception import backends
 from skydive.policy import gate
+from skydive.system import platforms
 
 
 @pytest.fixture(autouse=True)
@@ -94,8 +94,9 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
     from contextlib import nullcontext
 
     import mss
-    from skydive.interfaces import cli
+
     from skydive.control import backend
+    from skydive.interfaces import cli
     from skydive.perception import displays
     from skydive.system.types import DisplayGeometry
 

@@ -1,19 +1,17 @@
+import SkyDiveCore
 import SwiftUI
 
-/// The Drop: a circle (r 9, centre 16,16 in a 28 pt box) with a tangent point
-/// at (3, 3), which is the hotspot.
-public struct DropShape: Shape {
+/// The companion's outline: SkyDive's delta-wing mark (SkyDiveMark) in a 28 pt box,
+/// tip at (3, 3), which is the hotspot.
+public struct MarkShape: Shape {
     public init() {}
     public func path(in rect: CGRect) -> Path {
-        let k = rect.width / 28
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        let k = rect.width / SkyDiveMark.box
         var path = Path()
-        path.move(to: p(3, 3))
-        path.addLine(to: p(18.43, 7.34))
-        let c = p(16, 16)
-        let a0 = atan2(7.34 - 16, 18.43 - 16)
-        let a1 = atan2(18.43 - 16, 7.34 - 16)
-        path.addArc(center: c, radius: 9 * k, startAngle: .radians(a0), endAngle: .radians(a1), clockwise: false)
+        for (i, v) in SkyDiveMark.outline.enumerated() {
+            let pt = CGPoint(x: rect.minX + v.x * k, y: rect.minY + v.y * k)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
         path.closeSubpath()
         return path
     }
@@ -63,9 +61,9 @@ public struct BuddyView: View {
     var glow: (Color, CGFloat, CGFloat) {
         switch state {
         case .waiting, .paused: return (Theme.Palette.hold.opacity(0.45), 7, 4)
-        case .error: return (Theme.Palette.cutaway.opacity(0.4), 6, 4)
-        case .working: return (Theme.Palette.canopy.opacity(0.55), 10, 6)
-        default: return (Theme.Palette.canopy.opacity(0.40), 6, 4)
+        case .error: return (Theme.Palette.danger.opacity(0.4), 6, 4)
+        case .working: return (Theme.Palette.accent.opacity(0.55), 10, 6)
+        default: return (Theme.Palette.accent.opacity(0.40), 6, 4)
         }
     }
 
@@ -74,13 +72,13 @@ public struct BuddyView: View {
         ZStack {
             if state == .listening {
                 let lv = micLevel
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 1.6)
+                Circle().stroke(Theme.Palette.accent, lineWidth: 1.6)
                     .frame(width: 22, height: 22)
                     .scaleEffect(reduce ? 1.3 : 1 + lv * 0.9)
                     .opacity(reduce ? 0.2 + lv * 0.5 : 0.55)
                     .position(x: 16, y: 16)
                 if !reduce {
-                    Circle().stroke(Theme.Palette.canopy, lineWidth: 1.2)
+                    Circle().stroke(Theme.Palette.accent, lineWidth: 1.2)
                         .frame(width: 22, height: 22)
                         .scaleEffect(1.3 + lv * 1.3)
                         .opacity(0.22)
@@ -88,24 +86,24 @@ public struct BuddyView: View {
                 }
             }
             if let b = burst, b < 0.6 {
-                Circle().stroke(Theme.Palette.landed, lineWidth: 2)
+                Circle().stroke(Theme.Palette.success, lineWidth: 2)
                     .frame(width: 22, height: 22)
                     .scaleEffect(0.6 + 1.6 * (b / 0.6))
                     .opacity(0.5 * (1 - b / 0.6))
                     .position(x: 16, y: 16)
             }
             // Two stacked fills so state colour crossfades instead of interpolating gradients.
-            DropShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
-            DropShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
+            MarkShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
+            MarkShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
             if state == .thinking {
-                ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(DropShape())
+                ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(MarkShape())
             }
             Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
                 .rotationEffect(.degrees(-45)).position(x: 12.5, y: 12.5)
             if Theme.Accessibility.increaseContrast {
-                DropShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
+                MarkShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
             }
-            DropShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
+            MarkShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
             BuddyGlyph(state: state)
         }
         .frame(width: 28, height: 28)
@@ -127,7 +125,7 @@ struct ShimmerBand: View {
     let time: Double
     var body: some View {
         let phase: Double = time.truncatingRemainder(dividingBy: 1.1) / 1.1
-        let colors: [Color] = [Color.clear, Color.white.opacity(0.8), Theme.Palette.sky.opacity(0.5), Color.clear]
+        let colors: [Color] = [Color.clear, Color.white.opacity(0.8), Theme.Palette.info.opacity(0.5), Color.clear]
         let x: CGFloat = -24 + 48 * CGFloat(phase)
         return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
             .frame(width: 14, height: 48)
@@ -181,7 +179,7 @@ public struct LabelPill: View {
             let phase = time.truncatingRemainder(dividingBy: 1.1) / 1.1
             t.overlay(
                 LinearGradient(stops: [.init(color: .clear, location: max(0, phase - 0.25)),
-                                       .init(color: Theme.Palette.sky, location: phase),
+                                       .init(color: Theme.Palette.info, location: phase),
                                        .init(color: .clear, location: min(1, phase + 0.25))],
                                startPoint: .leading, endPoint: .trailing)
                     .mask(t)
@@ -230,7 +228,7 @@ public struct ConfirmPill: View {
                 .buttonStyle(PillTextButton(color: Theme.Palette.ink, filled: true))
                 .keyboardShortcut(.cancelAction)
             Button("Now", action: onApprove)
-                .buttonStyle(PillTextButton(color: Theme.Palette.canopy, filled: false))
+                .buttonStyle(PillTextButton(color: Theme.Palette.accent, filled: false))
                 .keyboardShortcut(.defaultAction)
         }
         .padding(.leading, 6)
@@ -292,7 +290,7 @@ public struct SpeechBubble: View {
                 .font(Theme.Typography.bubble)
                 .foregroundStyle(bubble.style == .transcript ? Theme.Palette.ink2 : Theme.Palette.ink)
             if bubble.style == .transcript {
-                Rectangle().fill(Theme.Palette.canopy).frame(width: 1.5, height: 15)
+                Rectangle().fill(Theme.Palette.accent).frame(width: 1.5, height: 15)
                     .opacity(time.truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : 0)
             }
         }

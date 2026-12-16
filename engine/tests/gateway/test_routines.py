@@ -5,14 +5,14 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
-
-from skydive.system.config import Config
-from skydive.models.deciders.fake import FakeDecider
-from skydive.models.providers.fake import FakeProvider
-from skydive.gateway.session import HEADER, Session
-from skydive.system.telemetry import read_run
 from test_protocol_spec import client_says, envelope, errors, jpeg
 from test_routine_steps import BUTTON, FIELD, SEND, search, table
+
+from skydive.gateway.session import HEADER, Session
+from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import Config
+from skydive.system.telemetry import read_run
 
 
 class App:

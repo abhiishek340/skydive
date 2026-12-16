@@ -15,13 +15,14 @@ and safety gate as text.
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 from skydive.control.grammar import quote
-from skydive.policy.redaction import redact
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from skydive.models.providers.openai_compatible import OpenAICompatibleProvider
+from skydive.policy.redaction import redact
 
 BASE_URL = "https://ai-gateway.vercel.sh/v1"
 KEY_ENV = "AI_GATEWAY_API_KEY"

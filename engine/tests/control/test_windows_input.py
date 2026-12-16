@@ -64,8 +64,8 @@ def test_normalize_absolute_handles_multi_monitor_and_clamps():
 
 def test_mouse_move_is_absolute_virtual_desk_and_tagged(backend):
     from skydive.control import windows as W
-    from skydive.system.win32 import OUR_TAG
     from skydive.control.events import OSEvent
+    from skydive.system.win32 import OUR_TAG
 
     b, sent = backend
     b.post(OSEvent("mouse_move", 959.5, 539.5))
@@ -109,8 +109,8 @@ def test_scroll_directions_and_wheel_units(backend):
 
 def test_key_events_use_virtual_keys_scan_codes_and_tags(backend):
     from skydive.control import windows as W
-    from skydive.system.win32 import OUR_TAG
     from skydive.control.events import OSEvent
+    from skydive.system.win32 import OUR_TAG
 
     b, sent = backend
     b.post(OSEvent("key_down", keycode=55, key="cmd"))
@@ -129,8 +129,8 @@ def test_key_events_use_virtual_keys_scan_codes_and_tags(backend):
 
 def test_unicode_types_utf16_code_units_without_layout(backend):
     from skydive.control import windows as W
-    from skydive.system.win32 import OUR_TAG
     from skydive.control.events import OSEvent
+    from skydive.system.win32 import OUR_TAG
 
     b, sent = backend
     b.post(OSEvent("unicode", text="a\U0001f600"))
@@ -145,8 +145,8 @@ def test_unicode_types_utf16_code_units_without_layout(backend):
 
 
 def test_send_input_failure_surfaces_uipi(monkeypatch):
-    from skydive.control.windows import WindowsBackend
     from skydive.control.events import OSEvent
+    from skydive.control.windows import WindowsBackend
 
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 0, raising=False)
     b = WindowsBackend.__new__(WindowsBackend)

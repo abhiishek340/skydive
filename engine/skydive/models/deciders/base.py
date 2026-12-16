@@ -13,8 +13,9 @@ string after the first colon (for "structured:openrouter:x/y" it is
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, Sequence, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from skydive.system.types import Frame
 

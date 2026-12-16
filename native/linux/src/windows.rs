@@ -312,7 +312,7 @@ mod tests {
         let grabs = capture.grabs.clone();
         backends.capture = Box::new(capture);
         let (client_end, mut brain) = mem_pair();
-        let created = r#"{"type":"session.created","id":"e","session":"s_1","ts":1.0,"data":{"session":"s_1","brain":"skydive/0.2"}}"#;
+        let created = r#"{"type":"session.created","id":"e","session":"s_1","ts":1.0,"data":{"session":"s_1","brain":"skydive/0.1"}}"#;
         brain.send_text(created.into()).unwrap();
         let mut cfg = ClientConfig::new("skydive-linux");
         cfg.scope = CaptureScope::Private {

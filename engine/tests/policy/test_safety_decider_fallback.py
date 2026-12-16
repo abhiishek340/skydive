@@ -1,6 +1,6 @@
 """SafetyGate when the decider answers with nothing usable.
 
-Ported from public #245 (by 751836594): an empty answer list raised
+An empty answer list raised
 IndexError, a missing or non-finite score was read as no risk, and NaN was
 clamped to 1.0. Then four fail-open holes Platform found, each now failing
 closed (the gate asks):
@@ -46,7 +46,7 @@ def check(answers, line="click 500 300", task="Task: open the weather app"):
     return asyncio.run(SafetyGate(_StubDecider(answers)).check(parse_line(line), None, task))
 
 
-# ------------------------------------------------ public #245, adapted to holes 5, 6 and 8
+# ------------------------------------------------ holes 5, 6 and 8
 def test_empty_decider_answers_ask():
     # #245: no IndexError. Holes 6 and 8: no risk answer at all asks.
     v = check([], line='type "send the payment now"', task="")

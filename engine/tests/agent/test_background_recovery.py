@@ -1,6 +1,6 @@
 """Background mode: a refused first step is feedback, not the end of the task.
 
-Reported from the public repo: in Background mode (the app's default) the
+In Background mode (the app's default) the
 planner's habit of opening Spotlight first (`press cmd+space`) came back from
 the client as `no_target_app`, and the task stopped on step 1. Now the app
 client's prompt says `open "Name"` instead of Spotlight, Background mode is
@@ -14,23 +14,20 @@ No TCP, model or OS input: real WebSocket frames against a fake planner.
 """
 
 import asyncio
-
-import pytest
-
-from skydive.agent.prompts import BACKGROUND_HINT, system_prompt
-from skydive.models.deciders.fake import FakeDecider
-from skydive.models.providers.fake import FakeProvider
-from skydive.gateway.wire import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
-from skydive.gateway.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
-from brain_host import as_brain_host
-from test_server import ack, client, send, until
-
 import base64
 from io import BytesIO
 
+import pytest
+from brain_host import as_brain_host
 from PIL import Image
+from test_server import ack, client, send, until
 
+from skydive.agent.prompts import BACKGROUND_HINT, system_prompt
 from skydive.control.grammar import GUIDE_VERBS, MUTATING, Command, grid_to_frame, parse_line
+from skydive.gateway.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
+from skydive.gateway.wire import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
+from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
 
 
 def planner(monkeypatch, turns, seen):
@@ -120,7 +117,7 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     seen = []
     # A different line each turn: the same line three times in a row is the
-    # repeat guard's to stop (#107), not the refusal cap's.
+    # repeat guard's to stop, not the refusal cap's.
     planner(monkeypatch, [[f"press cmd+{k}"] for k in "lkjhg"], seen)
 
     async def run():

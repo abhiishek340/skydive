@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from PIL import Image
 
-from skydive.system.clock import SessionClock
-from skydive.system.types import DisplayGeometry, Frame
 from skydive.perception.change_gate import ChangeGate, encode_jpeg
 from skydive.perception.frame_ring import FrameRing
+from skydive.system.clock import SessionClock
+from skydive.system.types import DisplayGeometry, Frame
 
 
 class Capturer:
@@ -96,7 +96,7 @@ class Capturer:
             elapsed = time.monotonic() - start
             self._stop.wait(max(0.0, period - elapsed))
 
-    def start(self) -> "Capturer":
+    def start(self) -> Capturer:
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name="skydive-capture", daemon=True)
             self._thread.start()

@@ -5,7 +5,7 @@ import SkyDiveDesktop
 import SkyDiveCore
 import SwiftUI
 
-// SkyDive: menu-bar app. The Drop lives on screen; this shell is the quiet
+// SkyDive: menu-bar app. The companion lives on screen; this shell is the quiet
 // utility around it (popover, onboarding, settings, history).
 //
 //   SkyDive.app                      normal launch
@@ -358,19 +358,19 @@ enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
-            let k: CGFloat = 14 / 28
+            let k: CGFloat = 14 / CGFloat(SkyDiveMark.box)
             let p = NSBezierPath()
-            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: 2 + x * k, y: 2 + y * k) }
-            p.move(to: pt(3, 3))
-            p.line(to: pt(18.43, 7.34))
-            p.appendArc(withCenter: pt(16, 16), radius: 9 * k, startAngle: atan2(7.34 - 16, 18.43 - 16) * 180 / .pi,
-                        endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
+            for (i, v) in SkyDiveMark.outline.enumerated() {
+                let pt = NSPoint(x: 2 + CGFloat(v.x) * k, y: 2 + CGFloat(v.y) * k)
+                if i == 0 { p.move(to: pt) } else { p.line(to: pt) }
+            }
             p.close()
+            p.lineJoinStyle = .round
             p.lineWidth = 1.4
             NSColor.black.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
+                NSColor(srgbRed: 0.055, green: 0.624, blue: 0.682, alpha: 1).setFill()  // accent teal
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
             }
             return true

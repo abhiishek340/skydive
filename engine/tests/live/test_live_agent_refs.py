@@ -7,8 +7,8 @@ from io import BytesIO
 
 from PIL import Image
 
-from skydive.system.config import Config
 from skydive.gateway.session import Session
+from skydive.system.config import Config
 from skydive.system.types import Frame
 
 FIXTURE = [

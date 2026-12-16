@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from skydive.agent import RunResult
-from skydive.system.config import Config
 from skydive.gateway.session import Session
+from skydive.system.config import Config
 
 
 def test_asked_is_noted_not_an_error():

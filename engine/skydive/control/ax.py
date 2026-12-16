@@ -88,16 +88,6 @@ def element_chain(gx: float, gy: float, depth: int = 4) -> list[AXElement]:
     return chain
 
 
-def press(element: AXElement) -> bool:
-    """AXPress the element (live mode only). True on success."""
-    try:
-        import ApplicationServices as AS
-
-        return AS.AXUIElementPerformAction(element.ref, "AXPress") == 0
-    except Exception:
-        return False
-
-
 def is_trusted() -> bool:
     try:
         import ApplicationServices as AS

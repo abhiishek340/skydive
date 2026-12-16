@@ -15,29 +15,28 @@ from io import BytesIO
 
 from PIL import Image
 
+from skydive.agent import BrainConfig
+from skydive.agent.prompts import BACKGROUND_HINT
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
+from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
+from skydive.gateway import routine_runner as routines
+from skydive.gateway.wire import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from skydive.models.deciders import Question, get_decider
+from skydive.models.providers import get_provider
+from skydive.perception.elements import ElementStore
+from skydive.perception.frame_ring import FrameRing
+from skydive.policy.redaction import redact
 from skydive.storage.app_notes import AppNotes
+from skydive.storage.routines import Recording
+from skydive.storage.tasks import TaskStore
+from skydive.system.clock import SessionClock
+from skydive.system.config import split_spec
+from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
+from skydive.system.types import Frame
 from skydive.voice.local_speech import LocalSpeechError, is_local
 from skydive.voice.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from skydive.voice.utterance import clean_transcript, heard_speech, is_stop
-from skydive.agent import BrainConfig
-from skydive.agent.prompts import BACKGROUND_HINT
-from skydive.control.grammar import PIXELS
-from skydive.system.config import split_spec
-from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
-from skydive.perception.frame_ring import FrameRing
-from skydive.system.clock import SessionClock
-from skydive.control.grammar import MAX_TYPE_CHARS, quote
-from skydive.models.deciders import Question, get_decider
-from skydive.models.providers import get_provider
-from skydive.policy.redaction import redact
-from skydive.storage.tasks import TaskStore
-from skydive.storage.routines import Recording
-from skydive.perception.elements import ElementStore
-from skydive.system.types import Frame
-from skydive.gateway.wire import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
-from skydive.gateway import routine_runner as routines
 
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
@@ -375,7 +374,7 @@ class Session:
         await self.emit(
             "session.created",
             session=self.id,
-            brain="skydive/0.2",
+            brain="skydive/0.1",
             provider=self.cfg.provider,
             decider=self.cfg.decider,
             # Speech-to-text runs on this Mac (whisper-local): the app says
@@ -1222,8 +1221,8 @@ class Session:
         if self.local and op in ("observe", "run_task", "act", "decide") and not self.capture:
             from skydive.perception.backends import make_backend
             from skydive.perception.capturer import Capturer
-            from skydive.perception.displays import pick_display
             from skydive.perception.change_gate import ChangeGate
+            from skydive.perception.displays import pick_display
 
             self.capture = Capturer(
                 make_backend("auto", self.cfg.exclude_bundle_ids),
@@ -1295,7 +1294,7 @@ class Session:
                     await self.label("Listening")
             case "decide":
                 # The newest frames go to the decider's model: the menu bar
-                # shows Thinking meanwhile, not idle (#108). A running task
+                # shows Thinking meanwhile, not idle. A running task
                 # keeps its own label.
                 before = self.status
                 thinking = before == "Listening"

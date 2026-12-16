@@ -12,9 +12,9 @@ from types import SimpleNamespace
 import pytest
 from test_firstrun import ALL_OK, _clear_keys, _send, _session
 
-from skydive.voice.stt import make_stt, missing_key
 from skydive.interfaces.cli import _voice_start, doctor_fixes, selected_key_report
 from skydive.system.config import Config
+from skydive.voice.stt import make_stt, missing_key
 
 SPEECH = b"\x00\x10\x00\xf0" * 80
 

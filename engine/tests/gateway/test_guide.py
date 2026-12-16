@@ -7,10 +7,14 @@ planner is the scripted fake provider and the test plays the client.
 import asyncio
 
 import pytest
+from test_elements import FIELD, RESULT, SEARCH, SEND, H, W, client, payload, table
+from test_server import frame, send, until
 
 from skydive.agent import BrainConfig
-from skydive.agent.runtime import Brain
 from skydive.agent.prompts import build_context, system_prompt
+from skydive.agent.runtime import Brain
+from skydive.control.events import HeldState
+from skydive.control.executor import ExecResult
 from skydive.control.grammar import (
     GUIDE_VERBS,
     MUTATING,
@@ -21,18 +25,13 @@ from skydive.control.grammar import (
     parse_all,
     parse_line,
 )
-from skydive.system.clock import SessionClock
-from skydive.control.executor import ExecResult
-from skydive.control.events import HeldState
-from skydive.perception.frame_ring import FrameRing
+from skydive.gateway.wire import WireSink
 from skydive.models.providers.fake import FakeProvider
+from skydive.perception.frame_ring import FrameRing
 from skydive.policy.gate import SafetyGate
 from skydive.policy.killswitch import KillSwitch
-from skydive.gateway.wire import WireSink
+from skydive.system.clock import SessionClock
 from skydive.system.types import Frame
-
-from test_elements import FIELD, RESULT, SEARCH, SEND, W, H, client, payload, table
-from test_server import frame, send, until
 
 
 # ----------------------------------------------------------------- grammar

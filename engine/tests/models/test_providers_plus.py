@@ -13,13 +13,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from skydive.models import catalog
 from skydive.interfaces.cli import main
-from skydive.system.config import Config, load_config
+from skydive.models import catalog
 from skydive.models.providers import get_provider
 from skydive.models.providers.base import Frame, Message, ProviderError, ToolSpec
 from skydive.models.providers.openai_compatible import is_ollama
 from skydive.models.providers.vercel import tool_call_line
+from skydive.system.config import Config, load_config
 
 KEY = "vck_test0000secret0000value0000"
 OR_KEY = "sk-or-v1-test0000secret0000value"
@@ -447,7 +447,7 @@ def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
     from skydive.interfaces import cli
 
     monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
-    monkeypatch.setattr(cli, "_perm_checks", lambda: [])
+    monkeypatch.setattr(cli, "_perm_checks", list)
     monkeypatch.setattr(cli, "app_selection", lambda *a, **k: (None, None))
 
     async def no_local(cfg):
@@ -458,7 +458,7 @@ def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
     monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("off", None))
     monkeypatch.setattr(cli, "voice_check", lambda cfg: ("fake", None))
     monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("none", None))
-    monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])  # no real CLI runs
+    monkeypatch.setattr(cli, "agent_accounts_check", list)  # no real CLI runs
     monkeypatch.setattr(cli, "load_config", lambda *a, **k: Config(provider="vercel:openai/gpt-6-luna"))
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
@@ -477,7 +477,7 @@ def test_cache_dates_are_utc():
     assert cat.date == "1970-01-01 00:00 UTC"
 
 
-# ---- reasoning_effort (public #623 by jjakemaness) ----
+# ---- reasoning_effort ----
 
 
 def test_reasoning_effort_is_off_unless_configured():

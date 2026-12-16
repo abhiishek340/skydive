@@ -16,15 +16,14 @@ Plus "Pagó" (paid) no longer reads as "pago" (payment).
 import asyncio
 
 import pytest
+from test_brain import make
+from test_elements import payload
+from test_gate_round3 import DELETE, REPORT, SEARCH, el, run
 
 from skydive.agent.runtime import ActionTiming
 from skydive.control.grammar import parse_line
 from skydive.models.deciders.local import risky
 from skydive.perception.elements import parse_table
-
-from test_brain import make
-from test_elements import payload
-from test_gate_round3 import DELETE, REPORT, SEARCH, el, run
 
 UNKNOWN = "(the focused element is unknown)"
 BACKTAB, ESCAPE = "\x19", "\x1b"

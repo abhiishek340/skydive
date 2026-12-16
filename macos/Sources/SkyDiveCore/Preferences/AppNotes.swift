@@ -1,6 +1,6 @@
 import Foundation
 
-/// Per-app notes (public issue #143): instructions the model follows in one
+/// Per-app notes: instructions the model follows in one
 /// app only. The brain keeps them (its `notes` command, engine/skydive/storage/app_notes.py);
 /// Settings > Privacy lists, adds and removes them through that command with `--json`.
 public enum AppNotes {

@@ -56,7 +56,7 @@ import Testing
     }
 
     // Karabiner-Elements posts untagged flagsChanged events that repeat the
-    // current modifier state when the frontmost app changes (#371).
+    // current modifier state when the frontmost app changes.
     @Test func flagsChangedWithoutAStateChangeDoesNotInterrupt() {
         let shift: UInt64 = 0x20000
         var a = InputArbiter()

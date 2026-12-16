@@ -1,14 +1,14 @@
 import asyncio
 
+from skydive.agent import Brain, BrainConfig, timing_table
 from skydive.control.executor import Executor
 from skydive.control.quartz import DryRunBackend
-from skydive.agent import Brain, BrainConfig, timing_table
-from skydive.perception.frame_ring import FrameRing
-from skydive.system.clock import SessionClock
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
+from skydive.perception.frame_ring import FrameRing
 from skydive.policy.gate import SafetyGate
 from skydive.policy.killswitch import KillSwitch
+from skydive.system.clock import SessionClock
 from skydive.system.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
@@ -186,7 +186,7 @@ def test_early_step_done_below_threshold_lets_the_turn_act():
     decider = FakeDecider({"risk": 0, "step_done": 0.6}, delay_s=0.05)
     brain, provider, backend, _ = make(scripts, decider=decider, app_response_timeout_s=0.05)
     brain.cfg.dry_run = False
-    _screen_moves_after_each_action(brain)  # a click that changes nothing is not done (public #624)
+    _screen_moves_after_each_action(brain)  # a click that changes nothing is not done
     result = asyncio.run(brain.run("t"))
     assert result.status == "done" and result.turns == 2 and result.summary == "x"
     assert len(clicks(backend)) == 2

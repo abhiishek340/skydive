@@ -159,7 +159,7 @@ struct SpeechRecognitionSection: View {
                     Text("\(Int(p * 100)) %").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
                     Button("Cancel") { models.cancel() }
                 case .ready:
-                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.landed) }
+                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.success) }
                     Button("Remove") {
                         if state.speechModel == m.id { state.speechModel = "" }
                         models.remove(m.id)

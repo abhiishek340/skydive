@@ -51,10 +51,10 @@ struct PopoverView: View {
         switch state.status {
         case .off: return ("Not connected", P.ink3)
         case .connecting: return ("Connecting", P.hold)
-        case .unreachable: return ("Not reachable", P.cutaway)
+        case .unreachable: return ("Not reachable", P.danger)
         case .connected:
             let s = state.menuBarActivity.displayLabel
-            return s == .idle ? ("Ready", P.landed) : (s.word, s.dot)
+            return s == .idle ? ("Ready", P.success) : (s.word, s.dot)
         }
     }
 
@@ -63,7 +63,7 @@ struct PopoverView: View {
         let failed: Bool = { if case .unreachable = state.status { return true }; return false }()
         return HStack(alignment: .top, spacing: 8) {
             if failed {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.cutaway)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.danger)
             } else {
                 ProgressView().controlSize(.mini)
             }
@@ -102,7 +102,7 @@ struct PopoverView: View {
     /// What streams, and to whom, while connected.
     var sending: some View {
         HStack(spacing: 6) {
-            Circle().fill(P.canopy).frame(width: 6, height: 6)
+            Circle().fill(P.accent).frame(width: 6, height: 6)
             Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2).lineLimit(2)
             Spacer(minLength: 0)
         }
@@ -131,10 +131,10 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             Button { state.listening ? state.stopListening() : state.startListening() } label: {
                 ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
-                    Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
+                    Circle().fill(state.listening ? P.accent : Color.clear)
+                    Circle().stroke(state.listening ? Color.clear : P.accent, lineWidth: 1.2)
                     Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
+                        .foregroundStyle(state.listening ? .white : P.accent)
                 }
                 .frame(width: 28, height: 28)
             }
@@ -152,7 +152,7 @@ struct PopoverView: View {
         .padding(.trailing, 8)
         .frame(height: 40)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(askFocused ? P.canopy.opacity(0.6) : P.hairline, lineWidth: askFocused ? 1.5 : 0.5))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(askFocused ? P.accent.opacity(0.6) : P.hairline, lineWidth: askFocused ? 1.5 : 0.5))
     }
 
     /// The talk shortcut, in words, right under the field (users asked for a
@@ -188,7 +188,7 @@ struct PopoverView: View {
     /// The opt-in daily check found a newer release: it only tells, the user downloads.
     func updateNotice(_ note: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "arrow.down.circle").font(.system(size: 10)).foregroundStyle(P.sky)
+            Image(systemName: "arrow.down.circle").font(.system(size: 10)).foregroundStyle(P.info)
             Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Download…") { state.openUpdate() }.buttonStyle(LinkButton())
@@ -200,7 +200,7 @@ struct PopoverView: View {
     /// Live: always-on voice + screen session (README: Live mode).
     var liveToggle: some View {
         HStack(spacing: 8) {
-            Circle().fill(state.live ? P.canopy : P.ink3).frame(width: 6, height: 6)
+            Circle().fill(state.live ? P.accent : P.ink3).frame(width: 6, height: 6)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Live").font(T.label).foregroundStyle(P.ink)
                 Text(state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts")
@@ -253,7 +253,7 @@ struct PopoverView: View {
                         Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
                         Button { state.stop() } label: {
                             HStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 1.5).fill(P.cutaway).frame(width: 7, height: 7)
+                                RoundedRectangle(cornerRadius: 1.5).fill(P.danger).frame(width: 7, height: 7)
                                 Text("Stop").font(T.label).foregroundStyle(P.ink)
                             }
                             .padding(.horizontal, 7).frame(height: 22)

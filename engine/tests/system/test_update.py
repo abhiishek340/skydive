@@ -17,10 +17,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
-from fake_github import FakeGitHub, keygen, keys_json, manifest_for, sign, write_release  # noqa: E402
+from fake_github import FakeGitHub, keygen, keys_json, manifest_for, sign, write_release
+
+from skydive.interfaces.cli import build_parser, main
 from skydive.system import updates as update
-from skydive.interfaces.cli import build_parser, main  # noqa: E402
-from skydive.system.updates import Feed, UpdateError  # noqa: E402
+from skydive.system.updates import Feed, UpdateError
 
 DMG = b"fake dmg bytes " * 1000
 

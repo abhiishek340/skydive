@@ -4,10 +4,10 @@ import json
 import httpx
 import pytest
 
-from skydive.system.config import Config, load_config, split_spec
 from skydive.models.deciders import get_decider
 from skydive.models.providers import _http, get_provider
 from skydive.models.providers.base import Message, ProviderError
+from skydive.system.config import Config, load_config, split_spec
 from skydive.system.types import Frame
 
 FRAME = Frame(b"jpg", 4, 2, 0.0)

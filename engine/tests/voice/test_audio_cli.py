@@ -6,10 +6,10 @@ import os
 
 import pytest
 
-from skydive.voice import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
-from skydive.voice.sources import resample, wav_chunks
 from skydive.interfaces.cli import build_parser, main
 from skydive.models.deciders.fake import FakeDecider
+from skydive.voice import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
+from skydive.voice.sources import resample, wav_chunks
 
 RATE = 16000
 
@@ -243,8 +243,8 @@ def test_openai_transcription_language(monkeypatch, tmp_path, setting, expected)
 
     import httpx
 
-    from skydive.voice import stt as stt_mod
     from skydive.system.config import load_config
+    from skydive.voice import stt as stt_mod
 
     monkeypatch.delenv("SKYDIVE_STT_LANGUAGE", raising=False)
     monkeypatch.delenv("SKYDIVE_OPENAI_BASE_URL", raising=False)
@@ -285,8 +285,8 @@ def test_gemini_stt_mocked(monkeypatch):
 
     import httpx
 
-    from skydive.voice import stt as stt_mod
     from skydive.system.config import Config
+    from skydive.voice import stt as stt_mod
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     seen = {}
@@ -318,8 +318,8 @@ def _stt_capture(monkeypatch, spec, env=None):
 
     import httpx
 
-    from skydive.voice import stt as stt_mod
     from skydive.system.config import Config
+    from skydive.voice import stt as stt_mod
 
     for name in ("OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
@@ -367,8 +367,8 @@ def test_deepseek_stt_mocked(monkeypatch):
     import httpx
     import pytest
 
-    from skydive.voice import stt as stt_mod
     from skydive.system.config import Config
+    from skydive.voice import stt as stt_mod
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     seen = []
@@ -400,8 +400,8 @@ def test_deepseek_stt_refuses_audio_over_its_cap_before_sending(monkeypatch):
     import httpx
     import pytest
 
-    from skydive.voice import stt as stt_mod
     from skydive.system.config import Config
+    from skydive.voice import stt as stt_mod
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     seen = []

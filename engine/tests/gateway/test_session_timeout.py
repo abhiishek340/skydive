@@ -2,8 +2,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from skydive.system.config import Config
 from skydive.gateway.session import Session
+from skydive.system.config import Config
 
 
 def test_session_timeout_reports_a_stopped_task_with_a_timeout_reason():

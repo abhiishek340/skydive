@@ -11,10 +11,10 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 
-from skydive.policy.killswitch import KillSwitch
 from skydive.control.quartz import OUR_TAG
+from skydive.policy.killswitch import KillSwitch
 
 ESC_KEYCODE = 0x1B if sys.platform == "win32" else 53
 
@@ -122,7 +122,7 @@ class UserInputMonitor:
         self._ready.set()
         Q.CFRunLoopRun()
 
-    def start(self) -> "UserInputMonitor":
+    def start(self) -> UserInputMonitor:
         self._thread = threading.Thread(target=self._run, name="skydive-input-tap", daemon=True)
         self._thread.start()
         if not self._ready.wait(2.0):

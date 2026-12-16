@@ -14,8 +14,8 @@ from contextlib import asynccontextmanager
 import pytest
 
 from skydive.gateway import hub as server
-from skydive.system.config import Config
 from skydive.interfaces.mcp_server import Bridge
+from skydive.system.config import Config
 
 
 async def ask(port, payload):

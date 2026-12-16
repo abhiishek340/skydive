@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Union
+from typing import Any
 
 from skydive.control import drawing as draw
 from skydive.control.keys import MODIFIERS, normalize_key, parse_combo
@@ -166,11 +166,11 @@ def element_dialog(el: dict) -> str:
     return d.strip() if isinstance(d, str) else ""
 
 
-def command_element(cmd: "Command") -> dict | None:
+def command_element(cmd: Command) -> dict | None:
     return cmd.args.get("element") if cmd.verb in ELEMENT_REF_VERBS else None
 
 
-def element_text(cmd: "Command") -> str:
+def element_text(cmd: Command) -> str:
     """What an element id stands for: `button "Send"` (name capped at 80
     characters), or "" for other commands. Role and name come from the
     target app, so callers treat this as untrusted app text."""
@@ -178,7 +178,7 @@ def element_text(cmd: "Command") -> str:
     return element_describe(el) if el else ""
 
 
-def describe_command(cmd: "Command") -> str:
+def describe_command(cmd: Command) -> str:
     """The line plus what an element id stands for, for the confirmation pill
     and logs: `press #12 (button "Send")`."""
     what = element_text(cmd)
@@ -210,7 +210,7 @@ class Rejected:
     index: int = 0
 
 
-Parsed = Union[Command, Rejected]
+Parsed = Command | Rejected
 
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
 _NUM = r"-?\d+(?:\.\d+)?"
@@ -357,7 +357,7 @@ def parse_line(
     element lines are rejected so the model falls back to coordinates.
     """
     s = _clean(line)
-    if not s or s.startswith("#") or s.startswith("//"):
+    if not s or s.startswith(("#", "//")):
         return None
     m = re.match(r"([A-Za-z_]+)\b(.*)$", s)
     if not m:
@@ -661,7 +661,6 @@ class LineParser:
     height: int | None = None
     buffer: str = ""
     count: int = 0
-    in_fence: bool = False
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
@@ -689,7 +688,6 @@ class LineParser:
     def _line(self, line: str) -> list[Parsed]:
         stripped = line.strip()
         if stripped.startswith("```"):
-            self.in_fence = not self.in_fence
             rest = stripped.lstrip("`").strip()
             # ```text  -> language tag, ignore; ```click 1 2``` -> command
             if not rest or re.fullmatch(r"[A-Za-z0-9_-]+", rest) and rest.lower() not in VERBS:

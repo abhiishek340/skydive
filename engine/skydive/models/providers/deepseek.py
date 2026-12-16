@@ -5,7 +5,7 @@ images. `deepseek-v4-pro` is text only, so it cannot plan from the screen."""
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from skydive.control.grammar import NORM1000
 from skydive.models.providers.base import Frame, Message, ProviderError

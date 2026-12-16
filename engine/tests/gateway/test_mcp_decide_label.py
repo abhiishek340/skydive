@@ -7,8 +7,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from skydive.system.config import Config
 from skydive.gateway.session import Session
+from skydive.system.config import Config
 from skydive.system.types import Frame
 
 QUESTION = {"name": "q", "kind": "predicate", "instructions": "Is a dialog open?"}

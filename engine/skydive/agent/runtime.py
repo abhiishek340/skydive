@@ -13,14 +13,14 @@ import asyncio
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Callable, TextIO, Protocol
+from typing import Protocol, TextIO
 
+from skydive.agent.prompts import build_context, system_prompt
+from skydive.control import drawing as draw
 from skydive.control.events import HeldState, OSEvent
 from skydive.control.executor import ExecResult
-from skydive.control.mapping import Mapping
-from skydive.system.clock import ActionTiming, SessionClock
-from skydive.control import drawing as draw
 from skydive.control.grammar import (
     GUIDE_VERBS,
     MAX_LABEL_CHARS,
@@ -30,22 +30,23 @@ from skydive.control.grammar import (
     LineParser,
     Rejected,
     coordinate_space,
-    element_name,
     element_describe,
+    element_name,
     parse_line,
     quote,
 )
+from skydive.control.links import SCHEME
+from skydive.control.mapping import Mapping
 from skydive.models.deciders import base as dq
 from skydive.models.deciders.base import Decider
-from skydive.control.links import SCHEME
 from skydive.models.providers.base import Message, Provider
 from skydive.policy.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
 from skydive.policy.killswitch import KillSwitch
 from skydive.storage.tasks import TaskStore
+from skydive.system.clock import ActionTiming, SessionClock
+from skydive.system.platforms import resolve_platform
 from skydive.system.telemetry import Telemetry
 from skydive.system.types import Frame
-from skydive.system.platforms import resolve_platform
-from skydive.agent.prompts import build_context, system_prompt
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
@@ -208,7 +209,7 @@ class CommandSink(Protocol):
 
 class Brain:
     # A mutating line, or a line a `point` returns, that is denied, declined
-    # or fails stops the run (public #296): the lines after it were planned
+    # or fails stops the run: the lines after it were planned
     # on it having run, and a failed `open` would leave queued typing aimed
     # at the previous app. The server's brain stops or recovers on each line
     # in its own _dispatch.
@@ -1323,7 +1324,7 @@ class Brain:
     async def _settle(self) -> bool:
         """Wait (bounded) until the screen shows a reaction to our last action.
         True when a click or a Return since the last settle changed nothing on
-        screen (public #624): the model is told, and a done written after it
+        screen: the model is told, and a done written after it
         is not taken as done.
 
         A client's frame can reach the brain before the action's
@@ -1567,7 +1568,7 @@ class Brain:
                 acted = self._last_mutating_cmd is not None
                 if (self.cfg.verify_done or acted) and await self._settle():
                     # The done turn's own action changed nothing on screen
-                    # (public #624): that is not done, whatever the summary says.
+                    # That is not done, whatever the summary says.
                     self.print("done refused: the last action changed nothing on screen")
                     self._log("done_check", ok=False, reason="no visible change after the last action")
                     self.feedback.append(

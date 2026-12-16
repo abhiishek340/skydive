@@ -3,10 +3,9 @@
 import asyncio
 
 import pytest
+from test_guide import guide_brain
 
 from skydive.system.types import DisplayGeometry, Frame
-
-from test_guide import guide_brain
 
 
 @pytest.mark.parametrize("screens", [1, 2, 3])

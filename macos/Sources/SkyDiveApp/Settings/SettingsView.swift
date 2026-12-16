@@ -10,11 +10,11 @@ struct SettingsView: View {
         var icon: (String, Color) {
             switch self {
             case .general: return ("gearshape.fill", .gray)
-            case .voice: return ("mic.fill", P.canopy)
-            case .models: return ("cpu", P.sky)
+            case .voice: return ("mic.fill", P.accent)
+            case .models: return ("cpu", P.info)
             case .safety: return ("shield.fill", P.hold)
             case .shortcuts: return ("command", .gray)
-            case .privacy: return ("lock.fill", P.landed)
+            case .privacy: return ("lock.fill", P.success)
             case .about: return ("info", .gray)
             }
         }
@@ -62,7 +62,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 20).padding(.top, 14)
             }
         }
-        .tint(P.canopy)
+        .tint(P.accent)
         .frame(width: 700, height: 520)
     }
 
@@ -190,9 +190,9 @@ struct SettingsView: View {
     var statusDot: some View {
         let (text, color): (String, Color) = {
             switch state.status {
-            case .connected: return ("Connected", P.landed)
+            case .connected: return ("Connected", P.success)
             case .connecting: return ("Connecting", P.hold)
-            case .unreachable: return ("Not reachable", P.cutaway)
+            case .unreachable: return ("Not reachable", P.danger)
             case .off: return ("Not connected", P.ink3)
             }
         }()
@@ -301,7 +301,7 @@ struct SettingsView: View {
     func permissionRow(_ name: String, _ ok: Bool, button: String = "Open", action: @escaping () -> Void) -> some View {
         LabeledContent(name) {
             HStack {
-                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.landed : P.ink3)
+                Image(systemName: ok ? "checkmark.circle.fill" : "circle").foregroundStyle(ok ? P.success : P.ink3)
                 Button(button, action: action)
             }
         }
@@ -322,7 +322,7 @@ struct SettingsView: View {
                         state.companion.open = s
                     }
                 }
-                if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                if let note = state.openShortcutNote { Text(note).font(T.callout).foregroundStyle(P.danger) }
                 LabeledContent("Stop everything") { Keycap(text: "Esc Esc") }
                 LabeledContent("Also stop with") {
                     ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open],
@@ -331,7 +331,7 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Confirm / cancel") { HStack { Keycap(text: "Return"); Keycap(text: "Esc") } }
-                if let note = state.shortcutNote { Text(note).font(T.callout).foregroundStyle(P.cutaway) }
+                if let note = state.shortcutNote { Text(note).font(T.callout).foregroundStyle(P.danger) }
                 Text("Esc twice always stops everything and cannot be changed. Shortcuts macOS already uses (Spotlight, screenshots, app switching and others) are refused.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.talk != .defaultTalk {
@@ -479,7 +479,7 @@ struct SettingsView: View {
         .onAppear { memoryContents = state.memory.load() }
     }
 
-    /// Per-app notes (#143): the brain keeps them and sends an app's notes
+    /// Per-app notes: the brain keeps them and sends an app's notes
     /// only while that app is the one SkyDive works in or the one in front.
     var appNotesSection: some View {
         Section(header: FormHeader("Notes for one app")) {

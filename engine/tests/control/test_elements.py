@@ -10,19 +10,18 @@ import sys
 from contextlib import asynccontextmanager
 
 import pytest
+from test_server import frame, send, until
+from ws_test_server import socket_dir, ws_connection
 
 from skydive.agent.prompts import build_context, system_prompt
 from skydive.control.grammar import Command, LineParser, Rejected, describe_command, parse_line
-from skydive.system.config import Config
-from skydive.perception.elements import ElementStore, ElementTable, parse_table
-from skydive.models.providers.fake import FakeProvider
-from skydive.policy.gate import SafetyGate
 from skydive.gateway.hub import Hub
 from skydive.gateway.session import ACTION_TIMES_KEPT
+from skydive.models.providers.fake import FakeProvider
+from skydive.perception.elements import ElementStore, ElementTable, parse_table
+from skydive.policy.gate import SafetyGate
+from skydive.system.config import Config
 from skydive.system.types import Frame
-
-from test_server import frame, send, until
-from ws_test_server import socket_dir, ws_connection
 
 W, H = 128, 96  # test_server.frame() size
 

@@ -30,8 +30,8 @@ from typing import Protocol
 
 import httpx
 
-from skydive.system.config import Config, split_spec
 from skydive.models.providers._http import _safe_error_text, client
+from skydive.system.config import Config, split_spec
 from skydive.voice.local_speech import LocalTranscription, is_local
 
 LOCAL_VENDOR = "whisper-local"

@@ -1,4 +1,4 @@
-"""Public issue #166: `run --voice-file` told a transcription outage apart from
+"""`run --voice-file` told a transcription outage apart from
 silence. A failed final transcription (503, no server) used to print "no
 utterance addressed to the agent", the same as a silent WAV. Now it says
 speech-to-text failed, with the status or the kind of failure (never the
@@ -15,13 +15,12 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from test_voice_local import _fake_capture
 
+from skydive.interfaces.cli import main
 from skydive.voice import stt as stt_mod
 from skydive.voice import write_wav
 from skydive.voice.voice import TranscriptionFailed, stt_failure_reason
-from skydive.interfaces.cli import main
-
-from test_voice_local import _fake_capture
 
 RATE = 16000
 STT = "openai-compatible:whisper-1"

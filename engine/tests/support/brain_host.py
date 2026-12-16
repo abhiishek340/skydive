@@ -23,8 +23,8 @@ HOST: str | None = None
 
 def as_brain_host(monkeypatch, platform: str) -> None:
     """Make the brain read key names and its own OS as on `platform`."""
-    import skydive.control.keys as keys
     import skydive.agent.prompts as prompt
+    import skydive.control.keys as keys
     import skydive.system.platforms as platforms
 
     name = SYS_PLATFORM[platform]

@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from skydive.voice import local_speech, stt
-from skydive.system.config import Config
 from skydive.gateway.session import Session
+from skydive.system.config import Config
+from skydive.voice import local_speech, stt
 
 SPEECH = b"\x00\x10\x00\xf0" * 80
 

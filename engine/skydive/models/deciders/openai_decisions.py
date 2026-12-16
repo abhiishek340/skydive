@@ -5,9 +5,9 @@ from time import perf_counter
 
 import httpx
 
+from skydive.models.deciders.structured import answers, levels, validate
 from skydive.models.providers._http import client
 from skydive.models.providers.openai_responses import image_part
-from skydive.models.deciders.structured import answers, levels, validate
 
 
 def question(q):

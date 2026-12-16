@@ -10,8 +10,10 @@ resumption (past the 10-minute socket cap and the 120 s idle close).
 from __future__ import annotations
 
 import base64
-from typing import Any, AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
+from skydive.live.base import LiveEvent, Usage, resample_pcm16
 from skydive.models.providers.gemini_live import (
     DEFAULT_BASE_URL,
     GeminiLiveSession,
@@ -19,7 +21,6 @@ from skydive.models.providers.gemini_live import (
     ProviderError,
 )
 from skydive.system.types import Frame, ToolSpec
-from skydive.live.base import LiveEvent, Usage, resample_pcm16
 
 
 def usage_from(meta: dict[str, Any]) -> Usage:

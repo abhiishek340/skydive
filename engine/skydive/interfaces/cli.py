@@ -692,20 +692,20 @@ def cmd_doctor(args) -> int:
 
 # ------------------------------------------------------------------------- run
 async def _run_async(args, cfg: Config) -> int:
+    from skydive.agent import Brain, BrainConfig, Printer, timing_table
     from skydive.control.backend import make_input_backend
     from skydive.control.executor import Executor
-    from skydive.agent import Brain, BrainConfig, Printer, timing_table
-    from skydive.perception.backends import make_backend
-    from skydive.perception.capturer import Capturer
-    from skydive.perception.displays import cursor_position, pick_display
-    from skydive.perception.change_gate import ChangeGate
-    from skydive.perception.frame_ring import FrameRing
-    from skydive.system.clock import SessionClock
     from skydive.models.deciders import get_decider
     from skydive.models.providers import get_provider
     from skydive.models.providers._http import aclose_all
+    from skydive.perception.backends import make_backend
+    from skydive.perception.capturer import Capturer
+    from skydive.perception.change_gate import ChangeGate
+    from skydive.perception.displays import cursor_position, pick_display
+    from skydive.perception.frame_ring import FrameRing
     from skydive.policy import KillSwitch, SafetyGate, terminal_confirm
     from skydive.storage.tasks import TaskStore
+    from skydive.system.clock import SessionClock
     from skydive.system.telemetry import Telemetry
 
     live = bool(args.live)
@@ -984,7 +984,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             if not first.done():
                 if pipe.stt_failures:
                     # Speech was heard and could not be transcribed: not the
-                    # same as silence (public issue #166).
+                    # same as silence.
                     n, reasons = len(pipe.stt_failures), ", ".join(dict.fromkeys(pipe.stt_failures))
                     first.set_exception(
                         TranscriptionFailed(
@@ -1125,8 +1125,8 @@ def cmd_bench(args) -> int:
         except KeyboardInterrupt:
             return 130
     from skydive.perception.backends import make_backend
-    from skydive.perception.displays import pick_display
     from skydive.perception.change_gate import encode_jpeg
+    from skydive.perception.displays import pick_display
 
     cfg = _config_from_args(args)
     try:

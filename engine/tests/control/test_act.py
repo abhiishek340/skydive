@@ -4,13 +4,13 @@ import pytest
 
 from skydive.control.events import HeldState, plan_events, release_all
 from skydive.control.executor import Executor
+from skydive.control.grammar import parse_line
 from skydive.control.interrupt import ESC_KEYCODE, UserInputMonitor
 from skydive.control.keys import KEY_CODES, MODIFIER_FLAGS, parse_combo
 from skydive.control.mapping import Mapping
 from skydive.control.quartz import DryRunBackend
-from skydive.system.clock import SessionClock
-from skydive.control.grammar import parse_line
 from skydive.policy.killswitch import KillSwitch
+from skydive.system.clock import SessionClock
 from skydive.system.types import DisplayGeometry, Frame
 
 RETINA = Mapping(shot_w=1280, shot_h=831, origin_x=0, origin_y=0, width_pt=1512, height_pt=982)
@@ -33,6 +33,7 @@ def test_failed_chord_releases_only_posted_keys():
 
 def test_layout_key_up_uses_original_code():
     from types import SimpleNamespace
+
     from skydive.control.quartz import QuartzBackend
 
     backend = QuartzBackend.__new__(QuartzBackend)

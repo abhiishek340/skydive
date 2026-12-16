@@ -19,16 +19,15 @@ import asyncio
 import json
 
 import pytest
-
-from skydive.control.grammar import parse_line
-from skydive.models.deciders.fake import FakeDecider
-from skydive.perception.elements import parse_table
-from skydive.models.providers.fake import FakeProvider
-from skydive.policy.gate import SafetyGate
-
 from brain_host import as_brain_host
 from test_elements import client, payload
 from test_server import send
+
+from skydive.control.grammar import parse_line
+from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
+from skydive.perception.elements import parse_table
+from skydive.policy.gate import SafetyGate
 
 LOW = 0.1 * 4  # the fake decider's score is out of levels - 1 (4): 0.1
 

@@ -21,16 +21,16 @@ decider returning the same low scores. No real model is called.
 import asyncio
 import json
 
-from skydive.control.grammar import parse_line
-from skydive.models.deciders.fake import FakeDecider
-from skydive.perception.elements import parse_table
-from skydive.models.providers.fake import FakeProvider
-from skydive.policy.gate import SafetyGate
-
-from test_brain import make
 from brain_host import as_brain_host
+from test_brain import make
 from test_elements import client, payload
 from test_server import send
+
+from skydive.control.grammar import parse_line
+from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
+from skydive.perception.elements import parse_table
+from skydive.policy.gate import SafetyGate
 
 LEVELS = 5  # SafetyGate default: the fake decider's score is out of LEVELS - 1
 

@@ -12,7 +12,7 @@
 # its brain lives: ~/Library/Application Support/SkyDive/brain.json.
 # Nothing is installed system-wide and no key is asked for here.
 set -eu
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 APP_BUILD=1

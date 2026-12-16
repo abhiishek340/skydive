@@ -39,8 +39,8 @@ from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from skydive.voice.sources import resample
 from skydive.system.config import Config
+from skydive.voice.sources import resample
 
 # A person pauses between the two instructions; `say` needs the pause spelled out.
 REQUEST = "Search for Jev, J E V. [[slnc 800]] Then open the second result."
@@ -327,7 +327,6 @@ class Bench:
         client: str = "headless",
     ) -> RunResult:
         import skydive.gateway.session as session_mod
-
         from skydive.system.telemetry import Telemetry, read_run
 
         r = RunResult(mode, i, client)

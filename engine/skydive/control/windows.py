@@ -10,8 +10,8 @@ import ctypes
 import time
 from ctypes import wintypes
 
-from skydive.system.win32 import OUR_TAG, ensure_dpi_aware
 from skydive.control.events import OSEvent
+from skydive.system.win32 import OUR_TAG, ensure_dpi_aware
 
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1

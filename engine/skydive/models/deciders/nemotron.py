@@ -18,10 +18,10 @@ is sent or read, and errors never echo the reply body or the URL.
 
 from time import perf_counter
 
-from skydive.models.providers._http import client
 from skydive.models.deciders.base import MalformedDecision
 from skydive.models.deciders.jev import systemone_answers, systemone_questions
 from skydive.models.deciders.structured import validate
+from skydive.models.providers._http import client
 
 MODEL = "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-NVFP4"
 

@@ -14,15 +14,15 @@ import asyncio
 import time
 from io import BytesIO
 
-from PIL import Image
-
 from brain_host import as_brain_host
-from skydive.perception.frame_ring import FrameRing, shows_after
+from PIL import Image
+from test_server import client, send, until
+
+from skydive.gateway.session import HEADER
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
-from skydive.gateway.session import HEADER
+from skydive.perception.frame_ring import FrameRing, shows_after
 from skydive.system.types import Frame
-from test_server import client, send, until
 
 TIMEOUT = 1.5
 

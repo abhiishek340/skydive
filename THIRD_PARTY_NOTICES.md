@@ -1,0 +1,257 @@
+# Third-party notices
+
+SkyDive is distributed under the MIT License (see `LICENSE`). This file lists the third-party material it contains
+or depends on, and what each licence asks of anyone who redistributes SkyDive.
+
+## Code SkyDive is built on
+
+SkyDive was developed from the source code of **Freefall** (MIT License, Copyright (c) 2026 Freefall contributors),
+at commit `736c8378bb37fabd003f4554ce3ec6a4c71f6af8` of https://github.com/walidboulanouar/freefall. Its copyright
+and permission notice is reproduced in `LICENSE`, as the MIT License requires, and must stay with every copy or
+substantial portion of the software.
+
+The following later contributions by members of that project's community are included, credited in the commits
+that brought them in:
+
+| Change | Author |
+|---|---|
+| Forced recursive `rm` denied however its flags are written | @Oshikaka |
+| Downloads run by Python, Perl, Ruby, Node, PHP or osascript denied | @myselfshravan |
+| Deny rules and confirm combos for Linux clients | @frieddeli |
+| Windows `^` and backtick obfuscation normalized before the deny check | @Yoosuf01 |
+| Drive keystrokes stop when the shared app loses focus (Private mode) | @ArcQian-bit |
+| Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
+
+## Bundled or linked dependencies
+
+Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (hash-locked for the macOS DMG) and
+`native/Cargo.lock`. The Swift app uses only Apple system frameworks.
+
+**Obligations when redistributing builds:**
+- **MIT, BSD, ISC, PSF and Apache-2.0** dependencies need their licence texts to ship with binary distributions.
+  - In the DMG, the bundled Python packages keep their `LICENSE` files in their `*.dist-info` folders.
+  - For MSI and AppImage builds, include the Rust crate licences, for example generated with `cargo about`.
+- **Apache-2.0 components that carry a `NOTICE` file** need that notice reproduced as well.
+- **IJG (jpeg-encoder, Linux client):** binary distributions must state: "this software is based in part on the work
+  of the Independent JPEG Group."
+- **The DMG's embedded Python runtime** (python-build-standalone) is under the Python Software Foundation License,
+  plus the licences of the libraries it bundles (OpenSSL, SQLite, libffi, zlib, among others). Ship them with the
+  DMG.
+
+**Python, runtime**
+
+| Package | Version | Licence |
+|---|---|---|
+| mcp | 1.30.0 | MIT License |
+| annotated-types | 0.8.0 | MIT |
+| attrs | 26.1.0 | MIT |
+| cffi | 2.1.1 | MIT-0 |
+| pycparser | 3.12 | BSD-3-Clause |
+| click | 8.5.1 | BSD-3-Clause |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
+| httpx-sse | 0.4.3 | MIT |
+| jsonschema | 4.26.0 | MIT |
+| jsonschema-specifications | 2025.9.1 | MIT |
+| pydantic | 2.14.4 | MIT |
+| pydantic-core | 2.50.5 | MIT |
+| pydantic-settings | 2.16.4 | MIT |
+| pyjwt | 2.15.1 | MIT |
+| python-dotenv | 1.2.4 | BSD-3-Clause |
+| python-multipart | 0.0.34 | Apache-2.0 |
+| referencing | 0.37.0 | MIT |
+| rpds-py | 2026.9.1 | MIT |
+| sse-starlette | 3.8.0 | BSD-3-Clause |
+| starlette | 1.10.0 | BSD-3-Clause |
+| typing-inspection | 0.4.5 | MIT |
+| uvicorn | 0.57.0 | BSD-3-Clause |
+| httpx | 0.29.0 | BSD-3-Clause |
+| anyio | 4.16.0 | MIT |
+| certifi | 2026.11.20 | Mozilla Public License 2.0 (MPL 2.0) |
+| h11 | 0.16.0 | MIT License |
+| httpcore | 1.0.9 | BSD-3-Clause |
+| idna | 3.20 | BSD-3-Clause |
+| typing-extensions | 4.16.0 | PSF-2.0 |
+| websockets | 15.0.1 | BSD License |
+| python-socks | 3.2.2 | Apache-2.0 |
+| msgpack | 1.2.4 | Apache-2.0 |
+| pillow | 13.0.0 | MIT-CMU |
+| mss | 10.2.0 | MIT License |
+| pyobjc-core | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-Cocoa | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-Quartz | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-ScreenCaptureKit | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-ApplicationServices | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-AVFoundation | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-CoreMedia | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-CoreAudio | 13.1 (sys_platform == 'darwin') | MIT |
+| pyobjc-framework-CoreText | 13.1 (sys_platform == 'darwin') | MIT |
+
+**Python, extra `voice`**
+
+| Package | Version | Licence |
+|---|---|---|
+| sounddevice | 0.5.6 | MIT |
+
+**Python, extra `local-stt`**
+
+| Package | Version | Licence |
+|---|---|---|
+| onnx-asr | 0.13.0 (python_version >= '3.12' and python_version < '3.14') | MIT |
+| onnxruntime | 1.23.2 (python_version >= '3.12' and python_version < '3.14') | MIT License |
+| numpy | 2.5.5 (python_version >= '3.12' and python_version < '3.14') | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
+| flatbuffers | 26.12.11 (python_version >= '3.12' and python_version < '3.14') | Apache 2.0 |
+| protobuf | 7.37.0 (python_version >= '3.12' and python_version < '3.14') | BSD-3-Clause |
+| sympy | 1.14.0 (python_version >= '3.12' and python_version < '3.14') | BSD License |
+| mpmath | 1.3.0 (python_version >= '3.12' and python_version < '3.14') | BSD License |
+| coloredlogs | 15.0.1 (python_version >= '3.12' and python_version < '3.14') | MIT License |
+| humanfriendly | 10.1 (python_version >= '3.12' and python_version < '3.14') | MIT License |
+| packaging | 26.4 (python_version >= '3.12' and python_version < '3.14') | Apache-2.0 OR BSD-2-Clause |
+
+**Python, extra `dev`**
+
+| Package | Version | Licence |
+|---|---|---|
+| pytest | 9.2.0 | MIT |
+| iniconfig | 2.3.1 | MIT |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause |
+| pluggy | 1.7.0 | MIT License |
+| pygments | 2.21.0 | BSD-2-Clause |
+| coverage | 7.18.0 | Apache-2.0 |
+
+**Rust (native/Cargo.lock), 121 crates**
+
+| Crate | Version | Licence |
+|---|---|---|
+| async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
+| async-channel | 2.5.0 | Apache-2.0 OR MIT |
+| async-executor | 1.14.1 | Apache-2.0 OR MIT |
+| async-io | 2.6.0 | Apache-2.0 OR MIT |
+| async-lock | 3.5.0 | Apache-2.0 OR MIT |
+| async-process | 2.5.0 | Apache-2.0 OR MIT |
+| async-recursion | 1.2.0 | MIT OR Apache-2.0 |
+| async-signal | 0.2.14 | Apache-2.0 OR MIT |
+| async-task | 4.7.1 | Apache-2.0 OR MIT |
+| async-trait | 0.1.92 | MIT OR Apache-2.0 |
+| atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
+| autocfg | 1.5.1 | Apache-2.0 OR MIT |
+| bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| block-buffer | 0.12.2 | MIT OR Apache-2.0 |
+| blocking | 1.7.0 | Apache-2.0 OR MIT |
+| bumpalo | 3.20.4 | MIT OR Apache-2.0 |
+| bytes | 1.12.2 | MIT |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 |
+| concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 |
+| data-encoding | 2.11.1 | MIT |
+| digest | 0.11.3 | MIT OR Apache-2.0 |
+| endi | 1.1.1 | MIT |
+| enumflags2 | 0.7.12 | MIT OR Apache-2.0 |
+| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT |
+| errno | 0.3.15 | MIT OR Apache-2.0 |
+| event-listener | 5.4.2 | Apache-2.0 OR MIT |
+| event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
+| fastrand | 2.5.0 | Apache-2.0 OR MIT |
+| futures-core | 0.3.34 | MIT OR Apache-2.0 |
+| futures-io | 0.3.34 | MIT OR Apache-2.0 |
+| futures-lite | 2.6.1 | Apache-2.0 OR MIT |
+| futures-task | 0.3.34 | MIT OR Apache-2.0 |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 |
+| gethostname | 1.1.0 | Apache-2.0 |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
+| hex | 0.4.3 | MIT OR Apache-2.0 |
+| http | 1.6.0 | MIT OR Apache-2.0 |
+| httparse | 1.10.1 | MIT OR Apache-2.0 |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 |
+| indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| itoa | 1.0.19 | MIT OR Apache-2.0 |
+| jpeg-encoder | 0.6.1 | (MIT OR Apache-2.0) AND IJG |
+| js-sys | 0.3.107 | MIT OR Apache-2.0 |
+| libc | 0.2.191 | MIT OR Apache-2.0 |
+| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| log | 0.4.35 | MIT OR Apache-2.0 |
+| memchr | 2.8.4 | Unlicense OR MIT |
+| memoffset | 0.9.1 | MIT |
+| once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
+| parking | 2.2.1 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
+| piper | 0.2.5 | MIT OR Apache-2.0 |
+| polling | 3.11.0 | Apache-2.0 OR MIT |
+| proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| quote | 1.0.47 | MIT OR Apache-2.0 |
+| r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
+| rand | 0.10.5 | MIT OR Apache-2.0 |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| rustversion | 1.0.23 | MIT OR Apache-2.0 |
+| serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| serde_repr | 0.1.21 | MIT OR Apache-2.0 |
+| sha1 | 0.11.0 | MIT OR Apache-2.0 |
+| signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
+| slab | 0.4.12 | MIT |
+| syn | 2.0.119 | MIT OR Apache-2.0 |
+| syn | 3.0.10 | MIT OR Apache-2.0 |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 |
+| thiserror | 2.0.21 | MIT OR Apache-2.0 |
+| thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_edit | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
+| tracing | 0.1.44 | MIT |
+| tracing-attributes | 0.1.31 | MIT |
+| tracing-core | 0.1.36 | MIT |
+| tungstenite | 0.30.0 | MIT OR Apache-2.0 |
+| typenum | 1.20.1 | MIT OR Apache-2.0 |
+| uds_windows | 1.2.1 | MIT |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| uuid | 1.26.1 | Apache-2.0 OR MIT |
+| wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 |
+| wasm-bindgen-macro | 0.2.130 | MIT OR Apache-2.0 |
+| wasm-bindgen-macro-support | 0.2.130 | MIT OR Apache-2.0 |
+| wasm-bindgen-shared | 0.2.130 | MIT OR Apache-2.0 |
+| windows | 0.62.2 | MIT OR Apache-2.0 |
+| windows-collections | 0.3.2 | MIT OR Apache-2.0 |
+| windows-core | 0.62.2 | MIT OR Apache-2.0 |
+| windows-future | 0.3.2 | MIT OR Apache-2.0 |
+| windows-implement | 0.60.2 | MIT OR Apache-2.0 |
+| windows-interface | 0.59.3 | MIT OR Apache-2.0 |
+| windows-link | 0.2.1 | MIT OR Apache-2.0 |
+| windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
+| windows-result | 0.4.1 | MIT OR Apache-2.0 |
+| windows-strings | 0.5.1 | MIT OR Apache-2.0 |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 |
+| windows-threading | 0.2.1 | MIT OR Apache-2.0 |
+| winnow | 0.7.15 | MIT |
+| winnow | 1.0.5 | MIT |
+| x11rb | 0.13.2 | MIT OR Apache-2.0 |
+| x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 |
+| zbus | 5.13.2 | MIT |
+| zbus_macros | 5.13.2 | MIT |
+| zbus_names | 4.3.1 | MIT |
+| zmij | 1.0.23 | MIT |
+| zvariant | 5.9.2 | MIT |
+| zvariant_derive | 5.9.2 | MIT |
+| zvariant_utils | 3.3.0 | MIT |
+
+## Optional components you download separately
+
+None of these are bundled. Each keeps its own terms.
+
+| Component | Used for | Licence |
+|---|---|---|
+| NVIDIA Parakeet and Canary speech models (ONNX exports by istupakov) | On-device speech-to-text | CC BY 4.0 |
+| OpenAI Whisper models (ONNX exports by onnx-community) | On-device speech-to-text | MIT |
+| whisper.cpp server | Local speech-to-text over loopback | MIT |
+| Dexter-1 pointer model and server (Steelman Labs) | Optional pointer lane | Apache-2.0 |
+| Codex CLI (OpenAI) | The `chatgpt:` provider | see its distribution |

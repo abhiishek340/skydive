@@ -11,9 +11,13 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
+from brain_host import as_brain_host
+from test_elements import FIELD, RESULT, SEARCH, SEND, H, W, payload, table
+from test_server import frame, send, until
+from ws_test_server import socket_dir, ws_connection
 
-from skydive.control import drawing as draw
 from skydive.agent.prompts import DRAW_SECTION, DRAW_VISIBLE_NOTE, GUIDE_PROMPT, GUIDE_PROMPT_V1, system_prompt
+from skydive.control import drawing as draw
 from skydive.control.grammar import (
     ELEMENT_REF_VERBS,
     GUIDE_VERBS,
@@ -24,14 +28,9 @@ from skydive.control.grammar import (
     Rejected,
     parse_line,
 )
-from skydive.system.config import Config
-from skydive.models.providers.fake import FakeProvider
 from skydive.gateway.hub import Hub
-
-from brain_host import as_brain_host
-from test_elements import FIELD, RESULT, SEARCH, SEND, W, H, payload, table
-from test_server import frame, send, until
-from ws_test_server import socket_dir, ws_connection
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import Config
 
 
 def cmd(line, **kw):

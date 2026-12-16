@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from brain_ctl import call  # noqa: E402
+from brain_ctl import call
 
-from skydive.policy.privacy import box_around, check  # noqa: E402
+from skydive.policy.privacy import box_around, check
 
 
 def main(argv):

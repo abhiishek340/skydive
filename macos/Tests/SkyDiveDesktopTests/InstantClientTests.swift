@@ -80,7 +80,7 @@ import Testing
         #expect(opens.calls.isEmpty)
     }
 
-    /// Release-lead check (#134): only http, https and mailto reach the
+    /// Release-lead check: only http, https and mailto reach the
     /// workspace. Anything that names another handler, a file or a script is
     /// refused here too, whatever the brain sent, in every acting mode.
     @Test func mustDenySchemesNeverReachTheWorkspace() {

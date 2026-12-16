@@ -161,7 +161,7 @@ endif
 # Own temp folder: the shared system one is cleaned up by other pytest runs on
 # the same machine, which fails tests at setup.
 PYTEST_ARGS := -p no:cacheprovider --basetemp .scratch/pytest-tmp
-# The public tree's leak scan; the dev repo runs the export check instead (end of file).
+# Scan the tree for secrets and machine-specific paths before release.
 LEAK_SCAN = $(TPY)/python tools/ci/gate.py leaks
 
 .PHONY: ci tools fmt ci-lint ci-types ci-schema ci-python ci-rust ci-swift ci-swift-lint ci-security ci-secrets ci-deps ci-workflows ci-leaks ci-conflicts
@@ -214,7 +214,7 @@ ci-rust: venv
 # @State, @SwiftUI.State and @State<...>; comment lines are skipped.
 ci-swift-lint:
 	@if grep -rnE '@(SwiftUI\.)?State([^A-Za-z0-9_]|$$)' macos/Sources macos/Tests | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then \
-		echo "bare @State found: use @ViewState instead (#386)"; exit 1; fi
+		echo "bare @State found: use @ViewState instead"; exit 1; fi
 
 ci-swift: ci-swift-lint
 	@if [ "$$(uname -s)" = Darwin ]; then \

@@ -13,11 +13,11 @@ The fake planner and a fake decider scoring every action low; no real model.
 import asyncio
 import json
 
-from skydive.models.providers.fake import FakeProvider
-
 from test_elements import client, payload
 from test_gate_round3 import DELETE, LOW, REPORT
 from test_server import send
+
+from skydive.models.providers.fake import FakeProvider
 
 DRAG = ["move 10 72", "hold mouse", "move 70 74"]  # from Report 01 onto Delete selected
 

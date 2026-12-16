@@ -19,7 +19,7 @@
 # notary key set, the build stops. Output: dist/SkyDive.dmg, dist/SHA256SUMS.
 # Intermediate files: build/dmg/ (SKYDIVE_DMG_WORK to move it).
 set -eu
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="${SKYDIVE_DMG_WORK:-$ROOT/build/dmg}"
 DIST="${SKYDIVE_DMG_DIST:-$ROOT/dist}"
 DMG="$DIST/SkyDive.dmg"

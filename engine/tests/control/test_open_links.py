@@ -3,12 +3,12 @@
 import asyncio
 
 import pytest
+from test_brain import make
+from test_instant import ack, client, send, until
 
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, Rejected, parse_line, quote
 from skydive.policy.gate import SafetyGate
-from test_brain import make
-from test_instant import ack, client, send, until
 
 
 @pytest.mark.parametrize(

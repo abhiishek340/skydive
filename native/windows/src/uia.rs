@@ -99,7 +99,7 @@ pub struct Patterns {
     pub expand_collapse: bool,
     pub value: bool,
     /// LegacyIAccessiblePattern: classic Win32 controls that offer none of
-    /// the patterns above still have a default action (from public #75).
+    /// the patterns above still have a default action.
     pub default_action: bool,
 }
 

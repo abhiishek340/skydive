@@ -27,10 +27,10 @@ from PIL import Image, ImageChops
 
 from skydive.control import drawing as draw
 from skydive.control.grammar import POINTER, VERB_ALIASES, Command, Rejected, parse_line
-from skydive.models.deciders.base import Question
-from skydive.system.types import Frame, ToolSpec
 from skydive.live.base import LiveBackend, LiveEvent, Usage
 from skydive.live.resolve import Found, Resolver
+from skydive.models.deciders.base import Question
+from skydive.system.types import Frame, ToolSpec
 
 LIVE_PROMPT = f"""You are SkyDive, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 

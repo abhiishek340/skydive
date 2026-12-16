@@ -13,15 +13,16 @@ public enum Theme {
     }
 
     public enum Palette {
-        public static let canopy = dynamic(0xFF6233, 0xFF7246)
-        public static let canopyHi = dynamic(0xFF8F61, 0xFF9C73)
-        public static let canopyDeep = dynamic(0xE34A1C, 0xF0582B)
-        public static let canopySoft = dynamic(0xFF6233, 0xFF7246, la: 0.12, da: 0.16)
-        public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
+        // Accent: SkyDive teal. Info: indigo.
+        public static let accent = dynamic(0x0E9FAE, 0x2CC4D2)
+        public static let accentBright = dynamic(0x35BCC8, 0x5BD6E0)
+        public static let accentDeep = dynamic(0x0A7B87, 0x169DAA)
+        public static let accentSoft = dynamic(0x0E9FAE, 0x2CC4D2, la: 0.12, da: 0.16)
+        public static let info = dynamic(0x5866F2, 0x7D89FF)
         public static let hold = dynamic(0xF2A600, 0xFFBB2E)
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
-        public static let cutaway = dynamic(0xE3365A, 0xFF5577)
-        public static let landed = dynamic(0x1FA971, 0x38C98B)
+        public static let danger = dynamic(0xE3365A, 0xFF5577)
+        public static let success = dynamic(0x1FA971, 0x38C98B)
         public static let ink = dynamic(0x15171C, 0xF3F4F7)
         public static let ink2 = dynamic(0x5A606C, 0xA4A9B5)
         public static let ink3 = dynamic(0x8C919C, 0x6D7380)
@@ -30,23 +31,23 @@ public enum Theme {
         public static let surface = dynamic(0xFFFFFF, 0x1D1F26)
         public static let surfaceSunken = dynamic(0xF2F3F5, 0x15171C)
         public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
-        public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
+        public static let night = Color(nsColor: NSColor(hex: 0x0C1430))
     }
 
     public enum Gradient {
         public static func colors(for s: BuddyState) -> [Color] {
             switch s {
             case .waiting, .paused: return [Palette.hold.opacity(0.85), Palette.hold, Palette.holdDeep]
-            case .error: return [Palette.cutaway.opacity(0.85), Palette.cutaway, Palette.cutaway]
-            default: return [Palette.canopyHi, Palette.canopy, Palette.canopyDeep]
+            case .error: return [Palette.danger.opacity(0.85), Palette.danger, Palette.danger]
+            default: return [Palette.accentBright, Palette.accent, Palette.accentDeep]
             }
         }
         public static func body(for s: BuddyState) -> LinearGradient {
             LinearGradient(colors: colors(for: s), startPoint: .topLeading, endPoint: .bottomTrailing)
         }
-        /// Altitude: high (cool) to horizon (warm), for onboarding art.
-        public static let altitude = LinearGradient(
-            colors: [Color(nsColor: NSColor(hex: 0x8DB3EC)), Color(nsColor: NSColor(hex: 0xC9D3EA)), Color(nsColor: NSColor(hex: 0xF6C9A8)), Color(nsColor: NSColor(hex: 0xF4A27C))],
+        /// Horizon: teal sky into indigo, for onboarding art.
+        public static let horizon = LinearGradient(
+            colors: [Color(nsColor: NSColor(hex: 0x7ED3DC)), Color(nsColor: NSColor(hex: 0xA9C4EE)), Color(nsColor: NSColor(hex: 0xC2B8F2)), Color(nsColor: NSColor(hex: 0x8E9AF0))],
             startPoint: .top, endPoint: .bottom)
     }
 
@@ -116,7 +117,7 @@ public enum Theme {
     }
 }
 
-/// What the Drop shows. One mapping from protocol labels, in one place.
+/// What the companion shows. One mapping from protocol labels, in one place.
 public enum BuddyState: String, CaseIterable, Sendable {
     case idle, listening, thinking, working, waiting, paused, error, done
 
@@ -147,9 +148,9 @@ public enum BuddyState: String, CaseIterable, Sendable {
     public var dot: Color {
         switch self {
         case .waiting, .paused: return Theme.Palette.hold
-        case .error: return Theme.Palette.cutaway
-        case .done: return Theme.Palette.landed
-        default: return Theme.Palette.canopy
+        case .error: return Theme.Palette.danger
+        case .done: return Theme.Palette.success
+        default: return Theme.Palette.accent
         }
     }
 }

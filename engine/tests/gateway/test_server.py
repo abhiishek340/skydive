@@ -6,20 +6,19 @@ from contextlib import asynccontextmanager
 from io import BytesIO
 
 import pytest
-from PIL import Image
-from mcp.shared.memory import create_connected_server_and_client_session
-
 from brain_host import as_brain_host
+from mcp.shared.memory import create_connected_server_and_client_session
+from PIL import Image
 from ws_test_server import socket_dir, ws_connection
 
-from skydive.system.config import Config
-from skydive.interfaces.mcp_server import build
-from skydive.models.deciders.fake import FakeDecider
-from skydive.models.providers.fake import FakeProvider
+from skydive.control.grammar import parse_line
 from skydive.gateway.hub import Hub
 from skydive.gateway.session import HEADER, Session
 from skydive.gateway.wire import WireGate, stale
-from skydive.control.grammar import parse_line
+from skydive.interfaces.mcp_server import build
+from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import Config
 
 # Use a shortcut that triggers the real platform's confirmation rule.
 # A Mac delete shortcut the gate always asks about; the tests using it run as a
@@ -60,7 +59,7 @@ async def client(mode="dry-run", **create):
                 modes=["dry-run", "background", "drive"],
                 **create,
             )
-            await until(ws, "session.created", brain="skydive/0.2")
+            await until(ws, "session.created", brain="skydive/0.1")
             await until(ws, "computer.label.updated", label="Listening")
             await ws.send(frame())
             await send(ws, "media.frame.meta", seq=17, display=7)
@@ -274,9 +273,11 @@ def test_region_freshness():
 
 def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
     from pathlib import Path
+
     from websockets.asyncio.client import connect
     from websockets.asyncio.server import serve as listen
-    from websockets.exceptions import InvalidStatus, ConnectionClosedError
+    from websockets.exceptions import ConnectionClosedError, InvalidStatus
+
     from skydive.gateway import hub as server
 
     async def run():
@@ -311,8 +312,9 @@ def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
 
 
 def test_http_auth(monkeypatch):
-    import httpx
     import secrets
+
+    import httpx
 
     monkeypatch.delenv("SKYDIVE_MCP_TOKEN", raising=False)
     with pytest.raises(ValueError, match="SKYDIVE_MCP_TOKEN"):
@@ -514,7 +516,9 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
     brain.log. A malformed request still is."""
     import logging
     from pathlib import Path
+
     from websockets.asyncio.server import serve as listen
+
     from skydive.gateway import hub as server
 
     records: list[logging.LogRecord] = []

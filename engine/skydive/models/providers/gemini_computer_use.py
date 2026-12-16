@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import math
 import sys
-from typing import Any, AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any
 
-from skydive.control.keys import normalize_key
 from skydive.control.grammar import MAX_TYPE_CHARS, MAX_WAIT_MS
+from skydive.control.keys import normalize_key
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from skydive.models.providers.gemini import default_thinking

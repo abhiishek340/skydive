@@ -7,8 +7,8 @@ import array
 import asyncio
 import os
 import wave
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import AsyncIterator
 
 CHUNK_MS = 30
 

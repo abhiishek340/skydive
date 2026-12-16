@@ -16,17 +16,18 @@ import base64
 import json
 import ssl
 import time
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Mapping, Sequence
+from typing import Any
 from urllib.parse import urlparse
 
 import certifi
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from skydive.system.config import ws_proxy
-from skydive.policy.redaction import redact
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from skydive.policy.redaction import redact
+from skydive.system.config import ws_proxy
 
 DEFAULT_MODEL = "gemini-4-live"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"

@@ -3,7 +3,7 @@
 Background mode, a line the gate always asks about (cmd+delete). The user
 writes the same line again. The retry must ask again (no remembered yes, no
 repeat skip), and a no on the retry stops the task without posting anything.
-An early step_done of 0.95 must not end the task after the refusal (#391).
+An early step_done of 0.95 must not end the task after the refusal.
 A third identical copy after two refusals is skipped by the repeat guard:
 never asked, never posted, and the task ends.
 """
@@ -12,11 +12,11 @@ import asyncio
 import json
 
 import pytest
-
-from skydive.models.deciders.fake import FakeDecider
 from brain_host import as_brain_host
 from test_background_recovery import planner, refuse
 from test_server import DELETE, ack, client, send, until
+
+from skydive.models.deciders.fake import FakeDecider
 
 
 async def answer(ws, approved):

@@ -11,9 +11,9 @@ from urllib.parse import urlencode
 import certifi
 from websockets.asyncio.client import connect
 
-from skydive.system.config import ws_proxy
 from skydive.models.providers.base import ProviderError, StreamTiming
 from skydive.models.providers.openai_responses import image_part
+from skydive.system.config import ws_proxy
 
 
 class OpenAIRealtime:

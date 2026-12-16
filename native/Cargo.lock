@@ -451,36 +451,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
-name = "skydive-client-core"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_json",
- "tungstenite",
-]
-
-[[package]]
-name = "skydive-linux"
-version = "0.2.0"
-dependencies = [
- "skydive-client-core",
- "jpeg-encoder",
- "pipewire",
- "serde",
- "serde_json",
- "x11rb",
- "zbus",
-]
-
-[[package]]
-name = "skydive-windows"
-version = "0.2.0"
-dependencies = [
- "skydive-client-core",
- "windows",
-]
-
-[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1035,6 +1005,36 @@ checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
  "errno",
  "libc",
+]
+
+[[package]]
+name = "skydive-client-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tungstenite",
+]
+
+[[package]]
+name = "skydive-linux"
+version = "0.1.0"
+dependencies = [
+ "jpeg-encoder",
+ "pipewire",
+ "serde",
+ "serde_json",
+ "skydive-client-core",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "skydive-windows"
+version = "0.1.0"
+dependencies = [
+ "skydive-client-core",
+ "windows",
 ]
 
 [[package]]

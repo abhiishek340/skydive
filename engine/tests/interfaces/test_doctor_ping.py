@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from skydive.interfaces import cli
-from skydive.system.config import Config
 from skydive.models.providers import gemini
 from skydive.models.providers.base import ProviderError
+from skydive.system.config import Config
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def doctor(monkeypatch, capsys):
     cfg = Config(provider="gemini:selected", decider="local", key_envs={"gemini": ["TEST_GEMINI_KEY"]})
     monkeypatch.setenv("TEST_GEMINI_KEY", "fixture")
     monkeypatch.setattr(cli, "_config_from_args", lambda args: cfg)
-    monkeypatch.setattr(cli, "_perm_checks", lambda: [])
+    monkeypatch.setattr(cli, "_perm_checks", list)
     monkeypatch.setattr(cli, "_local_servers", AsyncMock(return_value=[]))
     monkeypatch.setattr(cli, "_port_open", lambda *args: True)
     monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
@@ -24,7 +24,7 @@ def doctor(monkeypatch, capsys):
 
     from skydive.perception import displays
 
-    monkeypatch.setattr(displays, "list_displays", lambda: [])
+    monkeypatch.setattr(displays, "list_displays", list)
     monkeypatch.setattr(displays, "cursor_position", lambda: (0, 0))
 
     def run(*args, parts=None, provider="gemini:selected", fail=False):

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=SkyDive
-Comment=Open-source computer-use agent: full screen by default, Private mode for one app
+Comment=Tell your computer what to do; SkyDive sees the screen and acts, asking before anything risky
 Exec=skydive
 Icon=skydive
 Terminal=true

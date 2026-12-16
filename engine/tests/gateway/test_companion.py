@@ -5,10 +5,10 @@ provider, dry run, no real input."""
 import asyncio
 import json
 
-from skydive.models.providers.fake import FakeProvider
-from skydive.gateway.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
-
 from test_server import ack, client, send, until
+
+from skydive.gateway.session import MAX_MEMORY_CHARS, MEMORY_END, MEMORY_START, insert_text, memory_hint
+from skydive.models.providers.fake import FakeProvider
 
 
 def prompt_text(provider):

@@ -12,8 +12,8 @@ import ctypes
 import re
 from ctypes import wintypes
 
-from skydive.system.win32 import ensure_dpi_aware
 from skydive.system.types import DisplayGeometry
+from skydive.system.win32 import ensure_dpi_aware
 
 MONITORINFOF_PRIMARY = 1
 

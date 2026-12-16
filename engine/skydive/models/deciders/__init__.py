@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import importlib
 
-from skydive.system.config import Config, split_spec
-from skydive.models.providers import instantiate
 from skydive.models.deciders.base import Answer, Decider, Question
+from skydive.models.providers import instantiate
+from skydive.system.config import Config, split_spec
 
 __all__ = ["get_decider", "Answer", "Decider", "Question", "DECIDERS"]
 

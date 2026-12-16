@@ -4,7 +4,7 @@ Only `press #N` on, and `type #N` of one plain line into, a named, ordinary
 text field (text field or search field) skips the decider call. Pixel clicks
 and pixel typing never do. The deny and confirm rules (line breaks, control
 characters, send and delete chords under held keys), the name and dialog
-floors and the unknown-focus floor (#73) all still apply, and a field name
+floors and the unknown-focus floor all still apply, and a field name
 must pass `fast_name_ok`, which fails closed. No model calls, no network, no
 OS input.
 """
@@ -13,16 +13,15 @@ import asyncio
 import json
 
 import pytest
-
-from skydive.control.grammar import parse_line
-from skydive.models.deciders.fake import FakeDecider
-from skydive.perception.elements import parse_table
-from skydive.models.providers.fake import FakeProvider
-from skydive.policy.gate import SafetyGate, fast_name_ok, plain_line
-
 from brain_host import as_brain_host
 from test_elements import FIELD, SEARCH, SEND, client, payload
 from test_server import send
+
+from skydive.control.grammar import parse_line
+from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
+from skydive.perception.elements import parse_table
+from skydive.policy.gate import SafetyGate, fast_name_ok, plain_line
 
 
 def el(n, role, title, **kw):
@@ -331,9 +330,9 @@ def test_held_keys_turn_typing_into_chords_and_are_never_fast(monkeypatch):
 def wire_gate_verdicts(reported, lines, gate_held=()):
     """App-client gate (WireGate): the client reports `reported` held, the
     gate itself approved `gate_held`. Verdicts after `finalize`."""
-    from skydive.system.config import Config
-    from skydive.gateway.wire import WireGate
     from skydive.gateway.session import Session
+    from skydive.gateway.wire import WireGate
+    from skydive.system.config import Config
 
     async def go():
         s = Session(Config(decider="fake"))

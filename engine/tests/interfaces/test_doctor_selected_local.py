@@ -1,4 +1,4 @@
-"""doctor must not say "All good" when the selected local provider cannot serve a model (#113)."""
+"""doctor must not say "All good" when the selected local provider cannot serve a model."""
 
 import httpx
 import pytest
@@ -46,7 +46,7 @@ def _doctor(monkeypatch, capsys, tmp_path, provider: str, handler) -> str:
     monkeypatch.setattr(cli, "_port_open", lambda host, port: True)
     monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("ok", None))
     monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("not used", None))
-    monkeypatch.setattr(cli, "agent_accounts_check", lambda: [])  # no real CLI runs
+    monkeypatch.setattr(cli, "agent_accounts_check", list)  # no real CLI runs
     assert main(["doctor", "--config", str(toml)]) == 0
     return capsys.readouterr().out
 

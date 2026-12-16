@@ -11,16 +11,15 @@ import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
+import pytest
+from test_chatgpt_provider import STUB, _ignore_real_codex_install, jpeg_frame, send  # noqa: F401  (autouse fixture)
 from websockets.asyncio.client import unix_connect
 from websockets.asyncio.server import unix_serve
 
-import pytest
-from test_chatgpt_provider import STUB, _ignore_real_codex_install, jpeg_frame, send  # noqa: F401  (autouse fixture)
-
-from skydive.system.config import Config
-from skydive.models.providers import chatgpt
-from skydive.gateway.hub import Hub
 from skydive.gateway import session as session_mod
+from skydive.gateway.hub import Hub
+from skydive.models.providers import chatgpt
+from skydive.system.config import Config
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="no Codex is trusted on Windows yet")
 

@@ -41,8 +41,8 @@ def test_frame_guard_checks_window_rects_and_fails_closed():
 def test_tripped_guard_ends_live_and_refuses_a_new_one():
     import asyncio
 
-    from skydive.system.config import Config
     from skydive.gateway.session import HEADER, Session
+    from skydive.system.config import Config
 
     async def run():
         s = Session(Config(provider="fake:scripted", decider="local", grounder="", live_provider="fake:fixture"))
@@ -94,8 +94,8 @@ def test_a_passing_frame_resets_the_held_streak(monkeypatch):
 
 
 def test_session_drops_guarded_frames_before_the_ring():
-    from skydive.system.config import Config
     from skydive.gateway.session import HEADER, Session
+    from skydive.system.config import Config
 
     s = Session(Config(provider="fake:scripted", decider="local"))
     s.frame_guard = FrameGuard([[250, 150, 130, 130]])

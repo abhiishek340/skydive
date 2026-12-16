@@ -506,7 +506,7 @@ import Testing
         tap.agentBusy = { true }
         var seen: [InputArbiter.Decision] = []
         tap.onDecision = { d, _ in seen.append(d) }
-        // Karabiner-style sync with nothing held (#371), side and
+        // Karabiner-style sync with nothing held, side and
         // non-coalesced bits set: not a change.
         let noise = flagsEvent(CGEventFlags(rawValue: CGEventFlags.maskNonCoalesced.rawValue | 0x2))
         #expect(UserInputTap.observe(.flagsChanged, noise, time: 1)?.flags == 0)

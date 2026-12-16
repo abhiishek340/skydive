@@ -7,8 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from skydive.models import catalog
 from skydive.interfaces.cli import main
+from skydive.models import catalog
 from skydive.system.config import Config
 
 

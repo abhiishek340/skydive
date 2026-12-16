@@ -125,7 +125,7 @@ def _norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-# Extras the DMG brain ships with. local-stt: on-device speech (public #115);
+# Extras the DMG brain ships with. local-stt: on-device speech;
 # shipped here, hashed in the lock, so nothing installs packages at runtime.
 BRAIN_EXTRAS = ("local-stt",)
 # What each shipped extra must import in the staged brain (smoke): a broken
@@ -313,7 +313,7 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
         if hasattr(tarfile, "data_filter"):
             tar.extractall(brain, members=members, filter="data")
         else:
-            tar.extractall(brain, members=members)  # noqa: S202 (members checked above)
+            tar.extractall(brain, members=members)
     py = brain / PY_REL
     log(f"runtime unpacked: {subprocess.run([py, '--version'], capture_output=True, text=True).stdout.strip()}")
 

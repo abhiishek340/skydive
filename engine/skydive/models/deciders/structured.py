@@ -3,8 +3,8 @@
 import json
 from time import perf_counter
 
-from skydive.models.providers.base import Message, Provider
 from skydive.models.deciders.base import Answer, Question
+from skydive.models.providers.base import Message, Provider
 
 
 def validate(questions):

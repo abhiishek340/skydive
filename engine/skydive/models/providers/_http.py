@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
-from skydive.system.config import _is_loopback
-from skydive.policy.redaction import redact
 from skydive.models.providers.base import ProviderError, StreamTiming
+from skydive.policy.redaction import redact
+from skydive.system.config import _is_loopback
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 USER_AGENT = "skydive/0.1"

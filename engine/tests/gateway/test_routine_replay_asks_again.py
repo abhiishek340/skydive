@@ -1,4 +1,4 @@
-"""Release-lead checks for saved-task replay (#138, public #539).
+"""Release-lead checks for saved-task replay.
 
 Each replayed step goes through the safety gate as if it were new. A yes
 given while recording or in an earlier replay is never reused: sends,
@@ -10,11 +10,11 @@ import asyncio
 import json
 
 import pytest
+from test_routine_steps import BUTTON, FIELD
+from test_routines import app
 
 from skydive.models.providers.fake import FakeProvider
 from skydive.storage.routines import Routine
-from test_routine_steps import BUTTON, FIELD
-from test_routines import app
 
 RISKY_BUTTONS = ["Send", "Delete", "Buy now", "Purchase", "Pay", "Place order", "Sign in", "Log in"]
 

@@ -547,10 +547,11 @@ async def one_run(port: int, sc: Scenario, pcm: bytes, speech_end_s: float, args
 
 
 async def main_async(args) -> dict:
-    from skydive.system.config import load_config
-    from skydive.gateway.hub import Hub
-    from skydive.gateway import session as session_mod
     from websockets.asyncio.server import serve
+
+    from skydive.gateway import session as session_mod
+    from skydive.gateway.hub import Hub
+    from skydive.system.config import load_config
 
     for k in [k for k in os.environ if k.endswith("_API_KEY")]:
         del os.environ[k]  # nothing in this process can call a model

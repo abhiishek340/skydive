@@ -13,17 +13,18 @@ import asyncio
 import base64
 import json
 import ssl
-from typing import Any, AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
 from urllib.parse import urlencode
 
 import certifi
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from skydive.system.config import ws_proxy
-from skydive.models.providers.base import ProviderError
-from skydive.system.types import Frame, ToolSpec
 from skydive.live.base import LiveEvent, Usage
+from skydive.models.providers.base import ProviderError
+from skydive.system.config import ws_proxy
+from skydive.system.types import Frame, ToolSpec
 
 
 def usage_from(u: dict[str, Any]) -> Usage:

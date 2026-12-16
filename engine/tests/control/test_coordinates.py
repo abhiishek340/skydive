@@ -11,10 +11,7 @@ import asyncio
 import pytest
 
 from skydive.agent import Brain, BrainConfig, system_prompt
-from skydive.perception.frame_ring import FrameRing
-from skydive.system.clock import SessionClock
 from skydive.control.executor import Executor
-from skydive.control.quartz import DryRunBackend
 from skydive.control.grammar import (
     NORM1000,
     PIXELS,
@@ -25,12 +22,15 @@ from skydive.control.grammar import (
     parse_all,
     parse_line,
 )
-from skydive.system.config import Config
+from skydive.control.quartz import DryRunBackend
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers import get_provider
 from skydive.models.providers.fake import FakeProvider
+from skydive.perception.frame_ring import FrameRing
 from skydive.policy.gate import SafetyGate
 from skydive.policy.killswitch import KillSwitch
+from skydive.system.clock import SessionClock
+from skydive.system.config import Config
 from skydive.system.types import Frame
 
 
@@ -204,6 +204,7 @@ def test_prompt_names_the_grid_only_for_grid_models():
 
 def test_prompt_uses_menus_by_keyboard_and_its_keys_parse(monkeypatch):
     from types import SimpleNamespace
+
     from skydive.system import platforms
 
     monkeypatch.setattr(platforms, "sys", SimpleNamespace(platform="darwin"))

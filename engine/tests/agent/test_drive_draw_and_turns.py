@@ -10,14 +10,14 @@ import asyncio
 import json
 
 import pytest
+from test_brain import _clicks, _live, _screen_moves_after_each_action
 
 from skydive.agent.prompts import DRAW_IN_APP, DRAW_SECTION, system_prompt
-from skydive.interfaces.cli import _config_from_args, build_parser
-from skydive.system.config import DEFAULT_MAX_TURNS, DRIVE_MAX_TURNS, Config, ConfigError, load_config
-from skydive.models.providers.fake import FakeProvider
 from skydive.gateway.session import Session
+from skydive.interfaces.cli import _config_from_args, build_parser
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import DEFAULT_MAX_TURNS, DRIVE_MAX_TURNS, Config, ConfigError, load_config
 from skydive.system.types import Frame
-from test_brain import _clicks, _live, _screen_moves_after_each_action
 
 # ---------------------------------------------------------------- the prompt
 

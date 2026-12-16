@@ -12,11 +12,11 @@ from typing import Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import Settings
 from mcp.types import ImageContent, TextContent
-from starlette.responses import Response
 from pydantic import BaseModel, Field
+from starlette.responses import Response
 
-from skydive.system.config import load_config
 from skydive.gateway.hub import Session, socket_path
+from skydive.system.config import load_config
 
 Mode = Literal["dry-run", "background", "drive", "guide"]
 

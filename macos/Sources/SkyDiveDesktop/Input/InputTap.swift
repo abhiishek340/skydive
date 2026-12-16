@@ -51,7 +51,7 @@ public final class UserInputTap {
     /// The device-independent modifier bits: caps lock, shift, control,
     /// option, command and fn. Side (left/right) and coalescing bits are left
     /// out, so a remapper's virtual keyboard reporting the same modifiers
-    /// counts as the same state (#371).
+    /// counts as the same state.
     public static let modifierMask: UInt64 = (CGEventFlags.maskAlphaShift.rawValue | CGEventFlags.maskShift.rawValue
         | CGEventFlags.maskControl.rawValue | CGEventFlags.maskAlternate.rawValue | CGEventFlags.maskCommand.rawValue
         | CGEventFlags.maskSecondaryFn.rawValue)

@@ -18,30 +18,38 @@ from websockets.exceptions import ConnectionClosedOK
 from websockets.frames import Close
 
 from skydive.control.grammar import Command, parse_line
-from skydive.system.config import Config
 from skydive.models.providers import _http
 from skydive.models.providers.base import Frame, Message, Provider, ProviderError, ToolSpec
 from skydive.models.providers.gemini_computer_use import (
     DEFAULT_ENVIRONMENT,
-    DEFAULT_MODEL as CU_DEFAULT_MODEL,
     GeminiComputerUseProvider,
     action_to_lines,
     build_payload,
-    create as create_cu,
     denormalize_coord,
     denormalize_magnitude,
     denormalize_point,
     normalize_gemini_key,
 )
+from skydive.models.providers.gemini_computer_use import (
+    DEFAULT_MODEL as CU_DEFAULT_MODEL,
+)
+from skydive.models.providers.gemini_computer_use import (
+    create as create_cu,
+)
 from skydive.models.providers.gemini_live import (
     DEFAULT_MODEL as LIVE_DEFAULT_MODEL,
+)
+from skydive.models.providers.gemini_live import (
     RESUMPTION_HANDLE_TTL_S,
     GeminiLiveProvider,
     LiveSessionConfig,
     build_setup_message,
     build_ws_url,
+)
+from skydive.models.providers.gemini_live import (
     create as create_live,
 )
+from skydive.system.config import Config
 
 FRAME_1280 = Frame(jpeg=b"\xff\xd8\xff\xd9", width=1280, height=800, t=1.0, seq=1)
 FRAME_1440 = Frame(jpeg=b"\xff\xd8\xff\xd9", width=1440, height=900, t=2.0, seq=2)
@@ -366,7 +374,7 @@ def test_computer_use_stream_sse_and_request_shape():
                 },
             ]
             for ev in events:
-                yield f"data: {json.dumps(ev)}\n\n".encode("utf-8")
+                yield f"data: {json.dumps(ev)}\n\n".encode()
 
     def handle(request: httpx.Request) -> httpx.Response:
         captured_requests.append(request)
@@ -736,7 +744,7 @@ def test_computer_use_thinking_defaults_and_400_retry():
                     {"content": {"parts": [{"functionCall": {"name": "click", "args": {"x": 500, "y": 500}}}]}}
                 ]
             }
-            yield f"data: {json.dumps(ev)}\n\n".encode("utf-8")
+            yield f"data: {json.dumps(ev)}\n\n".encode()
 
     def handle(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)

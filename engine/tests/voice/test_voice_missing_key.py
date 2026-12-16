@@ -13,9 +13,9 @@ from types import SimpleNamespace
 import pytest
 
 from skydive import voice as audio
-from skydive.voice.stt import make_stt, missing_key
 from skydive.interfaces.cli import _voice_start
 from skydive.system.config import Config
+from skydive.voice.stt import make_stt, missing_key
 
 KEY_ENVS = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY")
 

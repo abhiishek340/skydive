@@ -15,12 +15,12 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
 
 from skydive.control.grammar import POINTER, Command, parse_line
-from skydive.perception.elements import ElementStore, ElementTable
 from skydive.models.providers.base import Message
+from skydive.perception.elements import ElementStore, ElementTable
 from skydive.system.types import Frame
 
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
@@ -117,9 +117,6 @@ class Found:
     ms: float
     score: float = 1.0
     role: str = ""
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
 
 
 def candidate_text(c: dict) -> str:

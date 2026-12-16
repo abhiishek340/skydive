@@ -1,5 +1,5 @@
 """A planned task that ends without `done` says why, in the overlay, in
-History and in brain.log (#96)."""
+History and in brain.log."""
 
 import asyncio
 from types import SimpleNamespace
@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from skydive.agent import RunResult
-from skydive.system.config import Config
 from skydive.gateway.session import Session, failure_message
+from skydive.system.config import Config
 
 
 def finish(result=None, raises=None, monkeypatch=None):

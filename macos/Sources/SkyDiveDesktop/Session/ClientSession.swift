@@ -723,7 +723,7 @@ public final class ClientSession {
                 if env.type == EventType.safetyStarted { preview(s) }
                 events.safety(s, env.type == EventType.safetyFinished)
                 // Blocked, or allowed and then not sent after all (stale target,
-                // repeat guard): no click comes, so the Drop goes back now.
+                // repeat guard): no click comes, so the companion goes back now.
                 if s.outcome == "block" || s.withdrawn == true { overlay?.model.cancelPreview() }
                 if s.outcome == "block" { overlay?.model.showError(s.reason.map { String($0.prefix(40)) } ?? "Blocked for safety") }
             }
@@ -773,7 +773,7 @@ public final class ClientSession {
         }
     }
 
-    /// The gate is deciding a line that acts at a point: fly the Drop there
+    /// The gate is deciding a line that acts at a point: fly the companion there
     /// now, so the user sees where it will act before the decision lands.
     /// Feedback only: nothing is posted until the line itself arrives, and
     /// the preview lands with no click ripple. A block, a declined or timed
@@ -817,7 +817,7 @@ public final class ClientSession {
         let w = i.params["w"]?.double ?? i.params["r"].map { ($0.double ?? 10) * 2 } ?? 40
         let h = i.params["h"]?.double ?? w
         let a = m.toGlobal(x, y), b = m.toGlobal(x + w, y + h)
-        let color = Theme.Palette.canopy
+        let color = Theme.Palette.accent
         o.model.draw(.init(shape: i.shape, rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), color: color,
                            until: BuddyModel.now + Double(i.ttl_ms ?? 1200) / 1000, text: i.params["text"]?.string,
                            clip: inkClip(m)))
@@ -1056,7 +1056,7 @@ public final class ClientSession {
             finish(cmd, out)
             return
         }
-        // The action runs now; the Drop flies to the target alongside it.
+        // The action runs now; the companion flies to the target alongside it.
         if let pt = command.point, let m = mapping, let o = overlay, config.flyToTargets {
             let g = m.toGlobal(Double(pt.x), Double(pt.y))
             o.model.fly(to: CGPoint(x: g.x, y: g.y))

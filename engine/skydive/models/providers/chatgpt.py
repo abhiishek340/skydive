@@ -42,9 +42,10 @@ import os
 import re
 import subprocess
 from collections import deque
+from collections.abc import AsyncIterator, Callable, Sequence
 from glob import glob
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Sequence
+from typing import Any
 
 from skydive import __version__
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
@@ -375,7 +376,7 @@ def disabled_mcp_servers(argv: Sequence[str]) -> set[str]:
     }
 
 
-async def verify_no_mcp(client: "CodexClient", disabled: set[str]) -> None:
+async def verify_no_mcp(client: CodexClient, disabled: set[str]) -> None:
     """Ask the running app-server which MCP servers it has. Every one must be a
     server SkyDive turned off, with no tools. Anything else, or no answer,
     stops the provider before any thread starts (fail closed)."""
@@ -504,7 +505,7 @@ class ProcessTransport(Transport):
                 if p.stdin and not p.stdin.is_closing():
                     p.stdin.close()
                 await asyncio.wait_for(p.wait(), 2)
-            except (asyncio.TimeoutError, ProcessLookupError, OSError):
+            except (TimeoutError, ProcessLookupError, OSError):
                 try:
                     p.kill()
                     await p.wait()
@@ -585,7 +586,7 @@ class CodexClient:
         await self.t.send({"method": method, "id": rid, "params": params})
         try:
             msg = await asyncio.wait_for(fut, timeout)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             self._pending.pop(rid, None)
             raise ProviderError(f"the Codex CLI did not answer {method} in {timeout:.0f} s") from exc
         if "error" in msg:

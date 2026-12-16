@@ -168,8 +168,8 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
 - **What asks first:** sending messages, deleting, payments and entering credentials; dangerous shell commands are
   refused outright.
 - **What stops it:** Esc twice, or touching the mouse or keyboard in Drive and Dry-run.
-- Engineering detail and open issues: [`docs/reports/baseline-audit/security-audit.md`](docs/reports/baseline-audit/security-audit.md).
-  Vulnerability reports: [`SECURITY.md`](SECURITY.md).
+- Open security work: [`docs/project/backlog.md`](docs/project/backlog.md). Vulnerability reports:
+  [`SECURITY.md`](SECURITY.md).
 
 ## Development
 
@@ -182,9 +182,8 @@ make ci             # the full merge gate
 Guides, architecture and plans are indexed in [`docs/README.md`](docs/README.md); contributing rules are in
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-## License and credits
+## License
 
-MIT — see [`LICENSE`](LICENSE). SkyDive is derived from the MIT-licensed Freefall project; [`NOTICE`](NOTICE) and
-[`docs/project/upstream-integrations.md`](docs/project/upstream-integrations.md) credit the original authors and the
-contributors whose work is included. Optional components keep their own licences (for example the Dexter pointer
-model and NVIDIA's on-device speech models, which you download separately).
+MIT, see [`LICENSE`](LICENSE). SkyDive was developed from the MIT-licensed Freefall code base, whose copyright
+notice `LICENSE` keeps as the licence requires. [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists every
+dependency, its licence, and what redistributing builds requires.

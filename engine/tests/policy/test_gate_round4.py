@@ -12,10 +12,9 @@ Rust clients report text fields as "field": a click on one left focus unknown.
 """
 
 import pytest
+from test_gate_round3 import DELETE, FIELD, REPORT, SEARCH, el, lag, run
 
 from skydive.models.deciders.local import risky
-
-from test_gate_round3 import DELETE, FIELD, REPORT, SEARCH, el, lag, run
 
 UNKNOWN = "(the focused element is unknown)"
 

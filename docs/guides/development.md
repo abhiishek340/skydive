@@ -74,7 +74,7 @@ clone, and bring changes in as described in D-006:
 - **Their own commit:** where the change applies as is, it lands as the contributor's own commit;
 - **Re-implemented:** otherwise it is re-implemented with `Co-authored-by:` credit.
 
-Either way, the integration is listed in [../project/upstream-integrations.md](../project/upstream-integrations.md).
+Either way, the contribution is credited in [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).
 
 ```bash
 git clone https://github.com/walidboulanouar/freefall /tmp/freefall-upstream

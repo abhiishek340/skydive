@@ -5,14 +5,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from test_voice_local import _fake_capture
 
 from skydive import voice as audio
-from skydive.interfaces import cli
 from skydive.agent import RunResult
-from skydive.system.config import Config
+from skydive.interfaces import cli
 from skydive.models.deciders import Answer
-
-from test_voice_local import _fake_capture
+from skydive.system.config import Config
 
 
 def answer(probability):

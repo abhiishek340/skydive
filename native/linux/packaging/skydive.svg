@@ -1,4 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="56" fill="#1d4ed8"/>
-  <path d="M128 52 L176 140 L140 132 L128 204 L116 132 L80 140 Z" fill="#ffffff"/>
+  <!-- SkyDive mark: a delta-wing pointer on a teal-to-indigo sky (same geometry as SkyDiveMark). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#18B6C2"/>
+      <stop offset="0.55" stop-color="#2F5FD0"/>
+      <stop offset="1" stop-color="#1B1F6E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.92" r="0.62">
+      <stop offset="0" stop-color="#9AF2F5" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#9AF2F5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="25" y="25" width="206" height="206" rx="46" fill="url(#sky)"/>
+  <rect x="25" y="25" width="206" height="206" rx="46" fill="url(#glow)"/>
+  <g stroke="#FFFFFF" stroke-linecap="round">
+    <line x1="141.4" y1="155.1" x2="166.5" y2="180.2" stroke-width="7.3" stroke-opacity="0.55"/>
+    <line x1="155.1" y1="141.4" x2="180.2" y2="166.5" stroke-width="5.5" stroke-opacity="0.32"/>
+  </g>
+  <path d="M75.3 75.3 L175.6 118.6 L127.7 127.7 L118.6 175.6 Z" fill="#FFFFFF"/>
+  <path d="M75.3 75.3 L175.6 118.6 L127.7 127.7 Z" fill="#D6F6F8"/>
 </svg>

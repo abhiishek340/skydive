@@ -1,4 +1,4 @@
-"""Nemotron 3.5 Decision (`--decider nemotron`), ported from public #583.
+"""Nemotron 3.5 Decision (`--decider nemotron`).
 
 The SkyDive lead's conditions for the port:
 - it answers in the same shape as the other deciders (Answer rows, and the
@@ -20,12 +20,12 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from skydive.voice.voice import VoicePipeline
 from skydive.control.grammar import parse_line
 from skydive.models.deciders.base import Answer, MalformedDecision, Question
 from skydive.models.deciders.jev import JevDecider
 from skydive.models.deciders.nemotron import MODEL, NemotronDecider
 from skydive.policy.gate import SafetyGate, Verdict
+from skydive.voice.voice import VoicePipeline
 
 SECRET = "sk-" + "nemotron" * 4  # built at runtime: not a real key, and no scanner hit
 QUESTIONS = [

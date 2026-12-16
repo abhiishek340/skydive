@@ -71,8 +71,8 @@ def voiced(path, utterances=1):
 
 def test_voice_file_with_failed_transcription_reports_an_error(tmp_path, monkeypatch):
     """Every final transcription failing is an outage to report, not silence
-    (issue #166; test from public #180 by MSedgeMC). The status code is named,
-    the provider's response text never is."""
+    . The status code is named,
+     the provider's response text never is."""
     from skydive.voice.voice import TranscriptionFailed
 
     async def scenario():

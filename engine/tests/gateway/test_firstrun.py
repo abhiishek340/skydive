@@ -5,12 +5,14 @@ import json
 from contextlib import asynccontextmanager
 from io import BytesIO
 
-from PIL import Image
-
 import pytest
-
+from PIL import Image
 from ws_test_server import socket_dir, ws_connection
 
+from skydive.control.grammar import Command, parse_all, parse_line
+from skydive.gateway.hub import Hub
+from skydive.gateway.session import HEADER, Session
+from skydive.gateway.wire import DryRunOnly, WireSink
 from skydive.interfaces.cli import (
     app_selection,
     build_parser,
@@ -21,13 +23,9 @@ from skydive.interfaces.cli import (
     selected_key_report,
     serve_notes,
 )
-from skydive.control.grammar import Command, parse_all, parse_line
-from skydive.system.config import Config
 from skydive.models.providers import get_provider
 from skydive.models.providers.fake import DEMO_SCRIPT
-from skydive.gateway.hub import Hub
-from skydive.gateway.wire import DryRunOnly, WireSink
-from skydive.gateway.session import HEADER, Session
+from skydive.system.config import Config
 
 FAKE_OR_KEY = "sk-or-v1-" + "x" * 24  # synthetic, built at runtime
 ALL_OK = [

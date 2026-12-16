@@ -20,10 +20,11 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import httpx
 
@@ -50,9 +51,6 @@ class Model:
     context: int = 0
     tested: bool = False
 
-    def drives_skydive(self) -> bool:
-        return self.vision and self.tools
-
 
 @dataclass
 class Catalog:
@@ -63,7 +61,7 @@ class Catalog:
 
     @property
     def date(self) -> str:
-        return datetime.fromtimestamp(self.fetched_at, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        return datetime.fromtimestamp(self.fetched_at, UTC).strftime("%Y-%m-%d %H:%M UTC")
 
     def filtered(self, *, vision: bool = False, tools: bool = False) -> list[Model]:
         return [m for m in self.models if (m.vision or not vision) and (m.tools or not tools)]

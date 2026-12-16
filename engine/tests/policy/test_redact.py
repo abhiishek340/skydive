@@ -10,10 +10,10 @@ import json
 import httpx
 import pytest
 
-from skydive.system.config import Config
 from skydive.models.providers import _http, get_provider
 from skydive.models.providers.base import Message, ProviderError
 from skydive.policy.redaction import MARK, redact
+from skydive.system.config import Config
 from skydive.system.types import Frame
 
 OR_KEY = "sk-or-v1-" + "0a" * 16  # synthetic keys, built at runtime

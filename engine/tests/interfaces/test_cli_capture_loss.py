@@ -7,13 +7,13 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from skydive.interfaces import cli
-from skydive.models import providers
 from skydive.control import backend
 from skydive.control.quartz import DryRunBackend
+from skydive.interfaces import cli
+from skydive.models import providers
+from skydive.models.providers.fake import FakeProvider
 from skydive.perception import backends, displays
 from skydive.system.config import Config
-from skydive.models.providers.fake import FakeProvider
 from skydive.system.telemetry import read_run
 from skydive.system.types import DisplayGeometry
 

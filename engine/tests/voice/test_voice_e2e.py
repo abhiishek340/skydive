@@ -16,15 +16,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+from brain_host import as_brain_host
+from test_voice_local import offline, whisper  # noqa: F401  (fixtures)
 
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import Config
 from skydive.voice import read_wav
 from skydive.voice.sources import resample
 from skydive.voice.utterance import clean_transcript, heard_speech, is_stop
-from skydive.system.config import Config
-from skydive.models.providers.fake import FakeProvider
-
-from brain_host import as_brain_host
-from test_voice_local import offline, whisper  # noqa: F401  (fixtures)
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "voice"
 SCRIPT = 'click 100 50\ntype "hello"\nsay "I typed hello"\ndone "typed hello"\n'

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
-from skydive.system.types import Frame
 from skydive.models.deciders.base import Answer, Question
+from skydive.system.types import Frame
 
 
 class FakeDecider:

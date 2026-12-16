@@ -11,6 +11,7 @@ UI languages, while longer words that only start the same way ("postcard",
 import asyncio
 
 import pytest
+from test_elements import payload
 
 from skydive.control.grammar import parse_line
 from skydive.models.deciders import base as q
@@ -18,8 +19,6 @@ from skydive.models.deciders.fake import FakeDecider
 from skydive.models.deciders.local import LocalDecider, risky
 from skydive.perception.elements import parse_table
 from skydive.policy.gate import SafetyGate
-
-from test_elements import payload
 
 
 def offline_score(text: str) -> float:
@@ -168,7 +167,7 @@ def test_the_name_floor_leaves_them_alone(name):
     assert not floor_asks(name), name
 
 
-# ---------------------------------------------- gate level (public issue #271)
+# ---------------------------------------------- gate level
 # One fixed pixel click (it names no element, so the offline check reads the
 # task) and only the task description varies. Each case runs with no decider
 # configured and with a decider that times out; the offline check answers

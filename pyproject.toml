@@ -4,16 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skydive"
-version = "0.2.0"
-description = "Open-source, model-agnostic voice-and-screen computer-use agent for macOS, with an experimental Windows CLI"
+version = "0.1.0"
+description = "SkyDive: a voice-driven desktop agent that sees the screen and acts with the AI model you choose"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 authors = [{ name = "SkyDive contributors" }]
+keywords = ["desktop agent", "computer use", "voice", "accessibility", "automation", "mcp"]
 classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: MacOS X",
+  "Intended Audience :: End Users/Desktop",
   "Operating System :: MacOS :: MacOS X",
   "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
+  "Topic :: Desktop Environment",
   "License :: OSI Approved :: MIT License",
 ]
 # Exact pins on purpose: this tool injects input into your computer, so the
@@ -133,10 +139,13 @@ pythonpath = [
 line-length = 120
 target-version = "py311"
 
+[tool.ruff.lint.isort]
+known-first-party = ["skydive"]
+
 [tool.ruff.lint]
 # Correctness first: syntax and runtime errors, undefined and unused names,
 # likely bugs (bugbear) and invalid characters. Style is ruff format's job.
-select = ["E4", "E7", "E9", "F", "B", "PLE"]
+select = ["E4", "E7", "E9", "F", "B", "PLE", "I", "UP", "PIE", "RUF100"]
 # zip() without strict= is fine here: every zip in this code pairs lists built together.
 # E741 (a variable named `l`) is style, not a bug.
 ignore = ["B905", "E741"]

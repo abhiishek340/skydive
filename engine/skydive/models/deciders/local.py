@@ -7,12 +7,12 @@ gate when a remote decider times out.
 from __future__ import annotations
 
 import re
-import unicodedata
 import time
-from typing import Sequence
+import unicodedata
+from collections.abc import Sequence
 
-from skydive.system.types import Frame
 from skydive.models.deciders.base import Answer, Question
+from skydive.system.types import Frame
 
 # Irreversible, high-risk actions only: sending (a form submit sends what was
 # typed), deleting, paying, credentials (signing in sends them), leaving a

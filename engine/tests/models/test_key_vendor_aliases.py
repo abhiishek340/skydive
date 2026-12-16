@@ -10,12 +10,12 @@ import asyncio
 import pytest
 from test_firstrun import ALL_OK, _clear_keys, _session
 
-from skydive.interfaces.cli import _key_vendor, _vendor_has_key, doctor_fixes, serve_notes
-from skydive.system.config import DEFAULT_KEY_ENVS, Config
-from skydive.models.deciders import DECIDERS
-from skydive.live import LIVE_VENDORS
-from skydive.models.providers import VENDORS
 from skydive.gateway.wire import MissingKey
+from skydive.interfaces.cli import _key_vendor, _vendor_has_key, doctor_fixes, serve_notes
+from skydive.live import LIVE_VENDORS
+from skydive.models.deciders import DECIDERS
+from skydive.models.providers import VENDORS
+from skydive.system.config import DEFAULT_KEY_ENVS, Config
 
 # STT vendors make_stt accepts (audio/stt.py). groq has no default key env:
 # its endpoint and key both come from config (base_urls, key_envs).

@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from skydive.system.config import Config
 from skydive.voice import local_speech
 from skydive.voice.stt import make_stt
-from skydive.system.config import Config
 
 CANARY = "canary:180m-flash"
 PCM = bytes(6400)

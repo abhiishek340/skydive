@@ -6,8 +6,8 @@ import importlib
 import inspect
 from typing import Any
 
-from skydive.system.config import Config, split_spec
 from skydive.models.providers.base import Frame, Message, Provider, ProviderError, StreamTiming, ToolSpec
+from skydive.system.config import Config, split_spec
 
 __all__ = ["get_provider", "VENDORS", "Provider", "Message", "Frame", "ToolSpec", "StreamTiming", "ProviderError"]
 

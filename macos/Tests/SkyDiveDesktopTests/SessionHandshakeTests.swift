@@ -30,7 +30,7 @@ import Testing
     }
 
     func created(proof: String?) -> Envelope {
-        var data: [String: JSONValue] = ["session": .string("s1"), "brain": .string("skydive/0.2")]
+        var data: [String: JSONValue] = ["session": .string("s1"), "brain": .string("skydive/0.1")]
         if let proof { data["auth"] = .object(["proof": .string(proof)]) }
         return Envelope(type: EventType.sessionCreated, ts: 0, data: .object(data))
     }

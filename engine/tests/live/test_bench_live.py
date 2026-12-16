@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from skydive.interfaces import live_bench as bench_live
-from skydive.voice.sources import write_wav
 from skydive.control.grammar import Command, parse_all
+from skydive.interfaces import live_bench as bench_live
 from skydive.system.config import Config
+from skydive.voice.sources import write_wav
 
 
 class StubProcess:
@@ -162,7 +162,7 @@ def test_bench_picks_bundled_native_client_or_override(monkeypatch, tmp_path, ov
         asyncio.run(bench_live.bench_live(args, Config()))
 
 
-# ------------------------------------------------------- latency reporting (#72)
+# ------------------------------------------------------- latency reporting
 def run(mode="planner", i=1, client="headless", ok=True, **ms):
     r = bench_live.RunResult(mode, i, client, ok=ok)
     for k, v in ms.items():

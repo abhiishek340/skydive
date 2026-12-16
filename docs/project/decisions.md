@@ -201,3 +201,22 @@ the first SkyDive commit on top of `736c837`.
 - **Kept.** The upstream MIT notice in `LICENSE`, a new `NOTICE`, and the baseline audit as a dated report with a
   path map.
 - **Trademark risk (D-001) remains.** "SkyDive" is also the name of an OpenAI product.
+
+## D-017 — Independent branding pass (Accepted 2026-12-15, owner)
+
+- **Done.**
+  - New visual identity: a delta-wing mark (`SkyDiveMark`), a teal and indigo palette, a new app icon, a new Linux
+    icon, and the companion and menu-bar icon redrawn.
+  - The project folder renamed to `skydive`, with the virtual environment recreated.
+  - Product version reset to 0.1.0.
+  - The unused Apple Events entitlement removed.
+  - Legacy references to the original project's issues, PRs and export process removed from code and tests.
+  - Dead code removed.
+  - The baseline audit reports and the upstream-integrations page removed; their open items now live in
+    `backlog.md`.
+- **Not done, on purpose.** The owner asked to remove LICENSE, NOTICE and copyright files where legally permitted.
+  - The MIT License of the inherited code requires its copyright and permission notice in all copies, so `LICENSE`
+    stays, with both copyright lines.
+  - `NOTICE`, which no licence required, was replaced by `THIRD_PARTY_NOTICES.md`. That file states the inherited
+    origin, credits the included community contributions, and lists every dependency's licence and the
+    obligations for redistributing builds (including the IJG statement for jpeg-encoder).

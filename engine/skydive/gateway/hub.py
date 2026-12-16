@@ -20,10 +20,10 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
-from skydive.gateway.auth import AuthError, Authenticator, new_token, remove_token, write_token
-from skydive.gateway.wire import DryRunOnly, MissingKey
+from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_token, write_token
 from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
+from skydive.gateway.wire import DryRunOnly, MissingKey
 
 
 def socket_path(port):

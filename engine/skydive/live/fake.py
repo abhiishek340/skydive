@@ -14,11 +14,11 @@ second result) or `fake:<anything>` with a script passed in code.
 from __future__ import annotations
 
 import asyncio
-from typing import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Sequence
 
-from skydive.system.types import Frame, ToolSpec
 from skydive.live.agent import voiced
 from skydive.live.base import LiveEvent, Usage
+from skydive.system.types import Frame, ToolSpec
 
 FIXTURE_SCRIPT: list[list[tuple[str, dict]]] = [
     [("act", {"lines": ['click @"search field"', 'type "Jev"', "press enter"]})],

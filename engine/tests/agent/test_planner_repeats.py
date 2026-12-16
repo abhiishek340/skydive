@@ -1,14 +1,14 @@
-"""Repeat detection also applies to failed completion checks and app sessions (#95)."""
+"""Repeat detection also applies to failed completion checks and app sessions."""
 
 import asyncio
 
 import pytest
-
-from skydive.system.config import Config
-from skydive.models.providers.fake import FakeProvider
-from skydive.gateway.session import Session
-from skydive.system.types import Frame
 from test_brain import _clicks, _live, _screen_moves_after_each_action
+
+from skydive.gateway.session import Session
+from skydive.models.providers.fake import FakeProvider
+from skydive.system.config import Config
+from skydive.system.types import Frame
 
 
 @pytest.mark.parametrize("limit", [3, 6])
@@ -19,7 +19,7 @@ def test_a_failed_done_check_does_not_reset_repeated_clicks(limit):
     assert _clicks(backend) == 2 and len(provider.calls) == 3
     assert "click 746 519" in result.error
     feedback = provider.calls[2]["messages"][1].content
-    # The click changed nothing, so done was refused before the verifier (public #624).
+    # The click changed nothing, so done was refused before the verifier.
     assert "changed nothing on screen" in feedback and "exactly the same actions" in feedback
 
 

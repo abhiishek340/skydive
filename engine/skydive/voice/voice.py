@@ -13,8 +13,8 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Awaitable, Callable
 
 from skydive.models.deciders import base as dq
 from skydive.models.deciders.base import Decider
@@ -45,7 +45,7 @@ class VoiceEvent:
 
 class TranscriptionFailed(RuntimeError):
     """Speech was heard but could not be transcribed: not the same as silence
-    or speech meant for someone else (public issue #166)."""
+    or speech meant for someone else."""
 
 
 class VoiceDecisionFailed(RuntimeError):

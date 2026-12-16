@@ -1,6 +1,6 @@
 """A delete shortcut split across hold and press lines must still ask.
 
-Ports public #332 (chenyangsu) as dev's gate takes it. The probes follow
+The probes follow
 the categories of Adel Dahani's (Platform) review of #332: reverse order,
 modifier orders and right-hand keys, mixed chords, splits across other
 actions, every sequence again with concurrent assess() and in-order
@@ -12,18 +12,17 @@ the combo rules can make a line ask; nobody confirms, so an ask is a deny.
 import asyncio
 
 import pytest
-
 from brain_host import as_brain_host
 
 from skydive.control.grammar import parse_line
-from skydive.system.config import Config
+from skydive.gateway.session import Session
+from skydive.gateway.wire import WireGate
 from skydive.models.deciders.fake import FakeDecider
 from skydive.policy.gate import SafetyGate
-from skydive.gateway.wire import WireGate
-from skydive.gateway.session import Session
+from skydive.system.config import Config
 
 MAC_SPLITS = [
-    # public #332's own cases
+    # the original probe cases
     ["hold cmd", "press delete"],
     ["hold rightcmd", "press delete"],
     ["hold cmd", "hold shift", "press delete"],

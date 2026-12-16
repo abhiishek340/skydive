@@ -8,8 +8,8 @@ from typing import Any
 from skydive.control.grammar import MUTATING, Command, command_element, element_dialog, element_name, parse_line, quote
 from skydive.models.deciders.local import readings
 from skydive.perception.elements import ACTIONABLE, ElementTable
-from skydive.policy.redaction import redact
 from skydive.policy.gate import SENSITIVE_FIELD, SafetyGate, fast_name_ok
+from skydive.policy.redaction import redact
 
 MAX_STEPS = 40
 

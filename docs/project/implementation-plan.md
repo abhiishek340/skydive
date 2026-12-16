@@ -1,9 +1,7 @@
 # Implementation plan
 
 Tasks per milestone. P0 and P1 milestones are broken down to task level; P2 and P3 at deliverable level, refined
-when their dependencies land. IDs: `T<milestone>.<n>`. Finding IDs (S-, B-, A-) are defined in
-[../reports/baseline-audit/security-audit.md](../reports/baseline-audit/security-audit.md) and [../reports/baseline-audit/technical-debt.md](../reports/baseline-audit/technical-debt.md).
-Upstream PR numbers are from [../reports/baseline-audit/upstream-review.md](../reports/baseline-audit/upstream-review.md).
+when their dependencies land. IDs: `T<milestone>.<n>`. Finding IDs (S-, B-, A-) are defined in [backlog.md](backlog.md).
 
 ## Working rules for every task
 
@@ -17,7 +15,7 @@ Upstream PR numbers are from [../reports/baseline-audit/upstream-review.md](../r
 - **Integrating an upstream PR:**
   - Bring the change in, keeping the contributor's credit: their own commit (cherry-pick or patch) where it applies as is, else a SkyDive commit with a `Co-authored-by:` trailer for them.
   - Otherwise re-implement and credit with a `Co-authored-by:` trailer only when their code is substantially reused, or "Based on upstream #N by @user" when only the idea is reused.
-  - Every integration is listed in `docs/upstream-integrations.md` (created with the first one).
+  - Every integrated contribution is credited in `THIRD_PARTY_NOTICES.md`.
 - No new dependency without a recorded reason in [decisions.md](decisions.md).
 
 ---

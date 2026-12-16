@@ -9,27 +9,26 @@ from io import BytesIO
 import msgpack
 import pytest
 from PIL import Image
-
 from ws_test_server import socket_dir, ws_connection, ws_endpoint
 
-from skydive.control.executor import Executor
-from skydive.control.quartz import DryRunBackend
 from skydive.agent import Brain, BrainConfig
-from skydive.perception.frame_ring import FrameRing
-from skydive.interfaces.cli import pointer_check
-from skydive.system.clock import SessionClock
+from skydive.control.executor import Executor
 from skydive.control.grammar import Command, Rejected, parse_line
-from skydive.system.config import Config, load_config
+from skydive.control.quartz import DryRunBackend
+from skydive.gateway.session import Session
+from skydive.interfaces.cli import pointer_check
 from skydive.models.deciders.fake import FakeDecider
+from skydive.models.providers.fake import FakeProvider
+from skydive.perception.frame_ring import FrameRing
 from skydive.pointer import PointerError, get_pointer, guard_for, pointer_url
 from skydive.pointer.dexter import DexterPointer, PointResult, cleartext_remote, probe
 from skydive.pointer.gestures import Gesture, Lane, classify
 from skydive.pointer.wire import Rect, WireError, decode
-from skydive.policy.privacy import box_around
-from skydive.models.providers.fake import FakeProvider
 from skydive.policy.gate import SafetyGate
 from skydive.policy.killswitch import KillSwitch
-from skydive.gateway.session import Session
+from skydive.policy.privacy import box_around
+from skydive.system.clock import SessionClock
+from skydive.system.config import Config, load_config
 from skydive.system.types import Frame
 
 W, H = 400, 300

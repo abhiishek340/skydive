@@ -5,8 +5,8 @@ import asyncio
 import pytest
 from test_firstrun import _session
 
-from skydive.system.config import Config
 from skydive.gateway.wire import MissingKey
+from skydive.system.config import Config
 
 
 def test_missing_key_is_raised_before_any_work(monkeypatch):

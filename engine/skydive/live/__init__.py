@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import importlib
 
-from skydive.system.config import split_spec
 from skydive.live.agent import LIVE_PROMPT, TOOLS, LiveAgent
 from skydive.live.base import PRICES, LiveBackend, LiveEvent, Usage
 from skydive.live.resolve import Found, ProviderGrounder, Resolver, match_ax
+from skydive.system.config import split_spec
 
 __all__ = [
     "LIVE_PROMPT",

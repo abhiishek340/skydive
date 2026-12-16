@@ -10,8 +10,7 @@
 | [project/progress.md](project/progress.md) | What has been done, with the test results that were actually run |
 | [project/decisions.md](project/decisions.md) | Architecture and process decisions with their reasons |
 | [project/public-release-plan.md](project/public-release-plan.md) | How the public repository will be created (plan only) |
-| [project/upstream-integrations.md](project/upstream-integrations.md) | Contributions from the original project that SkyDive includes, with credit |
-| [reports/baseline-audit/](reports/baseline-audit/) | The audit of the original code base this project started from: architecture, features, technical debt, security, and a review of its 662 pull requests and 86 issues (paths in the original layout; see `path-map.md`) |
+| [project/backlog.md](project/backlog.md) | Open security, correctness and maintainability items, with the code they concern |
 
 Component notes live next to the code: `spec/README.md` (protocol rules), `native/README.md` (Rust clients),
 `native/windows/README.md` (Windows client and MSI).

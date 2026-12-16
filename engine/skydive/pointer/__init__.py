@@ -15,8 +15,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
-from skydive.system.config import Config, split_spec
 from skydive.pointer.dexter import DexterPointer, PointerError, PointResult, check_url, cleartext_remote
+from skydive.system.config import Config, split_spec
 
 __all__ = ["Pointer", "PointResult", "PointerError", "get_pointer", "pointer_url", "guard_for"]
 

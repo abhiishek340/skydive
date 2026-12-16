@@ -5,7 +5,6 @@ by the safety gate like any line a model writes. No TCP, model or real input."""
 import asyncio
 
 import pytest
-
 from brain_host import as_brain_host
 from test_instant import NoNetwork, ack, client, send, until
 

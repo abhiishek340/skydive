@@ -19,17 +19,16 @@ import asyncio
 import json
 
 import pytest
+from brain_host import as_brain_host
+from test_elements import client, payload
+from test_server import send
 
 from skydive.control.grammar import Command, parse_line
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.deciders.local import risky
-from skydive.perception.elements import parse_table
 from skydive.models.providers.fake import FakeProvider
+from skydive.perception.elements import parse_table
 from skydive.policy.gate import SafetyGate
-
-from brain_host import as_brain_host
-from test_elements import client, payload
-from test_server import send
 
 LOW = 0.1 * 4
 STATE = dict(held=[], frontmost_app="FixtureApp", pointer=dict(x=1, y=1))

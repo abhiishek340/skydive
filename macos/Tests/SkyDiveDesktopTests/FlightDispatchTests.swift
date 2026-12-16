@@ -6,7 +6,7 @@ import Testing
 @testable import SkyDiveCore
 
 /// An approved pointer action runs as soon as its target checks out; the
-/// companion flies alongside instead of holding the action until it lands (#70).
+/// companion flies alongside instead of holding the action until it lands.
 /// Offline: dry-run records the click and posts nothing, and the overlay is never shown.
 @Suite(.serialized) struct FlightDispatchTests {
     static let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1512, heightPt: 982, scale: 1)
@@ -56,7 +56,7 @@ import Testing
         #expect(done.count == 1 && s.executor.postedCount == 0)
     }
 
-    /// `computer.safety.started` with a target flies the Drop there while the
+    /// `computer.safety.started` with a target flies the companion there while the
     /// gate decides, and posts nothing; without a target, or after Stop, it stays put.
     @MainActor @Test func gateStartFliesToTheTargetAndPostsNothing() async throws {
         func started(_ data: [String: JSONValue]) -> Envelope {
@@ -124,7 +124,7 @@ import Testing
         #expect(s.executor.postedCount == 0 && s.queue.isEmpty)
     }
 
-    /// Every way the previewed line ends without running takes the Drop back
+    /// Every way the previewed line ends without running takes the companion back
     /// from the target, with no ripple, and posts nothing.
     @MainActor @Test func aPreviewThatWillNotRunGoesBack() async throws {
         let cases: [(String, (ClientSession, BuddyModel) -> Void)] = [
@@ -190,7 +190,7 @@ import Testing
         s.pump()
         await waitUntil { !done.isEmpty }
         let first = try #require(done.first)
-        // The executor's answer comes back while the Drop is still on its way.
+        // The executor's answer comes back while the companion is still on its way.
         #expect(first.out.error == "no_target_app")
         #expect(first.flying || Theme.Motion.reduce)
         #expect(s.executor.postedCount == 0)

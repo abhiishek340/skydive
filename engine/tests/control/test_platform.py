@@ -6,20 +6,19 @@ import json
 from types import SimpleNamespace
 
 import pytest
-
 from brain_host import as_brain_host
+from test_server import frame, send, until
 from ws_test_server import socket_dir, ws_connection
 
+from skydive.agent.prompts import GUIDE_PROMPT, SYSTEM_PROMPT, system_prompt
 from skydive.control import quick_commands as instant
-from skydive.system import platforms
-from skydive.agent.prompts import SYSTEM_PROMPT, GUIDE_PROMPT, system_prompt
 from skydive.control.grammar import parse_line
-from skydive.system.config import Config
-from skydive.policy.gate import SafetyGate
 from skydive.gateway.hub import Hub
-from skydive.gateway.wire import WireGate
 from skydive.gateway.session import PLATFORMS, Session
-from test_server import frame, send, until
+from skydive.gateway.wire import WireGate
+from skydive.policy.gate import SafetyGate
+from skydive.system import platforms
+from skydive.system.config import Config
 
 
 @pytest.mark.parametrize("platform", ["windows", "linux"])
@@ -128,7 +127,7 @@ def test_a_windows_session_plans_ctrl_end_to_end(monkeypatch):
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
                 await send(ws, "session.create", mode="dry-run", modes=["dry-run"], platform="windows")
-                await until(ws, "session.created", brain="skydive/0.2")
+                await until(ws, "session.created", brain="skydive/0.1")
                 await ws.send(frame())
                 await send(ws, "media.frame.meta", seq=17, display=1)
                 s = next(iter(hub.sessions))

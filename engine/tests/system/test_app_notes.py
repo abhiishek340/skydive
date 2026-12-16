@@ -1,4 +1,4 @@
-"""Per-app notes (#143): the user's notes for one app reach the model only in
+"""Per-app notes: the user's notes for one app reach the model only in
 that app, stay capped, can be turned off, and never weaken safety."""
 
 import asyncio
@@ -6,15 +6,14 @@ import json
 import sys
 
 import pytest
-
-from skydive.storage.app_notes import MAX_APPS, MAX_CHARS, MAX_LINES, AppNotes, AppNotesError, app_key
-from skydive.agent.prompts import build_context
-from skydive.interfaces.cli import main
-from skydive.system.config import Config
-from skydive.gateway.session import Session
-from skydive.system.types import Frame
-
 from test_brain import make
+
+from skydive.agent.prompts import build_context
+from skydive.gateway.session import Session
+from skydive.interfaces.cli import main
+from skydive.storage.app_notes import MAX_APPS, MAX_CHARS, MAX_LINES, AppNotes, AppNotesError, app_key
+from skydive.system.config import Config
+from skydive.system.types import Frame
 
 MAIL_NOTE = "Sign emails with 'Best, Sam'"
 
@@ -320,7 +319,7 @@ def test_a_working_folder_config_cannot_turn_notes_back_on(tmp_path, monkeypatch
     assert config.load_config(tmp_path / "skydive.toml").app_notes is True
 
 
-# ------------------------------------------------------- review hardening (#110)
+# ------------------------------------------------------- review hardening
 def test_an_exact_duplicate_note_is_refused_but_other_case_is_a_new_note(store):
     store.add("Mail", MAIL_NOTE)
     with pytest.raises(AppNotesError, match="already has that note"):
@@ -450,8 +449,9 @@ class FakeMsvcrt:
 
 
 def test_parallel_writers_on_windows_wait_for_the_lock(tmp_path, monkeypatch):
-    import skydive.storage.app_notes as module
     from concurrent.futures import ThreadPoolExecutor
+
+    import skydive.storage.app_notes as module
 
     fake = FakeMsvcrt()
     monkeypatch.setattr(module, "fcntl", None)

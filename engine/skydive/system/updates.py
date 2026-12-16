@@ -35,9 +35,9 @@ import re
 import ssl
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
 # The GitHub repository releases come from: owner/name, from SKYDIVE_RELEASE_REPO.
@@ -116,7 +116,7 @@ class Feed:
             )
 
     @classmethod
-    def loopback(cls, base: str, keys_file: Path | None = None, repo: str = FEED_REPO) -> "Feed":
+    def loopback(cls, base: str, keys_file: Path | None = None, repo: str = FEED_REPO) -> Feed:
         """A fake GitHub on this machine (tests). Refuses any other address."""
         parts = urlsplit(base.rstrip("/"))
         host = (parts.hostname or "").lower()

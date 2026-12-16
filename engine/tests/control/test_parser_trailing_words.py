@@ -1,4 +1,4 @@
-"""Words after a command's arguments are never silently dropped (B-P4 in docs/audit/TECHNICAL_DEBT.md).
+"""Words after a command's arguments are never silently dropped.
 
 Before: "Press Enter to search." ran `press return` and "press delete would remove it"
 ran `press delete`. A capitalised sentence is now prose (ignored, like "Type the query

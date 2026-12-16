@@ -27,5 +27,4 @@ leaks in logs and update or installer integrity.
   starts it.
 - **No telemetry.** Timing logs stay local.
 
-Known open issues and the hardening roadmap are tracked in `docs/reports/baseline-audit/security-audit.md` and
-`docs/project/roadmap.md`.
+Known open issues and the hardening roadmap are tracked in `docs/project/backlog.md` and `docs/project/roadmap.md`.

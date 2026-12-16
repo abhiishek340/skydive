@@ -7,11 +7,10 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from skydive.control import drawing as draw
-from skydive.control.quartz import DryRunBackend
-from skydive.control.executor import Executor, ExecResult
+
 from skydive.agent.runtime import Brain
-from skydive.system.clock import ActionTiming
+from skydive.control import drawing as draw
+from skydive.control.executor import ExecResult, Executor
 from skydive.control.grammar import (
     COORD_VERBS,
     ELEMENT_REF_VERBS,
@@ -21,9 +20,11 @@ from skydive.control.grammar import (
     describe_command,
     parse_line,
 )
+from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
 from skydive.policy.gate import MODIFIER_KEYS, SafetyGate
 from skydive.storage.routines import Recording
+from skydive.system.clock import ActionTiming
 
 
 def target(cmd, frame):

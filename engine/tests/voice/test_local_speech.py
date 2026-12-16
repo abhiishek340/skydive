@@ -12,10 +12,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from skydive.voice import local_speech
-from skydive.voice.stt import make_stt
 from skydive.interfaces.cli import main
 from skydive.system.config import Config
+from skydive.voice import local_speech
+from skydive.voice.stt import make_stt
 
 SPEC = "whisper:small"
 
@@ -28,7 +28,7 @@ def files(monkeypatch, tmp_path):
     monkeypatch.setitem(
         local_speech.MODELS, SPEC, local_speech.LocalModel("tiny", "org/tiny", "abc123", files, "whisper", "int8")
     )
-    monkeypatch.setattr(local_speech, "other_copies", lambda: [])
+    monkeypatch.setattr(local_speech, "other_copies", list)
     monkeypatch.setenv("SKYDIVE_MODELS_DIR", str(tmp_path / "models"))
     return data
 

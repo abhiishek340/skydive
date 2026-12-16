@@ -57,8 +57,8 @@ import math
 import re
 import time
 import unicodedata
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Iterable, Sequence
 
 from skydive.control.grammar import (
     Command,
@@ -627,7 +627,7 @@ class SafetyGate:
         if self.mode != "off" and is_focus_key(cmd):
             return True  # `hold return` presses the focused button like `press return`
         if self.mode != "off" and cmd.verb == "hold" and cmd.args.get("key") != "mouse":
-            # A held key goes down like a press (public #332); a modifier or a
+            # A held key goes down like a press; a modifier or a
             # navigation key alone does nothing.
             return not cmd.args.get("modifier") and cmd.args.get("key") not in SAFE_KEYS
         if self.mode == "off" or cmd.verb not in CHECK_VERBS:
@@ -821,7 +821,7 @@ class SafetyGate:
         # Assessments run concurrently; this runs in command order. A line
         # assessed before earlier holds ran is checked again against the keys
         # held now, so `hold cmd` then `press delete` asks like `press
-        # cmd+delete` even when both were assessed at once (public #332).
+        # cmd+delete` even when both were assessed at once.
         # Holding a key does not ask by itself. With confirmations off,
         # nothing asks; deny rules still hold.
         if v.action == "allow":

@@ -3,7 +3,7 @@ e.g. openrouter:google/gemini-3.1-flash-lite or openrouter:qwen/qwen2.5-vl-72b-i
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from skydive.models.providers.base import Frame, Message, ProviderError
 from skydive.models.providers.openai_compatible import OpenAICompatibleProvider
@@ -25,15 +25,6 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         p["reasoning"] = {"enabled": False}
         p["usage"] = {"include": True}
         return p
-
-
-async def list_models(base_url: str = "https://openrouter.ai/api/v1") -> list[dict]:
-    """Public model list (no key needed)."""
-    from skydive.models.providers._http import client
-
-    resp = await client(base_url).get(f"{base_url}/models")
-    resp.raise_for_status()
-    return resp.json().get("data", [])
 
 
 def create(model: str, config) -> OpenRouterProvider:

@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
-from skydive.perception.change_gate import fit_size
 from skydive.control.grammar import Command, parse_all
 from skydive.models.providers.fake import DEMO_SCRIPT, FakeProvider, create
+from skydive.perception.change_gate import fit_size
 from skydive.system.types import Frame
 
 

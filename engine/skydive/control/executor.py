@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Callable
 
-from skydive.system.clock import SessionClock
-from skydive.control.grammar import ELEMENT_VERBS, Command
-from skydive.policy.killswitch import KillSwitch
-from skydive.system.types import Frame
 from skydive.control.events import HeldState, OSEvent, plan_events, release_all
+from skydive.control.grammar import ELEMENT_VERBS, Command
 from skydive.control.mapping import Mapping
+from skydive.policy.killswitch import KillSwitch
+from skydive.system.clock import SessionClock
+from skydive.system.types import Frame
 
 INPUT_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait"}
 

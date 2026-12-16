@@ -5,10 +5,10 @@ import pytest
 from brain_host import as_brain_host
 from PIL import Image
 
-from skydive.perception.change_gate import ChangeGate, downscale, encode_jpeg, fit_size
-from skydive.perception.frame_ring import FrameRing
 from skydive.control.grammar import parse_line, quote
 from skydive.models.deciders.fake import FakeDecider
+from skydive.perception.change_gate import ChangeGate, downscale, encode_jpeg, fit_size
+from skydive.perception.frame_ring import FrameRing
 from skydive.policy.gate import SafetyGate
 from skydive.policy.killswitch import KillSwitch
 from skydive.storage.tasks import TaskStore

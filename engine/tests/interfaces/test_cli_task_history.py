@@ -2,10 +2,11 @@
 
 from contextlib import closing
 
+from test_voice_local import _fake_capture
+
 from skydive.interfaces import cli
 from skydive.models.providers.fake import FakeProvider
 from skydive.storage.tasks import TaskStore
-from test_voice_local import _fake_capture
 
 
 def run_request(monkeypatch, tmp_path, title, script, *, max_turns=3):

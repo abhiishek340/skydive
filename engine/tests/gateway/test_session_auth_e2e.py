@@ -13,13 +13,11 @@ import stat
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
-
-from pathlib import Path
-
 from ws_test_server import socket_dir
 
 from skydive.gateway.auth import BRAIN, CLIENT, new_token, proof

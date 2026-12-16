@@ -10,8 +10,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from PIL import Image
 
-from skydive.system.config import Config
-from skydive.perception.elements import ElementStore
+from skydive.gateway.session import Session
 from skydive.live import Resolver, make_backend, match_ax
 from skydive.live.agent import LiveAgent, act_failed, voiced
 from skydive.live.base import LiveEvent, Usage, resample_pcm16
@@ -19,7 +18,8 @@ from skydive.live.fake import FakeLiveBackend
 from skydive.live.gemini import GeminiLiveBackend, usage_from
 from skydive.live.openai import OpenAIRealtimeBackend
 from skydive.live.openai import usage_from as oa_usage
-from skydive.gateway.session import Session
+from skydive.perception.elements import ElementStore
+from skydive.system.config import Config
 from skydive.system.types import Frame
 
 FIXTURE = [

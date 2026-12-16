@@ -8,8 +8,8 @@ import pytest
 
 from skydive import voice as audio
 from skydive.interfaces import cli
-from skydive.system.config import Config
 from skydive.models.deciders import Answer
+from skydive.system.config import Config
 
 SPEECH = "private speech"
 

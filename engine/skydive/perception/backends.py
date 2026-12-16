@@ -14,8 +14,8 @@ import time
 
 from PIL import Image
 
-from skydive.system.types import DisplayGeometry
 from skydive.perception.change_gate import downscale, fit_size
+from skydive.system.types import DisplayGeometry
 
 
 class CaptureError(RuntimeError):

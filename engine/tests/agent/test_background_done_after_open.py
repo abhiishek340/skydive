@@ -4,12 +4,12 @@ side, open "Name" for the macOS app client, is in test_background_recovery.)"""
 
 import asyncio
 
+from brain_host import as_brain_host
+from test_brain import make
+
 from skydive.agent.runtime import global_shortcut, same_app
 from skydive.control.grammar import parse_line
 from skydive.models.deciders.fake import FakeDecider
-
-from brain_host import as_brain_host
-from test_brain import make
 
 
 def keys_down(backend):
@@ -149,8 +149,8 @@ def test_done_check_is_skipped_when_the_front_app_is_unknown_or_dry_run():
 
 
 def test_session_brain_knows_background_mode_and_the_reported_front_app():
-    from skydive.system.config import Config
     from skydive.gateway.session import Session
+    from skydive.system.config import Config
 
     s = Session(Config(provider="fake:demo", decider="fake"))
     try:

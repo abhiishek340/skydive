@@ -1,7 +1,7 @@
 """A control client (MCP, brain_ctl) cannot weaken the safety decider or redirect the screen.
 
-S-04 in docs/audit/SECURITY_AUDIT.md: `skydive_run_task(decider="fake")` used to reach
-get_decider() directly, and the fake decider scores every action 0. Based on upstream #479.
+`skydive_run_task(decider="fake")` used to reach
+get_decider() directly, and the fake decider scores every action 0.
 """
 
 import asyncio
@@ -9,10 +9,10 @@ import asyncio
 import pytest
 from test_firstrun import _session
 
-from skydive.system.config import Config
-from skydive.models.deciders.fake import FakeDecider
 from skydive.gateway import session as session_mod
 from skydive.gateway.wire import DryRunOnly
+from skydive.models.deciders.fake import FakeDecider
+from skydive.system.config import Config
 
 
 def _record(monkeypatch):

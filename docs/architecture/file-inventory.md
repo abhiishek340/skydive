@@ -11,10 +11,10 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `CONTRIBUTING.md` | 48 | Contributing to SkyDive |
 | `LICENSE` | 22 |  |
 | `Makefile` | 262 |  |
-| `NOTICE` | 19 |  |
-| `README.md` | 190 | SkyDive |
-| `SECURITY.md` | 31 | Security policy |
-| `pyproject.toml` | 163 |  |
+| `README.md` | 189 | SkyDive |
+| `SECURITY.md` | 30 | Security policy |
+| `THIRD_PARTY_NOTICES.md` | 257 | Third-party notices |
+| `pyproject.toml` | 172 |  |
 
 ## `.github` (7 files)
 
@@ -28,42 +28,35 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `.github/workflows/release.yml` | 241 | On a v* tag: build the downloads whose build scripts are in the tree, then a DRAFT release with them, SHA256SUMS, an SBOM and build provenance attestations. Never publishes: a maintainer reads the draft and publishes... |
 | `.github/workflows/scorecard.yml` | 38 | OpenSSF Scorecard: weekly and on every push to main, results to code scanning. Never runs on pull requests. |
 
-## `docs/architecture` (1 files)
+## `docs/README.md` (1 files)
 
 | File | Lines | Description |
 |---|---:|---|
+| `docs/README.md` | 16 | SkyDive documentation |
+
+## `docs/architecture` (2 files)
+
+| File | Lines | Description |
+|---|---:|---|
+| `docs/architecture/file-inventory.md` | 903 | File and directory inventory |
 | `docs/architecture/overview.md` | 102 | Architecture overview |
 
 ## `docs/guides` (1 files)
 
 | File | Lines | Description |
 |---|---:|---|
-| `docs/guides/development.md` | 99 | Development guide |
+| `docs/guides/development.md` | 91 | Development guide |
 
 ## `docs/project` (6 files)
 
 | File | Lines | Description |
 |---|---:|---|
-| `docs/project/decisions.md` | 174 | Decisions |
+| `docs/project/backlog.md` | 53 | Engineering backlog |
+| `docs/project/decisions.md` | 222 | Decisions |
 | `docs/project/implementation-plan.md` | 258 | Implementation plan |
-| `docs/project/progress.md` | 221 | Progress |
-| `docs/project/public-release-plan.md` | 101 | Public repository plan (clean history) |
+| `docs/project/progress.md` | 257 | Progress |
+| `docs/project/public-release-plan.md` | 96 | Public repository plan (clean history) |
 | `docs/project/roadmap.md` | 98 | SkyDive master roadmap |
-| `docs/project/upstream-integrations.md` | 18 | Upstream integrations |
-
-## `docs/reports` (9 files)
-
-| File | Lines | Description |
-|---|---:|---|
-| `docs/reports/baseline-audit/data/upstream_pr_verdicts.jsonl` | 662 |  |
-| `docs/reports/baseline-audit/feature-inventory.md` | 131 | Feature inventory |
-| `docs/reports/baseline-audit/file-inventory.md` | 758 | File and directory inventory |
-| `docs/reports/baseline-audit/master-audit.md` | 160 | SkyDive master audit |
-| `docs/reports/baseline-audit/path-map.md` | 542 | Path map: original layout → SkyDive layout |
-| `docs/reports/baseline-audit/security-audit.md` | 212 | Security and privacy audit |
-| `docs/reports/baseline-audit/system-architecture.md` | 247 | SkyDive system architecture |
-| `docs/reports/baseline-audit/technical-debt.md` | 114 | Technical debt, bugs and architectural weaknesses |
-| `docs/reports/baseline-audit/upstream-review.md` | 879 | Upstream review: pull requests and issues |
 
 ## `engine/skydive/` (2 files)
 
@@ -78,24 +71,24 @@ Generated from `git ls-files` of the working tree. The description column is eac
 |---|---:|---|
 | `engine/skydive/agent/__init__.py` | 15 | The planner loop: context in, streamed command lines out, dispatched live. |
 | `engine/skydive/agent/prompts.py` | 369 | Planner prompt and per-turn context. |
-| `engine/skydive/agent/runtime.py` | 1653 | The planner loop. |
+| `engine/skydive/agent/runtime.py` | 1654 | The planner loop. |
 
 ## `engine/skydive/control` (15 files)
 
 | File | Lines | Description |
 |---|---:|---|
 | `engine/skydive/control/__init__.py` | 0 |  |
-| `engine/skydive/control/ax.py` | 107 | Accessibility (AX) helpers: read the element under a point, press it. |
+| `engine/skydive/control/ax.py` | 97 | Accessibility (AX) helpers: read the element under a point, press it. |
 | `engine/skydive/control/backend.py` | 21 | Choose the OS input backend: dry-run records events, live posts them. |
-| `engine/skydive/control/drawing.py` | 654 | Draw lines: shapes, ink and the answer card on the client's overlay. |
+| `engine/skydive/control/drawing.py` | 649 | Draw lines: shapes, ink and the answer card on the client's overlay. |
 | `engine/skydive/control/events.py` | 187 | Command -> list of OS input events. Pure, so dry-run and tests see exactly what live mode would post. |
 | `engine/skydive/control/executor.py` | 146 | Executor: runs validated commands as OS input (live) or prints them (dry-run). |
-| `engine/skydive/control/grammar.py` | 738 | Line-command grammar, incremental parser and validation. |
+| `engine/skydive/control/grammar.py` | 736 | Line-command grammar, incremental parser and validation. |
 | `engine/skydive/control/interrupt.py` | 142 | Listen-only OS input monitor: real user input interrupts the agent, Esc x2 kills. |
 | `engine/skydive/control/interrupt_win.py` | 183 | Windows low-level input hooks: WH_KEYBOARD_LL + WH_MOUSE_LL (ctypes). |
 | `engine/skydive/control/keys.py` | 206 | Key names -> macOS virtual key codes (ANSI layout) and modifier flags. |
 | `engine/skydive/control/links.py` | 53 | URL rules for open. No DNS, network calls or application lookup. |
-| `engine/skydive/control/mapping.py` | 48 | Screenshot pixels <-> global display points. Pure math, unit tested. |
+| `engine/skydive/control/mapping.py` | 45 | Screenshot pixels <-> global display points. Pure math, unit tested. |
 | `engine/skydive/control/quartz.py` | 173 | Live input injection with Quartz CGEvent. Only used with --live. |
 | `engine/skydive/control/quick_commands.py` | 354 | Instant commands: a small English grammar matched before any model call. |
 | `engine/skydive/control/windows.py` | 267 | Live input injection on Windows via SendInput (ctypes, no new dependencies). |
@@ -108,8 +101,8 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `engine/skydive/gateway/auth.py` | 148 | Session authentication between a client and the brain (S-03, DECISIONS D-008). |
 | `engine/skydive/gateway/hub.py` | 225 | WebSocket sessions and an owner-only local control channel. |
 | `engine/skydive/gateway/routine_runner.py` | 93 | Session-only routine lookup and gated replay. The client owns its local files. |
-| `engine/skydive/gateway/session.py` | 1314 |  |
-| `engine/skydive/gateway/wire.py` | 536 | Per-run bridge from the streaming planner to an acknowledging client. |
+| `engine/skydive/gateway/session.py` | 1313 |  |
+| `engine/skydive/gateway/wire.py` | 537 | Per-run bridge from the streaming planner to an acknowledging client. |
 
 ## `engine/skydive/interfaces` (4 files)
 
@@ -117,7 +110,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 |---|---:|---|
 | `engine/skydive/interfaces/__init__.py` | 1 | Entry points: the command line, the MCP server and the Live benchmark. |
 | `engine/skydive/interfaces/cli.py` | 1676 |  |
-| `engine/skydive/interfaces/live_bench.py` | 701 | `skydive bench live`: Live mode vs the planner loop on FixtureApp. |
+| `engine/skydive/interfaces/live_bench.py` | 700 | `skydive bench live`: Live mode vs the planner loop on FixtureApp. |
 | `engine/skydive/interfaces/mcp_server.py` | 215 | SkyDive MCP tools. The app is the only live input backend. |
 
 ## `engine/skydive/live` (8 files)
@@ -126,12 +119,12 @@ Generated from `git ls-files` of the working tree. The description column is eac
 |---|---:|---|
 | `engine/skydive/live/__init__.py` | 49 | Live mode: one always-on realtime session (voice + screen) that acts through SkyDive line commands. See the Live mode section of the README. |
 | `engine/skydive/live/agent.py` | 659 | The always-on live session: one realtime model hears the user and watches the screen; its function calls become SkyDive line commands. |
-| `engine/skydive/live/base.py` | 110 | Shared types for always-on live sessions. |
+| `engine/skydive/live/base.py` | 111 | Shared types for always-on live sessions. |
 | `engine/skydive/live/fake.py` | 106 | Scripted live backend for tests and offline benches (no network). |
-| `engine/skydive/live/gemini.py` | 186 | Gemini Live backend for the always-on session (default: gemini-4-live). |
-| `engine/skydive/live/openai.py` | 240 | OpenAI Realtime backend for the always-on session (gpt-realtime-2.1). |
+| `engine/skydive/live/gemini.py` | 187 | Gemini Live backend for the always-on session (default: gemini-4-live). |
+| `engine/skydive/live/openai.py` | 241 | OpenAI Realtime backend for the always-on session (gpt-realtime-2.1). |
 | `engine/skydive/live/qwen.py` | 76 | Qwen Omni realtime backend (Alibaba Model Studio, qwen3.8-omni-flash-realtime). |
-| `engine/skydive/live/resolve.py` | 367 | Resolve a spoken target ("the search field", "the second result") to a point. |
+| `engine/skydive/live/resolve.py` | 364 | Resolve a spoken target ("the search field", "the second result") to a point. |
 
 ## `engine/skydive/models` (27 files)
 
@@ -139,30 +132,30 @@ Generated from `git ls-files` of the working tree. The description column is eac
 |---|---:|---|
 | `engine/skydive/models/__init__.py` | 1 | Model access: planner providers, fast decision backends, the model catalog and agent accounts. |
 | `engine/skydive/models/accounts.py` | 209 | Agent CLIs signed in on this computer ("Signed in on this Mac"). |
-| `engine/skydive/models/catalog.py` | 268 | Live model catalogs (OpenRouter, Vercel AI Gateway) filtered to models that can drive SkyDive: they take images and call tools. |
+| `engine/skydive/models/catalog.py` | 266 | Live model catalogs (OpenRouter, Vercel AI Gateway) filtered to models that can drive SkyDive: they take images and call tools. |
 | `engine/skydive/models/deciders/__init__.py` | 50 | Decider registry. |
-| `engine/skydive/models/deciders/base.py` | 140 | Decider contract: bounded, typed judgments answered by a fast backend. |
-| `engine/skydive/models/deciders/fake.py` | 49 | Scripted decider for tests: answers come from a dict, calls are recorded. |
+| `engine/skydive/models/deciders/base.py` | 141 | Decider contract: bounded, typed judgments answered by a fast backend. |
+| `engine/skydive/models/deciders/fake.py` | 50 | Scripted decider for tests: answers come from a dict, calls are recorded. |
 | `engine/skydive/models/deciders/jev.py` | 112 | Opt-in TypeSafe System One adapter. No network access until decide(). |
 | `engine/skydive/models/deciders/local.py` | 255 | Offline heuristic decider. No network, instant, deliberately conservative. |
 | `engine/skydive/models/deciders/nemotron.py` | 60 | NVIDIA Nemotron 3.5 Decision on your own vLLM or SGLang server (`nemotron[:<model>]`). |
 | `engine/skydive/models/deciders/openai_decisions.py` | 62 | One Decisions request per shared observation. |
 | `engine/skydive/models/deciders/structured.py` | 140 | Portable JSON fallback and shared answer validation. |
 | `engine/skydive/models/providers/__init__.py` | 70 | Provider registry: "vendor:model" -> Provider instance (lazy imports). |
-| `engine/skydive/models/providers/_http.py` | 139 | Small shared HTTP helpers for adapters (httpx only, no vendor SDKs). |
+| `engine/skydive/models/providers/_http.py` | 140 | Small shared HTTP helpers for adapters (httpx only, no vendor SDKs). |
 | `engine/skydive/models/providers/anthropic.py` | 88 | Anthropic Messages API (streaming SSE) over httpx. |
-| `engine/skydive/models/providers/base.py` | 86 | Provider contract shared by every model adapter. |
-| `engine/skydive/models/providers/chatgpt.py` | 891 | ChatGPT plan provider: plans through the user's own Codex CLI. |
+| `engine/skydive/models/providers/base.py` | 87 | Provider contract shared by every model adapter. |
+| `engine/skydive/models/providers/chatgpt.py` | 892 | ChatGPT plan provider: plans through the user's own Codex CLI. |
 | `engine/skydive/models/providers/deepseek.py` | 38 | DeepSeek Chat Completions (OpenAI format), streamed. |
 | `engine/skydive/models/providers/fake.py` | 106 | Scripted provider for tests and offline demos: streams canned text in small chunks with optional delays, like a real model. |
 | `engine/skydive/models/providers/gemini.py` | 118 | Google Gemini `streamGenerateContent` (SSE) over httpx. |
-| `engine/skydive/models/providers/gemini_computer_use.py` | 558 | Google Gemini Computer Use provider (`streamGenerateContent` SSE over httpx). |
-| `engine/skydive/models/providers/gemini_live.py` | 740 | Google Gemini Live API provider (bidirectional WebSocket). |
+| `engine/skydive/models/providers/gemini_computer_use.py` | 559 | Google Gemini Computer Use provider (`streamGenerateContent` SSE over httpx). |
+| `engine/skydive/models/providers/gemini_live.py` | 741 | Google Gemini Live API provider (bidirectional WebSocket). |
 | `engine/skydive/models/providers/openai_compatible.py` | 142 | OpenAI-compatible Chat Completions streaming: Ollama, LM Studio, vLLM, any server that speaks /v1/chat/completions. OpenRouter subclasses this. |
 | `engine/skydive/models/providers/openai_realtime.py` | 121 | One explicit turn per WebSocket. Audio chunks are raw mono PCM16LE at 24 kHz. |
 | `engine/skydive/models/providers/openai_responses.py` | 96 | Stream text commands from the OpenAI Responses SSE endpoint. |
-| `engine/skydive/models/providers/openrouter.py` | 40 | OpenRouter: one key, most models. Any model id OpenRouter lists works, e.g. openrouter:google/gemini-3.1-flash-lite or openrouter:qwen/qwen2.5-vl-72b-instruct. |
-| `engine/skydive/models/providers/vercel.py` | 135 | Vercel AI Gateway: one key (AI_GATEWAY_API_KEY), models from many labs. |
+| `engine/skydive/models/providers/openrouter.py` | 31 | OpenRouter: one key, most models. Any model id OpenRouter lists works, e.g. openrouter:google/gemini-3.1-flash-lite or openrouter:qwen/qwen2.5-vl-72b-instruct. |
+| `engine/skydive/models/providers/vercel.py` | 136 | Vercel AI Gateway: one key (AI_GATEWAY_API_KEY), models from many labs. |
 | `engine/skydive/models/tested_models.json` | 8 |  |
 
 ## `engine/skydive/perception` (8 files)
@@ -243,40 +236,40 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | File | Lines | Description |
 |---|---:|---|
 | `engine/tests/agent/test_background_done_after_open.py` | 165 | Issue #86: Background mode never plans global shortcuts, and in Drive mode `done` after `open "App"` is checked against the frontmost app. (The prompt side, open "Name" for the macOS app client, is in test_background_... |
-| `engine/tests/agent/test_background_recovery.py` | 338 | Background mode: a refused first step is feedback, not the end of the task. |
+| `engine/tests/agent/test_background_recovery.py` | 335 | Background mode: a refused first step is feedback, not the end of the task. |
 | `engine/tests/agent/test_brain.py` | 501 |  |
 | `engine/tests/agent/test_drive_draw_and_turns.py` | 198 | Drive mode: the planner knows it can draw with the mouse, and gets 10 turns. |
 | `engine/tests/agent/test_fake_script_file.py` | 31 | `fake` replays a script from SKYDIVE_FAKE_SCRIPT_FILE for offline benches. |
 | `engine/tests/agent/test_frame_counts.py` | 48 | Bad frame counts should stop before capture or a planner turn. |
 | `engine/tests/agent/test_frame_wait_budget.py` | 24 |  |
-| `engine/tests/agent/test_inspect_context.py` | 56 | Keep the planner's zooms and accessibility hints tied to the same region. |
+| `engine/tests/agent/test_inspect_context.py` | 55 | Keep the planner's zooms and accessibility hints tied to the same region. |
 | `engine/tests/agent/test_let_go_where_pressed.py` | 111 | Review findings 5 and 6 on #73: the mouse button is let go where it went down, not over whatever a drag ended on. |
 | `engine/tests/agent/test_mouse_hold.py` | 53 |  |
-| `engine/tests/agent/test_planner_repeats.py` | 108 | Repeat detection also applies to failed completion checks and app sessions (#95). |
-| `engine/tests/agent/test_point_decline.py` | 124 | A line inside a `point` instruction that the user declines, or that fails, stops the CLI run: the lines after the point never run. |
+| `engine/tests/agent/test_planner_repeats.py` | 108 | Repeat detection also applies to failed completion checks and app sessions. |
+| `engine/tests/agent/test_point_decline.py` | 123 | A line inside a `point` instruction that the user declines, or that fails, stops the CLI run: the lines after the point never run. |
 | `engine/tests/agent/test_refused_retry_asks_again.py` | 102 | Public #391 + #416: a refused action that the planner retries asks the user again. |
 | `engine/tests/agent/test_settle_race.py` | 200 | _settle and the frame that beats the acknowledgement (docs/perf.md, "Two-tier safety check"). |
 | `engine/tests/agent/test_task_asked.py` | 30 | #94: a run that ends by asking the user is not reported as a failure. |
-| `engine/tests/agent/test_task_failure_messages.py` | 106 | A planned task that ends without `done` says why, in the overlay, in History and in brain.log (#96). |
+| `engine/tests/agent/test_task_failure_messages.py` | 106 | A planned task that ends without `done` says why, in the overlay, in History and in brain.log. |
 | `engine/tests/agent/test_task_note_ack.py` | 96 | A rejected or interrupted note must not reach task history or the client. |
 
 ## `engine/tests/control` (16 files)
 
 | File | Lines | Description |
 |---|---:|---|
-| `engine/tests/control/test_act.py` | 316 |  |
+| `engine/tests/control/test_act.py` | 317 |  |
 | `engine/tests/control/test_commands.py` | 92 |  |
-| `engine/tests/control/test_coordinates.py` | 252 | Per-provider coordinate conventions: Gemini points on a 0-1000 grid. |
+| `engine/tests/control/test_coordinates.py` | 253 | Per-provider coordinate conventions: Gemini points on a 0-1000 grid. |
 | `engine/tests/control/test_demo_coordinates.py` | 51 | The first-run demo must fit the downscaled screenshot. |
-| `engine/tests/control/test_draw.py` | 453 | Drawing on screen: the draw grammar, its limits, the capability gate, soft failures, draw.event feedback and the answer card (docs/draw.md). |
-| `engine/tests/control/test_elements.py` | 408 | Accessibility-first executor: element tables, element commands, safety. |
+| `engine/tests/control/test_draw.py` | 452 | Drawing on screen: the draw grammar, its limits, the capability gate, soft failures, draw.event feedback and the answer card (docs/draw.md). |
+| `engine/tests/control/test_elements.py` | 407 | Accessibility-first executor: element tables, element commands, safety. |
 | `engine/tests/control/test_gestures.py` | 27 | Pointer lane: the move threshold must compare against the last sent point. |
 | `engine/tests/control/test_instant.py` | 468 | Instant commands: matched before any model call, run through the safety gate and the session's mode. No TCP, no model, no key, no real input. |
-| `engine/tests/control/test_instant_shortcuts.py` | 151 | Local shortcuts (find bar, back, forward, reload, new tab, undo), English and Spanish: one key chord each, matched without a model, and still decided by the safety gate like any line a model writes. No TCP, model or r... |
+| `engine/tests/control/test_instant_shortcuts.py` | 150 | Local shortcuts (find bar, back, forward, reload, new tab, undo), English and Spanish: one key chord each, matched without a model, and still decided by the safety gate like any line a model writes. No TCP, model or r... |
 | `engine/tests/control/test_open_links.py` | 93 | Link commands use the normal gate. No browser, mail app or provider is run. |
-| `engine/tests/control/test_parser_trailing_words.py` | 77 | Words after a command's arguments are never silently dropped (B-P4 in docs/audit/TECHNICAL_DEBT.md). |
-| `engine/tests/control/test_platform.py` | 144 | `platform` in session.create: the planner, the safety gate and instant commands use ctrl shortcuts for Windows and Linux clients, cmd for macOS. |
-| `engine/tests/control/test_pointer.py` | 584 | Pointer lane (Dexter): wire format, gesture mapping, a fake dexter-server over a unix socket, the frame guard and the session wiring. No TCP, no model. |
+| `engine/tests/control/test_parser_trailing_words.py` | 77 | Words after a command's arguments are never silently dropped. |
+| `engine/tests/control/test_platform.py` | 143 | `platform` in session.create: the planner, the safety gate and instant commands use ctrl shortcuts for Windows and Linux clients, cmd for macOS. |
+| `engine/tests/control/test_pointer.py` | 583 | Pointer lane (Dexter): wire format, gesture mapping, a fake dexter-server over a unix socket, the frame guard and the session wiring. No TCP, no model. |
 | `engine/tests/control/test_windows_display.py` | 46 | Windows display/capture/doctor selection. Skipped on other platforms. |
 | `engine/tests/control/test_windows_hook.py` | 68 | Windows low-level input hooks: parsing logic + hook install/stop smoke test. |
 | `engine/tests/control/test_windows_input.py` | 169 | Windows SendInput backend: pure translations tested with a fake dispatcher. |
@@ -308,18 +301,18 @@ Generated from `git ls-files` of the working tree. The description column is eac
 |---|---:|---|
 | `engine/tests/gateway/test_companion.py` | 369 | Companion polish on the brain side: memory as planner context, and Insert (an answer typed through the safety gate in the session's mode). Fake provider, dry run, no real input. |
 | `engine/tests/gateway/test_disconnect_cleanup.py` | 47 |  |
-| `engine/tests/gateway/test_firstrun.py` | 381 | First-run helpers: doctor fixes in plain words, serve fallbacks, the no-key demo. |
-| `engine/tests/gateway/test_guide.py` | 385 | Guide mode: explain, point and draw, never act. |
+| `engine/tests/gateway/test_firstrun.py` | 379 | First-run helpers: doctor fixes in plain words, serve fallbacks, the no-key demo. |
+| `engine/tests/gateway/test_guide.py` | 384 | Guide mode: explain, point and draw, never act. |
 | `engine/tests/gateway/test_mcp_decide_label.py` | 71 | An MCP `decide` sends the newest frames to the decider's model, so the menu bar must not read idle meanwhile (#108 review note): the session shows Thinking for the call and goes back to Listening, and a running task k... |
 | `engine/tests/gateway/test_mcp_overrides.py` | 80 | A control client (MCP, brain_ctl) cannot weaken the safety decider or redirect the screen. |
 | `engine/tests/gateway/test_protocol_spec.py` | 432 | The machine-readable protocol (spec/skydive-protocol.v1.json) against the Python brain and the Swift client. No sockets, no models, no OS input. |
-| `engine/tests/gateway/test_routine_replay_asks_again.py` | 112 | Release-lead checks for saved-task replay (#138, public #539). |
+| `engine/tests/gateway/test_routine_replay_asks_again.py` | 112 | Release-lead checks for saved-task replay. |
 | `engine/tests/gateway/test_routine_steps.py` | 142 | Recording and resolving routine steps does not need a screen or a model. |
 | `engine/tests/gateway/test_routines.py` | 387 | A synthetic app drives real session jobs. No WebSocket, capture, input or model service. |
-| `engine/tests/gateway/test_server.py` | 640 | No TCP, external services or real OS input. Exercise actual WebSocket frames. |
-| `engine/tests/gateway/test_session_audio_stop.py` | 68 | A push-to-talk recognizer can take time to close after cancellation. |
+| `engine/tests/gateway/test_server.py` | 644 | No TCP, external services or real OS input. Exercise actual WebSocket frames. |
+| `engine/tests/gateway/test_session_audio_stop.py` | 67 | A push-to-talk recognizer can take time to close after cancellation. |
 | `engine/tests/gateway/test_session_auth.py` | 217 | Session authentication between a client and the brain (S-03, server/auth.py). |
-| `engine/tests/gateway/test_session_auth_e2e.py` | 129 | End to end: a real `skydive serve` started the way the app starts it (S-03). |
+| `engine/tests/gateway/test_session_auth_e2e.py` | 127 | End to end: a real `skydive serve` started the way the app starts it (S-03). |
 | `engine/tests/gateway/test_session_timeout.py` | 29 |  |
 | `engine/tests/gateway/test_windows_control.py` | 103 | Windows control channel: loopback TCP port + per-run token. |
 
@@ -332,11 +325,11 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `engine/tests/interfaces/test_bench_speed.py` | 142 | tools/bench/bench_speed.py (make bench-speed): the end-of-speech timing trace runs offline and reports what it measured. Exported with the public tree. |
 | `engine/tests/interfaces/test_cli_capture_loss.py` | 81 | Drive the standalone planner with generated frames and a recording backend. |
 | `engine/tests/interfaces/test_cli_stops_on_refusal.py` | 216 | The CLI planner stops when an action fails or the user declines it. |
-| `engine/tests/interfaces/test_cli_task_history.py` | 102 | One-shot CLI requests share a database, not a task's notes. |
+| `engine/tests/interfaces/test_cli_task_history.py` | 103 | One-shot CLI requests share a database, not a task's notes. |
 | `engine/tests/interfaces/test_cli_task_input.py` | 33 | Validate the request before starting a CLI session, including in dry-run mode. |
 | `engine/tests/interfaces/test_doctor_local_servers.py` | 48 |  |
 | `engine/tests/interfaces/test_doctor_ping.py` | 86 | Exercise doctor through the real Gemini adapter without sending requests. |
-| `engine/tests/interfaces/test_doctor_selected_local.py` | 119 | doctor must not say "All good" when the selected local provider cannot serve a model (#113). |
+| `engine/tests/interfaces/test_doctor_selected_local.py` | 119 | doctor must not say "All good" when the selected local provider cannot serve a model. |
 | `engine/tests/interfaces/test_python_dash_m.py` | 34 |  |
 | `engine/tests/interfaces/test_replay.py` | 64 |  |
 | `engine/tests/interfaces/test_replay_bom.py` | 37 |  |
@@ -360,17 +353,17 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `engine/tests/models/test_catalog_writes.py` | 97 | A cache write must not cost the caller a successful model lookup. |
 | `engine/tests/models/test_chatgpt_provider.py` | 732 | `chatgpt:` provider: the user's own Codex CLI in app-server mode. |
 | `engine/tests/models/test_decide_malformed.py` | 69 | A malformed decision answer must be a ValueError, not KeyError/TypeError. |
-| `engine/tests/models/test_gemini_providers.py` | 786 | Offline unit tests for Gemini Live and Gemini Computer Use providers. |
+| `engine/tests/models/test_gemini_providers.py` | 794 | Offline unit tests for Gemini Live and Gemini Computer Use providers. |
 | `engine/tests/models/test_http_client_loops.py` | 131 | The pooled httpx client must not cross event loops. |
 | `engine/tests/models/test_key_vendor_aliases.py` | 69 | Every spec name maps to the vendor whose key it reads. |
 | `engine/tests/models/test_local_decider.py` | 107 | The offline decider the safety gate falls back to when the remote one is slow or down. |
-| `engine/tests/models/test_local_decider_word_forms.py` | 103 | Word forms in the offline decider's risk check (issue #193). |
+| `engine/tests/models/test_local_decider_word_forms.py` | 103 | Word forms in the offline decider's risk check. |
 | `engine/tests/models/test_missing_key.py` | 32 | A model that needs an API key says so up front, as the `missing_key` error. |
 | `engine/tests/models/test_missing_key_hints.py` | 139 | #544: a model with no key fails every request. The app and doctor must say so plainly. |
-| `engine/tests/models/test_nemotron_decider.py` | 185 | Nemotron 3.5 Decision (`--decider nemotron`), ported from public #583. |
+| `engine/tests/models/test_nemotron_decider.py` | 185 | Nemotron 3.5 Decision (`--decider nemotron`). |
 | `engine/tests/models/test_openai_adapters.py` | 249 |  |
 | `engine/tests/models/test_provider_sse.py` | 50 |  |
-| `engine/tests/models/test_provider_warm.py` | 173 | Warm only the selected path: a session with the Codex planner starts its app-server when it opens, so the first request does not wait for it. One app-server, never two; nothing about the screen is sent; closing the se... |
+| `engine/tests/models/test_provider_warm.py` | 172 | Warm only the selected path: a session with the Codex planner starts its app-server when it opens, so the first request does not wait for it. One app-server, never two; nothing about the screen is sent; closing the se... |
 | `engine/tests/models/test_providers.py` | 356 |  |
 | `engine/tests/models/test_providers_plus.py` | 532 | Vercel AI Gateway provider, live model catalogs and Ollama thinking off. |
 
@@ -379,22 +372,22 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | File | Lines | Description |
 |---|---:|---|
 | `engine/tests/policy/test_deny_list_more.py` | 89 | Shell text the deny list must catch however it is spelled, and look-alikes it must leave alone. |
-| `engine/tests/policy/test_gate_bypasses.py` | 294 | Bypasses of the safety gate's name floor found in review of #69, worst first, each replayed with the fake planner writing the lines a model could write and a fake decider scoring every action low (0.1), as the live de... |
-| `engine/tests/policy/test_gate_fast_path.py` | 511 | Only `press #N` on, and `type #N` of one plain line into, a named, ordinary text field (text field or search field) skips the decider call. Pixel clicks and pixel typing never do. The deny and confirm rules (line brea... |
+| `engine/tests/policy/test_gate_bypasses.py` | 293 | Bypasses of the safety gate's name floor found in review of #69, worst first, each replayed with the fake planner writing the lines a model could write and a fake decider scoring every action low (0.1), as the live de... |
+| `engine/tests/policy/test_gate_fast_path.py` | 510 | Only `press #N` on, and `type #N` of one plain line into, a named, ordinary text field (text field or search field) skips the decider call. Pixel clicks and pixel typing never do. The deny and confirm rules (line brea... |
 | `engine/tests/policy/test_gate_floor.py` | 150 | A target named delete/send/submit/pay asks, whatever the decider's score. |
-| `engine/tests/policy/test_gate_focus_holds.py` | 309 | Second review of the name floor (on #73 at 21d6dbe), each replayed with the fake planner and, where it matters, a decider that fails so the offline check answers. No real model is called. |
+| `engine/tests/policy/test_gate_focus_holds.py` | 308 | Second review of the name floor (on #73 at 21d6dbe), each replayed with the fake planner and, where it matters, a decider that fails so the offline check answers. No real model is called. |
 | `engine/tests/policy/test_gate_preview.py` | 146 | computer.safety.started names where a line will act, so the overlay can fly there while the gate decides. Feedback only: a line the user declines still never reaches the client. |
-| `engine/tests/policy/test_gate_round3.py` | 297 | Third review of the safety gate (on #73 at 360b03ab), F1 to F9, each reproduced with the fake planner and a fake decider scoring every action low. No real model is called. |
-| `engine/tests/policy/test_gate_round4.py` | 123 | Fourth review of the safety gate (on #73 at 63fd16b4), each reproduced with the fake planner and a fake decider scoring every action low. No real model is called. |
-| `engine/tests/policy/test_gate_round5.py` | 108 | Fifth review of the safety gate (on #73 at fc0c6633), each reproduced with the fake planner and a fake decider scoring every action low. No real model is called. |
-| `engine/tests/policy/test_hold_bypass_probes.py` | 215 | A delete shortcut split across hold and press lines must still ask. |
+| `engine/tests/policy/test_gate_round3.py` | 296 | Third review of the safety gate (on #73 at 360b03ab), F1 to F9, each reproduced with the fake planner and a fake decider scoring every action low. No real model is called. |
+| `engine/tests/policy/test_gate_round4.py` | 122 | Fourth review of the safety gate (on #73 at 63fd16b4), each reproduced with the fake planner and a fake decider scoring every action low. No real model is called. |
+| `engine/tests/policy/test_gate_round5.py` | 107 | Fifth review of the safety gate (on #73 at fc0c6633), each reproduced with the fake planner and a fake decider scoring every action low. No real model is called. |
+| `engine/tests/policy/test_hold_bypass_probes.py` | 214 | A delete shortcut split across hold and press lines must still ask. |
 | `engine/tests/policy/test_linux_gate.py` | 110 | A Linux client's safety gate: shell text that gains root, powers off or wipes disks is denied in command position, after wrapper words too, and prose that only mentions those words is not. |
 | `engine/tests/policy/test_privacy.py` | 121 |  |
 | `engine/tests/policy/test_redact.py` | 208 | Provider failures that echo a credential never show it. |
-| `engine/tests/policy/test_risk_word_forms.py` | 228 | Word forms in the offline risk check and the gate's name floor. |
+| `engine/tests/policy/test_risk_word_forms.py` | 227 | Word forms in the offline risk check and the gate's name floor. |
 | `engine/tests/policy/test_safety_decider_fallback.py` | 152 | SafetyGate when the decider answers with nothing usable. |
 | `engine/tests/policy/test_safety_tasks_capture.py` | 449 |  |
-| `engine/tests/policy/test_windows_policy.py` | 137 | Exercise Windows command handling on every CI host without touching the desktop. |
+| `engine/tests/policy/test_windows_policy.py` | 138 | Exercise Windows command handling on every CI host without touching the desktop. |
 
 ## `engine/tests/release` (7 files)
 
@@ -405,7 +398,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `engine/tests/release/test_msi_paths.py` | 55 | Exercise the MSI staging step without a toolchain or downloads. |
 | `engine/tests/release/test_msi_rustflags.py` | 61 | The MSI build's remapping flags are temporary, even when Cargo fails. |
 | `engine/tests/release/test_msi_wix.py` | 51 | The MSI tool cache must respect the WiX version selected for this build. |
-| `engine/tests/release/test_open_links_release_checks.py` | 101 | Release-lead checks for `open` links (#134, public #543). |
+| `engine/tests/release/test_open_links_release_checks.py` | 101 | Release-lead checks for `open` links. |
 | `engine/tests/release/test_release_files.py` | 100 | tools/ci/release_files.py: only installers, the cask, the SBOM and SHA256SUMS reach a release, and release.yml checks dist/ before uploading it. |
 
 ## `engine/tests/support` (4 files)
@@ -421,13 +414,13 @@ Generated from `git ls-files` of the working tree. The description column is eac
 
 | File | Lines | Description |
 |---|---:|---|
-| `engine/tests/system/test_app_notes.py` | 539 | Per-app notes (#143): the user's notes for one app reach the model only in that app, stay capped, can be turned off, and never weaken safety. |
+| `engine/tests/system/test_app_notes.py` | 539 | Per-app notes: the user's notes for one app reach the model only in that app, stay capped, can be turned off, and never weaken safety. |
 | `engine/tests/system/test_config_errors.py` | 35 |  |
 | `engine/tests/system/test_config_key_map_types.py` | 13 |  |
 | `engine/tests/system/test_config_validation.py` | 81 | A TOML value must match the field it sets. |
 | `engine/tests/system/test_data_dir.py` | 42 | ~/.skydive holds the brain's control socket, so it must stay private (0700). |
 | `engine/tests/system/test_storage_paths.py` | 54 | Blank directory settings must never silently select the working directory. |
-| `engine/tests/system/test_update.py` | 446 | Built-in updates against a fake GitHub on 127.0.0.1 (engine/tests/support/fake_github.py). |
+| `engine/tests/system/test_update.py` | 447 | Built-in updates against a fake GitHub on 127.0.0.1 (engine/tests/support/fake_github.py). |
 
 ## `engine/tests/voice` (20 files)
 
@@ -443,10 +436,10 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `engine/tests/voice/test_stale_voice.py` | 101 |  |
 | `engine/tests/voice/test_vad_empty_frame.py` | 14 |  |
 | `engine/tests/voice/test_vad_noise_escape.py` | 116 | Noise escape: a steady sound well below the speech level after a request (a fan or a hum near the mic) ends the utterance instead of holding it open; speech, its pauses and softer words are never cut short by it. |
-| `engine/tests/voice/test_voice_decision_errors.py` | 80 | A failed decision after successful transcription is different from a negative answer. |
-| `engine/tests/voice/test_voice_e2e.py` | 379 | Voice end to end through the brain session, the app's own wire. |
-| `engine/tests/voice/test_voice_file_stt_errors.py` | 126 | Public issue #166: `run --voice-file` told a transcription outage apart from silence. A failed final transcription (503, no server) used to print "no utterance addressed to the agent", the same as a silent WAV. Now it... |
-| `engine/tests/voice/test_voice_local.py` | 668 | Voice that stays on the Mac (whisper-local) and the spoken-language setting. |
+| `engine/tests/voice/test_voice_decision_errors.py` | 79 | A failed decision after successful transcription is different from a negative answer. |
+| `engine/tests/voice/test_voice_e2e.py` | 378 | Voice end to end through the brain session, the app's own wire. |
+| `engine/tests/voice/test_voice_file_stt_errors.py` | 125 | `run --voice-file` told a transcription outage apart from silence. A failed final transcription (503, no server) used to print "no utterance addressed to the agent", the same as a silent WAV. Now it says speech-to-tex... |
+| `engine/tests/voice/test_voice_local.py` | 637 | Voice that stays on the Mac (whisper-local) and the spoken-language setting. |
 | `engine/tests/voice/test_voice_missing_key.py` | 55 | CLI voice never listens in silence. |
 | `engine/tests/voice/test_voice_partial_cancel.py` | 98 | A recognizer or decider can return a result even after being cancelled. |
 | `engine/tests/voice/test_voice_session_errors.py` | 98 | Push-to-talk errors should say which part failed, even in the 40-character overlay. |
@@ -464,8 +457,8 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `macos/Resources/Brain.entitlements` | 12 |  |
 | `macos/Resources/FixtureApp-Info.plist` | 28 |  |
 | `macos/Resources/FixtureApp.entitlements` | 8 |  |
-| `macos/Resources/SkyDive-Info.plist` | 46 |  |
-| `macos/Resources/SkyDive.entitlements` | 15 |  |
+| `macos/Resources/SkyDive-Info.plist` | 44 |  |
+| `macos/Resources/SkyDive.entitlements` | 13 |  |
 | `macos/scripts/bench_pointer.py` | 157 | Pointer bench on FixtureApp: per-step latency and click accuracy. |
 | `macos/scripts/brain_ctl.py` | 53 | Talk to a running brain's owner-only control socket (stdlib only). |
 | `macos/scripts/bundle.sh` | 94 | Build SkyDive.app and FixtureApp.app into macos/build/. scripts/bundle.sh release build, ad-hoc signature SKYDIVE_CONFIG=debug scripts/bundle.sh debug build (faster, smaller disk use) SKYDIVE_SIGN_ID="Developer ID App... |
@@ -476,7 +469,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `macos/scripts/e2e_update.sh` | 134 | Built-in updates end to end, all on this Mac (design: engine/skydive/system/updates.py): two ad-hoc signed stub apps (0.2.0 and 0.3.0) in .scratch/e2e-update, 0.3.0 in a DMG published on a fake GitHub on 127.0.0.1 wit... |
 | `macos/scripts/frame_guard.py` | 37 | Refuse to continue an E2E run when the brain's newest frame shows more than the target app. Needs PYTHONPATH=src (Pillow). |
 | `macos/scripts/local-identity.sh` | 69 | Print the SHA-1 of a stable, self-signed code signing identity for local builds, creating it on first use. Why: an ad-hoc signature changes with every build, and macOS ties Screen Recording, Accessibility, Input Monit... |
-| `macos/scripts/make_icon.swift` | 203 |  |
+| `macos/scripts/make_icon.swift` | 147 |  |
 | `macos/scripts/test.sh` | 22 | Run the Swift test suite. With full Xcode, plain `swift test` works. With Command Line Tools only, SwiftPM cannot locate swift-testing's Testing.framework for the test runner it synthesises, so plain `swift test` buil... |
 | `macos/scripts/ui-shots.sh` | 61 | Capture SkyDive UI screenshots into ../.scratch/ui/, each cropped to a SkyDive-owned window (the demo stage or an app window), never the desktop. scripts/ui-shots.sh [overlay\|windows\|all] Uses `skydive-agent overlay... |
 
@@ -490,7 +483,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 
 | File | Lines | Description |
 |---|---:|---|
-| `macos/Sources/SkyDiveApp/main.swift` | 437 | SkyDive: menu-bar app. The Drop lives on screen; this shell is the quiet utility around it (popover, onboarding, settings, history). SkyDive.app normal launch SkyDiveApp --shot popover\|onboarding\|settings\|history [... |
+| `macos/Sources/SkyDiveApp/main.swift` | 437 | SkyDive: menu-bar app. The companion lives on screen; this shell is the quiet utility around it (popover, onboarding, settings, history). SkyDive.app normal launch SkyDiveApp --shot popover\|onboarding\|settings\|hist... |
 
 ## `macos/Sources/SkyDiveApp/MenuBar` (5 files)
 
@@ -554,12 +547,13 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `macos/Sources/SkyDiveCore/Commands/OpenTarget.swift` | 82 | An app, plain folder, web link or mail draft. Pure: the file system is injected, so tests need no real apps. Paths resolve only to existing plain folders (never a file, a package or a program); names resolve to a well... |
 | `macos/Sources/SkyDiveCore/Commands/Shortcuts.swift` | 304 | A global keyboard shortcut: one key plus modifiers. Pure, so the rules (defaults, display, conflicts) are tested without registering anything. |
 
-## `macos/Sources/SkyDiveCore/Drawing` (2 files)
+## `macos/Sources/SkyDiveCore/Drawing` (3 files)
 
 | File | Lines | Description |
 |---|---:|---|
 | `macos/Sources/SkyDiveCore/Drawing/Draw.swift` | 372 | Draw lines (docs/draw.md), mirror of `skydive/draw.py`: shapes, ink and the answer card on the overlay. They never act. box X Y W H ["label"] \| box #N circle X Y R \| circle #N ellipse X Y W H \| ellipse #N line X1 Y... |
 | `macos/Sources/SkyDiveCore/Drawing/DrawGeometry.swift` | 547 | Pure geometry and state for drawings (docs/draw.md). Global coordinates are Quartz points: origin at the main display's top-left, Y down, secondary displays at their bounds origin (may be negative). Unit tested. Where... |
+| `macos/Sources/SkyDiveCore/Drawing/Mark.swift` | 12 | SkyDive's mark: a delta-wing pointer diving toward its target, drawn in a 28 x 28 box. The tip is at (3, 3), where a pointer's hot spot is, so the companion lands exactly on the point it flies to. The menu-bar icon, t... |
 
 ## `macos/Sources/SkyDiveCore/Elements` (2 files)
 
@@ -572,7 +566,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 
 | File | Lines | Description |
 |---|---:|---|
-| `macos/Sources/SkyDiveCore/Preferences/AppNotes.swift` | 61 | Per-app notes (public issue #143): instructions the model follows in one app only. The brain keeps them (its `notes` command, engine/skydive/storage/app_notes.py); Settings > Privacy lists, adds and removes them throu... |
+| `macos/Sources/SkyDiveCore/Preferences/AppNotes.swift` | 61 | Per-app notes: instructions the model follows in one app only. The brain keeps them (its `notes` command, engine/skydive/storage/app_notes.py); Settings > Privacy lists, adds and removes them through that command with... |
 | `macos/Sources/SkyDiveCore/Preferences/Companion.swift` | 152 | Companion settings: shortcuts, microphone, memory. Stored as one JSON value in UserDefaults so a new field never breaks older saved settings. Launch at login is not stored here: SMAppService is the source of truth. |
 | `macos/Sources/SkyDiveCore/Preferences/Memory.swift` | 164 | A small local memory of the user's recent tasks and stated preferences. Stored only in `~/.skydive/memory.json` (folder 0700, file 0600). It leaves the Mac only inside the planner prompt sent to the model the user cho... |
 | `macos/Sources/SkyDiveCore/Preferences/Onboarding.swift` | 221 | The first-run flow as a pure state machine, so its gates are tested. Three steps on screen (Agent, Permissions, Voice), then an optional practice run. The Agent tab has two pages: pick the agent, then what is sent and... |
@@ -635,14 +629,14 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | File | Lines | Description |
 |---|---:|---|
 | `macos/Sources/SkyDiveDesktop/Overlay/BuddyModel.swift` | 369 | State of the companion and everything around it (label pill, bubble, confirmation pill, ink). Positions are Quartz global points. Advanced at 60 Hz by `OverlayController`; views read `pose` and the published fields. |
-| `macos/Sources/SkyDiveDesktop/Overlay/BuddyViews.swift` | 310 | The Drop: a circle (r 9, centre 16,16 in a 28 pt box) with a tangent point at (3, 3), which is the hotspot. |
+| `macos/Sources/SkyDiveDesktop/Overlay/BuddyViews.swift` | 308 | The companion's outline: SkyDive's delta-wing mark (SkyDiveMark) in a 28 pt box, tip at (3, 3), which is the hotspot. |
 | `macos/Sources/SkyDiveDesktop/Overlay/DemoStage.swift` | 110 | A self-contained backdrop for overlay demos and screenshots: an Altitude sky with a small search card, so captures never include the user's own windows. Used by `skydive-agent overlay-demo` and the app's onboarding pr... |
 | `macos/Sources/SkyDiveDesktop/Overlay/DrawLayer.swift` | 522 | Sizes shared by the renderer and the click test, so a click lands on what is drawn. |
 | `macos/Sources/SkyDiveDesktop/Overlay/DrawOverlay.swift` | 513 | Every drawing on screen (docs/draw.md). Main thread only. |
 | `macos/Sources/SkyDiveDesktop/Overlay/DrawShots.swift` | 138 | Offscreen pictures of the drawing layer, for tests and the screenshot tool (`skydive-agent draw-shots`). Nothing on screen is read: the background is a picture of FixtureApp that FixtureApp rendered itself. A plain ma... |
-| `macos/Sources/SkyDiveDesktop/Overlay/Flight.swift` | 71 | The Drop's flight from S to T: a quadratic Bezier that always arcs over (up the screen) to the target of an action. Coordinates are Quartz global points (Y down). Pure math, unit tested. |
+| `macos/Sources/SkyDiveDesktop/Overlay/Flight.swift` | 71 | The companion's flight from S to T: a quadratic Bezier that always arcs over (up the screen) to the target of an action. Coordinates are Quartz global points (Y down). Pure math, unit tested. |
 | `macos/Sources/SkyDiveDesktop/Overlay/Overlay.swift` | 286 | Transparent panel covering one screen at screen-saver level. Click-through everywhere except over a pill (stop, cancel, now): `OverlayController` turns mouse events on only while the pointer is over one. Never activat... |
-| `macos/Sources/SkyDiveDesktop/Overlay/Theme.swift` | 190 | SkyDive design tokens. Every colour, font, radius, spring and timing used by the overlay and the app comes from here. |
+| `macos/Sources/SkyDiveDesktop/Overlay/Theme.swift` | 191 | SkyDive design tokens. Every colour, font, radius, spring and timing used by the overlay and the app comes from here. |
 | `macos/Sources/SkyDiveDesktop/Overlay/ViewState.swift` | 8 | SwiftUI's `State` property wrapper under a name that is not a macro. From the macOS 27 SDK on, `@State` resolves to the `State()` macro, whose plugin (SwiftUIMacros) ships with Xcode but not with the Command Line Tool... |
 
 ## `macos/Sources/SkyDiveDesktop/Security` (3 files)
@@ -766,17 +760,11 @@ Generated from `git ls-files` of the working tree. The description column is eac
 |---|---:|---|
 | `native/Cargo.toml` | 27 | SkyDive Windows and Linux clients (Rust). The macOS client is Swift (macos/, later native/macos/). Build and test from the repo root with `make test-clients`. Dependencies are pinned exactly here (`=x.y.z`) and every... |
 
-## `native/MONOREPO.md` (1 files)
-
-| File | Lines | Description |
-|---|---:|---|
-| `native/MONOREPO.md` | 122 | SkyDive repository layout and the Windows and Linux clients |
-
 ## `native/README.md` (1 files)
 
 | File | Lines | Description |
 |---|---:|---|
-| `native/README.md` | 82 | SkyDive clients for Windows and Linux |
+| `native/README.md` | 88 | SkyDive clients for Windows and Linux |
 
 ## `native/core` (17 files)
 
@@ -815,7 +803,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 | `native/linux/packaging/AppRun` | 45 |  |
 | `native/linux/packaging/build-appimage.sh` | 103 | Build SkyDive-x86_64.AppImage: the Linux client plus the brain on a standalone CPython, in one file. Builds only; never uploads or publishes. native/linux/packaging/build-appimage.sh [--no-pipewire] Linux x86_64 only.... |
 | `native/linux/packaging/skydive.desktop` | 8 |  |
-| `native/linux/packaging/skydive.svg` | 4 |  |
+| `native/linux/packaging/skydive.svg` | 22 |  |
 | `native/linux/scripts/e2e.sh` | 95 | Linux end-to-end test of the real backends: Xvfb, a private session bus, at-spi2-core and two GTK fixture windows (the target, and another app stacked over it). Runs on Linux only (CI: ubuntu-latest). Nothing on a rea... |
 | `native/linux/src/atspi.rs` | 680 | AT-SPI accessibles to the core's normalized nodes, and the walk over one application's tree. The walk is pure over [`Source`]: the real source talks D-Bus (`atspi_dbus`, Linux only), tests use a scripted one. Rules it... |
 | `native/linux/src/atspi_dbus.rs` | 218 | The AT-SPI bus over zbus (Linux only): the registry's applications, the pid behind each connection, and per-object Accessible, Component, Text, Action and EditableText calls. The walk rules live in `atspi`. Never run... |
@@ -887,7 +875,7 @@ Generated from `git ls-files` of the working tree. The description column is eac
 
 | File | Lines | Description |
 |---|---:|---|
-| `tools/bench/bench_speed.py` | 742 | Speed benchmark: from the end of speech to what the user sees. |
+| `tools/bench/bench_speed.py` | 743 | Speed benchmark: from the end of speech to what the user sees. |
 
 ## `tools/ci` (6 files)
 

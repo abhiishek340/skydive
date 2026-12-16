@@ -31,19 +31,14 @@ A single initial commit erases per-commit authorship. The original author and th
 were cherry-picked (#417 @Oshikaka, #665 @myselfshravan, #402 @frieddeli, #607 @Yoosuf01), or whose ideas were
 used (#479 @yokshith09, #615 @TinkeringDao), would no longer appear in `git log`. So, before the initial commit:
 
-- **`NOTICE`:**
-  - names "Freefall" by Walid Boulanouar and contributors, `https://github.com/walidboulanouar/freefall`, commit
-    `736c837`;
-  - carries the MIT copyright line verbatim;
-  - states that SkyDive is derived from it.
-- **`LICENSE`:** keeps the upstream MIT text verbatim. A SkyDive copyright line is added, not substituted.
-- **`docs/PROVENANCE.md`:**
-  - which directories are inherited and which are original SkyDive work;
-  - a link to `docs/reports/baseline-audit/upstream-review.md`;
-  - every included upstream contribution with its author (generated from `docs/upstream-integrations.md`).
-- **`CONTRIBUTORS.md`:** upstream authors whose code is included, with links to their PRs.
+- **`LICENSE`** keeps the inherited MIT copyright and permission notice verbatim, next to SkyDive's own line. The
+  MIT License requires this.
+- **`THIRD_PARTY_NOTICES.md`** (done):
+  - names the inherited code base and commit;
+  - credits the community contributions that are included;
+  - lists every dependency's licence and the obligations for redistributing builds.
 - **The initial commit message** says the commit is based on Freefall at `736c837` (MIT) plus SkyDive changes,
-  and points to NOTICE and PROVENANCE. It is authored by the person actually making it, at the actual date.
+  and points to THIRD_PARTY_NOTICES.md. It is authored by the person actually making it, at the actual date.
 
 ## Pre-release checklist (all must pass)
 

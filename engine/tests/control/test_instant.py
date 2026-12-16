@@ -11,16 +11,16 @@ from contextlib import asynccontextmanager
 from io import BytesIO
 
 import pytest
+from brain_host import as_brain_host
 from PIL import Image
+from ws_test_server import socket_dir, ws_connection
 
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, Rejected, parse_line
-from skydive.system.config import Config
-from skydive.policy.gate import SafetyGate
 from skydive.gateway.hub import Hub
 from skydive.gateway.session import HEADER
-from brain_host import as_brain_host
-from ws_test_server import socket_dir, ws_connection
+from skydive.policy.gate import SafetyGate
+from skydive.system.config import Config
 
 
 # ------------------------------------------------------------------ grammar

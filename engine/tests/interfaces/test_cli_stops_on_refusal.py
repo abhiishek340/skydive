@@ -1,17 +1,17 @@
 """The CLI planner stops when an action fails or the user declines it.
 
-Ports public #296 (Theskr142). A declined or failed line inside `point`
-already stops the run (#92); this covers every mutating line. The app's
+A declined or failed line inside `point`
+already stops the run; this covers every mutating line. The app's
 brain (SessionBrain) stops or recovers on each line itself and is
 unchanged.
 """
 
 import asyncio
 
+from test_brain import make
+
 from skydive.control.grammar import parse_line
 from skydive.models.deciders.fake import FakeDecider
-
-from test_brain import make
 
 
 def test_user_takeover_during_typing_stops_the_line_and_queued_enter():

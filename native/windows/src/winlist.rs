@@ -62,7 +62,7 @@ pub fn is_frame_host_image(image_path: &str) -> bool {
 /// the frame's *and* whose process is ApplicationFrameHost.exe is
 /// re-attributed: any other program can register that class name. A frame
 /// without that child (the app is suspended) stays with the frame host and
-/// never matches a Store app target. (From public #75 by Kaviraj19.)
+/// never matches a Store app target..
 pub fn owner(w: &RawWindow) -> (u32, isize) {
     if w.class == FRAME_HOST_CLASS
         && w.frame_host

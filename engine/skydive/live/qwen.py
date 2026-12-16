@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import base64
 
-from skydive.system.types import Frame
 from skydive.live.openai import OpenAIRealtimeBackend
+from skydive.system.types import Frame
 
 DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/api-ws/v1"
 
