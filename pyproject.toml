@@ -3,13 +3,13 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "freefall"
+name = "skydive"
 version = "0.2.0"
 description = "Open-source, model-agnostic voice-and-screen computer-use agent for macOS, with an experimental Windows CLI"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
-authors = [{ name = "Freefall contributors" }]
+authors = [{ name = "SkyDive contributors" }]
 classifiers = [
   "Operating System :: MacOS :: MacOS X",
   "Operating System :: Microsoft :: Windows",
@@ -75,8 +75,8 @@ dependencies = [
 # Live microphone input. Not needed for --voice-file.
 voice = ["sounddevice==0.5.6"]
 # On-device speech-to-text (audio/local_speech.py), about 121 MB. Not in the
-# default dependencies: Freefall.dmg's brain ships with these pins (hashed in
-# scripts/brain-lock.txt) and install.sh adds them on Python 3.12 or 3.13.
+# default dependencies: SkyDive.dmg's brain ships with these pins (hashed in
+# tools/release/brain-lock.txt) and install.sh adds them on Python 3.12 or 3.13.
 # Nothing installs them at runtime. onnx-asr has the preprocessing and
 # decoding of each model family. 1.23.2 is the last ONNX Runtime with Intel
 # Mac wheels; it has wheels for Python up to 3.13.
@@ -97,19 +97,35 @@ dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", 
        "coverage==7.18.0"]
 
 [project.scripts]
-freefall = "freefall.cli:main"
+skydive = "skydive.interfaces.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["engine"]
+include = ["skydive*"]
 
 [tool.setuptools.package-data]
 # tested_models.json: the providers catalog. update_keys.json: public keys that
-# sign the update manifest (design: src/freefall/update.py).
-freefall = ["tested_models.json", "update_keys.json"]
+# sign the update manifest (design: engine/skydive/system/updates.py).
+skydive = ["models/tested_models.json", "system/update_keys.json"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["engine/tests"]
 addopts = "-q"
+# Shared helpers live in support/; a few test modules import helpers from
+# sibling test modules in other groups, so every group is importable by name.
+pythonpath = [
+  "engine/tests/support",
+  "engine/tests/agent",
+  "engine/tests/control",
+  "engine/tests/gateway",
+  "engine/tests/interfaces",
+  "engine/tests/live",
+  "engine/tests/models",
+  "engine/tests/policy",
+  "engine/tests/release",
+  "engine/tests/system",
+  "engine/tests/voice",
+]
 
 # CI gate (make ci, docs in CONTRIBUTING.md). Ruff runs on every Python file in
 # the repo; files ignored by git are skipped.
@@ -132,12 +148,12 @@ line-ending = "lf"
 # until the count reaches zero; then make ci-lint runs it as a gate.
 [tool.mypy]
 python_version = "3.11"
-files = ["src/freefall"]
+files = ["engine/skydive"]
 ignore_missing_imports = true
 warn_unused_configs = true
 
 [tool.coverage.run]
-source = ["freefall"]
+source = ["skydive"]
 branch = false
 data_file = ".scratch/coverage/.coverage"
 

@@ -38,7 +38,7 @@ cargo commands). It stops at the first problem:
 | Security | `make ci-security` | gitleaks on the full history; pip-audit on every pin and lock; cargo-deny (advisories, licenses, crates.io only); actionlint, zizmor and the workflow policy; the leak scan |
 
 `make fmt` formats Python and Rust and applies the safe lint fixes. The tools
-are pinned and checksum-verified into `.tools/` by `scripts/ci/tools.sh`
+are pinned and checksum-verified into `.tools/` by `tools/ci/tools.sh`
 (`make tools`); Rust is the pinned toolchain from rustup (`rustup toolchain
 install 1.98.1 --component clippy,rustfmt` and `rustup target add
 x86_64-pc-windows-msvc --toolchain 1.98.1`).
@@ -46,7 +46,7 @@ x86_64-pc-windows-msvc --toolchain 1.98.1`).
 Workflow policy (checked by `make ci-workflows`): no `pull_request_target`,
 every action pinned by full commit SHA, a read-only token by default, a
 timeout on every job, no `continue-on-error`. A test that cannot pass on
-Windows yet is skipped by name in `tests/conftest.py` with its reason and
+Windows yet is skipped by name in `engine/tests/conftest.py` with its reason and
 issue, never the whole job.
 
 
@@ -61,10 +61,10 @@ issue, never the whole job.
 
 ## Adding a provider
 
-1. Add `src/freefall/providers/<vendor>.py` with `create(model, config) -> Provider`.
+1. Add `engine/skydive/providers/<vendor>.py` with `create(model, config) -> Provider`.
 2. Register the vendor alias in `providers/__init__.py` (`VENDORS`).
 3. Add a key env var default in `config.py` (`DEFAULT_KEY_ENVS`) and a base URL if needed.
-4. Add a mocked streaming test in `tests/test_providers.py`.
+4. Add a mocked streaming test in `engine/tests/models/test_providers.py`.
 
 ## Adding a decider
 
@@ -72,11 +72,11 @@ Implement `decide/base.py`'s `Decider` protocol in `decide/<name>.py` with `crea
 
 ## Windows and Linux clients
 
-The Windows and Linux clients are Rust, in `clients/` (shared core plus one
+The Windows and Linux clients are Rust, in `native/` (shared core plus one
 crate per OS); every test runs on any OS with fake backends:
-`make test-clients`. The wire protocol is `protocol/freefall-protocol.v1.json`;
+`make test-clients`. The wire protocol is `spec/skydive-protocol.v1.json`;
 change it first, then the brain and the clients (`make test-protocol`). Layout,
-technology choice and the first tasks per OS: `clients/MONOREPO.md`.
+technology choice and the first tasks per OS: `native/MONOREPO.md`.
 
 ## Style
 

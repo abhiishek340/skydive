@@ -46,7 +46,7 @@ jobs:
           queries: security-and-quality
       - name: Build the Swift package
         if: matrix.language == 'swift'
-        run: swift build --package-path app
+        run: swift build --package-path macos
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
           category: /language:${{ matrix.language }}
