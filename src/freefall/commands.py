@@ -431,10 +431,22 @@ def parse_line(
 
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
 
+    def extra(n: int, usage: str) -> Rejected | None | bool:
+        """Words after the arguments: "Press Enter to search." is a sentence, not
+        `press return` (prose, ignored); "press delete now" is a mistake the model
+        is told about. False: nothing extra, go on."""
+        if len(tokens) <= n:
+            return False
+        if verb_word[0].isupper():
+            return None
+        return bad(f"{verb} takes {usage}; unexpected {' '.join(tokens[n:])[:60]!r}")
+
     if verb in {"move", "double"}:
         xy = _nums(tokens, 2)
         if xy is None:
             return bad(f"{verb} needs X Y") if tokens and re.match(_NUM, tokens[0]) else None
+        if (e := extra(2, "X Y")) is not False:
+            return e
         if not in_bounds(*xy):
             return bad(f"point {xy[0]},{xy[1]} outside screenshot")
         return Command(verb, {"x": xy[0], "y": xy[1]}, raw, index)
@@ -463,6 +475,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("drag needs X1 Y1 X2 Y2")
+        if (e := extra(4, "X1 Y1 X2 Y2")) is not False:
+            return e
         if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
             return bad("drag point outside screenshot")
         return Command("drag", {"x1": v[0], "y1": v[1], "x2": v[2], "y2": v[3]}, raw, index)
@@ -471,6 +485,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("scroll needs X Y DX DY")
+        if (e := extra(4, "X Y DX DY")) is not False:
+            return e
         if not in_bounds(v[0], v[1]):
             return bad("scroll point outside screenshot")
         return Command("scroll", {"x": v[0], "y": v[1], "dx": v[2], "dy": v[3]}, raw, index)
@@ -479,6 +495,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("inspect needs X Y W H")
+        if (e := extra(4, "X Y W H")) is not False:
+            return e
         if v[2] <= 0 or v[3] <= 0:
             return bad("inspect needs positive W H")
         return Command("inspect", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
@@ -487,6 +505,8 @@ def parse_line(
         v = _nums(tokens, 4)
         if v is None:
             return bad("copy needs X Y W H")
+        if (e := extra(4, "X Y W H")) is not False:
+            return e
         if v[2] < MIN_COPY_PX or v[3] < MIN_COPY_PX:
             return bad(f"copy needs W and H of at least {MIN_COPY_PX}")
         if not in_bounds(v[0], v[1]):
@@ -496,6 +516,8 @@ def parse_line(
     if verb == "press":
         if not tokens:
             return bad("press needs KEY[+KEY]")
+        if "+" not in rest and (e := extra(1, "one KEY or KEY+KEY")) is not False:
+            return e
         combo = parse_combo(rest.replace(" ", "")) if "+" in rest else parse_combo(tokens[0])
         if combo is None:
             return bad(f"unknown key in {rest!r}")
@@ -507,10 +529,14 @@ def parse_line(
         if tokens[0].lower() == "mouse":
             # hold mouse [left|right|middle] / release mouse: press or release a
             # button at the current pointer (pair with move for drags).
+            if (e := extra(2, "mouse [left|right|middle]")) is not False:
+                return e
             button = tokens[1].lower() if len(tokens) > 1 else "left"
             if button not in {"left", "right", "middle"}:
                 return bad(f"unknown mouse button {tokens[1]!r}")
             return Command(verb, {"key": "mouse", "button": button, "modifier": False}, raw, index)
+        if (e := extra(1, "one KEY")) is not False:
+            return e
         key = normalize_key(tokens[0])
         if key is None:
             if verb == "release" and tokens[0].lower() == "all":
@@ -522,6 +548,10 @@ def parse_line(
         v = _nums(tokens, 1)
         if v is None:
             return bad("wait needs MS")
+        if len(tokens) == 2 and tokens[1].lower() in {"ms", "msec", "milliseconds"}:
+            tokens = tokens[:1]  # "wait 500 ms" names the unit the grammar already uses
+        if (e := extra(1, "MS")) is not False:
+            return e
         if not 0 <= v[0] <= MAX_WAIT_MS:
             return bad(f"wait must be 0-{MAX_WAIT_MS} ms")
         return Command("wait", {"ms": v[0]}, raw, index)
