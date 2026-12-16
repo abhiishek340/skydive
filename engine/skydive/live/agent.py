@@ -259,6 +259,9 @@ class LiveAgent:
         self.tasks: set[asyncio.Task] = set()
         self._tool_tasks: dict[str, asyncio.Task] = {}
         self._cancelled_calls: set[str] = set()
+        # Calls answered so far, and replies sent for calls cancelled before they ran.
+        self._replied: set[str] = set()
+        self._late_replies: set[asyncio.Task] = set()
         self.loops: list[asyncio.Task] = []
         self.audio_q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=500)
         self.act_lock = asyncio.Lock()
@@ -288,8 +291,13 @@ class LiveAgent:
         await self.backend.close()
 
     def cancel_tools(self) -> None:
+        """Cancel every running tool call except the caller: `task(op="stop")` is
+        itself a tool, and cancelling it would cut Session.stop short and leave the
+        session busy with no reply to the model."""
+        caller = asyncio.current_task()
         for t in list(self.tasks):
-            t.cancel()
+            if t is not caller:
+                t.cancel()
 
     def feed_audio(self, pcm: bytes) -> None:
         """Client mic PCM16 24 kHz. Never blocks the receive loop."""
@@ -385,12 +393,22 @@ class LiveAgent:
             if ev.call_id:
                 self._tool_tasks[ev.call_id] = t
 
-            def _done(task: asyncio.Task, cid: str = ev.call_id) -> None:
+            def _done(task: asyncio.Task, cid: str = ev.call_id, event: LiveEvent = ev) -> None:
                 self.tasks.discard(task)
+                withdrawn = cid in self._cancelled_calls  # the model cancelled it: no reply expected
                 if cid:
                     self._cancelled_calls.discard(cid)
                     if self._tool_tasks.get(cid) is task:
                         self._tool_tasks.pop(cid, None)
+                if task.cancelled() and not withdrawn and cid not in self._replied and not self.closed:
+                    # Cancelled before it could answer (a stop arrived first): the
+                    # model is still waiting for this call's result.
+                    late = asyncio.get_running_loop().create_task(
+                        self._reply(event, {"ok": False, "error": "stopped by the user"}, record=False)
+                    )
+                    self._late_replies.add(late)
+                    late.add_done_callback(self._late_replies.discard)
+                self._replied.discard(cid)
 
             t.add_done_callback(_done)
         elif ev.kind == "tool_cancel":
@@ -466,7 +484,9 @@ class LiveAgent:
         )
         await self._reply(ev, result)
 
-    async def _reply(self, ev: LiveEvent, result: dict) -> None:
+    async def _reply(self, ev: LiveEvent, result: dict, record: bool = True) -> None:
+        if record and ev.call_id:
+            self._replied.add(ev.call_id)
         try:
             await self.backend.send_tool_result(ev.call_id, ev.name, result)
         except Exception as exc:

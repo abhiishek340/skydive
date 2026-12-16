@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6 done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -301,3 +301,35 @@ of the built app with real permissions.
 | ruff (stricter rule set) | check clean, format clean |
 | mypy (report only) | 132 errors, the same message set as the pre-restructure tree checked in today's environment, so none added |
 | Release bundle | `SkyDive.app` built and signature verified, with the new icon |
+
+### 2026-12-15 — T3.1 Live stop resets the session (B-P1)
+
+**Plan:**
+- take upstream #287's fix: the stop tool no longer cancels itself;
+- make `Session.stop()` cancellation-safe for every caller;
+- test stop during an in-flight command, repeated cycles, a cancelled stop, concurrent stops, an idle stop, and
+  Live's own loops.
+
+**Acceptance criteria:**
+- after any stop: no active task, `stopping`, `acting` or pending acknowledgement remains;
+- the client hears "Paused";
+- the next request runs;
+- every tool call the model made gets an answer unless the model withdrew it;
+- Live's event, frame and audio loops keep running until Live is closed.
+
+**Changes:**
+- `live/agent.py`: `cancel_tools` skips the calling task (upstream #287 by @Theskr142).
+- `live/agent.py`: a tool call cancelled before it ran now gets a "stopped by the user" reply. This was found by
+  the concurrent-stop test: the second stop call was cancelled before it started and never answered, so the
+  model waited on it.
+- `gateway/session.py`: `stop()` runs its state reset in every path. A cancelled caller still clears the busy
+  state, and "Paused" is sent from a background task.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/live/test_live_stop.py` | 7 passed. Without the agent change 6 fail; without the session change, the cancelled-caller and concurrent-stop tests fail |
+| Python full suite | **2,701 passed, 24 skipped, 0 failed** |
+| ruff | check and format clean |
+| Swift, Rust | not re-run (no Swift or Rust change) |

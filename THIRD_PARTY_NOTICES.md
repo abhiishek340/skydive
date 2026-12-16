@@ -20,6 +20,7 @@ that brought them in:
 | Deny rules and confirm combos for Linux clients | @frieddeli |
 | Windows `^` and backtick obfuscation normalized before the deny check | @Yoosuf01 |
 | Drive keystrokes stop when the shared app loses focus (Private mode) | @ArcQian-bit |
+| Live's stop tool no longer cancels itself | @Theskr142 |
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 
 ## Bundled or linked dependencies

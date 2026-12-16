@@ -207,6 +207,7 @@ class Session:
         self.acting = False
         self.current = None
         self.stopping = False
+        self._background: set[asyncio.Task] = set()
         self.stopped = set()
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
@@ -1178,28 +1179,53 @@ class Session:
         return self.job
 
     async def stop(self, notify=True):
+        """Stop the running task and speech recognition, if any.
+
+        Always leaves the session idle: even when the caller is itself cancelled
+        while it waits for the jobs to wind down (a Live tool call can be), the
+        task is marked stopped, `stopping` is cleared and the client still hears
+        "Paused", from a task of its own because a cancelled caller cannot await.
+        """
         self.stopping = True
-        cancelled = []
-        self.audio.clear()
-        self.audio_overflow = False
-        if self.live is not None:
-            self.live.cancel_tools()
-        self.fresh_after = self.clock.now()
-        for job in (self.transcription, self.job):
-            if job and not job.done() and job != asyncio.current_task():
-                job.cancel()
-                cancelled.append(job)
-        # Cancel both before waiting so the planner cannot send another
-        # command while the speech recognizer closes.
-        await asyncio.gather(*cancelled, return_exceptions=True)
+        try:
+            self.audio.clear()
+            self.audio_overflow = False
+            if self.live is not None:
+                self.live.cancel_tools()
+            self.fresh_after = self.clock.now()
+            cancelled = []
+            for job in (self.transcription, self.job):
+                if job and not job.done() and job != asyncio.current_task():
+                    job.cancel()
+                    cancelled.append(job)
+            # Cancel both before waiting so the planner cannot send another
+            # command while the speech recognizer closes.
+            await asyncio.gather(*cancelled, return_exceptions=True)
+        except asyncio.CancelledError:
+            self._end_stop()
+            if notify:
+                self._in_background(self._announce_stopped())
+            raise
+        self._end_stop()
+        if notify:
+            await self._announce_stopped()
+
+    def _end_stop(self):
         if self.current:
             self.stopped.add(self.current)
             self.tasks.done(self.current)
             self.current = None
         self.stopping = False
-        if notify:
-            await self.label("Paused")
-            await self.publish_tasks()
+
+    async def _announce_stopped(self):
+        await self.label("Paused")
+        await self.publish_tasks()
+
+    def _in_background(self, coro):
+        """Run `coro` on its own, keeping a reference until it finishes."""
+        task = asyncio.get_running_loop().create_task(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
 
     async def close(self):
         async with AsyncExitStack() as cleanup:

@@ -27,7 +27,6 @@ Open security, correctness and maintainability items, with the code they concern
 
 | ID | Item | Where | Plan |
 |---|---|---|---|
-| B-P1 | Live `task stop` during a delegated task cancels itself and leaves the session busy. | `gateway/session.py` (`stop`), `live/agent.py` | T3.1 |
 | B-P2 | OpenAI Responses treats a token-capped reply as a fatal error; a truncated last line can parse. | `models/providers/openai_responses.py` | T3.2 |
 | B-P3 | The CLI change gate misses small changes, so a correct `done` is refused. | `perception/change_gate.py` | M4 |
 | B-P5 | Session task lists are never pruned; every publish re-sends all tasks. | `gateway/session.py` | T4.3 |
