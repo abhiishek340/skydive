@@ -149,7 +149,11 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         decider: str | None = None,
     ) -> dict:
         """Start a task in `mode`, or in the app's current mode (Background by default; dry-run
-        without the app). Poll freefall_task_status with task_id. Drive needs explicit app consent."""
+        without the app). Poll freefall_task_status with task_id. Drive needs explicit app consent.
+
+        `provider` and `decider` are accepted for compatibility but have no effect: the user's
+        configured model plans the task and the user's configured safety decider checks it. Only
+        a scripted provider (fake:...) is passed on, and it stays dry-run only."""
         return await bridge.call("run_task", text=text, mode=mode, provider=provider, decider=decider)
 
     @m.tool()

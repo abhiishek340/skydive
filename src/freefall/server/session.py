@@ -1259,6 +1259,18 @@ class Session:
                 return dict(stopped=True)
             case "run_task":
                 args.pop("user", None)
+                # A control client (MCP and friends) may itself be a prompt-injected
+                # agent: it cannot pick the safety decider (`fake` scores every action
+                # 0, `local` is keyword-only) nor send the screen to a model the user
+                # did not choose. A scripted provider is kept so the dry-run guard in
+                # start() refuses it outside dry-run, as before.
+                decider = args.pop("decider", None)
+                if decider and decider != self.cfg.decider:
+                    log(f"run_task: ignored decider override {str(decider)[:80]!r} from a control client")
+                provider = args.get("provider")
+                if provider and not scripted(provider):
+                    args.pop("provider")
+                    log(f"run_task: ignored provider override {str(provider)[:80]!r} from a control client")
                 return await self.start(**args, user=False)  # an MCP client, not the user
             case "act":
                 self.idle()
