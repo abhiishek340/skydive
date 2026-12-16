@@ -9,6 +9,8 @@ public struct OSEvent: Equatable, Sendable {
     }
 
     public var kind: Kind
+    /// Key events: what Private Drive confines to the shared app.
+    public var isKeyboard: Bool { kind == .keyDown || kind == .keyUp || kind == .unicode }
     public var x: Double?
     public var y: Double?
     public var button: MouseButton = .left

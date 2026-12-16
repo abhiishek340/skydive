@@ -138,6 +138,16 @@ public final class Executor {
 
     /// The frontmost app's pid: where drive-mode key events land.
     public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
+    /// A missing Private capture is different from sharing the whole screen.
+    enum DriveKeyboardTarget: Equatable {
+        case unrestricted
+        case captured(ProcessIdentity?)
+    }
+    var driveKeyboardTarget: DriveKeyboardTarget = .unrestricted
+    /// The process Private Drive sent its last keys to: releases go there too.
+    private(set) var keyboardPID: pid_t?
+    var processIdentity: (pid_t) -> ProcessIdentity? = ProcessIdentity.of
+
     /// How long drive mode waits for the target to come forward after a click.
     public var frontmostWait: Double = 0.5
     /// How long `axType` polls `AXValue` after an AX write returns success, so
@@ -245,7 +255,30 @@ public final class Executor {
     func postAll(_ evs: [OSEvent], to target: PostTarget) throws {
         do {
             for e in evs {
-                try poster.post(e, to: target)
+                var to = target
+                // A HID shortcut can lose focus between its modifier and key,
+                // and long text is several events. Never block releases: the
+                // catch below must also be able to unwind a partial chord.
+                if target == .system, mode == .drive, e.isKeyboard, case .captured(let bound) = driveKeyboardTarget {
+                    if e.kind == .keyDown || e.kind == .unicode {
+                        guard let bound, bound.pid != ownPID, frontmostPID() == bound.pid,
+                              ProcessIdentity.stillBound(bound, current: processIdentity(bound.pid))
+                        else { throw PostError.offTargetApp }
+                    }
+                    // The check above and the post cannot be atomic: the user
+                    // can switch apps in between. So in Private Drive, keys go
+                    // to the shared app's process, never to whichever app is in
+                    // front, and a focus change can only make the check fail
+                    // next time, not misdeliver this key. Flags travel on each
+                    // event (CGEventPoster.tag), so chords work the same.
+                    if let bound {
+                        to = .process(bound.pid)
+                        keyboardPID = bound.pid
+                    }
+                } else if mode == .drive, e.isKeyboard, to == .system {
+                    keyboardPID = nil  // these keys are the system's: so are their releases
+                }
+                try poster.post(e, to: to)
                 if e.kind != .sleep { postedCount += 1 }
                 let at = e.x.flatMap { x in e.y.map { CGPoint(x: x, y: $0) } }
                 // Track only events actually posted, including partial chords and drags.
@@ -862,7 +895,14 @@ public final class Executor {
         pressedAt = nil
         switch mode {
         case .dryRun, .guide: break
-        case .drive: for e in evs { try? poster.post(e, to: .system) }
+        case .drive:
+            // Keys a Private Drive session sent to the shared app's process are
+            // let go there (see postAll); the mouse is always the system's.
+            for e in evs {
+                let to: PostTarget = e.isKeyboard ? keyboardPID.map { .process($0) } ?? .system : .system
+                try? poster.post(e, to: to)
+            }
+            keyboardPID = nil
         case .background:
             if let pid = lastPID { for e in evs { try? poster.post(e, to: .process(pid)) } }
         }
