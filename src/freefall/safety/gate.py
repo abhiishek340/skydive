@@ -41,7 +41,9 @@ empty too. Everything else takes the normal path.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
-the risk check; the Windows shell deny rules apply to a Windows client.
+the risk check; the Windows shell deny rules apply to a Windows client, the
+Linux ones (and Ctrl+Alt+Backspace / Ctrl+Alt+Delete confirming) to a Linux
+client.
 
 In dry-run nothing is injected, so `confirm` verdicts are reported as
 "would ask" and the run continues. In live mode the user is asked in the
@@ -74,7 +76,8 @@ from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
 from ..types import Frame
 
-# Running a script straight from the network, however it is spelled:
+# Running a script straight from the network, however it is spelled (by a
+# shell, or by an interpreter reading its program from the download):
 # - piped into a shell later on the same line (`curl x | sh`, `| /bin/bash`,
 #   `| tee f | sh`), also behind a wrapper (`| env -i sh`, `| xargs sh`,
 #   `| nohup bash`, `| (sh)`, `| $SHELL`) or through output process
@@ -94,6 +97,16 @@ from ..types import Frame
 # input found (`sh$(` repeated, every group left open) takes about 9 ms at
 # the 2,000-character `type` cap.
 _SHELL = r"(?:(?:ba|z|da|k|a|c|tc|mk|ya)?sh|fish)\b"
+# Interpreters that run a program read from stdin or a file argument just
+# like a shell: `curl x | python3`, `| perl`, `| node -`, `python3 <(curl x)`.
+_INTERP = r"(?:python(?:[23](?:\.\d+)?)?|perl|ruby|node(?:js)?|php|osascript)\b"
+# Flags that keep the interpreter reading its program from stdin. Excluded:
+# c, e, m, n, p, r, which take the program from an argument (`-c`, `-e`,
+# `-m json.tool`, `-r`) or treat stdin as data (`perl -ne`, `ruby -p`).
+_STDIN_FLAG = r"\s+-[A-Zabdfghijkloqstuvwxyz0-9]+"
+# The interpreter then stops (end of the command, `;`, `&`, `|`, `)`) or
+# reads the program from `-`, possibly followed by its arguments.
+_STDIN_PROGRAM = rf"{_INTERP}(?:{_STDIN_FLAG})*(?:\s+-(?=\s|$)[^;&|)\r\n]*)?\s*(?=$|[;&|)\r\n])"
 _FETCH = r"\b(?:curl|wget)\b"
 # Programs that run the command after them: `| env -i sh`, `| xargs -0 sh -c`.
 _WRAP = (
@@ -103,7 +116,7 @@ _WRAP = (
 _PIPE = r"(?<!\|)(?<!\|\s)\|(?!\|)&?"
 _TARGET = (
     rf"[({{]?\s*(?:(?:[\w./-]*/)?{_WRAP}\b[^|;&()\r\n]*?\s)?"
-    rf"(?:(?:[\w./-]*/)?{_SHELL}|\$\{{?SHELL\b)"
+    rf"(?:(?:[\w./-]*/)?{_SHELL}|\$\{{?SHELL\b|(?:[\w./-]*/)?{_STDIN_PROGRAM})"
 )
 _OPEN = r"(?:\$\(|<\(|(?<![\w\]])=\(|`)"
 _STARTER = rf"(?:\b{_SHELL}|\beval\b|\bsource\b|(?:^|(?<=[\s;&|(]))\.(?=\s))"
@@ -116,10 +129,48 @@ _BETWEEN = (
 _REMOTE_SCRIPT = (
     rf"{_FETCH}(?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*{_TARGET}"
     rf"|{_STARTER}{_BETWEEN}{_OPEN}[^)`]*?{_FETCH}"
+    # The download is the interpreter's program: `python3 <(curl x)`,
+    # `node -e "$(curl x)"`, `perl -e "$(curl x)"`. A download passed as a data
+    # argument after a script (`python3 tool.py "$(curl x)"`) is not.
+    rf"|\b{_INTERP}(?:\s+-[\w-]+)*\s+[\"']?{_OPEN}[^)`]*?{_FETCH}"
 )
+# A forced recursive rm, however its flags are written: `rm -rf`, `rm -r -f`,
+# `rm -fR`, `rm --recursive --force`, flags after the path (`rm ~ -rf`, GNU
+# reads them anywhere). Both flags must sit in the same shell command, so
+# `rm -r old; ls -f` and plain `rm -r` or `rm -f` are not denied.
+_RM_FORCED_RECURSIVE = r"\brm\b(?=[^;&|\r\n]*\s(?:-[a-z]*r|--recursive\b))(?=[^;&|\r\n]*\s(?:-[a-z]*f|--force\b))"
+# A payload decoded on the spot and run: `echo <b64> | base64 -d | sh`,
+# `base64 --decode f | python3`, `openssl base64 -d < f | bash`. Decoding alone
+# (`base64 -d f > out.bin`) is not denied.
+_DECODER = r"\b(?:g?base64|openssl)\b"
+# Each scan stops at the next decoder word (its own match covers the rest), so
+# repeated text is not rescanned from every start.
+_DECODE_TO_RUN = (
+    rf"{_DECODER}(?:(?!{_DECODER})[^|\r\n])*?\s(?:-d|-D|--decode)\b"
+    rf"(?:(?!{_DECODER})[^\r\n])*?{_PIPE}\s*{_TARGET}"
+)
+# A download saved to a file and run later on the same line:
+# `curl -o /tmp/a URL; sh /tmp/a`, `curl -fsSL URL -o i.sh && bash i.sh`,
+# `wget -qO f URL; zsh f`, `curl URL > i.sh && python3 i.sh`. Saving a
+# download without running it (`curl -o report.pdf URL`) is not denied.
+# Cost: both scans stop at the next curl/wget and the file name is matched
+# possessively; the slowest input found (one curl followed by ~500 `-o x`
+# flags at the 2,000-character `type` cap) takes about 20 ms.
+_DOWNLOAD_THEN_RUN = (
+    rf"{_FETCH}(?:(?!{_FETCH})[^\r\n])*?(?:\s-[a-zA-Z]*[oO]\s*|\s--output(?:-document)?(?:=|\s+)|>\s*)"
+    rf"(?P<dl>[^\s;&|<>]++)(?:(?!{_FETCH})[^\r\n])*?(?:;|&&?|\|\|)\s*"
+    rf"(?:(?:[\w./-]*/)?(?:{_SHELL}|{_INTERP})\s+(?:-\S+\s+)*+|\.\s+|source\s+)(?P=dl)(?=\s|$|[;&|)])"
+)
+# Admin rights through AppleScript (`do shell script ... with administrator
+# privileges`) is sudo by another name.
+_APPLESCRIPT_ADMIN = r"\bwith\s+administrator\s+privileges\b"
+# find deleting everything under the home folder or the root: `find ~ -delete`,
+# `find / -delete`, `find "$HOME" -delete`. A narrower path is left to the risk check.
+_FIND_DELETE_ALL = r"""\bfind\s+(?:~/?|/|"?\$\{?HOME\}?/?"?)(?=\s)[^;&|\r\n]*\s-delete\b"""
 DENY_TEXT = re.compile(
-    r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|"
-    rf"{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable)",
+    rf"({_RM_FORCED_RECURSIVE}|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{{|"
+    rf"{_REMOTE_SCRIPT}|{_DECODE_TO_RUN}|{_DOWNLOAD_THEN_RUN}|{_APPLESCRIPT_ADMIN}|{_FIND_DELETE_ALL}|"
+    r"\bdiskutil\s+erase|csrutil\s+disable)",
     re.I | re.M,
 )
 # Match command positions (including shell wrappers and pipelines) instead
@@ -143,6 +194,48 @@ WINDOWS_DENY_TEXT = re.compile(
 # Windows: Shift+Delete deletes files without the Recycle Bin. Like the macOS
 # list below, only deleting asks; locking, Run and closing an app do not.
 WINDOWS_CONFIRM_COMBOS = [{"shift", "forwarddelete"}]
+# Linux: DENY_TEXT above already covers sudo, rm -rf, mkfs, dd and pipe-to-sh.
+# This adds commands that gain root, power off, or wipe disks, matched only in
+# command position (start of text or after a shell separator), like Windows.
+# Wrapper words that run the next word as a command (env, nohup, exec, time,
+# command, nice, setsid) and shell variable assignments (LANG=C) may come
+# first, chained and with their own options.
+LINUX_DENY_TEXT = re.compile(
+    r"""(?:^|[;&|(`\r\n]|\$\()\s*
+        (?:[a-z_]\w*=\S*\s+)*
+        (?:(?:(?:/usr)?/s?bin/)?
+           (?:env(?:\s+(?:-u\s*\S+|-\S*|[a-z_]\w*=\S*))*
+            | nohup
+            | exec(?:\s+(?:-a\s+\S+|-[cl]+))*
+            | time(?:\s+(?:-[a-z]+|--\S+))*
+            | command(?:\s+-[pv]+)*
+            | nice(?:\s+(?:-n\s*-?\d+|-\d+|--adjustment=-?\d+))*
+            | setsid(?:\s+-[a-z]+)*
+           )\s+(?:[a-z_]\w*=\S*\s+)*)*
+        (?:(?:/usr)?/s?bin/)?
+        (?:
+            (?:pkexec|doas|run0|shutdown|reboot|poweroff|halt|wipefs|shred|fdisk|sfdisk|parted|
+               mkswap|blkdiscard)(?=[\s;&|)]|$)
+          | su(?:\s+-[a-z]*|\s+root\b)?(?=\s*(?:[;&|)]|$))
+          | systemctl\s+(?:poweroff|reboot|halt|kexec|isolate)\b
+          | loginctl\s+(?:poweroff|reboot|halt|kexec|suspend|hibernate)\b
+          | busybox\s+(?:reboot|poweroff|halt)\b
+          | init\s+[06]\b
+          | kill(?:all)?\s+-(?:9|kill)\s+-1\b
+          | chmod\s+-[a-z]*r[a-z]*\s+\S+\s+/(?:\s|$)
+          | chown\s+-[a-z]*r[a-z]*\s+\S+\s+/(?:\s|$)
+        )
+      | >\s*/dev/(?:sd|hd|vd|xvd|nvme|mmcblk)""",
+    re.I | re.X,
+)
+# Linux: Shift+Delete deletes files without the Trash in file managers, and
+# Ctrl+Alt+Backspace / Ctrl+Alt+Delete can end the session or reboot. Locking
+# the screen (super+l) does not ask, like Windows.
+LINUX_CONFIRM_COMBOS = [
+    {"shift", "forwarddelete"},
+    {"control", "option", "delete"},
+    {"control", "option", "forwarddelete"},
+]
 
 
 def normalize_for_deny(text: str) -> str:
@@ -156,6 +249,13 @@ def normalize_for_deny(text: str) -> str:
     out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", out)
     # The shell drops a backslash before a letter or digit: s\udo runs sudo.
     return re.sub(r"\\(?=[A-Za-z0-9])", "", out)
+
+
+def normalize_windows_for_deny(text: str) -> str:
+    """Undo cmd caret (^) and PowerShell backtick (`) obfuscation; keep backslashes."""
+    out = re.sub(r"[\^`]\r?\n", " ", text)
+    out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", out)
+    return re.sub(r"[\^`](?=[A-Za-z0-9_.-])", "", out)
 
 
 # Move to Trash, Empty Trash, delete immediately: deleting files.
@@ -452,7 +552,10 @@ class SafetyGate:
         self.confirmations = confirmations
         self.held: set[str] = set()
         pc = self.platform != "macos"
-        self.confirm_combos = CONFIRM_COMBOS + WINDOWS_CONFIRM_COMBOS if pc else CONFIRM_COMBOS
+        self.confirm_combos = CONFIRM_COMBOS + {
+            "windows": WINDOWS_CONFIRM_COMBOS,
+            "linux": LINUX_CONFIRM_COMBOS,
+        }.get(self.platform, [])
         self.send_combos = WINDOWS_SEND_COMBOS if pc else SEND_COMBOS
         self.safe_combos = WINDOWS_SAFE_COMBOS if pc else SAFE_COMBOS
 
@@ -486,10 +589,13 @@ class SafetyGate:
     def rule_check(self, cmd: Command, held: Iterable[str] = ()) -> Verdict | None:
         if cmd.verb in TEXT_VERBS:
             text = cmd.args["text"]
-            # The Windows check reads the raw text: normalize_for_deny drops
-            # backslashes, which are path separators on Windows.
-            if DENY_TEXT.search(normalize_for_deny(text)) or (
-                self.platform == "windows" and WINDOWS_DENY_TEXT.search(text)
+            # The Windows check keeps backslashes (path separators there; normalize_for_deny
+            # drops them) and strips cmd ^ / PowerShell ` escapes instead.
+            shell = normalize_for_deny(text)
+            if (
+                DENY_TEXT.search(shell)
+                or (self.platform == "windows" and WINDOWS_DENY_TEXT.search(normalize_windows_for_deny(text)))
+                or (self.platform == "linux" and LINUX_DENY_TEXT.search(shell))
             ):
                 return Verdict("deny", "dangerous shell text")
             if has_line_break(text):
