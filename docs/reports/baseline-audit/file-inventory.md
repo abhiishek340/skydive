@@ -1,5 +1,9 @@
 # File and directory inventory
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 Generated from `git ls-files` at upstream commit `736c837`. The description column is each file's own leading docstring or comment, trimmed; blank means the file has none. Binary assets show no line count.
 
 ## `(root)` (8 files)

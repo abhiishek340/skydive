@@ -1,22 +1,26 @@
 # SkyDive master audit
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 Status: first full audit, written 2026-12-15 against upstream `walidboulanouar/freefall` at commit `736c837`
-(version 0.2.0). "SkyDive" is a working name; see [DECISIONS.md](../roadmap/DECISIONS.md) D-001 before any rename.
+(version 0.2.0). "SkyDive" is a working name; see [decisions.md](../../project/decisions.md) D-001 before any rename.
 
 This is the hub document. Details live in:
 
 | Document | Contents |
 |---|---|
-| [FEATURE_INVENTORY.md](FEATURE_INVENTORY.md) | Every user-facing feature, its state (works / partial / broken / preview) and evidence |
-| [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) | Bugs, debt, duplication, performance and architecture weaknesses, with file references |
-| [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | Threat model and ranked security and privacy findings |
-| [UPSTREAM_REVIEW.md](UPSTREAM_REVIEW.md) | All 662 upstream pull requests and 86 issues, each with a verdict |
-| [FILE_INVENTORY.md](FILE_INVENTORY.md) | All 550 tracked files with line counts and each file's own description |
-| [../architecture/SYSTEM_ARCHITECTURE.md](../architecture/SYSTEM_ARCHITECTURE.md) | Current architecture and the target architecture |
-| [../roadmap/MASTER_ROADMAP.md](../roadmap/MASTER_ROADMAP.md) | P0–P3 roadmap and milestone dependency graph |
-| [../roadmap/IMPLEMENTATION_PLAN.md](../roadmap/IMPLEMENTATION_PLAN.md) | Tasks, acceptance criteria and tests per milestone |
-| [../roadmap/PROGRESS.md](../roadmap/PROGRESS.md) | What has been done, verified results |
-| [../roadmap/DECISIONS.md](../roadmap/DECISIONS.md) | Architecture and process decisions with reasons |
+| [feature-inventory.md](feature-inventory.md) | Every user-facing feature, its state (works / partial / broken / preview) and evidence |
+| [technical-debt.md](technical-debt.md) | Bugs, debt, duplication, performance and architecture weaknesses, with file references |
+| [security-audit.md](security-audit.md) | Threat model and ranked security and privacy findings |
+| [upstream-review.md](upstream-review.md) | All 662 upstream pull requests and 86 issues, each with a verdict |
+| [file-inventory.md](file-inventory.md) | All 550 tracked files with line counts and each file's own description |
+| [system-architecture.md](system-architecture.md) | Current architecture and the target architecture |
+| [../../project/roadmap.md](../../project/roadmap.md) | P0–P3 roadmap and milestone dependency graph |
+| [../../project/implementation-plan.md](../../project/implementation-plan.md) | Tasks, acceptance criteria and tests per milestone |
+| [../../project/progress.md](../../project/progress.md) | What has been done, verified results |
+| [../../project/decisions.md](../../project/decisions.md) | Architecture and process decisions with reasons |
 
 ## 1. Method and limits
 
@@ -26,7 +30,7 @@ This is the hub document. Details live in:
 - Upstream PRs were fetched as local refs (`refs/upstream-pr/<N>`) and pre-triaged mechanically: does the patch
   already exist on main (reverse-apply check), does it merge cleanly, does main cite its number. Every PR was then
   reviewed by reading its diff against current main.
-- Baseline test results are in [PROGRESS.md](../roadmap/PROGRESS.md). Python was executed on macOS. The Rust
+- Baseline test results are in [progress.md](../../project/progress.md). Python was executed on macOS. The Rust
   workspace was **not** executed (no Rust toolchain on the audit machine). No test used real screen capture, real
   input injection, real microphones or real model APIs; those paths are untested here.
 - The upstream git history is an export from a private repository (tests cite commits and files that are not in
@@ -89,7 +93,7 @@ macOS 14+) and preview Windows and Linux clients in Rust (`clients/`, ~14K lines
 - Routines: protocol and replay exist; recording, scheduling and UI review are partial.
 - Type checking: mypy report-only.
 
-### Broken (verified or high confidence; full list in TECHNICAL_DEBT.md)
+### Broken (verified or high confidence; full list in technical-debt.md)
 
 - Every legacy ink line (`circle`, `arrow`, `highlight`, `clear`) and `copy` fails on Windows/Linux: the Rust
   parser has no such verbs (`clients/core/src/lines.rs`) — **verified**.

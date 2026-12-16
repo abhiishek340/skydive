@@ -1,7 +1,7 @@
 # Upstream integrations
 
 Every upstream Freefall contribution that SkyDive takes in, and how. The policy is in
-[roadmap/DECISIONS.md](roadmap/DECISIONS.md) D-006:
+[roadmap/decisions.md](roadmap/decisions.md) D-006:
 - **cherry-pick or patch:** the contributor stays the commit author;
 - **integrated with co-author credit:** a SkyDive commit with a `Co-authored-by:` trailer for the contributor;
 - **re-implemented with co-authorship:** their code is substantially reused;

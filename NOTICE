@@ -1,0 +1,19 @@
+SkyDive
+Copyright (c) 2026 SkyDive contributors
+
+This product is derived from Freefall
+(https://github.com/walidboulanouar/freefall, commit 736c8378bb37fabd003f4554ce3ec6a4c71f6af8),
+Copyright (c) 2026 Freefall contributors, licensed under the MIT License.
+The MIT License text, with both copyright notices, is in LICENSE.
+
+SkyDive restructured, renamed and extended that code base. Contributions by
+Freefall community members that SkyDive later integrated are credited, with
+the pull requests they came from, in docs/project/upstream-integrations.md
+and in the Co-authored-by trailers of the commits that include them.
+
+Optional third-party components are not bundled and keep their own licences,
+among them: the Dexter-1 pointer model and server (Steelman Labs, Apache 2.0),
+NVIDIA Parakeet and Canary speech models (CC BY 4.0), OpenAI Whisper models,
+and the ONNX exports by istupakov and onnx-community. Python, Rust and Swift
+dependencies are listed with exact versions in pyproject.toml,
+tools/release/brain-lock.txt and native/Cargo.lock.

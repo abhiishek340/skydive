@@ -39,8 +39,8 @@ used (#479 @yokshith09, #615 @TinkeringDao), would no longer appear in `git log`
 - **`LICENSE`:** keeps the upstream MIT text verbatim. A SkyDive copyright line is added, not substituted.
 - **`docs/PROVENANCE.md`:**
   - which directories are inherited and which are original SkyDive work;
-  - a link to `docs/audit/UPSTREAM_REVIEW.md`;
-  - every included upstream contribution with its author (generated from `docs/UPSTREAM_INTEGRATIONS.md`).
+  - a link to `docs/reports/baseline-audit/upstream-review.md`;
+  - every included upstream contribution with its author (generated from `docs/upstream-integrations.md`).
 - **`CONTRIBUTORS.md`:** upstream authors whose code is included, with links to their PRs.
 - **The initial commit message** says the commit is based on Freefall at `736c837` (MIT) plus SkyDive changes,
   and points to NOTICE and PROVENANCE. It is authored by the person actually making it, at the actual date.
@@ -60,7 +60,7 @@ used (#479 @yokshith09, #615 @TinkeringDao), would no longer appear in `git log`
    - Website files rebranded or removed.
 3. **Name check.** The public name is chosen (D-001); public surfaces are renamed (M1).
 4. **Build and tests.** The full Python, Swift and Rust suites are green, and the results are recorded in
-   PROGRESS.md.
+   progress.md.
 5. **Repository independence.** The target repository is:
    - created by the owner, empty, not a GitHub fork (a fork links to upstream and shares its network);
    - checked with the owner for branch protection and the default branch.

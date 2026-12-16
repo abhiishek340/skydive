@@ -1,8 +1,14 @@
 # SkyDive clients for Windows and Linux
 
-Rust workspace: `core` (shared, OS-neutral), `windows`, `linux`. The macOS
-client is the Swift package in `macos/` (moving to `native/macos/`). Layout,
-technology choice and first tasks: `MONOREPO.md`.
+Rust workspace with three crates:
+
+| Crate | Path | Role |
+|---|---|---|
+| `skydive-client-core` | `core/` | OS-neutral client: protocol types, command lines, coordinate mapping, safety (mode gate, Esc-Esc, takeover), Private-mode guard, element tables, the session state machine and fake backends for tests |
+| `skydive-windows` | `windows/` | Windows backends: Windows.Graphics.Capture, UI Automation, `SendInput` and per-window messages, low-level hooks; MSI packaging |
+| `skydive-linux` | `linux/` | Linux backends: X11 (capture, XTest, XInput2), AT-SPI, the ScreenCast/RemoteDesktop/GlobalShortcuts portals and optional PipeWire; AppImage packaging |
+
+The macOS client is the Swift package in `../macos/`. All clients speak `../spec/skydive-protocol.v1.json`.
 
 ```
 make test-clients       # every Rust test, plus end-to-end runs against the real brain with the fake model

@@ -18,7 +18,7 @@ is labeled **not run**.
 | Milestone | Status | Notes |
 |---|---|---|
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
-| M1 Identity and provenance | Blocked | SkyDive accepted as internal codename (D-001); the public name is still open |
+| M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6 done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.3 done |
 | M4–M15 | Not started | |
@@ -33,20 +33,20 @@ is labeled **not run**.
   no files changed.
 - **Code review.** A full review across the brain, safety and security, the macOS app, the Rust clients, tests,
   CI and release. Key findings were re-verified by reading the code.
-- **Upstream review.** All 662 PRs and 86 issues reviewed; verdicts in `docs/audit/UPSTREAM_REVIEW.md` and
-  `docs/audit/data/upstream_pr_verdicts.jsonl`.
+- **Upstream review.** All 662 PRs and 86 issues reviewed; verdicts in `docs/reports/baseline-audit/upstream-review.md` and
+  `docs/reports/baseline-audit/data/upstream_pr_verdicts.jsonl`.
 - **Documents written:**
-  - `docs/audit/`: MASTER_AUDIT, FEATURE_INVENTORY, TECHNICAL_DEBT, SECURITY_AUDIT, UPSTREAM_REVIEW, FILE_INVENTORY.
+  - `docs/reports/baseline-audit/`: MASTER_AUDIT, FEATURE_INVENTORY, TECHNICAL_DEBT, SECURITY_AUDIT, UPSTREAM_REVIEW, FILE_INVENTORY.
   - `docs/architecture/SYSTEM_ARCHITECTURE.md`.
-  - `docs/roadmap/`: MASTER_ROADMAP, IMPLEMENTATION_PLAN, PROGRESS, DECISIONS.
-  - `docs/DEVELOPMENT.md`.
+  - `docs/project/`: MASTER_ROADMAP, IMPLEMENTATION_PLAN, PROGRESS, DECISIONS.
+  - `docs/guides/development.md`.
 
 **Baseline results (upstream code, unmodified):**
 
 | Suite | Command | Result |
 |---|---|---|
 | Python | `.venv/bin/python -m pytest -p no:cacheprovider -q` | **2,462 passed, 36 skipped, 0 failed** |
-| Swift: FreefallCoreTests | `app/scripts/test.sh` | **258 passed**, 0 failed |
+| Swift: FreefallCoreTests | `macos/scripts/test.sh` | **258 passed**, 0 failed |
 | Swift: FreefallClientTests | same run | **148 passed**, 0 failed |
 | Swift: FreefallAppTests | same run | **32 passed**, 0 failed |
 | Swift build warnings | same run | 12 warnings |
@@ -83,7 +83,7 @@ the parked prototype.
 | Swift | not re-run (no Swift changes since the baseline) |
 | Rust | **not run** (no toolchain) |
 
-**Integrations recorded** in `docs/UPSTREAM_INTEGRATIONS.md`: #479 (based on), #417, #665, #402, #607 (cherry-picked).
+**Integrations recorded** in `docs/upstream-integrations.md`: #479 (based on), #417, #665, #402, #607 (cherry-picked).
 
 **Next:**
 - **T2.5** (authenticated brain session, Swift and Python): needs no decision, so it is next.
@@ -95,7 +95,7 @@ the parked prototype.
 On `skydive/develop`.
 
 **What changed:**
-- **Brain** (`src/freefall/server/auth.py`, `server/__init__.py`, `server/session.py`, `cli.py`):
+- **Brain** (`engine/skydive/server/auth.py`, `gateway/hub.py`, `gateway/session.py`, `interfaces/cli.py`):
   - One random token per run. The app writes it as the first line of the brain's stdin
     (`FREEFALL_SESSION_TOKEN_STDIN=1`), never in arguments or the environment. A hand-started brain makes its own.
   - The token is written to `~/.freefall/session-<port>.token` (0600, atomic) and removed on exit, SIGTERM
@@ -139,7 +139,7 @@ default.
 
 - T2.5 marked done (`0e851ef`) in IMPLEMENTATION_PLAN.
 - Added M2a (universal session authentication: phases A, B and C, with the token lifecycle).
-- Added D-013 (clean public history; plan in PUBLIC_RELEASE_PLAN.md, not executed) and D-014 (authentication by
+- Added D-013 (clean public history; plan in public-release-plan.md, not executed) and D-014 (authentication by
   default).
 - Architecture trust-boundary table updated.
 
@@ -219,3 +219,39 @@ Run on `5a16f71` plus these documents:
 
 These results match the pre-loss results for the same code. The intermediate commits reproduce states that were
 tested before the loss; they were not re-tested one by one.
+
+### 2026-12-15 — Restructure and rename (D-016)
+
+**Commits:** `c4e9ba3` (code layout and rename, validated) and the documentation commit that follows it.
+
+**Before the move (baseline):**
+- **Python:** 2,694 passed.
+- **Swift:** 459 passed.
+- **Rust:** 123 passed and clippy clean; toolchain 1.98.1 installed for this.
+
+**Results on the restructured tree:**
+
+| Check | Result |
+|---|---|
+| Python | **2,694 passed, 34 skipped, 0 failed** (two fewer skips: the removed test for a missing script always skipped) |
+| Swift | **459 passed** (263 Core, 164 Desktop, 32 App), including the real-engine launch tests |
+| Rust | **123 passed, 0 failed**; clippy `-D warnings` clean; rustfmt clean |
+| Windows target type-check | clean (`cargo check --target x86_64-pc-windows-msvc`, `-D warnings`) |
+| Linux target type-check | clean (`cargo check --target x86_64-unknown-linux-gnu`) |
+| ruff 0.17.6 | check clean, format clean |
+| mypy 2.4.1 (report only) | 131 errors in 32 files, identical file by file to the commit before the restructure (`f03db8f`), so the move added none. The original upstream baseline was 121; the extra 10 came with the earlier T2/T3 changes and are follow-up work |
+| CI workflow policy (`tools/ci/gate.py workflows`) | ok |
+| Release bundle | `macos/scripts/bundle.sh` builds and verifies `SkyDive.app` (`ai.skydive.app`), `FixtureApp.app` and `skydive-agent` |
+| Smoke tests | `skydive --version`, `python -m skydive --version`, `skydive doctor`, `skydive-agent doctor`, and a scripted dry run (`skydive run --provider fake:demo --decider local`) end to end |
+
+**Problems found and fixed during the move:**
+- an import cycle (`control.grammar` → `policy` → `control.grammar`), fixed by placing the `open` link rules in
+  `control/links.py`;
+- `from <package> import <moved module>` imports;
+- paths built from separate pieces (`ROOT / "scripts"`, `root.join("clients")`);
+- a shell variable `$app` rewritten by the path rules in `bundle.sh`;
+- the updater and the installer pointing at an upstream-owned repository name.
+
+**Not run:** the Linux Xvfb end-to-end tests and the Windows desktop end-to-end tests (they need those operating
+systems), the DMG build (it needs signing setup and a network download of the Python runtime), and a manual run
+of the built app with real permissions.

@@ -5,7 +5,7 @@ Architecture and process decisions, newest last. Status: **Proposed** (needs own
 
 ---
 
-## D-001 — Product name "SkyDive" (Accepted 2026-12-15: **internal codename only**)
+## D-001 — Product name "SkyDive" (Accepted 2026-12-15; **superseded the same day**: the owner chose "skydive" as the name everywhere, see D-016)
 
 - **Decision (owner).** Option (c): SkyDive stays the internal codename for documents, branches and plans. The
   public name is still to be chosen. M1 renames public surfaces (package, CLI, bundle IDs, env vars, data folders)
@@ -28,17 +28,17 @@ Architecture and process decisions, newest last. Status: **Proposed** (needs own
 
 ## D-002 — Documentation layout (Accepted)
 
-The second brief's layout (`docs/audit/`, `docs/architecture/`, `docs/roadmap/`) is canonical. The first brief's
+The second brief's layout (`docs/reports/baseline-audit/`, `docs/architecture/`, `docs/project/`) is canonical. The first brief's
 files map as follows; none are duplicated:
 
 | First brief | Canonical location |
 |---|---|
 | `docs/ARCHITECTURE.md` | `docs/architecture/SYSTEM_ARCHITECTURE.md` |
-| `docs/TECHNICAL_AUDIT.md` | `docs/audit/MASTER_AUDIT.md` + `TECHNICAL_DEBT.md` + `FEATURE_INVENTORY.md` + `FILE_INVENTORY.md` |
-| `docs/ROADMAP.md` | `docs/roadmap/MASTER_ROADMAP.md` |
-| `docs/SECURITY.md` | `docs/audit/SECURITY_AUDIT.md` (root `SECURITY.md` stays the disclosure policy) |
-| `docs/UPSTREAM_PR_AUDIT.md` | `docs/audit/UPSTREAM_REVIEW.md` |
-| `docs/DEVELOPMENT.md` | `docs/DEVELOPMENT.md` (created) |
+| `docs/TECHNICAL_AUDIT.md` | `docs/reports/baseline-audit/master-audit.md` + `technical-debt.md` + `feature-inventory.md` + `file-inventory.md` |
+| `docs/ROADMAP.md` | `docs/project/roadmap.md` |
+| `docs/SECURITY.md` | `docs/reports/baseline-audit/security-audit.md` (root `SECURITY.md` stays the disclosure policy) |
+| `docs/UPSTREAM_PR_AUDIT.md` | `docs/reports/baseline-audit/upstream-review.md` |
+| `docs/guides/development.md` | `docs/guides/development.md` (created) |
 
 `docs/` also hosts the inherited GitHub Pages site. It will be moved to `site/` in M1, so that engineering docs and
 the product website are separate.
@@ -52,7 +52,7 @@ the product website are separate.
   target repository, and this needs owner authorization (task T0.6).
 - **History.** Upstream history is kept intact. We never rewrite it, and add our commits on top.
 
-## D-004 — Do not adopt the proposed top-level tree wholesale (Accepted)
+## D-004 — Do not adopt the proposed top-level tree wholesale (Superseded by D-016)
 
 - **Context.** The brief proposes `core/`, `providers/`, `computer/`, `voice/` and so on at the top level.
 - **Decision.** Keep `src/<package>`, the macOS Swift package, `clients/` (Rust) and `protocol/`. Restructure
@@ -75,7 +75,7 @@ the product website are separate.
 - **Re-implement** when it doesn't apply or needs redesign. Then credit the contributor:
   - with a `Co-authored-by:` trailer when their code is substantially reused;
   - with "Based on upstream #N by @user" in the commit body when only the idea is reused.
-- **Record** every integration in `docs/UPSTREAM_INTEGRATIONS.md`.
+- **Record** every integration in `docs/upstream-integrations.md`.
 - **Licence.** All upstream contributions are under the repository's MIT licence. The upstream copyright notice is
   preserved in `LICENSE` and `NOTICE`.
 
@@ -115,11 +115,11 @@ the first SkyDive commit on top of `736c837`.
 - **Decision.** The public SkyDive repository starts with one genuine initial commit, the project at first
   release. No upstream commits, branches, tags or PR refs are pushed to it.
 - **Provenance.** Provenance lives in `NOTICE`, `LICENSE` (upstream MIT text verbatim), `docs/PROVENANCE.md`,
-  `CONTRIBUTORS.md` and `docs/UPSTREAM_INTEGRATIONS.md`.
+  `CONTRIBUTORS.md` and `docs/upstream-integrations.md`.
 - **The working clone and its history are kept** as a private backup. Nothing is deleted or rewritten, and nothing
   is pushed to the original repository.
 - **Execution.** Execution needs owner approval at the time it runs. The plan and checklist are in
-  [PUBLIC_RELEASE_PLAN.md](PUBLIC_RELEASE_PLAN.md).
+  [public-release-plan.md](public-release-plan.md).
 
 ## D-014 — Authentication by default for every brain (Proposed; plan in IMPLEMENTATION_PLAN M2a)
 
@@ -170,5 +170,34 @@ the first SkyDive commit on top of `736c837`.
 - **Lost.** The T2.4 prototype branch (design kept in D-012) and the earlier per-commit authorship of the five
   cherry-picks (credited by trailers now).
 - **Consequence.** The upstream repository is now referenced only by URL and commit, in NOTICE-to-be,
-  PUBLIC_RELEASE_PLAN.md, UPSTREAM_REVIEW.md and UPSTREAM_INTEGRATIONS.md. Reviewing new upstream PRs needs a
+  public-release-plan.md, upstream-review.md and upstream-integrations.md. Reviewing new upstream PRs needs a
   separate scratch clone; it is never added to this repository.
+
+## D-016 — Full restructure and rename to SkyDive (Accepted 2026-12-15, owner)
+
+- **Decision (owner).** Reorganize the whole repository and rename the project to SkyDive everywhere.
+  - **Spelling:** `skydive` in package, command, env vars and data folders; "SkyDive" in prose and type names.
+  - **Clean break:** no compatibility aliases for the old names.
+  - **Rust toolchain:** installed so the Rust clients are built and tested.
+- **Layout.**
+  - **Top level:** `engine/` (Python package `skydive` and its tests), `macos/`, `native/`, `spec/`, `tools/`,
+    `docs/`.
+  - **Engine packages:** `agent`, `gateway`, `policy`, `control`, `perception`, `models`, `voice`, `live`,
+    `pointer`, `storage`, `system`, `interfaces`, with absolute imports.
+  - **Swift modules:** SkyDiveCore, SkyDiveDesktop, SkyDiveApp, skydive-agent, with feature folders.
+  - **Rust crates:** skydive-client-core, skydive-windows, skydive-linux.
+- **Why D-004 no longer holds.** D-004 avoided a mass move to keep upstream PRs portable and the tooling stable. The
+  owner has since decided on an independent history (D-013, D-015), so porting upstream PRs as patches is no
+  longer a goal, and the move was done in one validated step with every suite green.
+- **Behaviour.** Behaviour is unchanged. Identity changes:
+  - command `skydive`, `SKYDIVE_*` variables, `~/.skydive`, `~/.config/skydive`;
+  - bundle IDs `ai.skydive.*`, `SkyDive.app`;
+  - `urn:skydive:protocol:v1`, session-auth roles `skydive-client:` and `skydive-brain:`.
+
+  The updater and the release installer take the release repository from `SKYDIVE_RELEASE_REPO`; the default names
+  no real repository.
+- **Removed.** The original product website and comparison pages, the original brand images, and a test for a
+  script not in the repository.
+- **Kept.** The upstream MIT notice in `LICENSE`, a new `NOTICE`, and the baseline audit as a dated report with a
+  path map.
+- **Trademark risk (D-001) remains.** "SkyDive" is also the name of an OpenAI product.

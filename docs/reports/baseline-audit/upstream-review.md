@@ -1,5 +1,9 @@
 # Upstream review: pull requests and issues
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 Review of every pull request (662) and issue (86) on `walidboulanouar/freefall`, as of 2026-12-15.
 Nothing was merged, commented on or changed upstream. Verdicts say what SkyDive should do with each change. They
 are not judgements of the contributors.
@@ -58,7 +62,7 @@ Reviewer priority: 39 high, 146 medium, 477 low.
 
 ## 3. What to integrate first
 
-Mapped to [IMPLEMENTATION_PLAN.md](../roadmap/IMPLEMENTATION_PLAN.md). The full high-priority list is in
+Mapped to [implementation-plan.md](../../project/implementation-plan.md). The full high-priority list is in
 Appendix A.
 
 | Area | PRs | Plan task |
@@ -155,7 +159,7 @@ These need a dedicated security review before acceptance:
 | | #135 browser lane, #154 phone pairing, #163 MCP docs/registry | M15 |
 | | #151 saved-login fill | M11, behind a dedicated security review |
 | | #161 speak on Windows/Linux | M13 |
-| | #165 roadmap index | Superseded by MASTER_ROADMAP.md |
+| | #165 roadmap index | Superseded by roadmap.md |
 | Benchmarks and latency | #70 (approved clicks during animation), #71 (Live reacts sooner), #72 (app-level latency benchmark) | M7 (bench), M10 (#70), M9 (#71) |
 | Provider requests | #169 LLMTR, #420 0G | M6 presets (no new modules) |
 | Speech model requests | #272 GigaAM (needs pinned hashes, see #277) | M9 |

@@ -1,8 +1,12 @@
 # SkyDive system architecture
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 This document has two parts: the architecture as it exists (inherited from upstream Freefall 0.2.0) and the target
 architecture SkyDive is moving to. Every target change is tied to a roadmap milestone in
-[MASTER_ROADMAP.md](../roadmap/MASTER_ROADMAP.md). The guiding rule is **evolve, don't rewrite**: the inherited
+[roadmap.md](../../project/roadmap.md). The guiding rule is **evolve, don't rewrite**: the inherited
 brain/client split is sound and stays; the work is in the policy, protocol, and decomposition of three god objects.
 
 ## Part 1 — Current architecture

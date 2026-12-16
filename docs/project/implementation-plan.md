@@ -2,8 +2,8 @@
 
 Tasks per milestone. P0 and P1 milestones are broken down to task level; P2 and P3 at deliverable level, refined
 when their dependencies land. IDs: `T<milestone>.<n>`. Finding IDs (S-, B-, A-) are defined in
-[../audit/SECURITY_AUDIT.md](../audit/SECURITY_AUDIT.md) and [../audit/TECHNICAL_DEBT.md](../audit/TECHNICAL_DEBT.md).
-Upstream PR numbers are from [../audit/UPSTREAM_REVIEW.md](../audit/UPSTREAM_REVIEW.md).
+[../reports/baseline-audit/security-audit.md](../reports/baseline-audit/security-audit.md) and [../reports/baseline-audit/technical-debt.md](../reports/baseline-audit/technical-debt.md).
+Upstream PR numbers are from [../reports/baseline-audit/upstream-review.md](../reports/baseline-audit/upstream-review.md).
 
 ## Working rules for every task
 
@@ -13,12 +13,12 @@ Upstream PR numbers are from [../audit/UPSTREAM_REVIEW.md](../audit/UPSTREAM_REV
   - its tests are written and pass;
   - the full Python suite, and the Swift suite if Swift changed, pass locally;
   - ruff is clean;
-  - [PROGRESS.md](PROGRESS.md) is updated with the real results.
+  - [progress.md](progress.md) is updated with the real results.
 - **Integrating an upstream PR:**
   - Bring the change in, keeping the contributor's credit: their own commit (cherry-pick or patch) where it applies as is, else a SkyDive commit with a `Co-authored-by:` trailer for them.
   - Otherwise re-implement and credit with a `Co-authored-by:` trailer only when their code is substantially reused, or "Based on upstream #N by @user" when only the idea is reused.
-  - Every integration is listed in `docs/UPSTREAM_INTEGRATIONS.md` (created with the first one).
-- No new dependency without a recorded reason in [DECISIONS.md](DECISIONS.md).
+  - Every integration is listed in `docs/upstream-integrations.md` (created with the first one).
+- No new dependency without a recorded reason in [decisions.md](decisions.md).
 
 ---
 
@@ -27,25 +27,27 @@ Upstream PR numbers are from [../audit/UPSTREAM_REVIEW.md](../audit/UPSTREAM_REV
 | Task | Description | Acceptance criteria | Tests |
 |---|---|---|---|
 | T0.1 | Local workspace: upstream remote fetch-only with push disabled, feature branch, PR refs fetched | `git remote -v` shows upstream push disabled | — |
-| T0.2 | Python baseline on macOS | Recorded pass/skip/fail counts and environment in PROGRESS.md | `pytest` |
-| T0.3 | Swift baseline | Recorded counts per target | `app/scripts/test.sh` |
+| T0.2 | Python baseline on macOS | Recorded pass/skip/fail counts and environment in progress.md | `pytest` |
+| T0.3 | Swift baseline | Recorded counts per target | `macos/scripts/test.sh` |
 | T0.4 | Rust baseline (install pinned toolchain 1.98.1 with clippy, rustfmt) | `cargo test --locked` result recorded; `make check-windows` and `make check-linux` type-check | `make test-clients` |
 | T0.5 | Lint/type baseline: ruff, ruff format check, mypy error count | Counts recorded | `make ci-lint`, `make ci-types` |
 | T0.6 | SkyDive GitHub repository and CI | **Needs the target repository from the owner.** Workflows run on PRs; branch protection on `main` | CI run link |
 
-## M1 — Identity and provenance (P0, blocked on D-001)
+## M1 — Identity and provenance (P0)
+
+Done by the restructure (D-016) as a clean break: no `freefall` aliases, no `FREEFALL_*` fallbacks, no data migration. The aliases and migration steps below were superseded.
 
 | Task | Description | Acceptance criteria | Tests |
 |---|---|---|---|
-| T1.1 | `NOTICE` and `docs/PROVENANCE.md`: upstream URL, commit `736c837`, MIT notice, list of inherited components, contributor attribution | Upstream MIT text preserved verbatim in `LICENSE`; SkyDive copyright line added, not substituted | `tests/test_release_files.py` extended to require NOTICE |
-| T1.2 | Python package rename `freefall` → `skydive`; `freefall` console script and `import freefall` kept as deprecated aliases | `skydive --help` works; `freefall --help` works with a deprecation note | New `test_compat_aliases.py`; full suite |
-| T1.3 | Env vars `SKYDIVE_*` with `FREEFALL_*` fallback and one warning per variable | Both forms honoured; the new name wins if both are set | Unit tests for config resolution |
-| T1.4 | Data dirs: `~/.skydive`, `~/.config/skydive`, `~/Library/Logs/SkyDive`; first-run copy migration from old paths with 0700 checks | Old data visible after upgrade; old dirs untouched | Migration tests with tmp homes |
-| T1.5 | macOS: targets, bundle IDs (new reverse-DNS owned by the project), Keychain service with read-fallback from `ai.freefall.app`, app name, UI strings | App builds; existing Keychain keys found once and re-saved under the new service | Swift tests for Keychain fallback and strings |
-| T1.6 | Rust crates and binaries, MSI/AppImage names | `cargo test` green | Rust suite |
-| T1.7 | Protocol: `$id`, title, MCP tool names `skydive_*` with `freefall_*` aliases | Schema tests pass in all three languages | `make test-protocol` |
-| T1.8 | Docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue templates; remove SEO comparison pages; correct install domain | No unsupported claims; every feature claim maps to FEATURE_INVENTORY | Link check |
-| T1.9 | `docs/BREAKING_CHANGES.md` for 0.3.0 | Lists every renamed surface and its alias lifetime | — |
+| T1.1 ✅ D-016 | `NOTICE` and `docs/PROVENANCE.md`: upstream URL, commit `736c837`, MIT notice, list of inherited components, contributor attribution | Upstream MIT text preserved verbatim in `LICENSE`; SkyDive copyright line added, not substituted | `engine/tests/release/test_release_files.py` extended to require NOTICE |
+| T1.2 ✅ D-016 | Python package rename `freefall` → `skydive`; `freefall` console script and `import freefall` kept as deprecated aliases | `skydive --help` works; `freefall --help` works with a deprecation note | New `test_compat_aliases.py`; full suite |
+| T1.3 ✅ D-016 | Env vars `SKYDIVE_*` with `FREEFALL_*` fallback and one warning per variable | Both forms honoured; the new name wins if both are set | Unit tests for config resolution |
+| T1.4 ✅ D-016 | Data dirs: `~/.skydive`, `~/.config/skydive`, `~/Library/Logs/SkyDive`; first-run copy migration from old paths with 0700 checks | Old data visible after upgrade; old dirs untouched | Migration tests with tmp homes |
+| T1.5 ✅ D-016 | macOS: targets, bundle IDs (new reverse-DNS owned by the project), Keychain service with read-fallback from `ai.freefall.app`, app name, UI strings | App builds; existing Keychain keys found once and re-saved under the new service | Swift tests for Keychain fallback and strings |
+| T1.6 ✅ D-016 | Rust crates and binaries, MSI/AppImage names | `cargo test` green | Rust suite |
+| T1.7 ✅ D-016 | Protocol: `$id`, title, MCP tool names `skydive_*` with `freefall_*` aliases | Schema tests pass in all three languages | `make test-protocol` |
+| T1.8 ◐ (README, CONTRIBUTING, SECURITY, NOTICE done; CODE_OF_CONDUCT, CHANGELOG, issue templates open) | Docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue templates; remove SEO comparison pages; correct install domain | No unsupported claims; every feature claim maps to FEATURE_INVENTORY | Link check |
+| T1.9 — not needed: clean break with no existing users (D-016) | `docs/BREAKING_CHANGES.md` for 0.3.0 | Lists every renamed surface and its alias lifetime | — |
 
 ## M2 — Critical safety and trust fixes (P0)
 
@@ -61,7 +63,7 @@ Upstream PR numbers are from [../audit/UPSTREAM_REVIEW.md](../audit/UPSTREAM_REV
 | T2.8 | S-08 | `brain.json` interpreter path passes trusted-executable checks (owner, mode, symlink target) | reuse Codex checks | Group/world-writable or foreign-owned interpreter refused | Swift `BrainLaunch` tests |
 | T2.9 | S-09 | Clients ignore brain-supplied `ax.query` app; Private mode guard | — | `ax.query` returns only the target/frontmost app | Swift `LiveSupport` tests |
 | T2.10 | S-12, S-15 | Redaction: mask typed text in history and run logs; runs dir under data dir; redact every logged error; broaden token patterns (`ghp_`, `gho_`, `xox?-`, `AKIA`, `gsk_`, `Bearer v1:`) | #571 (split), #213, #261 | No typed text or key-shaped string in `runs/*.jsonl`, `history.json` or `brain.log` from a scripted session | Redaction tests; end-to-end fake session log scan |
-| T2.11 | S-05 (interim) | Installer: verify code signature/attestation before clearing quarantine; otherwise leave quarantine and print Gatekeeper steps | — | Unsigned or ad-hoc app keeps quarantine | `tests/test_install_script.py` cases |
+| T2.11 | S-05 (interim) | Installer: verify code signature/attestation before clearing quarantine; otherwise leave quarantine and print Gatekeeper steps | — | Unsigned or ad-hoc app keeps quarantine | `engine/tests/release/test_install_script.py` cases |
 
 ### M2a — Universal session authentication (P0 before the first public release)
 
@@ -70,7 +72,7 @@ brains stay optional because the Windows and Linux preview clients send no proof
 
 | Phase | Task | Description | Needs | Acceptance criteria | Tests |
 |---|---|---|---|---|---|
-| A | T2.5a | `serve` requires auth by default. A new `--allow-unauthenticated` flag is logged loudly on each session. The Windows `freefall-brain.cmd` and Linux `AppRun` launchers, the Rust e2e tests, `scripts/check_dmg.sh` and any other brain starters pass it until phase B. | Python and shell only | A hand-started brain refuses clients without a proof; packaged Windows/Linux launches keep working | `test_session_auth.py`; launcher script tests |
+| A | T2.5a | `serve` requires auth by default. A new `--allow-unauthenticated` flag is logged loudly on each session. The Windows `freefall-brain.cmd` and Linux `AppRun` launchers, the Rust e2e tests, `tools/release/check-dmg.sh` and any other brain starters pass it until phase B. | Python and shell only | A hand-started brain refuses clients without a proof; packaged Windows/Linux launches keep working | `test_session_auth.py`; launcher script tests |
 | B | T2.5b | Rust core reads `~/.freefall/session-<port>.token` (owner-only checks with the same rules as Swift `SessionAuth.readToken`) and sends the proof; it verifies the brain's proof before streaming | Rust toolchain | Rust clients authenticate; `spec.rs` covers `auth` | `cargo test` incl. `brain_e2e.rs` |
 | C | T2.5c | Remove `--allow-unauthenticated` from the launchers; keep the flag one release for developers, then delete it | A and B | No unauthenticated path in shipped artifacts | Release-file checks |
 
@@ -105,9 +107,9 @@ from it.
 | Task | Description | Acceptance criteria |
 |---|---|---|
 | T4.1 | Extract `InputState` (held keys, buttons, hold points, planned focus) from `Brain` into one typed object shared by loop and dispatch | No behaviour change; full suite green |
-| T4.2 | Split `Brain` into `Observer` (frames, element tables), `Planner` (prompt + stream + parse), `Dispatcher` (ordered gate + execute), `Verifier` (settle, step_done), `Recovery` (repeat guard, interrupts with a distinct brain-interrupt reason, fixing B-P7) | `brain/loop.py` < 500 lines; each collaborator unit-tested |
+| T4.2 | Split `Brain` into `Observer` (frames, element tables), `Planner` (prompt + stream + parse), `Dispatcher` (ordered gate + execute), `Verifier` (settle, step_done), `Recovery` (repeat guard, interrupts with a distinct brain-interrupt reason, fixing B-P7) | `agent/runtime.py` < 500 lines; each collaborator unit-tested |
 | T4.3 | Split `Session` into gateway (transport, auth), `TaskService` (pruned store, publish deltas, fixing B-P5), `VoiceService`, `LiveService` | `receive` dispatches to handlers; no handler > 60 lines |
-| T4.4 | CLI built on the same services (no duplicate wiring) | `cli.py` < 600 lines |
+| T4.4 | CLI built on the same services (no duplicate wiring) | `interfaces/cli.py` < 600 lines |
 | T4.5 | Type the server package; complete `FrameSource`/`CommandSink` protocols; mypy gate on `agent`, `policy`, `providers`, `gateway` | mypy 0 errors on gated packages in CI |
 | T4.6 | `FrameRing` waiters use `asyncio.Condition` (A-10); frame decode and crop compare off the event loop (P-01) | Latency bench no worse; CPU lower in idle bench |
 
@@ -228,7 +230,7 @@ Rust, as sketched in SYSTEM_ARCHITECTURE §2.3. The v1 adapter is kept for one r
 **Deliverables:**
 - Developer ID signing and notarization.
 - SHA256SUMS signed with an offline key.
-- An update key shipped in `update_keys.json`.
+- An update key shipped in `system/update_keys.json`.
 - Release workflow gated on CI success for the tagged commit.
 - Hashed installs for the MSI and AppImage brains.
 - A Homebrew tap.
@@ -249,7 +251,7 @@ Rust, as sketched in SYSTEM_ARCHITECTURE §2.3. The v1 adapter is kept for one r
 | Order | Task | Why first |
 |---|---|---|
 | 1 | **T2.1** MCP decider/provider downgrade and test-only fakes | Smallest change that closes a verified bypass; touches few files |
-| 2 | **T2.2** Shell deny-list bypasses | Verified bypasses with ready test strings from upstream PRs; contained in `safety/gate.py` |
+| 2 | **T2.2** Shell deny-list bypasses | Verified bypasses with ready test strings from upstream PRs; contained in `policy/gate.py` |
 | 3 | **T3.3** Parser rejects trailing tokens | Prose turning into `press delete` is a correctness and safety bug in one place |
 | 4 | **T2.4** Fail closed without a model decider | Largest real-world safety gap; builds on T2.2 tests |
 | 5 | **T2.5** Authenticated brain session | Closes the local attack surface; needs Swift and Python together, so it follows the smaller Python-only fixes |

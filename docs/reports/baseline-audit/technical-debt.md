@@ -1,5 +1,9 @@
 # Technical debt, bugs and architectural weaknesses
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 Against upstream `736c837`. Paths are repository-relative, with line numbers from that commit.
 
 **Confidence:**
@@ -7,7 +11,7 @@ Against upstream `736c837`. Paths are repository-relative, with line numbers fro
 - **high**: the code path was read end to end.
 - **medium**: the mechanism was read but no concrete trigger was reproduced.
 
-Security-specific findings live in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (`S-` IDs).
+Security-specific findings live in [security-audit.md](security-audit.md) (`S-` IDs).
 
 ## 1. Correctness bugs
 

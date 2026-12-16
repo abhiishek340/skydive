@@ -2,7 +2,7 @@
 
 The roadmap is ordered by **dependency first, value second**. No milestone starts before the milestones it
 depends on are done, unless the plan says the overlap is safe. Each milestone's tasks, acceptance criteria and
-tests are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Status lives in [PROGRESS.md](PROGRESS.md).
+tests are in [implementation-plan.md](implementation-plan.md). Status lives in [progress.md](progress.md).
 
 ## Priorities
 
@@ -22,7 +22,7 @@ tests are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Status lives in [
 | M2 | Critical safety and trust fixes | P0 | M0 | S-01…S-09 closed or mitigated; fail-closed when the policy cannot judge; authenticated brain session |
 | M2a | Universal session authentication | P0 | M2 (T2.5); phase B needs the Rust toolchain | Every brain requires auth by default; Windows/Linux clients send proofs; no unauthenticated path in shipped artifacts |
 | M3 | Critical correctness fixes | P0 | M0 | B-P1, B-P2, B-P4, B-R1, B-R2, B-M1, B-M3, B-M4 fixed with regression tests; selected upstream fixes integrated with attribution |
-| M4 | Core decomposition and typing | P1 | M1, M2, M3 | `Brain`, `Session`, `cli.py` split into collaborators behind typed interfaces; mypy gate on core packages; no behaviour change |
+| M4 | Core decomposition and typing | P1 | M1, M2, M3 | `Brain`, `Session`, `interfaces/cli.py` split into collaborators behind typed interfaces; mypy gate on core packages; no behaviour change |
 | M5 | Policy engine v2 and audit log | P1 | M2, M4 | Declarative policy with categories (send, delete, pay, credentials, shell, settings, egress, misaligned), per-app policy, task-alignment check, redacted audit log |
 | M6 | Model router | P1 | M3, M4 | Capability registry, OpenAI-compatible presets, fallback chains (#137), truncation handling across providers, native tool calling, cost meter and budget (#152) |
 | M7 | Perception and grounding | P1 | M4 | Element ranking (#127), set-of-mark overlay (#125), OCR fallback (#123), all displays (#126), never-touch apps (#150) |
@@ -91,7 +91,7 @@ parallel once their dependencies are met.
 
 | Release | Contents | Gate |
 |---|---|---|
-| 0.3.0 "first SkyDive" | M0–M3, M2a phases A–B, the public repository per PUBLIC_RELEASE_PLAN.md | All P0 acceptance criteria met; Python, Swift, Rust suites green; security review of M2 |
+| 0.3.0 "first SkyDive" | M0–M3, M2a phases A–B, the public repository per public-release-plan.md | All P0 acceptance criteria met; Python, Swift, Rust suites green; security review of M2 |
 | 0.4.0 | M4, M5, M6 | Policy engine on by default; mypy gate; provider fallback |
 | 0.5.0 | M7, M8, M14 | Grounding benchmarks published from real runs; signed and notarized builds |
 | 0.6.0 | M9, M10, M12 | Protocol v2 default |

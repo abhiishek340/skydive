@@ -1,5 +1,9 @@
 # Security and privacy audit
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 Against upstream `736c837`. This document is the engineering audit. The root `SECURITY.md` remains the
 vulnerability-disclosure policy and will be rewritten for SkyDive in milestone M1.
 

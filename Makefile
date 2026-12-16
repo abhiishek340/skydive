@@ -16,7 +16,7 @@ help:
 	@echo "make dmg-check   mount it and prove the app runs its bundled brain (tools/release/check-dmg.sh)"
 	@echo "make bench-speed end of speech to feedback, first action and written answer, offline (tools/bench/bench_speed.py)"
 	@echo "make test        Python tests and Swift tests"
-	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (native/MONOREPO.md)"
+	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (native/README.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
 	@echo "make check-linux type-check the Linux client for x86_64 Linux from any OS (rustup target)"
 	@echo "make ci          the merge gate: lint, schema, tests with coverage, Rust, Swift, security (what CI runs)"
@@ -68,7 +68,7 @@ test-swift:
 clean:
 	rm -rf .venv macos/build macos/.build build/dmg dist
 
-# ---------------------------------------------------------------- monorepo parts (native/MONOREPO.md)
+# ---------------------------------------------------------------- monorepo parts (native/README.md)
 # These targets never write the installed app's brain path: `make venv` builds
 # .venv for tests only.
 CLIENTS := native/Cargo.toml
@@ -186,7 +186,7 @@ ci-lint: tools venv
 
 ci-types: tools venv
 	@n=$$($(TPY)/mypy --python-executable $(PY) 2>&1 | grep -c ': error:' || true); \
-		echo "mypy (report only, not a gate yet): $$n error(s) in src/"
+		echo "mypy (report only, not a gate yet): $$n error(s) in engine/skydive/"
 
 # The protocol schema is valid JSON Schema and every example in it validates,
 # and the brain's frames match it (engine/tests/gateway/test_protocol_spec.py).

@@ -1,83 +1,48 @@
-# Contributing
+# Contributing to SkyDive
 
-Thanks for helping. A few rules keep this project safe to run on people's machines.
+SkyDive moves a real mouse and keyboard on people's computers and sends their screen to AI providers. Every change
+is judged first on whether it keeps that safe.
 
-## Setup
+## Set up
 
 ```bash
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest
+uv pip install --python .venv/bin/python -e '.[dev]'
+.venv/bin/python -m pytest -q            # engine tests (offline)
+macos/scripts/test.sh                    # Swift tests (Command Line Tools are enough)
+make test-clients                        # Rust tests (rustup toolchain 1.98.1)
 ```
 
-### Windows development
+Where things live and how they fit together: [`docs/guides/development.md`](docs/guides/development.md) and
+[`docs/architecture/overview.md`](docs/architecture/overview.md).
 
-From the checkout in PowerShell:
+## Ground rules
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pytest
-```
+1. **Offline tests.** No network, no real screen capture, no real input. Use the fake providers and deciders,
+   `httpx.MockTransport`, synthetic frames and `FixtureApp`.
+2. **Dry-run is the default.** Anything that injects input goes through the executor, the safety gate and the
+   kill switch. Nothing else posts events.
+3. **Safety changes fail closed.** A change to the safety gate, Private mode, session authentication or the
+   protocol comes with tests for the attack it closes. Relaxing a check needs a written decision in
+   [`docs/project/decisions.md`](docs/project/decisions.md).
+4. **No vendor SDKs.** Model adapters are thin `httpx` clients following `engine/skydive/models/providers/base.py`.
+   Keys never appear in errors or logs.
+5. **Exact pins.** New dependencies are pinned to exact versions and justified in the pull request.
+6. **Protocol first.** Change `spec/skydive-protocol.v1.json`, then the engine, Swift and Rust, then run
+   `make test-protocol`.
+7. **No secrets** in code, tests, fixtures or history. No telemetry of any kind.
 
-Keep Win32 calls behind platform checks. Test event encoding with a fake dispatcher, use synthetic frames, and bind local test servers to loopback only. The Swift app builds on macOS only.
+## Adding things
 
-## The merge gate: `make ci`
+- **A model provider:** a module in `engine/skydive/models/providers/` exposing `create(model, config)`, its alias
+  in that package's `VENDORS`, a key variable in `engine/skydive/system/config.py`, and a mocked streaming test in
+  `engine/tests/models/`. OpenAI-compatible gateways should reuse `openai_compatible.py` instead of a new module.
+- **A decision backend:** implement the `Decider` protocol from `engine/skydive/models/deciders/base.py`, register
+  it in that package's `__init__.py`, and test it with a mocked transport.
+- **A client feature:** implement it in `macos/` and, where it applies, in `native/core`, and advertise it as a
+  capability in `session.create`.
 
-Nothing merges unless `make ci` passes. CI runs the same targets, one job per
-part, on every pull request (macOS and Linux; Windows runs the same pytest and
-cargo commands). It stops at the first problem:
+## Before you open a pull request
 
-| Part | Target | What it checks |
-| --- | --- | --- |
-| Lint | `make ci-lint` | `ruff check`, `ruff format --check`, `cargo fmt --check`; mypy prints its error count (report only for now) |
-| Schema | `make ci-schema` | the protocol schema is valid, its examples validate, the brain's frames match it |
-| Python | `make ci-python` | every test, with line coverage at or above the floor in the Makefile (macOS) |
-| Rust | `make ci-rust` | `cargo clippy -D warnings` (also for the Windows backends), every client test |
-| Swift | `make ci-swift` | `swift build` and `swift test` (macOS only) |
-| Security | `make ci-security` | gitleaks on the full history; pip-audit on every pin and lock; cargo-deny (advisories, licenses, crates.io only); actionlint, zizmor and the workflow policy; the leak scan |
-
-`make fmt` formats Python and Rust and applies the safe lint fixes. The tools
-are pinned and checksum-verified into `.tools/` by `tools/ci/tools.sh`
-(`make tools`); Rust is the pinned toolchain from rustup (`rustup toolchain
-install 1.98.1 --component clippy,rustfmt` and `rustup target add
-x86_64-pc-windows-msvc --toolchain 1.98.1`).
-
-Workflow policy (checked by `make ci-workflows`): no `pull_request_target`,
-every action pinned by full commit SHA, a read-only token by default, a
-timeout on every job, no `continue-on-error`. A test that cannot pass on
-Windows yet is skipped by name in `engine/tests/conftest.py` with its reason and
-issue, never the whole job.
-
-
-## Rules
-
-1. **Tests stay offline.** No network, no real screen injection. Use `providers/fake.py`, `decide/fake.py`, `httpx.MockTransport` and synthetic frames.
-2. **Dry-run stays the default.** Anything that injects input must go through `act/executor.py`, the safety gate and the kill switch.
-3. **No vendor SDKs.** Provider adapters use httpx directly and follow `providers/base.py` (`create(model, config)`, set `self.timing`, never put keys in errors).
-4. **No remote telemetry or analytics,** ever. Local JSONL only.
-5. **Pin exact versions** for any new dependency and explain why it is needed.
-6. **No secrets in code, tests, fixtures or git history.**
-
-## Adding a provider
-
-1. Add `engine/skydive/providers/<vendor>.py` with `create(model, config) -> Provider`.
-2. Register the vendor alias in `providers/__init__.py` (`VENDORS`).
-3. Add a key env var default in `config.py` (`DEFAULT_KEY_ENVS`) and a base URL if needed.
-4. Add a mocked streaming test in `engine/tests/models/test_providers.py`.
-
-## Adding a decider
-
-Implement `decide/base.py`'s `Decider` protocol in `decide/<name>.py` with `create(spec_rest, config)`, register it in `decide/__init__.py`, and test it with a mocked transport.
-
-## Windows and Linux clients
-
-The Windows and Linux clients are Rust, in `native/` (shared core plus one
-crate per OS); every test runs on any OS with fake backends:
-`make test-clients`. The wire protocol is `spec/skydive-protocol.v1.json`;
-change it first, then the brain and the clients (`make test-protocol`). Layout,
-technology choice and the first tasks per OS: `native/MONOREPO.md`.
-
-## Style
-
-Python 3.11+, type hints, small modules, plain docstrings that say why. Run `make ci` before sending a change.
+`make ci` runs everything CI runs: lint and format checks, the protocol schema, all three test suites, and the
+security scans. Describe what you changed, why, and how you tested it, including anything you could not test.

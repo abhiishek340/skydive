@@ -1,15 +1,19 @@
 # Feature inventory
 
+> **Baseline report.** Written on 2026-12-15 about the original code base (Freefall 0.2.0, commit `736c837`)
+> before SkyDive's restructure. File paths use the original layout; [path-map.md](path-map.md) gives each file's
+> current location. Status updates since then are in [../../project/progress.md](../../project/progress.md).
+
 Every user-facing feature in upstream 0.2.0 (`736c837`), with its state and the evidence for that state.
 
 **State values:**
-- **Works**: implemented and covered by tests that ran in the baseline. Real-device behaviour was not exercised; see [PROGRESS.md](../roadmap/PROGRESS.md).
+- **Works**: implemented and covered by tests that ran in the baseline. Real-device behaviour was not exercised; see [progress.md](../../project/progress.md).
 - **Partial**: some paths are missing or limited.
 - **Broken**: a verified or high-confidence defect stops it working as described.
 - **Preview**: upstream itself labels it untested or experimental.
 - **Inert**: the code exists but cannot run as shipped.
 
-Bug IDs (B-, S-) refer to [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) and [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+Bug IDs (B-, S-) refer to [technical-debt.md](technical-debt.md) and [security-audit.md](security-audit.md).
 
 ## 1. Interaction surfaces
 
