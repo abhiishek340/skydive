@@ -20,7 +20,7 @@ from skydive.control.grammar import MAX_TYPE_CHARS, MAX_WAIT_MS
 from skydive.control.keys import normalize_key
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
-from skydive.models.providers.gemini import default_thinking
+from skydive.models.providers.gemini import CUTOFF_REASONS, default_thinking
 
 DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -504,6 +504,8 @@ class GeminiComputerUseProvider:
                             self.timing.output_tokens = usage.get("candidatesTokenCount")
 
                     for cand in event.get("candidates", ()):
+                        if cand.get("finishReason") in CUTOFF_REASONS:
+                            self.timing.mark_truncated(cand["finishReason"])
                         parts = cand.get("content", {}).get("parts", ())
                         for part in parts:
                             if part.get("thought"):
@@ -544,7 +546,9 @@ class GeminiComputerUseProvider:
                 raise
 
             pending = flush_text_buffer()
-            if pending is not None:
+            # Buffered text becomes a whole `say` line, so the brain could not
+            # tell a cut-off sentence apart: it is dropped here instead.
+            if pending is not None and not self.timing.truncated:
                 self.timing.mark_token()
                 yield pending
             self.timing.mark_done()

@@ -60,6 +60,24 @@ def tool_call_line(name: str, arguments: str, tools: Sequence[ToolSpec] = ()) ->
     return " ".join(parts)
 
 
+def complete_calls(calls: dict[int, dict[str, str]], tools: Sequence[ToolSpec]) -> list[str] | None:
+    """Command lines for buffered calls, in order; None when any named call's
+    arguments are not a whole JSON object (a cut-off call)."""
+    lines = []
+    for _, call in sorted(calls.items()):
+        if not call["name"]:
+            continue
+        raw = call["arguments"]
+        if raw.strip():
+            try:
+                if not isinstance(json.loads(raw), dict):
+                    return None
+            except json.JSONDecodeError:
+                return None
+        lines.append(tool_call_line(call["name"], raw, tools))
+    return lines
+
+
 class VercelProvider(OpenAICompatibleProvider):
     vendor = "vercel"
 
@@ -111,7 +129,7 @@ class VercelProvider(OpenAICompatibleProvider):
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"vercel error: {redact(msg)[:200]}")
             for choice in ev.get("choices") or []:
-                delta = choice.get("delta") or {}
+                delta = self.choice_delta(choice)
                 text = delta.get("content")
                 if text:
                     self.timing.mark_token()
@@ -125,10 +143,19 @@ class VercelProvider(OpenAICompatibleProvider):
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
-        for _, call in sorted(calls.items()):
-            if call["name"]:
-                self.timing.mark_token()
-                yield "\n" + tool_call_line(call["name"], call["arguments"], tools) + "\n"
+        lines = [] if self.timing.truncated else complete_calls(calls, tools)
+        if lines is None:
+            # A call whose arguments do not parse was cut off: read loosely,
+            # `click {"x": 40, "y": 5` would still become a command.
+            self.timing.mark_truncated("incomplete_tool_call")
+            lines = []
+        # Calls are sent only after the whole reply is in: the brain acts on
+        # each line at once, and a cut-off reply would otherwise run calls
+        # the model never finished. Each call's leading newline would also
+        # complete any unfinished text before it, so none follow a cut-off.
+        for line in lines:
+            self.timing.mark_token()
+            yield "\n" + line + "\n"
         self.timing.mark_done()
 
 

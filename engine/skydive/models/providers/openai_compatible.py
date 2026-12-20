@@ -18,6 +18,8 @@ OLLAMA_PORT = 11434
 # reads `think`. Ollama ignores fields it does not know, so both are sent and
 # whichever this Ollama version reads takes effect.
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
+# Finish reasons that end a reply before the model finished it.
+CUTOFF_REASONS = ("length",)
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -83,6 +85,17 @@ class OpenAICompatibleProvider:
             p["reasoning_effort"] = self.reasoning_effort
         return p
 
+    def choice_delta(self, choice: dict) -> dict:
+        """The delta of the reply the brain asked for (choice 0), noting a
+        cut-off. The finish reason can arrive in an event of its own, after
+        the text it ends."""
+        if choice.get("index", 0) != 0:
+            return {}  # one reply is requested; another choice is never read
+        reason = choice.get("finish_reason")
+        if reason in CUTOFF_REASONS:
+            self.timing.mark_truncated(reason)
+        return choice.get("delta") or {}
+
     async def stream(
         self,
         messages: list[Message],
@@ -106,7 +119,7 @@ class OpenAICompatibleProvider:
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {redact(msg)[:200]}")
             for choice in ev.get("choices") or []:
-                text = (choice.get("delta") or {}).get("content")
+                text = self.choice_delta(choice).get("content")
                 if text:
                     self.timing.mark_token()
                     yield text

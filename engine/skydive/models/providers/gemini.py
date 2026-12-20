@@ -8,6 +8,9 @@ from collections.abc import AsyncIterator, Sequence
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
+# Finish reasons that end a reply before the model finished it.
+CUTOFF_REASONS = ("MAX_TOKENS",)
+
 
 def default_thinking(model: str) -> dict | None:
     """Lowest-latency thinking setting for a control loop.
@@ -94,6 +97,8 @@ class GeminiProvider:
                     if "error" in ev:
                         raise ProviderError(f"Gemini error: {ev['error'].get('status', 'unknown')}")
                     for cand in ev.get("candidates", []):
+                        if cand.get("finishReason") in CUTOFF_REASONS:
+                            self.timing.mark_truncated(cand["finishReason"])
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
                             if text and not part.get("thought"):

@@ -72,16 +72,21 @@ class OpenAIResponses:
                     if kind == "response.output_text.delta":
                         self.timing.mark_token()
                         yield event["delta"]
-                    elif kind == "response.completed":
+                    elif kind in ("response.completed", "response.incomplete"):
+                        response_body = event.get("response") or {}
+                        if kind == "response.incomplete":
+                            # A token cap, not a failure: the complete lines
+                            # already ran and the task goes on next turn.
+                            details = response_body.get("incomplete_details") or {}
+                            self.timing.mark_truncated(str(details.get("reason") or "incomplete"))
                         self.timing.mark_done()
-                        usage = event["response"].get("usage") or {}
+                        usage = response_body.get("usage") or {}
                         self.timing.input_tokens = usage.get("input_tokens")
                         self.timing.output_tokens = usage.get("output_tokens")
                         return
                     elif kind in (
                         "error",
                         "response.failed",
-                        "response.incomplete",
                         "response.refusal.done",
                     ):
                         raise ProviderError(f"OpenAI Responses: {kind}")

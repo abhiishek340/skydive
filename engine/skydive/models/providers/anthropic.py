@@ -8,6 +8,8 @@ from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 API_VERSION = "2023-06-01"
+# Stop reasons that end a reply before the model finished it.
+CUTOFF_REASONS = ("max_tokens", "model_context_window_exceeded")
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -76,6 +78,12 @@ class AnthropicProvider:
                 self.timing.input_tokens = usage.get("input_tokens")
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
+                # A cut-off reply still ends with message_stop: only the stop
+                # reason says the last line may be unfinished.
+                delta = ev.get("delta")
+                reason = delta.get("stop_reason") if isinstance(delta, dict) else None
+                if reason in CUTOFF_REASONS:
+                    self.timing.mark_truncated(reason)
             elif kind == "error":
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":
