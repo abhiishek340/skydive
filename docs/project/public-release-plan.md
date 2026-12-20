@@ -1,7 +1,7 @@
 # Public repository plan (clean history)
 
-Status: **plan only; nothing in it has been executed.** Every destructive or outward-facing step needs the
-owner's explicit go-ahead at the time it runs (DECISIONS D-013).
+Status: **executed on 2026-12-20** with one change the owner made (DECISIONS D-018): the public repository carries
+SkyDive's own commit history rather than a single squashed commit. Everything else below still applies.
 
 ## Goals
 
@@ -18,12 +18,12 @@ owner's explicit go-ahead at the time it runs (DECISIONS D-013).
 
 | Item | State |
 |---|---|
-| Local clone | `/Users/abi/Desktop/skydive/freefall` |
+| Local clone | the working folder `skydive/` (private; never pushed except its `skydive/develop` history) |
 | Remotes | **none** (repository rebuilt 2026-12-15, D-015) |
 | Local branches | `skydive/develop` only |
 | Upstream refs | **none**. The first commit is a plain snapshot of upstream `736c837`, with no upstream history |
 | Our commits | One per task (T2.1, T2.2, T3.3, T2.5, T2.6) plus docs, by the owner's git identity, with `Co-authored-by:` trailers for upstream contributors |
-| SkyDive public repository | **Not created.** Owner to supply the target. |
+| SkyDive public repository | https://github.com/abhiishek340/skydive (public, not a fork); `main` = `skydive/develop` |
 
 ## Attribution in a squashed initial commit
 

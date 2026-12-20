@@ -220,3 +220,18 @@ the first SkyDive commit on top of `736c837`.
   - `NOTICE`, which no licence required, was replaced by `THIRD_PARTY_NOTICES.md`. That file states the inherited
     origin, credits the included community contributions, and lists every dependency's licence and the
     obligations for redistributing builds (including the IJG statement for jpeg-encoder).
+
+## D-018 — Publish SkyDive's own commit history (Accepted 2026-12-20, owner)
+
+- **Decision (owner).** Push the local `skydive/develop` history, as multiple commits, to
+  https://github.com/abhiishek340/skydive as `main`, instead of the single squashed initial commit planned in
+  D-013.
+- **Why this still meets D-013's goals.**
+  - The history holds no upstream commits, branches, tags or PR refs. Its first commit is the labelled plain
+    snapshot of the original code (D-015), and every later commit is real SkyDive work with real dates.
+  - Contributors keep their credit through `Co-authored-by` trailers and `THIRD_PARTY_NOTICES.md`.
+- **Checks before the push:**
+  - a full backup bundle;
+  - gitleaks over all 12 commits and the working tree: no leaks;
+  - personal paths removed from the documents;
+  - only `skydive/develop` pushed: no other local branch, and no tags.
