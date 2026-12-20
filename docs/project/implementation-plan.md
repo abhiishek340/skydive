@@ -90,7 +90,7 @@ from it.
 | Task | Bug | Description | Upstream input | Acceptance criteria | Tests |
 |---|---|---|---|---|---|
 | T3.1 ✅ | B-P1 | Live `task stop` no longer cancels its own tool task | #287 | Session idle after Live stop during delegated job | Live agent test |
-| T3.2 | B-P2 | Truncated output: `StreamTiming.truncated` across providers; partial last line is never executed; `response.incomplete` and Anthropic `max_tokens` continue to the next turn | #470, #722, #364 | A stream cut mid-line runs no partial command; task continues | Provider SSE tests per vendor |
+| T3.2 ✅ | B-P2 | Truncated output: `StreamTiming.truncated` across providers; partial last line is never executed; `response.incomplete` and Anthropic `max_tokens` continue to the next turn | #470, #722, #364 | A stream cut mid-line runs no partial command; task continues | Provider SSE tests per vendor |
 | T3.3 ✅ `47e296d` | B-P4 | Parser rejects trailing tokens on key and pointer verbs | — | "Press Enter to search." is rejected as prose | `test_commands` additions |
 | T3.4 | B-R1 | Rust parser accepts legacy ink lines and `copy`, or the brain stops sending them to clients without the `draw` capability | — | Guide session on Rust client produces no `bad_command` for ink lines | Rust `lines.rs` tests; brain dispatch test |
 | T3.5 | B-R2 | Rust session treats capture and AX errors as retryable, with a bounded retry budget | — | A single transient grab error does not end the run | Rust fake-backend tests |

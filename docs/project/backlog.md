@@ -24,7 +24,6 @@ Open security, correctness and maintainability items, with the code they concern
 
 | ID | Item | Where | Plan |
 |---|---|---|---|
-| B-P2 | OpenAI Responses treats a token-capped reply as a fatal error; a truncated last line can parse. | `models/providers/openai_responses.py` | T3.2 |
 | B-P3 | The CLI change gate misses small changes, so a correct `done` is refused. | `perception/change_gate.py` | M4 |
 | B-P5 | Session task lists are never pruned; every publish re-sends all tasks. | `gateway/session.py` | T4.3 |
 | B-P7 | The engine's own interrupts are reported to the model as user interrupts. | `agent/runtime.py` | T4.2 |

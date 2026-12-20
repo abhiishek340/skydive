@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -432,3 +432,46 @@ Landed in two commits, in an order that keeps every commit working: first the cl
 | Rust | **132 passed** (9 new: auth unit tests and `tests/session_auth.rs`); every end-to-end test authenticates against the real engine |
 | clippy `-D warnings`, rustfmt, Windows and Linux type-checks | clean |
 | Python | see the phase A commit |
+
+### 2026-12-20 — T3.2 a reply cut off by the output limit never runs its unfinished line (B-P2)
+
+**The bug.** The planner runs each command line as soon as its newline arrives and parses the last line when the
+stream ends. When the vendor cut a reply off at the output limit, that last line could be unfinished and still
+parse: `click 40 5` cut from `click 40 512` clicks the wrong place. OpenAI Responses went the other way and failed
+the whole task on `response.incomplete`.
+
+**The fix:**
+- `StreamTiming.truncated` and `stop_reason`, set through `mark_truncated()` by every adapter whose vendor reports a
+  cut-off; the stream then ends normally:
+  - Anthropic: `stop_reason` `max_tokens` or `model_context_window_exceeded` (the stream still ends with
+    `message_stop`);
+  - Chat Completions (Ollama, LM Studio, OpenRouter, DeepSeek): `finish_reason: "length"`, read only for choice 0,
+    including in an event of its own;
+  - Vercel AI Gateway: as above; no buffered tool call is sent after a cut-off (its leading newline would complete
+    the unfinished text), and a call whose arguments are not a whole JSON object counts as cut off and blocks the
+    whole batch;
+  - Gemini and Gemini Computer Use: `finishReason: "MAX_TOKENS"`; Computer Use drops a cut-off sentence, which it
+    would otherwise turn into a whole `say` line;
+  - OpenAI Responses: `response.incomplete` is a cut-off, not an error; OpenAI Realtime: status `incomplete`.
+- The planner drops the unfinished last line instead of parsing it. The complete lines before it have already run.
+  The next turn tells the model its reply was cut off, which line did not run, and to keep replies short; the
+  generic "no valid command lines" note is not added.
+- A cut-off reply that only spoke before the cut is not treated as a question to the user.
+- `done` still ends the turn when it was complete before the cut.
+- The run log records a `truncated` event with the reason, token count and the dropped line's length only; the
+  console prints the length only, since the line may be text to type.
+- Not covered: Gemini Live and the ChatGPT (Codex) provider report no output-limit cut-off to adapt.
+
+**Upstream input.** The idea and tests are adapted from upstream PRs #470 (@yutianjiang39: choice 0 and
+`finish_reason: "length"` for Chat Completions, no Vercel calls after a cut-off), #722 (@Theskr142: Anthropic
+`max_tokens` before `message_stop`) and #364 (@Theskr142: incomplete Vercel tool calls). Unlike those PRs, a
+cut-off here does not end the task: the plan for T3.2 is to continue on the next turn.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests | 29: `engine/tests/models/test_truncated_streams.py` (21, every adapter) and `engine/tests/agent/test_truncated_turn.py` (8); they fail on the previous code |
+| Python | **2767 passed**, 24 skipped |
+| ruff check and format | clean |
+| mypy (report only) | 132, unchanged |
