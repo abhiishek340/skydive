@@ -121,7 +121,8 @@ def test_every_event_is_scrubbed_whatever_the_caller_passes(tmp_path, monkeypatc
     raw = tele.path.read_text()
     assert PASSWORD not in raw and OPENAI_KEY not in raw
     assert [e["type"] for e in read_run(tele.path)] == ["turn_done", "timing"]
-    assert oct(tele.path.stat().st_mode & 0o777) == oct(0o600)
+    if os.name != "nt":  # Windows has no POSIX modes; the user's profile folder is private there
+        assert oct(tele.path.stat().st_mode & 0o777) == oct(0o600)
 
 
 def test_scrub_keeps_structure():
@@ -171,4 +172,5 @@ def test_a_cli_run_leaks_no_secret_or_typed_text(monkeypatch, tmp_path, capsys):
         assert OPENAI_KEY not in text
     assert PASSWORD not in record
     assert "log in to the dashboard" not in json.dumps([e for e in events if e["type"] == "turn"])
-    assert os.stat(logs[0]).st_mode & 0o077 == 0
+    if os.name != "nt":
+        assert os.stat(logs[0]).st_mode & 0o077 == 0
