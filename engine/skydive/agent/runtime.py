@@ -301,6 +301,8 @@ class Brain:
         # Verbs this turn ran (refused and denied lines included): a turn of
         # only say (and note/task) lines is a question to the user.
         self._turn_verbs: set[str] = set()
+        # The turn's reply was cut off mid-line (T3.2): it did not end how the model meant it to.
+        self._turn_cut = False
         self.draw_budget = draw.DrawBudget()
         # Repeated-step guard: the action lines of this turn and of the last
         # turn that acted, and how many turns in a row repeated them.
@@ -1189,7 +1191,10 @@ class Brain:
                 else:
                     parser.feed(chunk)
             else:
-                handle(parser.flush(), self.clock.now(), line_start)
+                if self._cut_off(parser, turn, done_queued):
+                    self._turn_cut = True
+                else:
+                    handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:
@@ -1225,7 +1230,7 @@ class Brain:
             input_tokens=getattr(pt, "input_tokens", None),
             output_tokens=getattr(pt, "output_tokens", None),
         )
-        if n_cmds == 0:
+        if n_cmds == 0 and not getattr(pt, "truncated", False):
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:
                 self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
@@ -1234,9 +1239,52 @@ class Brain:
         # The dispatcher may have stopped after the provider's last chunk.
         return n_cmds, stopped or self.killswitch.stopped
 
+    def _cut_off(self, parser: LineParser, turn: int, done_queued: bool) -> bool:
+        """After the provider's last chunk: when the vendor said the reply was
+        cut off, drop the unfinished last line instead of parsing it, and tell
+        the model on its next turn. `click 40 5` cut from `click 40 512` would
+        parse, and click the wrong place; a cut `do` of `done "..."` would end
+        nothing. The complete lines before it have already run. True when a
+        line was dropped."""
+        pt = getattr(self.provider, "timing", None)
+        if not getattr(pt, "truncated", False):
+            return False
+        reason = getattr(pt, "stop_reason", None) or "cut off"
+        tail = parser.buffer.strip()
+        parser.buffer = ""
+        # A lone closing fence is the end of the reply, not an unfinished command.
+        dropped = bool(tail) and tail.strip("`") != "" and not done_queued
+        self._log(
+            "truncated",
+            turn=turn,
+            reason=reason,
+            output_tokens=getattr(pt, "output_tokens", None),
+            dropped_chars=len(tail) if dropped else 0,
+        )
+        if done_queued:
+            return False  # done ends the turn: whatever followed it never runs anyway
+        if dropped:
+            # Only its size: the unfinished line may be text to type.
+            self.print(f"reply cut off ({reason}): unfinished last line ({len(tail)} chars) not run")
+            self.feedback.append(
+                f"Your last reply was cut off at the output limit ({reason}), so its unfinished last line "
+                f"{tail[:80]!r} did not run. The complete lines before it ran. "
+                "Continue from the current screen, and keep replies short: a few command lines per turn."
+            )
+        else:
+            self.print(f"reply cut off ({reason}) at a line break")
+            self.feedback.append(
+                f"Your last reply was cut off at the output limit ({reason}); its complete lines ran. "
+                "Continue from the current screen, and keep replies short: a few command lines per turn."
+            )
+        return dropped
+
     def _asked(self) -> bool:
         """This turn said something and did nothing else: no action, no wait,
-        no pointing or inspecting, no done."""
+        no pointing or inspecting, no done. Not when the reply was cut off
+        mid-line: the model meant to do more than speak."""
+        if self._turn_cut:
+            return False
         return "say" in self._turn_verbs and self._turn_verbs <= {"say", "note", "task"}
 
     def _repeats(self, cmd: Command) -> bool:
@@ -1517,6 +1565,7 @@ class Brain:
             self._turn_mutated = False
             self._inspected = self._showed = self._refused_turn = False
             self._turn_verbs = set()
+            self._turn_cut = False
             self._turn_actions, self._repeat_blocked = [], []
             changes0 = getattr(self.ring, "changes", None)
             turn_task = asyncio.create_task(self._turn(turn))

@@ -40,6 +40,7 @@ class FakeProvider:
         chunk: int = 7,
         delay_s: float = 0.0,
         first_token_s: float = 0.0,
+        truncated: bool | list[bool] = False,
     ):
         self.model = model or "scripted"
         self.name = f"fake:{self.model}"
@@ -47,6 +48,8 @@ class FakeProvider:
         self.chunk = chunk
         self.delay_s = delay_s
         self.first_token_s = first_token_s  # simulated prefill: request -> headers and first token
+        # Per reply (the last repeats): end that reply as if the token limit cut it off.
+        self.truncated = [truncated] if isinstance(truncated, bool) else list(truncated or [False])
         self.calls: list[dict] = []
         self.timing = StreamTiming()
 
@@ -75,6 +78,8 @@ class FakeProvider:
                 await asyncio.sleep(self.delay_s)
             self.timing.mark_token()
             yield text[i : i + self.chunk]
+        if self.truncated[min(idx, len(self.truncated) - 1)]:
+            self.timing.mark_truncated("max_tokens")
         self.timing.mark_done()
 
 

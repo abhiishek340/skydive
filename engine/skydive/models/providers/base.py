@@ -12,6 +12,10 @@ Adapter conventions (all providers, including the OpenAI ones):
 - Set `self.timing` (a `StreamTiming`) at the start of every `stream()` call so
   the brain can split transport time from inference time. Optional: the brain
   falls back to first-token time if it is missing.
+- When the vendor reports that the reply was cut off (a token limit, or an
+  incomplete response), call `self.timing.mark_truncated(reason)` and end the
+  stream normally instead of raising. The brain then drops the unfinished
+  last line rather than running it, and tells the model on the next turn.
 - Use httpx directly. No vendor SDKs.
 - Never log or raise with the API key in the message.
 """
@@ -56,6 +60,13 @@ class StreamTiming:
     done_at: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # The vendor said the reply was cut off before the model finished it.
+    truncated: bool = False
+    stop_reason: str | None = None  # the vendor's word for why, for the run log
+
+    def mark_truncated(self, reason: str) -> None:
+        self.truncated = True
+        self.stop_reason = reason
 
     def mark_headers(self) -> None:
         if self.headers_at is None:
