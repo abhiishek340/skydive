@@ -1296,10 +1296,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument(
-        "--require-auth",
+        "--allow-unauthenticated",
         action="store_true",
-        help="refuse clients that do not prove they know this run's session token "
-        "(always on for a brain the app starts, and with --allow-remote)",
+        help="also accept clients that send no session proof (for clients that cannot authenticate yet; "
+        "each such session is logged). Never allowed with --allow-remote",
     )
     serve.add_argument(
         "--allow-remote",
@@ -1543,6 +1543,10 @@ def cmd_serve(args):
     from skydive.gateway.auth import is_loopback, read_token_line
 
     remote = not is_loopback(args.host)
+    allow_unauthenticated = bool(getattr(args, "allow_unauthenticated", False))
+    if remote and allow_unauthenticated:
+        print("error: --allow-remote needs authenticated clients: drop --allow-unauthenticated", file=sys.stderr)
+        return 2
     if remote and not getattr(args, "allow_remote", False):
         print(
             f"error: --host {args.host} would let other machines drive this computer. "
@@ -1560,7 +1564,9 @@ def cmd_serve(args):
         except (OSError, ValueError) as exc:
             print(f"error: {redact(str(exc))}", file=sys.stderr)
             return 2
-    require_auth = token is not None or remote or bool(getattr(args, "require_auth", False))
+    # Every client proves it knows this run's token (server/auth.py) unless the
+    # user explicitly allows unauthenticated ones on loopback.
+    require_auth = not allow_unauthenticated
     if os.environ.get("SKYDIVE_EXIT_WITH_APP") == "1":
         exit_with_app()
     from skydive.voice import local_speech

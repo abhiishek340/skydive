@@ -167,7 +167,7 @@ def test_non_loopback_hosts(host):
 
 
 def _serve_args(**kw):
-    base = dict(host="127.0.0.1", port=8765, require_auth=False, allow_remote=False, runs_dir=None)
+    base = dict(host="127.0.0.1", port=8765, allow_unauthenticated=False, allow_remote=False, runs_dir=None)
     base.update(kw)
     return types.SimpleNamespace(**base)
 
@@ -176,6 +176,12 @@ def test_serve_refuses_a_non_loopback_host_without_allow_remote(monkeypatch, cap
     monkeypatch.setattr(cli, "_config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
     assert cli.cmd_serve(_serve_args(host="0.0.0.0")) == 2
     assert "--allow-remote" in capsys.readouterr().err
+
+
+def test_a_remote_brain_never_accepts_unauthenticated_clients(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
+    assert cli.cmd_serve(_serve_args(host="0.0.0.0", allow_remote=True, allow_unauthenticated=True)) == 2
+    assert "--allow-unauthenticated" in capsys.readouterr().err
 
 
 def _run_serve(monkeypatch, args, stdin=b""):
@@ -207,11 +213,11 @@ def test_serve_refuses_to_start_when_the_app_sent_no_token(monkeypatch, capsys):
     assert "session token" in capsys.readouterr().err
 
 
-def test_hand_started_brain_makes_auth_optional_unless_asked(monkeypatch):
+def test_every_brain_requires_auth_unless_unauthenticated_clients_are_allowed(monkeypatch):
     monkeypatch.delenv("SKYDIVE_SESSION_TOKEN_STDIN", raising=False)
     _, seen = _run_serve(monkeypatch, _serve_args())
-    assert seen["token"] is None and seen["require_auth"] is False
-    _, seen = _run_serve(monkeypatch, _serve_args(require_auth=True))
-    assert seen["require_auth"] is True
+    assert seen["token"] is None and seen["require_auth"] is True  # a hand-started brain makes its own token
+    _, seen = _run_serve(monkeypatch, _serve_args(allow_unauthenticated=True))
+    assert seen["require_auth"] is False
     _, seen = _run_serve(monkeypatch, _serve_args(host="0.0.0.0", allow_remote=True))
     assert seen["require_auth"] is True

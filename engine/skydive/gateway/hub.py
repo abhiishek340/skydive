@@ -67,7 +67,7 @@ class Hub:
                 raise ValueError
             proof = self.auth.check(first["data"]) if self.auth else None
             if proof is None and self.auth is not None:
-                brain_log("an unauthenticated client connected (start the brain with --require-auth to refuse it)")
+                brain_log("an unauthenticated client connected: allowed only because of --allow-unauthenticated")
             await s.create(first["data"], auth=proof)
             self.sessions.add(s)
             async for msg in ws:
