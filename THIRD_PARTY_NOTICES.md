@@ -152,7 +152,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
-| ctutils | 0.4.2 | Apache-2.0 OR MIT |
+| ctutils | 0.4.4 | Apache-2.0 OR MIT |
 | data-encoding | 2.11.1 | MIT |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | endi | 1.1.1 | MIT |
