@@ -19,7 +19,6 @@ Open security, correctness and maintainability items, with the code they concern
 | S-13 | A working-folder `skydive.toml` can raise `max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality`. | `system/config.py` | M2 follow-up |
 | S-14 | App-supplied accessibility names ("Cancel") can steer the name floor and the confirmation text. | `policy/gate.py`, `gateway/wire.py` | M5 |
 | S-16 | The Linux client reads terminal text. The macOS client will type into password fields through Accessibility. | `native/linux/src/atspi.rs`, `SkyDiveDesktop/Input/Executor.swift` | M13, M5 |
-| M2a | Hand-started engines accept clients without a session proof until the Rust clients send one. | `gateway/hub.py`, `native/core` | M2a phases A–C |
 
 ## Correctness
 

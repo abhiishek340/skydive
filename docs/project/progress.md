@@ -19,7 +19,7 @@ is labeled **not run**.
 |---|---|---|
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
-| M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 done; T2.4 prototyped and blocked on D-012 |
+| M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.3, T3.1 done |
 | M4–M15 | Not started | |
 
@@ -396,3 +396,39 @@ of the built app with real permissions.
 **Remaining (in the backlog):**
 - S-10: keys in the engine's environment.
 - Task titles (the user's own request) are still kept in history and the task store, by design.
+
+### 2026-12-20 — M2a universal session authentication
+
+Landed in two commits, in an order that keeps every commit working: first the clients, then the default.
+
+- **Phase B (Rust clients):**
+  - `native/core/src/auth.rs` adds the HMAC handshake: pinned cross-language vectors, constant-time checks and an
+    OS-random nonce.
+  - The client reads the published token with owner and permission checks, and the runner also accepts
+    `--token-file`.
+  - The client acts on nothing before the brain's proof.
+  - The test stand-in brain requires the handshake.
+- **Phase A (engine):**
+  - every brain requires authentication by default;
+  - `--allow-unauthenticated` (logged on every such session) remains for third-party clients, on loopback only;
+  - `--require-auth` is gone, since it is now the default.
+- **Phase C:** no shipped launcher ever needed the opt-out, because the clients authenticated before the default
+  changed.
+- **Dependencies:** `hmac` =0.13.0 and `sha2` =0.11.3, plus `ctutils` and `cmov` (all MIT OR Apache-2.0).
+  `getrandom` was already locked.
+
+**Token lifecycle, checked:**
+- **Creation:** per-run, 256-bit, from the OS random source.
+- **Delivery:** over stdin from the app; otherwise the brain makes its own.
+- **Storage:** a 0600 file in a 0700 folder, replaced atomically.
+- **Removal:** on exit and on SIGTERM, only if the file is still that run's.
+- **Replay:** refused for the life of the brain.
+- **Reading:** every client refuses symlinks, foreign owners and files or folders others can read, on Unix.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Rust | **132 passed** (9 new: auth unit tests and `tests/session_auth.rs`); every end-to-end test authenticates against the real engine |
+| clippy `-D warnings`, rustfmt, Windows and Linux type-checks | clean |
+| Python | see the phase A commit |

@@ -121,7 +121,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | pygments | 2.21.0 | BSD-2-Clause |
 | coverage | 7.18.0 | Apache-2.0 |
 
-**Rust (native/Cargo.lock), 121 crates**
+**Rust (native/Cargo.lock), 125 crates**
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -144,11 +144,13 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | bytes | 1.12.2 | MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
+| cmov | 0.5.4 | Apache-2.0 OR MIT |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
 | cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
+| ctutils | 0.4.2 | Apache-2.0 OR MIT |
 | data-encoding | 2.11.1 | MIT |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | endi | 1.1.1 | MIT |
@@ -169,6 +171,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
+| hmac | 0.13.0 | MIT OR Apache-2.0 |
 | http | 1.6.0 | MIT OR Apache-2.0 |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.16 | MIT OR Apache-2.0 |
@@ -201,6 +204,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | syn | 2.0.119 | MIT OR Apache-2.0 |

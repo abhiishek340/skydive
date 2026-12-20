@@ -18,7 +18,7 @@ enum Connect {
             cfg.brainURL = u
         }
         // A local brain's published token (SessionAuth); a brain without one
-        // takes this client only if it was not started with --require-auth.
+        // takes this client only if it was started with --allow-unauthenticated.
         if case .token(let t) = BrainLaunch.sessionToken(url: cfg.brainURL.absoluteString, started: nil,
                                                          published: { SessionAuth.readToken(port: $0) }) {
             cfg.sessionToken = t

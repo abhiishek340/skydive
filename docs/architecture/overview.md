@@ -51,7 +51,7 @@ flowchart LR
 | Concern | Engine | macOS client | Windows/Linux |
 |---|---|---|---|
 | Wire protocol | `gateway/wire.py`, `gateway/session.py` | `SkyDiveCore/Protocol/` | `native/core/src/protocol.rs` |
-| Session authentication | `gateway/auth.py` | `SkyDiveCore/Protocol/SessionAuth.swift`, `SkyDiveDesktop/Session/` | not yet (milestone M2a) |
+| Session authentication | `gateway/auth.py` | `SkyDiveCore/Protocol/SessionAuth.swift`, `SkyDiveDesktop/Session/` | `native/core/src/auth.rs` |
 | Command grammar | `control/grammar.py` | `SkyDiveCore/Commands/` | `native/core/src/lines.rs` |
 | Safety | `policy/` | `SkyDiveCore/Safety/`, `SkyDiveDesktop/Input/` | `native/core/src/safety.rs` |
 | Capture | `perception/` (CLI mode) | `SkyDiveDesktop/Capture/` | `native/windows/src/win/capture.rs`, `native/linux/src/` |
@@ -85,7 +85,7 @@ Imports are absolute (`from skydive.policy.gate import SafetyGate`), and package
 | Boundary | Control |
 |---|---|
 | Web page → engine | WebSocket handshakes carrying an `Origin` header are refused |
-| Local program → engine | HMAC session handshake with a per-run token; required for app-started engines, `--require-auth` and `--allow-remote` |
+| Local program → engine | HMAC session handshake with a per-run token, required by every engine (the app, the headless agent and the Windows and Linux clients all send it); `--allow-unauthenticated` exists for clients that cannot yet, loopback only |
 | MCP client → engine | Owner-only control socket (Windows: token); HTTP needs a bearer token; MCP clients cannot pick the model or the decider |
 | Screen content → planner | Fenced as untrusted text; every action goes through the gate |
 | Engine → client | The client enforces the mode, Guide's allow-list, Private-mode scope (keys go only to the shared app), element re-validation |

@@ -137,7 +137,7 @@
       "required": ["mode", "modes"],
       "additionalProperties": false,
       "properties": {
-        "auth": {"description": "Session authentication (S-03): the client proves it knows this brain run's token. proof = hex(HMAC-SHA256(token, \"skydive-client:\" + nonce)). A brain started by the app, or with --require-auth or --allow-remote, refuses a session.create without it; every brain refuses a wrong or replayed proof.", "type": "object", "additionalProperties": false, "required": ["nonce", "proof"], "properties": {"nonce": {"type": "string", "pattern": "^[0-9a-f]{32,128}$"}, "proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+        "auth": {"description": "Session authentication (S-03): the client proves it knows this brain run's token. proof = hex(HMAC-SHA256(token, \"skydive-client:\" + nonce)). Every brain refuses a session.create without it (unless started with --allow-unauthenticated, loopback only), and a wrong or replayed proof always.", "type": "object", "additionalProperties": false, "required": ["nonce", "proof"], "properties": {"nonce": {"type": "string", "pattern": "^[0-9a-f]{32,128}$"}, "proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
         "client": {"type": "string", "maxLength": 128},
         "displays": {"type": "array", "items": {"$ref": "#/$defs/Display"}},
         "modes": {"type": "array", "items": {"enum": ["dry-run", "background", "drive", "guide"]}},

@@ -70,9 +70,9 @@ brains stay optional because the Windows and Linux preview clients send no proof
 
 | Phase | Task | Description | Needs | Acceptance criteria | Tests |
 |---|---|---|---|---|---|
-| A | T2.5a | `serve` requires auth by default. A new `--allow-unauthenticated` flag is logged loudly on each session. The Windows `freefall-brain.cmd` and Linux `AppRun` launchers, the Rust e2e tests, `tools/release/check-dmg.sh` and any other brain starters pass it until phase B. | Python and shell only | A hand-started brain refuses clients without a proof; packaged Windows/Linux launches keep working | `test_session_auth.py`; launcher script tests |
-| B | T2.5b | Rust core reads `~/.freefall/session-<port>.token` (owner-only checks with the same rules as Swift `SessionAuth.readToken`) and sends the proof; it verifies the brain's proof before streaming | Rust toolchain | Rust clients authenticate; `spec.rs` covers `auth` | `cargo test` incl. `brain_e2e.rs` |
-| C | T2.5c | Remove `--allow-unauthenticated` from the launchers; keep the flag one release for developers, then delete it | A and B | No unauthenticated path in shipped artifacts | Release-file checks |
+| A ✅ | T2.5a | `serve` requires auth by default. A new `--allow-unauthenticated` flag is logged loudly on each session. The Windows `freefall-brain.cmd` and Linux `AppRun` launchers, the Rust e2e tests, `tools/release/check-dmg.sh` and any other brain starters pass it until phase B. | Python and shell only | A hand-started brain refuses clients without a proof; packaged Windows/Linux launches keep working | `test_session_auth.py`; launcher script tests |
+| B ✅ | T2.5b | Rust core reads `~/.freefall/session-<port>.token` (owner-only checks with the same rules as Swift `SessionAuth.readToken`) and sends the proof; it verifies the brain's proof before streaming | Rust toolchain | Rust clients authenticate; `spec.rs` covers `auth` | `cargo test` incl. `brain_e2e.rs` |
+| C ✅ (no launcher ever needed the flag: phase B landed first) | T2.5c | Remove `--allow-unauthenticated` from the launchers; keep the flag one release for developers, then delete it | A and B | No unauthenticated path in shipped artifacts | Release-file checks |
 
 Token lifecycle covered by T2.5 tests:
 - a per-run random 256-bit token;

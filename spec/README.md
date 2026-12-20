@@ -63,7 +63,9 @@ on one side and not here fails the tests.
   that knows the run's token (from the brain's stdin when the client started it, else
   `~/.skydive/session-<port>.token`) sends a proof and streams nothing, and acts on
   nothing, until the brain's proof checks out (engine/skydive/gateway/auth.py,
-  macos/Sources/SkyDiveCore/Protocol/SessionAuth.swift).
+  macos/Sources/SkyDiveCore/Protocol/SessionAuth.swift, native/core/src/auth.rs).
+  Every brain requires it; `--allow-unauthenticated` (loopback only) is for clients
+  that cannot authenticate yet.
 
 ## Saved routines
 

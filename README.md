@@ -52,8 +52,10 @@ flowchart LR
 - **Windows and Linux clients** (`native/`, Rust): a shared protocol core plus UI Automation / SendInput on
   Windows and X11, AT-SPI and portals on Linux.
 
-Every session between a client and the engine is authenticated: each engine run has a random token, and both
-sides prove they know it before any screen, audio or accessibility data is exchanged.
+Every session between a client and the engine is authenticated: each engine run has a random token, published
+owner-only in `~/.skydive/session-<port>.token`, and both sides prove they know it before any screen, audio or
+accessibility data is exchanged. The macOS app, the headless agent and the Windows and Linux clients all do this;
+`skydive serve --allow-unauthenticated` exists only for third-party clients that cannot yet.
 
 ## Repository layout
 
