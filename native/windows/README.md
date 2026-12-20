@@ -24,7 +24,7 @@ first or the run failed (no brain, for one), with the reason on stderr; 2 for ba
 
 If every build script fails on Windows with `LNK1104: cannot open file
 ...build_script_build-*.exe`, the checkout path is too long: files under
-`clients\target` add about 130 characters, and the linker cannot open paths
+`native\target` add about 130 characters, and the linker cannot open paths
 over 260. Clone to a shorter path, or point Cargo at a short folder for the
 session:
 

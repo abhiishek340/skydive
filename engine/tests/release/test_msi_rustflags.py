@@ -34,14 +34,14 @@ def test_msi_restores_rustflags(tmp_path, original, outcome):
         $global:observed = $env:RUSTFLAGS
         if ($env:CARGO_OUTCOME -eq 'throw') { throw 'cannot start cargo' }
         $global:LASTEXITCODE = if ($env:CARGO_OUTCOME -eq 'failure') { 1 } else { 0 }
-        $exe = Join-Path (Get-Location) 'clients\target\release\skydive-windows.exe'
+        $exe = Join-Path (Get-Location) 'native\target\release\skydive-windows.exe'
         @{ reason = 'compiler-artifact'; target = @{ name = 'skydive-windows' }; executable = $exe } |
             ConvertTo-Json -Compress
     }
     function Invoke-WebRequest { throw 'stopped before download' }
     $expected = @{ success = 'stopped before download'; failure = 'cargo build failed'; throw = 'cannot start cargo' }
     try {
-        & .\clients\windows\packaging\build-msi.ps1 -PythonUrl offline -PythonSha256 ('0' * 64)
+        & .\native\windows\packaging\build-msi.ps1 -PythonUrl offline -PythonSha256 ('0' * 64)
     } catch {
         if ($_.Exception.Message -ne $expected[$env:CARGO_OUTCOME]) { throw }
         if ($observed -notlike '*--remap-path-prefix=*=skydive*--remap-path-prefix=*=cargo*') {

@@ -15,7 +15,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: pip
-    directories: ["/", "/scripts/ci"]
+    directories: ["/", "/tools/ci"]
     schedule:
       interval: weekly
       day: monday
@@ -26,7 +26,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: cargo
-    directory: /clients
+    directory: /native
     schedule:
       interval: weekly
       day: monday
