@@ -25,7 +25,7 @@ impl Drop for Brain {
     }
 }
 
-fn brain() -> Option<(Brain, String)> {
+fn brain() -> Option<(Brain, String, String)> {
     let Ok(python) = std::env::var("SKYDIVE_PYTHON") else {
         eprintln!("skipped: set SKYDIVE_PYTHON to a Python with the brain installed");
         return None;
@@ -51,19 +51,21 @@ fn brain() -> Option<(Brain, String)> {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    let port = line
+    let (port, token) = line
         .trim()
         .strip_prefix("PORT ")
-        .unwrap_or_else(|| panic!("fake brain said {line:?}"))
-        .to_string();
-    Some((Brain(child), format!("ws://127.0.0.1:{port}/v1/session")))
+        .and_then(|rest| rest.split_once(" TOKEN "))
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .unwrap_or_else(|| panic!("fake brain said {line:?}"));
+    Some((Brain(child), format!("ws://127.0.0.1:{port}/v1/session"), token))
 }
 
 #[test]
 fn the_brain_plans_ctrl_for_the_windows_client() {
-    let Some((_b, url)) = brain() else { return };
+    let Some((_b, url, token)) = brain() else { return };
     let (backends, h) = fakes::backends(None);
-    let cfg = ClientConfig::new(skydive_windows::CLIENT_NAME);
+    let mut cfg = ClientConfig::new(skydive_windows::CLIENT_NAME);
+    cfg.session_token = Some(token);
     assert_eq!(cfg.platform.as_deref(), Some("windows"));
     let t = WsTransport::connect(&url, Duration::from_secs(5)).unwrap();
     let mut c = Client::new(cfg, t, backends);

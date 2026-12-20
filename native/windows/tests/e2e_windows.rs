@@ -64,7 +64,7 @@ fn lines(child: &mut Child) -> Receiver<String> {
 }
 
 /// The real brain with the scripted fake model, reading its replies from `script`.
-fn brain(script: &PathBuf) -> Option<(Proc, String)> {
+fn brain(script: &PathBuf) -> Option<(Proc, String, String)> {
     let Ok(python) = std::env::var("SKYDIVE_PYTHON") else {
         eprintln!("skipped: set SKYDIVE_PYTHON to a Python with the brain installed");
         return None;
@@ -91,12 +91,13 @@ fn brain(script: &PathBuf) -> Option<(Proc, String)> {
     let line = rx
         .recv_timeout(Duration::from_secs(30))
         .expect("fake brain printed no port");
-    let port = line
+    let (port, token) = line
         .trim()
         .strip_prefix("PORT ")
-        .unwrap_or_else(|| panic!("fake brain said {line:?}"))
-        .to_string();
-    Some((Proc(child), format!("ws://127.0.0.1:{port}/v1/session")))
+        .and_then(|rest| rest.split_once(" TOKEN "))
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .unwrap_or_else(|| panic!("fake brain said {line:?}"));
+    Some((Proc(child), format!("ws://127.0.0.1:{port}/v1/session"), token))
 }
 
 struct Fixture {
@@ -187,7 +188,9 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     let script = repo().join(".scratch").join("windows-e2e-script.txt");
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
     std::fs::write(&script, "done \"nothing yet\"\n").unwrap();
-    let Some((_brain, url)) = brain(&script) else { return };
+    let Some((_brain, url, token)) = brain(&script) else {
+        return;
+    };
     win::init().unwrap();
     let fx = fixture();
 
@@ -216,6 +219,7 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     });
 
     let mut cfg = ClientConfig::new(CLIENT_NAME);
+    cfg.session_token = Some(token);
     cfg.mode = Mode::Background;
     cfg.scope = CaptureScope::Private {
         display: 1,

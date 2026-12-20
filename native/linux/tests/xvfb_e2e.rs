@@ -209,7 +209,12 @@ fn xvfb_end_to_end() {
         BufReader::new(brain.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        let port = line.trim().strip_prefix("PORT ").unwrap().to_string();
+        let (port, token) = line
+            .trim()
+            .strip_prefix("PORT ")
+            .and_then(|rest| rest.split_once(" TOKEN "))
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .unwrap();
         let real = skydive_linux::real_backends(Mode::DryRun, Some("skydive-fixture")).unwrap_or_else(|err| {
             let x11 = X11::connect().unwrap().candidates(&ProcProbe);
             let atspi = DbusSource::connect().map(|mut d| d.app_names()).unwrap_or_default();
@@ -223,6 +228,7 @@ fn xvfb_end_to_end() {
             private: Some("skydive-fixture".into()),
             fake: false,
             seconds: 20,
+            session_token: Some(token),
         };
         assert!(real.monitor.is_some(), "the XInput2 monitor started");
         let monitor = skydive_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();

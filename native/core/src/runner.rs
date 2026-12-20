@@ -27,6 +27,9 @@ pub struct Args {
     pub private: Option<String>,
     pub fake: bool,
     pub seconds: u64,
+    /// The brain's session token. None: read the one a loopback brain
+    /// publishes in ~/.skydive (crate::auth::token_for_url).
+    pub session_token: Option<String>,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -37,6 +40,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         private: None,
         fake: false,
         seconds: 30,
+        session_token: None,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -48,6 +52,15 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
+            "--token-file" => {
+                let path = value()?;
+                let token = std::fs::read_to_string(&path).map_err(|e| format!("--token-file {path}: {e}"))?;
+                let token = token.trim().to_string();
+                if !crate::auth::valid_token(&token) {
+                    return Err(format!("--token-file {path}: not a session token"));
+                }
+                a.session_token = Some(token);
+            }
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -69,8 +82,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--token-file PATH] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -185,6 +197,9 @@ pub fn run_with_output(
             name: name.clone(),
         };
     }
+    // A brain on this machine publishes its session token; prove we know it
+    // (crate::auth). A brain elsewhere has no token here: no handshake.
+    cfg.session_token = a.session_token.clone().or_else(|| crate::auth::token_for_url(&a.brain));
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);

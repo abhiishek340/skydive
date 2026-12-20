@@ -31,6 +31,10 @@ pub struct ClientConfig {
     /// `platform` in session.create (macos, windows, linux): the brain plans
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
+    /// This brain run's session token (crate::auth). Set: session.create
+    /// carries a proof, and nothing is acted on or streamed until the brain
+    /// proves it back. None: a brain without a known token (no handshake).
+    pub session_token: Option<String>,
 }
 
 impl ClientConfig {
@@ -42,6 +46,7 @@ impl ClientConfig {
             drive_consent: false,
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
+            session_token: None,
         }
     }
 }
@@ -58,6 +63,8 @@ pub struct Client<T: Transport> {
     b: Backends,
     started: Instant,
     ids: u64,
+    /// The nonce sent in session.create while the brain's proof is awaited.
+    auth_nonce: Option<String>,
     pub session: Option<String>,
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
@@ -93,6 +100,7 @@ impl<T: Transport> Client<T> {
             b,
             started: Instant::now(),
             ids: 0,
+            auth_nonce: None,
             session: None,
             seq: 0,
             frames: VecDeque::new(),
@@ -153,6 +161,15 @@ impl<T: Transport> Client<T> {
         {
             displays[..=index].rotate_right(1);
         }
+        let claim = match &self.cfg.session_token {
+            Some(token) => {
+                let nonce = crate::auth::new_nonce()?;
+                let proof = crate::auth::proof(token, crate::auth::CLIENT_ROLE, &nonce);
+                self.auth_nonce = Some(nonce.clone());
+                Some(AuthClaim { nonce, proof })
+            }
+            None => None,
+        };
         let create = SessionCreate {
             client: self.cfg.client_name.clone(),
             displays,
@@ -167,6 +184,7 @@ impl<T: Transport> Client<T> {
             capabilities,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
             platform: self.cfg.platform.clone(),
+            auth: claim,
         };
         self.send(ev::SESSION_CREATE, &create)?;
         let deadline = Instant::now() + timeout;
@@ -298,6 +316,25 @@ impl<T: Transport> Client<T> {
     }
 
     fn handle(&mut self, event: &BrainEvent) -> Result<(), String> {
+        if let Some(nonce) = &self.auth_nonce {
+            // Until the brain proves it knows the token, nothing it says is acted on.
+            let BrainEvent::SessionCreated(c) = event else {
+                return Ok(());
+            };
+            let token = self.cfg.session_token.as_deref().unwrap_or_default();
+            let proven = c
+                .auth
+                .as_ref()
+                .is_some_and(|a| crate::auth::verify(token, crate::auth::BRAIN_ROLE, nonce, &a.proof));
+            if !proven {
+                return Err(
+                    "brain_unverified: the brain on this port could not prove it is the one that published the \
+                     session token, so nothing was sent to it"
+                        .into(),
+                );
+            }
+            self.auth_nonce = None;
+        }
         match event {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => {

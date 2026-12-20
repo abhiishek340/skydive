@@ -23,6 +23,7 @@ const APP: TargetBinding = TargetBinding {
 };
 
 struct FakeBrain {
+    token: String,
     child: Child,
     url: String,
 }
@@ -73,11 +74,13 @@ fn brain() -> Option<FakeBrain> {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    let port = line
+    let (port, token) = line
         .trim()
         .strip_prefix("PORT ")
+        .and_then(|rest| rest.split_once(" TOKEN "))
         .unwrap_or_else(|| panic!("fake brain said {line:?}"));
     Some(FakeBrain {
+        token: token.to_string(),
         child,
         url: format!("ws://127.0.0.1:{port}/v1/session"),
     })
@@ -107,7 +110,9 @@ fn dry_run_demo_with_the_real_brain_posts_nothing() {
     let Some(b) = brain() else { return };
     let (backends, h) = fakes::backends(None);
     let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
-    let mut c = Client::new(ClientConfig::new("skydive-test/0.1"), t, backends);
+    let mut cfg = ClientConfig::new("skydive-test/0.1");
+    cfg.session_token = Some(b.token.clone());
+    let mut c = Client::new(cfg, t, backends);
     let created = c.start(Duration::from_secs(5)).unwrap();
     assert_eq!(created.brain, "skydive/0.1");
     run_demo(&mut c);
@@ -130,6 +135,7 @@ fn runner_distinguishes_a_connection_check_from_an_unfinished_request() {
 
     let Some(b) = brain() else { return };
     let mut args = parse_args(&["--fake".into(), "--brain".into(), b.url.clone()]).unwrap();
+    args.session_token = Some(b.token.clone());
     let request = |args: &Args| run("skydive-test/0.1", args, fakes::backends(None).0);
     args.seconds = 0;
     assert!(request(&args).is_ok());
@@ -151,6 +157,7 @@ fn runner_takes_the_largest_seconds_without_overflowing() {
         .map(|s| s.to_string())
         .collect();
     let mut a = skydive_client_core::runner::parse_args(&args).unwrap();
+    a.session_token = Some(b.token.clone());
     a.seconds = u64::MAX;
     let out = skydive_client_core::runner::run("skydive-test/0.1", &a, fakes::backends(None).0).unwrap();
     assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
@@ -171,7 +178,8 @@ fn the_binaries_runner_finishes_the_demo() {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let a = skydive_client_core::runner::parse_args(&args).unwrap();
+    let mut a = skydive_client_core::runner::parse_args(&args).unwrap();
+    a.session_token = Some(b.token.clone());
     let out = skydive_client_core::runner::run("skydive-test/0.1", &a, fakes::backends(None).0).unwrap();
     assert!(out[0].starts_with("session s_"), "{out:?}");
     assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
@@ -196,7 +204,8 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let a = skydive_client_core::runner::parse_args(&args).unwrap();
+    let mut a = skydive_client_core::runner::parse_args(&args).unwrap();
+    a.session_token = Some(b.token.clone());
     // The user presses Esc twice on the monitor's second poll.
     let mut polls = 0;
     let esc = |t| skydive_client_core::safety::UserEvent {
@@ -238,6 +247,7 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
         ..Default::default()
     });
     let mut cfg = ClientConfig::new("skydive-test/0.1");
+    cfg.session_token = Some(b.token.clone());
     cfg.mode = Mode::Background;
     cfg.scope = CaptureScope::Private {
         display: 1,

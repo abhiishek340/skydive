@@ -186,6 +186,22 @@ pub struct SessionCreate {
     /// macos, windows or linux; absent: the brain assumes its own OS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    /// The client's half of the session handshake (crate::auth).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<AuthClaim>,
+}
+
+/// session.create `auth`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AuthClaim {
+    pub nonce: String,
+    pub proof: String,
+}
+
+/// session.created `auth`: the brain's proof.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct BrainProof {
+    pub proof: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -317,6 +333,9 @@ pub struct SessionCreated {
     pub provider: Option<String>,
     #[serde(default)]
     pub decider: Option<String>,
+    /// Present when session.create carried a claim (crate::auth).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<BrainProof>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

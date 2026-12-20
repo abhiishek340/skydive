@@ -20,6 +20,10 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 # Plain ws:// to a loopback brain; no TLS stack until a remote brain is supported.
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+# Session authentication (core/src/auth.rs): HMAC-SHA256 proofs and a random nonce.
+hmac = "=0.13.0"
+sha2 = "=0.11.3"
+getrandom = "=0.4.4"
 
 [profile.release]
 lto = true
