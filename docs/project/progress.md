@@ -475,3 +475,26 @@ cut-off here does not end the task: the plan for T3.2 is to continue on the next
 | Python | **2767 passed**, 24 skipped |
 | ruff check and format | clean |
 | mypy (report only) | 132, unchanged |
+
+### 2026-12-20 — CI on GitHub passes again
+
+The first pushes to GitHub (`f33879c`, `fc0f411`) failed CI on jobs the local runs could not exercise. None of
+the failures came from T3.2.
+
+| Failure | Cause | Fix |
+|---|---|---|
+| `audit`: RUSTSEC-2026-0385 | `ctutils` 0.4.2, pulled in by `hmac`/`sha2` for client authentication (M2a), could branch on secret values in its constant-time masks | `ctutils` 0.4.4 in `native/Cargo.lock` |
+| 8 MSI tests on macOS and Windows | `build-msi.ps1` and its tests still used the old `clients\` folder; locally they skip because PowerShell is not installed | `native\` paths in the script, its tests and the Windows README |
+| 2 secret-hygiene tests on Windows | They asserted POSIX file modes, which Windows does not have | Mode checks on POSIX only |
+| 2 mail-send gate tests on Windows | The test used the host's key rules; Mail's Cmd+Shift+D is a macOS key | The test runs as a macOS brain |
+| Dependabot cargo and pip updates | Still pointed at `/clients` and `/scripts/ci` | `/native` and `/tools/ci` |
+
+**Local results:**
+
+| Check | Result |
+|---|---|
+| Python | 2767 passed, 24 skipped |
+| Rust | 132 passed; clippy `-D warnings` and rustfmt clean; Windows and Linux targets type-check |
+| `make ci-deps` (pip-audit, cargo-deny) | no known vulnerabilities; advisories, bans, licenses and sources ok |
+| ruff | clean |
+
