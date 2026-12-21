@@ -24,6 +24,7 @@ that brought them in:
 | Redaction of GitHub, Google OAuth, AWS, Slack, GitLab, npm, PyPI and Docker tokens | @prajwalsinha-ai |
 | A reply cut off at the output limit never runs its unfinished last line (Chat Completions, Vercel) | @yutianjiang39 |
 | Anthropic `max_tokens` cut-off; incomplete Vercel tool calls | @Theskr142 |
+| Malformed OpenAI Decisions replies raise `ValueError`; Jev `noul` answers keep their confidence (upstream #255) | @751836594 |
 | Ideas: redacting error text before truncation (@Duggineniakhil); header and token edge cases (@751836594) | — |
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 
