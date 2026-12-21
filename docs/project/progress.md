@@ -664,3 +664,13 @@ the rest were in test helpers. The microphone and screen capture need hardware, 
 **Not covered.** The real microphone and ScreenCaptureKit threads are not run in tests; the tests call the same code
 from the same kinds of threads. CI does not run the sanitizer yet (B-M8, added to the backlog). Swift 5 language mode
 still leaves strict concurrency checking off (A-08).
+
+**CI follow-up.** The first CI run failed two jobs:
+- **swift.** `cloudVoiceStreamsAndStartsOnTheFirstChunk` saw all 4 chunks at its first look. Moving every `waitUntil`
+  poll onto the main thread made it look too late on a busy runner. `waitUntil` now runs on the caller's actor
+  (`#isolation`): the main thread for the session tests, a background thread for the streaming checks.
+  `cloudErrorsFallBackAndNeverShowTheKey` is `@MainActor`, since the fallback voice now starts there. The guide and
+  thread-safety tests are still clean under the sanitizer.
+- **python-windows.** `test_capture_loss` failed again, in its other two cases. It asserted the first planner turn saw
+  frame 1. The point is that there is one turn; which frame it sees is timing, at 100 fps. It now checks one turn.
+  This was T-02, removed from the backlog.

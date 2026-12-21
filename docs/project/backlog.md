@@ -44,4 +44,3 @@ Open security, correctness and maintainability items, with the code they concern
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |
 | T-01 | mypy reports 131 errors (report-only). | `engine/skydive` | T4.5 |
-| T-02 | `test_capture_loss[startup]` expects the planner's first turn to see frame 1, but capture runs at 100 fps, so on a slow runner frame 2 can arrive first. It failed once on Windows CI (2026-12-21, T3.7 push) and passed when re-run. | `engine/tests/interfaces/test_cli_capture_loss.py` | M3 |
