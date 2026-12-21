@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6, T3.7 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6, T3.7, T3.8 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -618,3 +618,49 @@ opens a new one, so every reconnect goes through `close()`.
 **Note on the tests.** They connect to a local port where nothing listens. Straight after a hundred refused
 sockets, the next session waited about 10 s for its closing handshake to time out before it was freed. It was freed,
 so this is not a leak, but the suite runs serially with the `ClientSession` test first, and allows 15 s.
+
+### 2026-12-21 — T3.8 Data races in the macOS app (B-M4)
+
+**Baseline.** Under Thread Sanitizer, the Swift tests first hung: run in parallel, the sanitizer's own lock
+deadlocked with SwiftUI's first `ImageRenderer` (a stack sample showed both threads waiting in
+`__tsan::SlotLock`). Run one test at a time, they passed, with 10 race reports. One was in the app (`executor.held`);
+the rest were in test helpers. The microphone and screen capture need hardware, so no test reached their threads.
+
+**The fixes:**
+- **Held input** (`SkyDiveDesktop/Input/Executor.swift`). `held` is changed on the command queue and read on the main
+  thread and by the input tap (the takeover check, client state). It is now behind a lock. Readers never wait for a
+  running command, so a stop stays quick (T3.6).
+- **Microphone** (`SkyDiveDesktop/Audio/Audio.swift`). The audio thread used to convert, chunk and call `onChunk`
+  itself, so chunks went to the socket from the audio thread while "audio ended" went from the main thread. Now:
+  - conversion and chunking run on a serial queue;
+  - levels and chunks reach the app on the main thread, oldest first;
+  - `stop` hands over every chunk not yet delivered, then the tail, before it returns, so the brain gets them all
+    before the end of the utterance;
+  - audio still in flight after the stop is dropped.
+
+  `AppState`'s callbacks now run on the main thread.
+- **Screen capture** (`SkyDiveDesktop/Capture/Capture.swift`):
+  - `stream`, `bound` and the drawing-layer observer are behind the capturer's lock. They are set by `start` on its
+    own task, read on the capture queue and the main thread, and cleared by `stop`, which also runs on the capture
+    queue when the bound app exits;
+  - an observer added after a stop is removed again;
+  - the region-check time is set on the capture queue.
+- **Cloud voice fallback** (`SkyDiveDesktop/Audio/Speech.swift`). When the cloud voice fails, the on-device voice now
+  starts on the main thread, where `stop` runs, and not at all once a stop came first.
+- **Tests.** The `waitUntil` helpers run on the main thread, which is where the session changes what they read. One
+  test is now `@MainActor`, and the speech tests' `Box` is locked.
+- **`make test-swift-tsan`.** Runs the tests one at a time under Thread Sanitizer, and fails the run on any race
+  (`halt_on_error=1`).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests | 4 in `macos/Tests/SkyDiveDesktopTests/ThreadSafetyTests.swift`, driving the real threads. |
+| Against the old code | **Microphone:** fails (callbacks off the main thread; audio after the stop still delivered). **Held input:** crashed the test process. **Fallback voice:** fails (started off the main thread). **Capture:** passes without the sanitizer; under it the run stops on a data race on `bound`. |
+| Thread Sanitizer | `make test-swift-tsan`: **474 passed, no race reports** |
+| Swift | **474 passed** (`make ci-swift`); the new suite passed 5 runs in a row |
+
+**Not covered.** The real microphone and ScreenCaptureKit threads are not run in tests; the tests call the same code
+from the same kinds of threads. CI does not run the sanitizer yet (B-M8, added to the backlog). Swift 5 language mode
+still leaves strict concurrency checking off (A-08).

@@ -28,7 +28,7 @@ Open security, correctness and maintainability items, with the code they concern
 | B-P5 | Session task lists are never pruned; every publish re-sends all tasks. | `gateway/session.py` | T4.3 |
 | B-P7 | The engine's own interrupts are reported to the model as user interrupts. | `agent/runtime.py` | T4.2 |
 | B-P8 | Live `act` lines cannot hold input across lines. | `live/agent.py`, `gateway/wire.py` | M4 |
-| B-M4 | Data races between the audio thread, capture state and the main queue. | `SkyDiveApp/State/AppState.swift`, `SkyDiveDesktop/Capture/Capture.swift` | T3.8 |
+| B-M8 | CI does not run the Swift tests under Thread Sanitizer, so a new data race is caught only by running `make test-swift-tsan` by hand. | `.github/workflows/ci.yml`, `Makefile` | M10 |
 | B-M6 | The stale-frame check passes an unknown frame number. | `SkyDiveCore/Safety/Safety.swift` | M3 |
 | B-M7 | A stop cancels the commands still queued, but not one that has already started: if that command is held up (for example in a slow accessibility call), it can still post its input when it returns, after the stop. Its result is dropped, and held input is let go after it. | `SkyDiveDesktop/Input/Executor.swift`, `SkyDiveDesktop/Session/ClientSession.swift` | M10 |
 | B-R3 | The Linux Private mode is fixed to display 1. | `native/core/src/runner.rs` | M13 |
@@ -44,3 +44,4 @@ Open security, correctness and maintainability items, with the code they concern
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |
 | T-01 | mypy reports 131 errors (report-only). | `engine/skydive` | T4.5 |
+| T-02 | `test_capture_loss[startup]` expects the planner's first turn to see frame 1, but capture runs at 100 fps, so on a slow runner frame 2 can arrive first. It failed once on Windows CI (2026-12-21, T3.7 push) and passed when re-run. | `engine/tests/interfaces/test_cli_capture_loss.py` | M3 |
