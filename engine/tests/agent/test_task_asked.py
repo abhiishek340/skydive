@@ -14,7 +14,7 @@ def test_asked_is_noted_not_an_error():
         session = Session(Config())
         session.emit = AsyncMock()
         task = session.tasks.add("continue", activate=True)
-        session.current = task.id
+        session.task_service.current = task.id
 
         async def asks(_):
             return RunResult("asked", summary="What would you like me to continue?", turns=1)

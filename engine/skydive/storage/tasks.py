@@ -87,6 +87,16 @@ class TaskStore:
         self.log("task_done", "", task_id)
         return self.get(task_id)
 
+    def forget(self, task_ids: list[int]) -> None:
+        """Delete these tasks and their notes (the history log keeps its lines)."""
+        marks = ",".join("?" * len(task_ids))
+        if not marks:
+            return
+        self.db.execute(f"DELETE FROM notes WHERE task_id IN ({marks})", task_ids)  # placeholders only, never values
+        self.db.execute(f"DELETE FROM tasks WHERE id IN ({marks})", task_ids)
+        self.db.commit()
+        self.log("task_forget", ",".join(map(str, task_ids)))
+
     def get(self, task_id: int) -> Task | None:
         r = self.db.execute("SELECT id, title, status FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._row(r) if r else None

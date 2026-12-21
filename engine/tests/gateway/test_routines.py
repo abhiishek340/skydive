@@ -274,7 +274,7 @@ def test_spoken_request_resolves_a_new_name_and_empty_registration_removes_it(tm
             await client.register(name="old name")
             await client.register()
             assert list(client.session.routines) == ["weekly report"]
-            await client.session.listen(b"\x00\x30" * 24000)
+            await client.session.voice.listen(b"\x00\x30" * 24000)
             await client.session.job
             assert client.lines == ['type #1 "Jev"', "press #2"]
             await client.receive("routines.set", routines=[])

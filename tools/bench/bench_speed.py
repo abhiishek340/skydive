@@ -567,7 +567,13 @@ async def main_async(args) -> dict:
         pass
     rng = random.Random(args.seed)
     stt_holder: dict = {}
-    session_mod.make_stt = lambda spec, cfg: stt_holder["stt"]  # the stand-in, for this process only
+    # The stand-in, for this process only. Speech recognition runs in
+    # gateway/voice.py since T4.3; older engines call it from session.py.
+    try:
+        from skydive.gateway import voice as stt_mod
+    except ImportError:
+        stt_mod = session_mod
+    stt_mod.make_stt = lambda spec, cfg: stt_holder["stt"]
     overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir), "stt": "fake:"}
     codex_settings = None
     if args.planner == "codex-stub":

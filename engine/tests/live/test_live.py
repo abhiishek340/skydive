@@ -538,7 +538,7 @@ def test_live_protocol_events_route_audio_and_stop():
             json.dumps({"type": "computer.input.nack", "data": {"scope": "escape", "cmd_ids": [], "released": []}})
         )
         types = [json.loads(m)["type"] for m in s.ws.sent if isinstance(m, str)]
-        return heard, s.live, types, len(s.audio)
+        return heard, s.live, types, len(s.voice.buffer)
 
     heard, live, types, buffered = asyncio.run(run())
     assert heard > 0 and buffered == 0  # live audio is not buffered for push-to-talk

@@ -44,7 +44,7 @@ def fresh_frame(s):
 
 def assert_idle(s):
     assert not s.turn_busy(), (s.stopping, s.acting, s.job)
-    assert s.current is None and not s.stopping and not s.acting
+    assert s.task_service.current is None and not s.stopping and not s.acting
     assert not s.pending, s.pending
 
 

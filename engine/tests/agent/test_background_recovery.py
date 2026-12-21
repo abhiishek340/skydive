@@ -68,7 +68,7 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
             assert last["line"] == 'done "opened Safari"'
             await ack(ws, last)
             await until(ws, "task.updated", state="done")
-            assert not s.stopped
+            assert not s.task_service.stopped
 
     asyncio.run(run())
     system, context = seen[0]
@@ -235,14 +235,14 @@ def test_earlier_tasks_are_kept_only_while_memory_is_on(monkeypatch):
             s.cfg.provider = "openrouter:test/planner"
             # Memory off (the default for a headless client): nothing is kept at all.
             await run_tasks(ws, s, ["first", "second"])
-            assert s.history == [] and s._history == []
+            assert s.history == [] and s.task_service._history == []
             # On: kept. Cleared (memory.set ""): forgotten at once.
             await send(ws, "memory.set", text="x")
             await run_tasks(ws, s, ["third"])
             assert [q for q, _, _ in s.history] == ["third"]
             await send(ws, "memory.set", text="")
             await run_tasks(ws, s, ["fourth"])
-            assert s._history == []
+            assert s.task_service._history == []
 
     asyncio.run(run())
     assert all(HISTORY_START not in context for _, context in seen)
@@ -259,14 +259,14 @@ def test_earlier_tasks_expire_and_do_not_cross_a_mode_change(monkeypatch):
             await send(ws, "memory.set", text="x")
             await run_tasks(ws, s, ["old task", "new task"])
             # Older than 30 minutes: gone; the fresh one stays.
-            t, *rest = s._history[0]
-            s._history[0] = (t - HISTORY_TTL_S - 1, *rest)
+            t, *rest = s.task_service._history[0]
+            s.task_service._history[0] = (t - HISTORY_TTL_S - 1, *rest)
             assert [q for q, _, _ in s.history] == ["new task"]
             # A mode change drops them for good, also after switching back.
             s.mode = "dry-run"
             assert s.history == []
             s.mode = "background"
-            assert s.history == [] and s._history == []
+            assert s.history == [] and s.task_service._history == []
 
     asyncio.run(run())
 

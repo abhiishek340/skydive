@@ -44,13 +44,13 @@ def test_transcription_failure_and_retry(session, monkeypatch, failure, reason):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             monkeypatch.setattr(stt, "client", lambda _: client)
-            await session.listen(SPEECH)
+            await session.voice.listen(SPEECH)
             session.start.assert_not_awaited()
             session.emit.assert_awaited_once()
             message = session.emit.await_args.kwargs["message"]
             assert reason in message[:40] and "private" not in message
 
-            await session.listen(SPEECH)
+            await session.voice.listen(SPEECH)
             session.start.assert_awaited_once()
             assert session.start.await_args.args[0] == "try again"
 
@@ -65,7 +65,7 @@ def test_on_device_failure_hides_model_details_but_keeps_setup_advice(session):
     ):
         session.emit.reset_mock()
         with patch.object(local_speech, "_run", side_effect=failure):
-            asyncio.run(session.listen(SPEECH))
+            asyncio.run(session.voice.listen(SPEECH))
         session.emit.assert_awaited_once_with("error", code="audio", message=message)
 
 
@@ -79,7 +79,7 @@ def test_local_whisper_connection_error_does_not_show_the_address(session, monke
     monkeypatch.setattr(
         stt.LocalWhisper, "_client", lambda _: httpx.AsyncClient(transport=httpx.MockTransport(offline))
     )
-    asyncio.run(session.listen(SPEECH))
+    asyncio.run(session.voice.listen(SPEECH))
     session.emit.assert_awaited_once_with("error", code="audio", message="Cannot reach the speech service.")
 
 
@@ -93,6 +93,6 @@ def test_local_whisper_connection_error_does_not_show_the_address(session, monke
 def test_error_after_transcription_does_not_blame_speech(session, text, action, message):
     session.cfg.stt = f"fake:{text}"
     with patch.object(session, action, side_effect=RuntimeError("HTTP 503 private planner error")) as attempt:
-        asyncio.run(session.listen(SPEECH))
+        asyncio.run(session.voice.listen(SPEECH))
         attempt.assert_awaited_once()
     session.emit.assert_awaited_once_with("error", code="audio", message=message)

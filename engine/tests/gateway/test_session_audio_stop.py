@@ -43,7 +43,7 @@ def test_stop_cancels_the_planner_before_waiting_for_speech_cleanup(monkeypatch,
                 settled.set()
 
         monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: Planner())
-        monkeypatch.setattr("skydive.gateway.session.make_stt", lambda *_: SimpleNamespace(transcribe=transcribe))
+        monkeypatch.setattr("skydive.gateway.voice.make_stt", lambda *_: SimpleNamespace(transcribe=transcribe))
         session = Session(Config(provider="fake", decider="fake", stt="fake"), ws=SimpleNamespace(send=send))
         try:
             await session.receive(frame())
@@ -57,7 +57,7 @@ def test_stop_cancels_the_planner_before_waiting_for_speech_cleanup(monkeypatch,
             await session.receive(json.dumps({"type": "computer.input.nack", "data": nack}))
 
             assert not commands
-            assert session.job.done() and session.transcription.done()
+            assert session.job.done() and session.voice.transcription.done()
             assert session.describe(session.tasks.get(task["task_id"]))["state"] == "stopped"
             assert not session.pending and not session.turn_busy()
         finally:

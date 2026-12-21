@@ -128,13 +128,11 @@ def _const(node):
 
 
 def received_by_brain() -> set[str]:
-    tree = ast.parse(Path(session_mod.__file__).read_text(encoding="utf-8"))
-    got: set[str] = set()
-    for fn in ast.walk(tree):
-        if isinstance(fn, ast.AsyncFunctionDef) and fn.name == "receive":
-            for node in ast.walk(fn):
-                if isinstance(node, ast.MatchValue) and _const(node.value):
-                    got.add(node.value.value)
+    # Session.receive dispatches through HANDLERS; every handler it names exists.
+    handlers = session_mod.Session.HANDLERS
+    missing = [name for name in handlers.values() if not callable(getattr(session_mod.Session, name, None))]
+    assert not missing, f"HANDLERS names missing methods: {missing}"
+    got: set[str] = set(handlers)
     hub = ast.parse((PKG / "gateway" / "hub.py").read_text(encoding="utf-8"))
     for node in ast.walk(hub):
         if isinstance(node, ast.Compare) and any(_const(c) == "session.create" for c in node.comparators):

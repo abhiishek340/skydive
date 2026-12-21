@@ -17,7 +17,7 @@ def finish(result=None, raises=None, monkeypatch=None):
         session = Session(Config())
         session.emit = AsyncMock()
         task = session.tasks.add("open my mail", activate=True)
-        session.current = task.id
+        session.task_service.current = task.id
 
         async def fake_run(_):
             if raises:

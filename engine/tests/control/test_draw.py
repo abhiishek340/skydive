@@ -353,7 +353,7 @@ def test_guide_answers_in_writing_and_draws(monkeypatch):
             prompt = planner.calls[0]["messages"][0].content
             assert "Start with answer" in prompt and DRAW_VISIBLE_NOTE in prompt
             # The written answer is the guide history's answer.
-            assert "Type in the field" in s.guide_history[-1][1]
+            assert "Type in the field" in s.task_service.guide_history[-1][1]
 
     asyncio.run(run())
 

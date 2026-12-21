@@ -133,12 +133,12 @@ def test_rejected_recording_never_transcribes_a_fragment(monkeypatch, bad):
             await ws.send(HEADER.pack(2, 0, 1) + b"head")
             await ws.send(bad)
             await until(ws, "error", code="bad_event")
-            assert not s.audio
+            assert not s.voice.buffer
             await ws.send(HEADER.pack(2, 0, 3) + b"tail")
             await send(ws, "input.audio.end")
             error = await until(ws, "error", code="audio")
             assert "Invalid audio" in error["message"] and len(error["message"]) <= 40  # macOS overlay
-            assert not calls and not s.audio and not s.tasks.list()
+            assert not calls and not s.voice.buffer and not s.tasks.list()
 
             await ws.send(HEADER.pack(2, 0, 4) + b"next")
             await send(ws, "input.audio.end")
@@ -688,7 +688,7 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
                 "Nothing was sent. Say it in shorter parts, or type it."
             )
             # The next push to talk works again.
-            assert not s.audio_overflow and not s.audio
+            assert not s.voice.overflow and not s.voice.buffer
 
     asyncio.run(run())
     assert sent == []

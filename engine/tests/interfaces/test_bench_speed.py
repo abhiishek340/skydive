@@ -104,11 +104,11 @@ def test_trace_runs_offline_through_the_real_wire(bench, tmp_path, monkeypatch):
     # The bench drops API keys and sets the fake provider's timings for its
     # process: give it a copy so the rest of the suite sees the old values.
     monkeypatch.setattr(os, "environ", os.environ.copy())
-    from skydive.gateway import session
+    from skydive.gateway import voice
     from skydive.gateway import wire as dispatch
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
-    monkeypatch.setattr(session, "make_stt", session.make_stt)
+    monkeypatch.setattr(voice, "make_stt", voice.make_stt)
     a = args(tmp_path, scenario="all")
     results = {}
     for name in ("search", "answer", "scroll", "click"):
@@ -134,11 +134,11 @@ def test_codex_stub_planner_runs_a_task_with_its_start_up_delay(bench, tmp_path,
     """--planner codex-stub: the chatgpt: provider on engine/tests/support/codex_stub.py, a
     fresh app-server per run that takes --codex-start-ms to answer."""
     monkeypatch.setattr(os, "environ", os.environ.copy())
-    from skydive.gateway import session
+    from skydive.gateway import voice
     from skydive.gateway import wire as dispatch
 
     monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set(dispatch.SCRIPTED_VENDORS))
-    monkeypatch.setattr(session, "make_stt", session.make_stt)
+    monkeypatch.setattr(voice, "make_stt", voice.make_stt)
     a = args(tmp_path, scenario="search", planner="codex-stub", codex_start_ms=400)
     (run,) = asyncio.run(bench.main_async(a))["search"]
     assert run["ok"] and run["planner_turns"] == 1, run

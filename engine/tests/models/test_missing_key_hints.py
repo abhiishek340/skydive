@@ -53,7 +53,7 @@ def test_spoken_request_without_key_says_no_key_not_speech_failure(monkeypatch):
     async def run():
         cfg = Config(provider="anthropic:claude-haiku-5-5", decider="local", stt="fake:open the Downloads folder")
         async with _session(cfg, "dry-run") as (ws, s):
-            await s.listen(SPEECH)
+            await s.voice.listen(SPEECH)
             err = await _next_error(ws)
             assert err == {
                 "code": "missing_key",
@@ -119,7 +119,7 @@ def test_every_no_key_message_starts_the_same_way(monkeypatch):
     async def app_voice():
         cfg = Config(provider="fake:demo", decider="local", stt="openai:gpt-4o-mini-transcribe")
         async with _session(cfg, "dry-run") as (ws, s):
-            await s.listen(SPEECH)
+            await s.voice.listen(SPEECH)
             return (await _next_error(ws))["message"]
 
     voice = asyncio.run(app_voice())

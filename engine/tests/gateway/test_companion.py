@@ -299,7 +299,7 @@ def test_live_delegated_task_is_never_a_user_task(monkeypatch):
             assert r["ok"], r
             seen = await updates_until(ws, title, "done")
             assert {d["origin"] for d in seen if d["title"] == title} == {"model"}
-            assert not s.user_tasks
+            assert not s.task_service.user_tasks
             await asyncio.gather(*agent.tasks, return_exceptions=True)
 
     asyncio.run(run())
@@ -319,7 +319,7 @@ def test_reactivation_keeps_the_original_origin(monkeypatch):
             await send(ws, "task.activate", task_id=added.id)
             seen = await updates_until(ws, added.title, "done")
             assert {d["origin"] for d in seen if d["title"] == added.title} == {"model"}
-            assert added.id not in s.user_tasks
+            assert added.id not in s.task_service.user_tasks
             # Re-activating the user's own task: still "user".
             await send(ws, "task.activate", task_id=mine.id)
             seen = await updates_until(ws, mine.title, "done")
@@ -359,7 +359,7 @@ def test_history_replay_is_never_a_user_task(monkeypatch):
             await send(ws, "input.text.append", text=title, replay=True)
             seen = await updates_until(ws, title, "done")
             assert {d["origin"] for d in seen if d["title"] == title} == {"model"}
-            assert not s.user_tasks
+            assert not s.task_service.user_tasks
             # The same text typed by the user is the user's.
             await send(ws, "input.text.append", text="summarize this page for me", replay=False)
             seen = await updates_until(ws, "summarize this page for me", "done")

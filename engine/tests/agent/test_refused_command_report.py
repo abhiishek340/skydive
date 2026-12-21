@@ -79,11 +79,11 @@ def test_guide_mode_refused_command_with_frame_change_does_not_crash(monkeypatch
         try:
             b = s.brain(planning=True)
             t = s.tasks.add("where do I click?", activate=True)
-            s.current = t.id
+            s.task_service.current = t.id
             await s.plan(b, t)
             errors = [e for e in s.ws.events if e["type"] == "error"]
             assert errors == [], errors
-            assert t.id not in s.stopped
+            assert t.id not in s.task_service.stopped
             assert s.tasks.get(t.id).status == "done"
             refused = [m for m in b.timings if m.command == "click 10 10"]
             assert len(refused) == 1 and refused[0].app_response_t is None
@@ -116,11 +116,11 @@ def test_background_mode_global_shortcut_recovery_with_frame_change_does_not_cra
         try:
             b = s.brain(planning=True)
             t = s.tasks.add("open Safari", activate=True)
-            s.current = t.id
+            s.task_service.current = t.id
             await s.plan(b, t)
             errors = [e for e in s.ws.events if e["type"] == "error"]
             assert errors == [], errors
-            assert t.id not in s.stopped
+            assert t.id not in s.task_service.stopped
             assert s.tasks.get(t.id).status == "done"
             refused = [m for m in b.timings if m.command == "press cmd+space"]
             assert len(refused) == 1 and refused[0].app_response_t is None
