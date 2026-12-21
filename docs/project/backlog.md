@@ -28,10 +28,10 @@ Open security, correctness and maintainability items, with the code they concern
 | B-P5 | Session task lists are never pruned; every publish re-sends all tasks. | `gateway/session.py` | T4.3 |
 | B-P7 | The engine's own interrupts are reported to the model as user interrupts. | `agent/runtime.py` | T4.2 |
 | B-P8 | Live `act` lines cannot hold input across lines. | `live/agent.py`, `gateway/wire.py` | M4 |
-| B-M1 | Stop waits synchronously on the main thread for the running command. | `SkyDiveDesktop/Session/ClientSession.swift` | T3.6 |
 | B-M3 | One `URLSession` leaks per reconnect. | `SkyDiveDesktop/Session/BrainConnection.swift` | T3.7 |
 | B-M4 | Data races between the audio thread, capture state and the main queue. | `SkyDiveApp/State/AppState.swift`, `SkyDiveDesktop/Capture/Capture.swift` | T3.8 |
 | B-M6 | The stale-frame check passes an unknown frame number. | `SkyDiveCore/Safety/Safety.swift` | M3 |
+| B-M7 | A stop cancels the commands still queued, but not one that has already started: if that command is held up (for example in a slow accessibility call), it can still post its input when it returns, after the stop. Its result is dropped, and held input is let go after it. | `SkyDiveDesktop/Input/Executor.swift`, `SkyDiveDesktop/Session/ClientSession.swift` | M10 |
 | B-R3 | The Linux Private mode is fixed to display 1. | `native/core/src/runner.rs` | M13 |
 | B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines are acknowledged but not shown, so the model believes it showed the user something. Draw them, or have the brain refuse them and drop them from the prompt for these clients. | `native/core/src/lines.rs`, `agent/prompts.py` | M13 |
 

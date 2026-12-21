@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -553,3 +553,36 @@ backlog for M13.
 | New tests | 5 in `native/core/tests/session_fake.rs`; all 5 fail on the previous session logic (with only the new constant added so they compile) |
 | Rust | **139 passed**; clippy `-D warnings` (host, Windows and Linux targets) and rustfmt clean |
 
+### 2026-12-20 — T3.6 Stop never freezes the macOS app while a command is stuck (B-M1)
+
+**The bug.** `ClientSession.halt` let go of held keys and buttons with `work.sync`, on the main thread. `work` is
+the serial queue the commands run on, so a stop waited for the running command to return. A command stuck in an
+accessibility call to an app that does not answer (the system's default limit is 6 s per call) froze the app, and
+with it Esc, the takeover and the overlay, until the call returned.
+
+**The fix:**
+- **Stop** (`SkyDiveDesktop/Session/ClientSession.swift`). The release is queued on `work`, behind the running
+  command, so nothing that command posts lands after it. The stop waits for it for at most 20 ms.
+  - Done in time (the usual case): the `computer.input.nack` lists what was let go, as before.
+  - Not done in time: the NACK goes now, with the cancelled command IDs and an empty `released` list, so the brain
+    stops at once. The release still happens when the command returns, and is logged as `released after stop`.
+  - A small lock-protected handoff decides which of the two happened, so a late release is never lost or reported
+    twice.
+- **Accessibility timeout** (`SkyDiveDesktop/Input/AX.swift`). Every accessibility message now waits at most 1 s
+  for an app, not 6 s. It is set once on the system-wide element, which makes it the default for the whole process.
+  Callers that set a shorter limit on their own element (Live's focus read, 0.1 s) keep it.
+
+**Not changed (B-M7, added to the backlog).** A command that has already started when the user stops still
+finishes, and can post its input when it returns. This was so before this change too. Its result is not sent, and
+held input is let go after it.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests | 4 in `macos/Tests/SkyDiveDesktopTests/StopWhileBusyTests.swift`. A dry-run `open` line blocks on the input queue as the stand-in for a hung accessibility call. Esc twice and a takeover must answer within 100 ms; the NACK must name the cancelled command; shift must be let go and logged after the command returns; the cancelled command must send no result. |
+| Against the old stop | The two hang tests fail (Esc twice took 417 ms). The idle-stop test passes on both, as it should: it checks the usual case is unchanged. |
+| Swift | **467 passed** (`swift test`, 3 test runs); the 4 new tests passed 6 runs in a row |
+
+**Not tested.** The 1 s timeout against a real app that hangs: the tests check only that it is set. Apple documents
+that a timeout set on the system-wide element applies to every element of the process.
