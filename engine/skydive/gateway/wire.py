@@ -25,6 +25,7 @@ from skydive.perception.elements import _clean_text
 from skydive.policy.gate import MODIFIER_KEYS, SafetyGate
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
+from skydive.system.platforms import resolve_platform
 
 
 def target(cmd, frame):
@@ -409,6 +410,8 @@ class SessionBrain(Brain):
             return
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
+        if self._client_cannot(cmd, timing, assessment):
+            return  # not sent: the planner hears why on its next turn
         if not s.local:
             self.executor.held.keys = list(s.state.get("held", []))
         s.serial += 1
@@ -466,6 +469,39 @@ class SessionBrain(Brain):
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
+
+    def _client_cannot(self, cmd, timing, assessment):
+        """`open` and `copy` need the macOS app (the planner prompt offers them
+        only there). The Windows and Linux clients refuse them, and a refused
+        action in Drive mode used to end the task. Refused here instead,
+        before it gets a command id: the rest of the turn is skipped (its
+        typing was meant for the app that did not open) and the planner tries
+        another way next turn."""
+        s = self.executor.s
+        if cmd.verb not in ("open", "copy") or s.local or resolve_platform(self.cfg.platform) == "macos":
+            return False
+        if assessment is not None:
+            assessment.cancel()
+        self._not_run(cmd)
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        what = "open apps, folders or links" if cmd.verb == "open" else "copy pictures to the clipboard"
+        self.confirmed.append(f"{cmd.as_written} (not run: this client cannot {what})")
+        self.feedback.append(
+            f"{cmd.as_written} did not run: this client cannot {what}, so the rest of that turn was skipped. "
+            "Do it with the keyboard and pointer instead, as a person would."
+        )
+        self.print(f"  NOT RUN {cmd.raw}: the client cannot {what}")
+        self._log("client_cannot", line=cmd.raw)
+        self._finish_timing(timing)
+        self._done_summary = None
+        self._refused_turn = True
+        self.interrupt("command rejected")
+        # Counted with the client's own refusals: a planner that keeps asking stops.
+        self._recoveries += 1
+        if self._recoveries > MAX_RECOVERIES:
+            self.killswitch.trigger(f"the client cannot {what}")
+        return True
 
     async def report(self, timing):
         c = timing.clocks()
