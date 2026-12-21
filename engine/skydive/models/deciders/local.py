@@ -220,7 +220,16 @@ def risk_level(text: str, levels: int = 5) -> float:
     return 0.0
 
 
+# Always about what the latest screenshot shows.
+SCREEN_QUESTION = "step_done"
+
+
 class LocalDecider:
+    """Answers from the text alone. A question about the screen (step_done,
+    or any other yes/no question asked with a screenshot) gets no
+    probability: the planner then reports done as unverified, and Live's
+    check says it could not tell."""
+
     name = "local"
 
     async def decide(
@@ -235,6 +244,10 @@ class LocalDecider:
                     a.probability = 0.85 if imperative(text) else 0.3
                 elif q.name == "needs_replan":
                     a.probability = 0.1
+                elif q.name == SCREEN_QUESTION or images:
+                    # It cannot look at a screenshot: no verdict, never a
+                    # coin flip that reads as verified done (B-P10).
+                    a.probability = None
                 else:
                     a.probability = 0.5
             elif q.kind == "choice":

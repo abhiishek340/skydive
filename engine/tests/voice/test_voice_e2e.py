@@ -19,6 +19,7 @@ import pytest
 from brain_host import as_brain_host
 from test_voice_local import offline, whisper  # noqa: F401  (fixtures)
 
+from skydive.models.deciders.local import LocalDecider
 from skydive.models.providers.fake import FakeProvider
 from skydive.system.config import Config
 from skydive.voice import read_wav
@@ -193,8 +194,23 @@ def paused(ev):
     return ev["type"] == "computer.label.updated" and ev["data"]["label"] == "Paused"
 
 
-def wire(cfg, body, monkeypatch):
-    """Run `body(client, created, planner)` against a Hub on loopback."""
+class SeesDone(LocalDecider):
+    """The offline decider, except that the finished task shows on screen.
+    The offline one cannot look at a screenshot, so on its own every done here
+    would end unverified (T3.9); these tests are about the voice path."""
+
+    async def decide(self, questions, **kw):
+        answers = await super().decide(questions, **kw)
+        for a in answers:
+            if a.name == "step_done":
+                a.probability = 0.95
+        return answers
+
+
+def wire(cfg, body, monkeypatch, verifier=True):
+    """Run `body(client, created, planner)` against a Hub on loopback. With
+    `verifier`, step_done sees the task done; without it, the real offline
+    decider answers."""
     from PIL import Image
     from websockets.asyncio.client import connect
     from websockets.asyncio.server import serve
@@ -204,6 +220,8 @@ def wire(cfg, body, monkeypatch):
 
     planner = FakeProvider("scripted", SCRIPT)
     monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_a, **_k: planner)
+    if verifier:
+        monkeypatch.setattr("skydive.gateway.session.get_decider", lambda *_a, **_k: SeesDone())
     buf = io.BytesIO()
     Image.new("RGB", (320, 200), "white").save(buf, "JPEG")
 
@@ -258,6 +276,29 @@ def test_spoken_request_reaches_the_planner_and_the_fixture(lang, offline, whisp
     (req,) = whisper.posts()
     assert req["fields"]["language"] == lang and req["auth"] is None and req["audio"]["rate"] == 16000
     assert offline == []
+
+
+def test_the_offline_decider_never_reports_done_as_verified(offline, whisper, monkeypatch):  # noqa: F811
+    """B-P10, T3.9: the offline decider cannot see the screen. The task runs
+    once, is not repeated, and ends unverified, never verified done."""
+    as_brain_host(monkeypatch, "macos")
+    whisper.text = RECORDED["en_open_type"]
+
+    async def body(c, created, planner):
+        await c.speak("en_open_type")
+        await c.wait(finished, 10)
+        await c.settle()
+        assert c.lines == [FIRST, 'type "hello"', 'say "I typed hello"', 'done "typed hello"']
+        assert c.of("error") == [
+            {
+                "code": "unverified",
+                "message": "Task ended without verification: model said done but step_done returned no verdict",
+            }
+        ]
+        return c.of("task.updated")[-1]
+
+    last = wire(local("en"), body, monkeypatch, verifier=False)
+    assert last["state"] == "stopped" and last["notes"] == ["typed hello"]
 
 
 @pytest.mark.parametrize("lang", ["en", "fr", "ar"])

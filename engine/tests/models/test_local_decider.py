@@ -70,10 +70,21 @@ def test_addressed_to_agent_follows_imperative_words():
     assert decide(q, text="nice weather today")[0].probability == 0.3
 
 
-def test_other_predicates_have_fixed_answers():
+def test_other_text_predicates_have_fixed_answers():
     replan = Question("needs_replan", "predicate", "Did the screen change?")
-    other = Question("step_done", "predicate", "Is it done?")
+    other = Question("intent_complete", "predicate", "Is the request complete?")
     assert [a.probability for a in decide(replan, other)] == [0.1, 0.5]
+
+
+def test_questions_about_the_screen_get_no_verdict():
+    # It cannot see a screenshot: no verdict, never 0.5 (which met the done
+    # threshold and reported unverified work as verified done, B-P10).
+    done = Question("step_done", "predicate", "Is it done?")
+    assert decide(done)[0].probability is None
+    check = Question("check", "predicate", "Is the screen red?")
+    replan = Question("needs_replan", "predicate", "Did the screen change?")
+    answers = asyncio.run(LocalDecider().decide([check, replan], images=[object()]))
+    assert [a.probability for a in answers] == [None, 0.1]
 
 
 def test_choice_prefers_the_option_sharing_most_words():

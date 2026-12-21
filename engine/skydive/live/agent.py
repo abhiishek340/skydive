@@ -616,7 +616,8 @@ class LiveAgent:
         self.metrics.decisions += 1
         p = answers[0].probability if answers else None
         if p is None:
-            return {"ok": False, "error": "no answer"}
+            # The offline checker cannot see the screen: never a yes or a no.
+            return {"ok": False, "error": "no answer: the screen check was inconclusive"}
         return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
 
     async def tool_say(self, text: str = "") -> dict:
