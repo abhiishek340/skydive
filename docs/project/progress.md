@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6, T3.7 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -588,9 +588,33 @@ held input is let go after it.
 that a timeout set on the system-wide element applies to every element of the process.
 
 **CI follow-up.** The first CI run failed in another suite: `clickRunsWhileTheCompanionIsStillFlying` needs the main
-thread within the 150 ms flight (Reduce Motion is on there), and the click came at 208 ms. Swift Testing ran the new
+thread before the flight lands (150 ms on the CI runner, 550 ms locally), and the click came at 208 ms. Swift Testing ran the new
 stop tests at the same time, and each stop holds the main thread up to 20 ms by design. The two suites now sit under
 one serialized parent, `MainThreadTimingTests`, so they take turns; the rest still runs in parallel. The test helper
 also no longer waits on the main thread. Over 20 local runs, the flight test's click times were alike with and
 without the stop tests (most under 5 ms; the slowest 58 ms and 42 ms). That slow tail comes from the rest of the
 suite and was there before.
+
+### 2026-12-20 — T3.7 A reconnect no longer keeps the old connection in memory (B-M3)
+
+**The bug.** Each session to the brain has its own `BrainConnection`, which made a `URLSession` with itself as the
+delegate. A `URLSession` keeps its delegate until it is invalidated, and nothing invalidated it. So every reconnect
+(Retry, a brain restart, a Settings change that reopens the session) kept the old connection, its session and,
+through the session, the old `ClientSession` in memory for the life of the app.
+
+**The fix** (`SkyDiveDesktop/Session/BrainConnection.swift`). The session is made by `connect()` and, in `close()`,
+after the socket is cancelled, invalidated with `finishTasksAndInvalidate()`, so the closing handshake can still
+finish. A connection that never connected makes no session. `AppState` already closes the old session before it
+opens a new one, so every reconnect goes through `close()`.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests | 3 in `macos/Tests/SkyDiveDesktopTests/ConnectionLifetimeTests.swift`, with weak references: 100 connect-and-close cycles leave no connection or `URLSession` alive; a closed `ClientSession` lets go of its connection and session; a connection that never connected makes no session. |
+| Against the old connection | The `ClientSession` test fails (its connection was still alive after 15 s), and the 100-cycle test fails. |
+| Swift | **470 passed** (`make ci-swift`); the new suite passed 5 runs in a row |
+
+**Note on the tests.** They connect to a local port where nothing listens. Straight after a hundred refused
+sockets, the next session waited about 10 s for its closing handshake to time out before it was freed. It was freed,
+so this is not a leak, but the suite runs serially with the `ClientSession` test first, and allows 15 s.
