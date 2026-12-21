@@ -730,3 +730,104 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+# Ported from upstream PR #693 by @Theskr142: only a completed Codex turn is a
+# success, and one timer bounds the whole turn.
+
+
+@pytest.mark.parametrize(
+    "turn",
+    [
+        {"status": "interrupted"},
+        {"status": "inProgress"},
+        {"status": "failed"},
+        {"status": "failed", "error": {"message": "quota spent"}},
+        {"status": "failed", "error": "not-a-dict"},
+        {},
+        None,
+        "invalid",
+    ],
+)
+def test_unfinished_codex_turn_does_not_release_chat_text(turn):
+    """Only a completed turn is a success: interrupted, failed, missing or
+    malformed statuses end the turn as an error, and the chat text such a
+    turn had accumulated is never released as a fallback."""
+
+    async def send_partial(t):
+        await t.from_codex.put(note("item/agentMessage/delta", itemId="a", delta='say "partial"'))
+        await t.from_codex.put(note("turn/completed", turn=turn))
+
+    async def consume(p):
+        with pytest.raises(ProviderError, match="Codex turn") as exc:
+            await anext(p.stream(MSGS))
+        assert "partial" not in str(exc.value)
+        assert p.timing.first_token_at is None  # nothing was streamed out
+
+    _, t = run_memory(send_partial, consume)
+    assert not any(m.get("method") == "turn/interrupt" for m in t.sent)  # the turn is already over on Codex's side
+
+
+@pytest.mark.parametrize("lines", [[], ['say "tool"']])
+def test_chat_text_is_only_a_fallback_when_no_tool_lines_were_sent(lines):
+    text = 'say "' + "hello " * 24 + 'world"'
+
+    async def turn(t):
+        await t.from_codex.put(note("item/agentMessage/delta", itemId="a", delta="  " + text[:5]))
+        call = note("item/tool/call", callId="c", tool="skydive_commands", arguments={"lines": lines})
+        await t.from_codex.put({"id": 7, **call})
+        for char in text[5:] + "  ":
+            await t.from_codex.put(note("item/agentMessage/delta", itemId="a", delta=char))
+        await t.from_codex.put(note("turn/completed", turn={"id": "U", "status": "completed"}))
+
+    async def consume(p):
+        return [c async for c in p.stream(MSGS)]
+
+    chunks, t = run_memory(turn, consume)
+    assert chunks == (['say "tool"\n'] if lines else [text + "\n"])
+    assert sum(m.get("id") == 7 for m in t.sent) == 1
+
+
+def test_a_burst_of_queued_deltas_can_be_cancelled():
+    """A caller's cancel must land promptly even while the reader drains a
+    long backlog of queued deltas: without an occasional yield to the loop,
+    the burst would run to completion and swallow the cancel."""
+
+    async def turn(t):
+        call = note("item/tool/call", callId="c", tool="skydive_commands", arguments={"lines": ['say "first"']})
+        await t.from_codex.put({"id": 7, **call})
+        for _ in range(256):
+            await t.from_codex.put(note("item/agentMessage/delta", itemId="a", delta="more"))
+        await t.from_codex.put(note("turn/completed", turn={"id": "U", "status": "completed"}))
+
+    async def consume(p):
+        stream = p.stream(MSGS)
+        assert await anext(stream) == 'say "first"\n'
+        task = asyncio.create_task(anext(stream))
+        await asyncio.sleep(0)  # Let the reader start draining the backlog.
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    _, t = run_memory(turn, consume)
+    assert sum(m.get("method") == "turn/interrupt" for m in t.sent) == 1
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_codex_deadline_applies_to_queued_and_stalled_output(queued):
+    """One turn timer: it fires whether Codex went silent or keeps messages
+    coming, and the unfinished turn is interrupted either way."""
+
+    async def turn(t):
+        if queued:
+            await t.from_codex.put(note("item/agentMessage/delta", itemId="a", delta='say "late"'))
+            await t.from_codex.put(note("turn/completed", turn={"id": "U", "status": "completed"}))
+
+    async def consume(p):
+        p.turn_timeout_s = 0
+        with pytest.raises(ProviderError, match="longer than"):
+            await asyncio.wait_for(anext(p.stream(MSGS)), timeout=2)
+        await asyncio.sleep(0)  # Let the asynchronous interrupt reach the memory transport.
+
+    _, t = run_memory(turn, consume)
+    assert sum(m.get("method") == "turn/interrupt" for m in t.sent) == 1

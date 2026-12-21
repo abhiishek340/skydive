@@ -31,6 +31,7 @@ that brought them in:
 | A push-to-talk recording with a bad chunk is dropped whole, never transcribed in part (upstream #292) | @Theskr142 |
 | A Live pump that dies ends the Live session instead of leaving it half-running (upstream #204) | @MSedgeMC |
 | Refused and denied lines start no app-response clock and never crash clock reports (upstream #328) | @chenyangsu |
+| Only a completed Codex turn counts; one timer bounds the turn and a cancel is never lost (upstream #693) | @Theskr142 |
 | Ideas: redacting error text before truncation (@Duggineniakhil); header and token edge cases (@751836594) | — |
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 
