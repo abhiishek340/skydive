@@ -444,22 +444,23 @@ def test_ollama_is_detected_by_spec_or_its_loopback_port():
 
 
 def test_doctor_lists_the_vercel_key_by_name_only(monkeypatch, capsys):
-    from skydive.interfaces import cli
+    from skydive.interfaces.commands import args as args_cmd
+    from skydive.interfaces.commands import doctor as doctor_cmd
 
     monkeypatch.setenv("AI_GATEWAY_API_KEY", KEY)
-    monkeypatch.setattr(cli, "_perm_checks", list)
-    monkeypatch.setattr(cli, "app_selection", lambda *a, **k: (None, None))
+    monkeypatch.setattr(doctor_cmd, "_perm_checks", list)
+    monkeypatch.setattr(doctor_cmd, "app_selection", lambda *a, **k: (None, None))
 
     async def no_local(cfg):
         return []
 
-    monkeypatch.setattr(cli, "_local_servers", no_local)
-    monkeypatch.setattr(cli, "_port_open", lambda *a: False)
-    monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("off", None))
-    monkeypatch.setattr(cli, "voice_check", lambda cfg: ("fake", None))
-    monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("none", None))
-    monkeypatch.setattr(cli, "agent_accounts_check", list)  # no real CLI runs
-    monkeypatch.setattr(cli, "load_config", lambda *a, **k: Config(provider="vercel:openai/gpt-6-luna"))
+    monkeypatch.setattr(doctor_cmd, "_local_servers", no_local)
+    monkeypatch.setattr(doctor_cmd, "_port_open", lambda *a: False)
+    monkeypatch.setattr(doctor_cmd, "pointer_check", lambda cfg: ("off", None))
+    monkeypatch.setattr(doctor_cmd, "voice_check", lambda cfg: ("fake", None))
+    monkeypatch.setattr(doctor_cmd, "chatgpt_plan_check", lambda cfg: ("none", None))
+    monkeypatch.setattr(doctor_cmd, "agent_accounts_check", list)  # no real CLI runs
+    monkeypatch.setattr(args_cmd, "load_config", lambda *a, **k: Config(provider="vercel:openai/gpt-6-luna"))
     assert main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "vercel" in out and "found in $AI_GATEWAY_API_KEY" in out and KEY not in out

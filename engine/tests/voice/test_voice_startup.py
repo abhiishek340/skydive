@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from skydive import voice as audio
-from skydive.interfaces.cli import _voice_start
+from skydive.interfaces.commands.run import _voice_start
 
 
 def test_voice_startup_propagates_missing_audio_file(tmp_path):

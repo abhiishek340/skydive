@@ -5,22 +5,24 @@ from contextlib import closing
 from test_voice_local import _fake_capture
 
 from skydive.interfaces import cli
+from skydive.interfaces.commands import args as args_cmd
 from skydive.models.providers.fake import FakeProvider
 from skydive.storage.tasks import TaskStore
+from skydive.system.config import Config
 
 
 def run_request(monkeypatch, tmp_path, title, script, *, max_turns=3):
     _fake_capture(monkeypatch)
     planner = script if isinstance(script, FakeProvider) else FakeProvider(script=script)
     monkeypatch.setattr("skydive.models.providers.get_provider", lambda *_: planner)
-    cfg = cli.Config(
+    cfg = Config(
         provider="fake:scripted",
         decider="fake",
         data_dir=str(tmp_path),
         runs_dir=str(tmp_path / "runs"),
         max_turns=max_turns,
     )
-    monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
+    monkeypatch.setattr(args_cmd, "load_config", lambda *_: cfg)
     assert cli.main(["run", "--text", title, "--no-tap"]) == 0
     return [call["messages"][-1].content for call in planner.calls]
 

@@ -1,0 +1,38 @@
+"""Config from the command line, shared by every subcommand."""
+
+from __future__ import annotations
+
+from skydive.system.config import Config, load_config
+
+
+def apply_key_envs(cfg: Config, pairs: list[str] | None) -> None:
+    for pair in pairs or []:
+        vendor, sep, env = pair.partition("=")
+        if not sep or not env:
+            raise SystemExit(f"--key-env expects VENDOR=ENV_NAME, got {pair!r}")
+        cfg.set_key_env(vendor.strip().lower(), env.strip())
+
+
+def config_from_args(args) -> Config:
+    overrides = {
+        "provider": getattr(args, "provider", None),
+        "decider": getattr(args, "decider", None),
+        "max_turns": getattr(args, "max_turns", None),
+        "fps": getattr(args, "fps", None),
+        "display": getattr(args, "display", None),
+        "stt": getattr(args, "stt", None),
+        "stt_language": getattr(args, "stt_language", None),
+        "runs_dir": getattr(args, "runs_dir", None),
+        "pointer": getattr(args, "pointer", None),
+    }
+    cfg = load_config(getattr(args, "config", None), overrides)
+    from skydive.voice.stt import normalize_language
+
+    try:
+        cfg.stt_language = normalize_language(cfg.stt_language)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    if getattr(args, "exclude_app", None):
+        cfg.exclude_bundle_ids = list(cfg.exclude_bundle_ids) + list(args.exclude_app)
+    apply_key_envs(cfg, getattr(args, "key_env", None))
+    return cfg

@@ -10,6 +10,7 @@ from PIL import Image
 from skydive.control import backend
 from skydive.control.quartz import DryRunBackend
 from skydive.interfaces import cli
+from skydive.interfaces.commands import args as args_cmd
 from skydive.models import providers
 from skydive.models.providers.fake import FakeProvider
 from skydive.perception import backends, displays
@@ -66,7 +67,7 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
     monkeypatch.setattr(displays, "cursor_position", lambda: (0, 0))
     monkeypatch.setattr(backends, "make_backend", lambda *_: SimpleNamespace(name="fake", grab=grab))
     cfg = Config(provider="fake:demo", decider="local", fps=100, runs_dir=str(tmp_path), data_dir=str(tmp_path))
-    monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
+    monkeypatch.setattr(args_cmd, "load_config", lambda *_: cfg)
     rc = cli.main(["run", "--text", "test", "--no-tap"])
     output = capsys.readouterr().out
     # One planner turn. Which frame it saw is timing: at 100 fps a slow runner

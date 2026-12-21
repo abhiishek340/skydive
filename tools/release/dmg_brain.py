@@ -508,6 +508,7 @@ def leaks(app: Path, needles: list[bytes], own_needles: list[bytes] | None = Non
 SMOKE_IMPORTS = (
     "sys",
     "skydive.interfaces.cli",
+    "skydive.interfaces.commands.serve",
     "skydive.gateway.hub",
     "websockets",
     "PIL",

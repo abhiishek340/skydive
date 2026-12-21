@@ -13,6 +13,7 @@ from skydive.models.deciders.fake import FakeDecider
 from skydive.perception import backends
 from skydive.policy import gate
 from skydive.system import platforms
+from skydive.system.config import Config
 
 
 @pytest.fixture(autouse=True)
@@ -97,6 +98,8 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
 
     from skydive.control import backend
     from skydive.interfaces import cli
+    from skydive.interfaces.commands import args as args_cmd
+    from skydive.interfaces.commands import run as run_cmd
     from skydive.perception import displays
     from skydive.system.types import DisplayGeometry
 
@@ -107,15 +110,15 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
         regions.append(region)
         return SimpleNamespace(size=(1280, 720), bgra=bytes(1280 * 720 * 4))
 
-    monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(run_cmd, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(displays, "list_displays", lambda: [display])
     monkeypatch.setattr(displays, "cursor_position", lambda: (-100, 100))
     monkeypatch.setattr(mss, "MSS", lambda: nullcontext(SimpleNamespace(grab=grab)))
     monkeypatch.setattr(backend, "live_backend", lambda: pytest.fail("unexpected live input"))
     monkeypatch.setattr(
-        cli,
+        args_cmd,
         "load_config",
-        lambda *_: cli.Config(
+        lambda *_: Config(
             provider="fake:demo",
             decider="local",
             data_dir=str(tmp_path),
@@ -131,8 +134,9 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
 
 def test_windows_cannot_disable_live_hooks(monkeypatch, capsys):
     from skydive.interfaces import cli
+    from skydive.interfaces.commands import run as run_cmd
 
-    monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(cli, "_run_async", lambda *_: pytest.fail("unexpected live input"))
+    monkeypatch.setattr(run_cmd, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(run_cmd, "_run_async", lambda *_: pytest.fail("unexpected live input"))
     assert cli.main(["run", "--live", "--yes-live", "--provider", "ollama:test", "--no-tap"]) == 2
     assert "requires the Esc" in capsys.readouterr().out

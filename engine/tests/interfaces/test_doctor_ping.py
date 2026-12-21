@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from skydive.interfaces import cli
+from skydive.interfaces.commands import doctor as doctor_cmd
 from skydive.models.providers import gemini
 from skydive.models.providers.base import ProviderError
 from skydive.system.config import Config
@@ -14,13 +15,13 @@ from skydive.system.config import Config
 def doctor(monkeypatch, capsys):
     cfg = Config(provider="gemini:selected", decider="local", key_envs={"gemini": ["TEST_GEMINI_KEY"]})
     monkeypatch.setenv("TEST_GEMINI_KEY", "fixture")
-    monkeypatch.setattr(cli, "_config_from_args", lambda args: cfg)
-    monkeypatch.setattr(cli, "_perm_checks", list)
-    monkeypatch.setattr(cli, "_local_servers", AsyncMock(return_value=[]))
-    monkeypatch.setattr(cli, "_port_open", lambda *args: True)
-    monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
+    monkeypatch.setattr(doctor_cmd, "config_from_args", lambda args: cfg)
+    monkeypatch.setattr(doctor_cmd, "_perm_checks", list)
+    monkeypatch.setattr(doctor_cmd, "_local_servers", AsyncMock(return_value=[]))
+    monkeypatch.setattr(doctor_cmd, "_port_open", lambda *args: True)
+    monkeypatch.setattr(doctor_cmd, "app_selection", lambda: (None, None))
     for check in ("pointer_check", "voice_check", "chatgpt_plan_check"):
-        monkeypatch.setattr(cli, check, lambda cfg: ("ok", None))
+        monkeypatch.setattr(doctor_cmd, check, lambda cfg: ("ok", None))
 
     from skydive.perception import displays
 
@@ -74,13 +75,13 @@ def test_plain_doctor_does_not_ping(doctor):
 def test_shared_key_does_not_turn_a_text_ping_into_a_live_session(monkeypatch):
     cfg = Config(provider="gemini-live:voice", key_envs={"gemini": ["TEST_GEMINI_KEY"]})
     monkeypatch.setenv("TEST_GEMINI_KEY", "fixture")
-    assert cli._ping_specs(cfg) == [cli.DEFAULT_PING_MODELS["gemini"]]
+    assert doctor_cmd._ping_specs(cfg) == [doctor_cmd.DEFAULT_PING_MODELS["gemini"]]
 
 
 def test_only_selected_adapter_replaces_its_default(monkeypatch):
     cfg = Config(provider="claude:chosen", key_envs={"anthropic": ["TEST_A"], "gemini": ["TEST_G"]})
     monkeypatch.setenv("TEST_A", "fixture")
     monkeypatch.setenv("TEST_G", "fixture")
-    assert cli._ping_specs(cfg) == ["claude:chosen", cli.DEFAULT_PING_MODELS["gemini"]]
+    assert doctor_cmd._ping_specs(cfg) == ["claude:chosen", doctor_cmd.DEFAULT_PING_MODELS["gemini"]]
     monkeypatch.delenv("TEST_A")
-    assert cli._ping_specs(cfg) == [cli.DEFAULT_PING_MODELS["gemini"]]
+    assert doctor_cmd._ping_specs(cfg) == [doctor_cmd.DEFAULT_PING_MODELS["gemini"]]

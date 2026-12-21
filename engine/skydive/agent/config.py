@@ -69,6 +69,23 @@ class BrainConfig:
     # typing would land in the target app instead.
     background: bool = False
 
+    @classmethod
+    def for_mode(cls, cfg, mode: str, **extra) -> BrainConfig:
+        """The run settings every front end takes from the user's Config
+        (`skydive run` and the gateway's app sessions). `mode` is dry-run,
+        drive, background or guide; `extra` sets the front end's own fields."""
+        return cls(
+            dry_run=mode == "dry-run",
+            max_turns=cfg.turns_for(mode),
+            max_seconds=cfg.max_seconds,
+            max_tokens=cfg.max_tokens,
+            frames_per_turn=cfg.frames_per_turn,
+            app_response_timeout_s=cfg.app_response_timeout_s,
+            coordinate_space=cfg.coordinate_space,
+            language=cfg.stt_language,
+            **extra,
+        )
+
 
 # Shortcuts the system handles, not the app in front, per platform. Key names
 # are the parsed ones: win and super are `cmd`, alt is `option`, ctrl is

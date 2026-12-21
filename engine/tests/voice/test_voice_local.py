@@ -22,7 +22,9 @@ import httpx
 import pytest
 
 from skydive.agent.prompts import system_prompt
-from skydive.interfaces.cli import build_parser, main, serve_notes, voice_check
+from skydive.interfaces.cli import build_parser, main
+from skydive.interfaces.commands.doctor import voice_check
+from skydive.interfaces.commands.serve import serve_notes
 from skydive.models.deciders import base as dq
 from skydive.models.deciders.local import LocalDecider, risk_level
 from skydive.system.config import Config
@@ -369,14 +371,14 @@ def test_doctor_says_whether_the_local_server_answers(offline, whisper):
 
 
 def test_doctor_prints_the_voice_line(offline, whisper, capsys, monkeypatch):
-    import skydive.interfaces.cli as cli
+    import skydive.interfaces.commands.doctor as doctor_cmd
 
-    monkeypatch.setattr(cli, "_perm_checks", list)
-    monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
-    monkeypatch.setattr(cli, "_port_open", lambda *a: False)
+    monkeypatch.setattr(doctor_cmd, "_perm_checks", list)
+    monkeypatch.setattr(doctor_cmd, "app_selection", lambda: (None, None))
+    monkeypatch.setattr(doctor_cmd, "_port_open", lambda *a: False)
     # No real codex, claude or agy runs in tests.
-    monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("not used", None))
-    monkeypatch.setattr(cli, "agent_accounts_check", list)
+    monkeypatch.setattr(doctor_cmd, "chatgpt_plan_check", lambda cfg: ("not used", None))
+    monkeypatch.setattr(doctor_cmd, "agent_accounts_check", list)
     assert main(["doctor", "--stt", "whisper-local", "--stt-language", "es"]) == 0
     out = capsys.readouterr().out
     assert "Voice (speech-to-text): whisper-local, audio stays on this Mac: answers at" in out

@@ -16,7 +16,7 @@ from skydive.control.executor import Executor
 from skydive.control.grammar import Command, Rejected, parse_line
 from skydive.control.quartz import DryRunBackend
 from skydive.gateway.session import Session
-from skydive.interfaces.cli import pointer_check
+from skydive.interfaces.commands.doctor import pointer_check
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
 from skydive.perception.frame_ring import FrameRing

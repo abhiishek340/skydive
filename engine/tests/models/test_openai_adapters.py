@@ -117,9 +117,9 @@ class AdapterTests(IsolatedAsyncioTestCase):
             await NemotronDecider().decide(QUESTIONS[:1], images=[FRAME])
 
     def test_nemotron_spec_needs_no_key(self):
-        from skydive.interfaces.cli import _key_vendor
         from skydive.models.deciders import get_decider
         from skydive.system.config import Config
+        from skydive.system.keys import key_vendor as _key_vendor
 
         with patch.dict("os.environ", {"SKYDIVE_NEMOTRON_BASE_URL": "http://127.0.0.1:18004/v1"}):
             d = get_decider("nemotron", Config())
@@ -149,9 +149,9 @@ class AdapterTests(IsolatedAsyncioTestCase):
         self.assertEqual(result[0].probability, 0.7)
 
     def test_jev_openrouter_spec_is_opt_in(self):
-        from skydive.interfaces.cli import _key_vendor
         from skydive.models.deciders import get_decider
         from skydive.system.config import Config
+        from skydive.system.keys import key_vendor as _key_vendor
 
         d = get_decider("jev:openrouter:typesafe/jev-1.14", Config())
         self.assertTrue(d.openrouter)

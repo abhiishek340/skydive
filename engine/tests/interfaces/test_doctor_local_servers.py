@@ -2,7 +2,7 @@ import asyncio
 
 import httpx
 
-from skydive.interfaces.cli import _local_servers
+from skydive.interfaces.commands.doctor import _local_servers
 from skydive.system.config import Config
 
 

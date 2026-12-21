@@ -5,13 +5,14 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from skydive.interfaces import cli
+from skydive.interfaces.commands import run as run_cmd
 
 
 @pytest.mark.parametrize("args", [[], ["--text", ""], ["--text", " \t\n"], ["--live", "--text", "  "]])
 def test_empty_run_stops_before_confirmation_or_session_setup(monkeypatch, capsys, args):
     start = AsyncMock(return_value=0)
     confirm = Mock(return_value="live")
-    monkeypatch.setattr(cli, "_run_async", start)
+    monkeypatch.setattr(run_cmd, "_run_async", start)
     monkeypatch.setattr("builtins.input", confirm)
 
     assert cli.main(["run", "--provider", "ollama:test", *args]) == 2
@@ -23,7 +24,7 @@ def test_empty_run_stops_before_confirmation_or_session_setup(monkeypatch, capsy
 @pytest.mark.parametrize("args", [["--text", "  keep spaces  "], ["--voice"], ["--voice-file", "sample.wav"]])
 def test_text_and_voice_requests_reach_session_setup_unchanged(monkeypatch, args):
     start = AsyncMock(return_value=0)
-    monkeypatch.setattr(cli, "_run_async", start)
+    monkeypatch.setattr(run_cmd, "_run_async", start)
 
     assert cli.main(["run", "--provider", "fake:demo", *args]) == 0
     start.assert_awaited_once()

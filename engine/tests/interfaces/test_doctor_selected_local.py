@@ -3,8 +3,9 @@
 import httpx
 import pytest
 
-from skydive.interfaces import cli
-from skydive.interfaces.cli import doctor_fixes, main
+from skydive.interfaces.cli import main
+from skydive.interfaces.commands import doctor as doctor_cmd
+from skydive.interfaces.commands.doctor import doctor_fixes
 from skydive.system.config import Config
 
 ALL_OK = [
@@ -39,14 +40,14 @@ def _doctor(monkeypatch, capsys, tmp_path, provider: str, handler) -> str:
     monkeypatch.chdir(tmp_path)
     toml = tmp_path / "skydive.toml"
     toml.write_text(f'provider = "{provider}"\ndecider = "local"\n')
-    real = cli._local_servers
-    monkeypatch.setattr(cli, "_local_servers", lambda cfg: real(cfg, transport=httpx.MockTransport(handler)))
-    monkeypatch.setattr(cli, "_perm_checks", lambda: ALL_OK)
-    monkeypatch.setattr(cli, "app_selection", lambda: (None, None))
-    monkeypatch.setattr(cli, "_port_open", lambda host, port: True)
-    monkeypatch.setattr(cli, "pointer_check", lambda cfg: ("ok", None))
-    monkeypatch.setattr(cli, "chatgpt_plan_check", lambda cfg: ("not used", None))
-    monkeypatch.setattr(cli, "agent_accounts_check", list)  # no real CLI runs
+    real = doctor_cmd._local_servers
+    monkeypatch.setattr(doctor_cmd, "_local_servers", lambda cfg: real(cfg, transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(doctor_cmd, "_perm_checks", lambda: ALL_OK)
+    monkeypatch.setattr(doctor_cmd, "app_selection", lambda: (None, None))
+    monkeypatch.setattr(doctor_cmd, "_port_open", lambda host, port: True)
+    monkeypatch.setattr(doctor_cmd, "pointer_check", lambda cfg: ("ok", None))
+    monkeypatch.setattr(doctor_cmd, "chatgpt_plan_check", lambda cfg: ("not used", None))
+    monkeypatch.setattr(doctor_cmd, "agent_accounts_check", list)  # no real CLI runs
     assert main(["doctor", "--config", str(toml)]) == 0
     return capsys.readouterr().out
 
@@ -116,4 +117,4 @@ def test_local_servers_with_no_models_are_not_up():
         ("lmstudio", "reachable at http://127.0.0.1:1234/v1 (2 models)"),
         ("vllm", "not running (http://127.0.0.1:8000/v1)"),
     ]
-    assert cli._local_up(local) == {"lmstudio"}
+    assert doctor_cmd._local_up(local) == {"lmstudio"}

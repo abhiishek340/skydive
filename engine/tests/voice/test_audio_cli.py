@@ -208,7 +208,7 @@ def test_voice_source_failure_is_reported_not_hung(monkeypatch):
     import types
 
     from skydive import voice as audio
-    from skydive.interfaces import cli
+    from skydive.interfaces.commands import run as run_cmd
     from skydive.system.config import Config
 
     async def broken_mic(*_a, **_k):
@@ -222,7 +222,7 @@ def test_voice_source_failure_is_reported_not_hung(monkeypatch):
     brain = types.SimpleNamespace()
 
     async def go():
-        return await asyncio.wait_for(cli._voice_start(args, cfg, FakeDecider(), brain, lambda _line: None), 2)
+        return await asyncio.wait_for(run_cmd._voice_start(args, cfg, FakeDecider(), brain, lambda _line: None), 2)
 
     with pytest.raises(RuntimeError, match="live mic needs the voice extra"):
         asyncio.run(go())

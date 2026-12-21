@@ -10,6 +10,7 @@ from test_voice_local import _fake_capture
 from skydive import voice as audio
 from skydive.agent import RunResult
 from skydive.interfaces import cli
+from skydive.interfaces.commands import run as run_cmd
 from skydive.models.deciders import Answer
 from skydive.system.config import Config
 
@@ -40,7 +41,7 @@ def run_file(tmp_path, monkeypatch, *decisions):
         runs_dir=str(tmp_path / "runs"),
     )
     args = cli.build_parser().parse_args(["run", "--voice-file", str(path), "--no-tap"])
-    code = asyncio.run(cli._run_async(args, cfg))
+    code = asyncio.run(run_cmd._run_async(args, cfg))
     assert decide.await_count == len(decisions)
     return code, run
 

@@ -1,6 +1,6 @@
 """Every spec name maps to the vendor whose key it reads.
 
-A spec name with no alias in cli._key_vendor looks up a key under its own name
+A spec name with no alias in system.keys.key_vendor looks up a key under its own name
 (say "openai-responses"), finds none, and the app refuses it with "No key"
 even when the key it actually reads (OPENAI_API_KEY) is set.
 """
@@ -11,11 +11,14 @@ import pytest
 from test_firstrun import ALL_OK, _clear_keys, _session
 
 from skydive.gateway.wire import MissingKey
-from skydive.interfaces.cli import _key_vendor, _vendor_has_key, doctor_fixes, serve_notes
+from skydive.interfaces.commands.doctor import doctor_fixes
+from skydive.interfaces.commands.serve import serve_notes
 from skydive.live import LIVE_VENDORS
 from skydive.models.deciders import DECIDERS
 from skydive.models.providers import VENDORS
 from skydive.system.config import DEFAULT_KEY_ENVS, Config
+from skydive.system.keys import key_vendor as _key_vendor
+from skydive.system.keys import vendor_has_key as _vendor_has_key
 
 # STT vendors make_stt accepts (audio/stt.py). groq has no default key env:
 # its endpoint and key both come from config (base_urls, key_envs).

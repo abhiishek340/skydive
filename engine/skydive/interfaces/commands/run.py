@@ -1,0 +1,360 @@
+"""skydive run: one task from --text or the microphone, in dry-run or
+live, on the same brain, gate and task store the app sessions use."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from contextlib import aclosing
+from pathlib import Path
+
+from skydive import __version__
+from skydive.interfaces.commands.args import config_from_args
+from skydive.policy.redaction import redact
+from skydive.system.config import Config, split_spec
+from skydive.system.keys import KEY_ENV_FOR, usable_decider
+
+
+def cmd_run(args) -> int:
+    cfg = config_from_args(args)
+    if args.voice or args.voice_file:
+        from skydive.voice import local_speech
+
+        if local_speech.is_local(cfg.stt) and (why := local_speech.problem(cfg.stt)):
+            print(f"error: {why}", file=sys.stderr)
+            return 2
+    if args.live:
+        if split_spec(cfg.provider)[0] == "fake":
+            print(
+                f"refusing --live: {cfg.provider} is a scripted model that does not look at the screen, "
+                "so it runs in dry-run only. Pick a real model for --live."
+            )
+            return 2
+        if sys.platform == "win32" and args.no_tap:
+            print("Windows live input requires the Esc and user-input hooks. Remove --no-tap.")
+            return 2
+    # Before the live confirmation and before capture starts.
+    if not (args.voice or args.voice_file or (args.text or "").strip()):
+        print("nothing to do: pass --text or --voice/--voice-file")
+        return 2
+    if args.live:
+        cfg.dry_run = False
+        if not args.yes_live:
+            print("LIVE mode moves your mouse and types on this computer. Esc twice stops it.")
+            try:
+                answer = input("Type 'live' to continue: ")
+            except EOFError:
+                print("aborted: no terminal to type the confirmation in; use --yes-live to skip it")
+                return 2
+            if answer.strip() != "live":
+                print("aborted")
+                return 2
+    try:
+        return asyncio.run(_run_async(args, cfg))
+    except KeyboardInterrupt:
+        print("\nstopped (Ctrl+C); held keys released")
+        return 130
+
+
+async def _run_async(args, cfg: Config) -> int:
+    from skydive.agent import Brain, BrainConfig, Printer, timing_table
+    from skydive.control.backend import make_input_backend
+    from skydive.control.executor import Executor
+    from skydive.models.deciders import get_decider
+    from skydive.models.providers import get_provider
+    from skydive.models.providers._http import aclose_all
+    from skydive.perception.backends import make_backend
+    from skydive.perception.capturer import Capturer
+    from skydive.perception.change_gate import ChangeGate
+    from skydive.perception.displays import cursor_position, pick_display
+    from skydive.perception.frame_ring import FrameRing
+    from skydive.policy import KillSwitch, SafetyGate, terminal_confirm
+    from skydive.storage.tasks import TaskStore
+    from skydive.system.clock import SessionClock
+    from skydive.system.telemetry import Telemetry
+
+    live = bool(args.live)
+    clock = SessionClock()
+    out = Printer(clock)
+    tele = Telemetry(cfg.runs_path, clock)
+    mode = "LIVE" if live else "dry-run (nothing is injected)"
+    out(f"skydive {__version__} | mode={mode} | session {tele.session_id}")
+
+    provider = get_provider(cfg.provider, cfg)
+    decider_spec = usable_decider(cfg)
+    if decider_spec != cfg.decider:
+        out(f"decider {cfg.decider}: key missing, using offline 'local' decider")
+    decider = get_decider(decider_spec, cfg)
+    out(f"provider={provider.name} decider={getattr(decider, 'name', decider_spec)}")
+    tele.event(
+        "session",
+        version=__version__,
+        live=live,
+        provider=provider.name,
+        decider=decider_spec,
+        config={k: v for k, v in cfg.public_dict().items() if k not in {"key_envs", "base_urls"}},
+    )
+
+    try:
+        display = pick_display(cfg.display)
+        backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
+    except Exception as exc:
+        out(f"capture unavailable: {redact(str(exc))}")
+        tele.close()
+        return 2
+    killswitch = KillSwitch()
+    exec_backend = make_input_backend(live)
+    executor = Executor(exec_backend, clock, killswitch, live=live)
+    call_soon = asyncio.get_running_loop().call_soon_threadsafe
+
+    def capture_lost() -> None:
+        # Block new input immediately. Release held input on the planner
+        # thread even if the model never sends another token.
+        killswitch.trigger("screen capture failed")
+        call_soon(executor.release_all)
+
+    ring = FrameRing(cfg.ring_size)
+    capturer = Capturer(
+        backend,
+        display,
+        clock,
+        ring,
+        fps=cfg.fps,
+        max_edge=cfg.max_edge,
+        jpeg_quality=cfg.jpeg_quality,
+        gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+        on_capture_lost=capture_lost,
+    )
+    unit = "px" if sys.platform == "win32" else "pt"
+    out(
+        f"capture: {backend.name} display {display.display_id} {display.width_pt:.0f}x{display.height_pt:.0f} {unit} "
+        f"@{display.scale:g}x, <= {cfg.max_edge} px, {cfg.fps:g} fps max, change-gated"
+    )
+    capturer.start()
+
+    gate = SafetyGate(
+        decider,
+        threshold=cfg.risk_threshold,
+        timeout_s=cfg.risk_timeout_s,
+        mode=cfg.risk_check,
+        confirm=terminal_confirm,
+        live=live,
+        confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
+        fast_path=cfg.risk_fast_path,
+    )
+    tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
+    from skydive.control.ax import element_chain
+
+    brain = Brain(
+        provider=provider,
+        decider=decider,
+        ring=ring,
+        executor=executor,
+        gate=gate,
+        clock=clock,
+        telemetry=tele,
+        tasks=tasks,
+        killswitch=killswitch,
+        printer=out,
+        cursor=cursor_position,
+        ax_chain=None if sys.platform == "win32" else element_chain,
+        config=BrainConfig.for_mode(cfg, "drive" if live else "dry-run", show_events=not args.quiet),
+    )
+
+    monitor = None
+    if not args.no_tap:
+        from skydive.control.interrupt import UserInputMonitor
+
+        loop = asyncio.get_running_loop()
+        monitor = UserInputMonitor(
+            killswitch,
+            on_user_input=(lambda kind: loop.call_soon_threadsafe(brain.interrupt, f"user {kind}")) if live else None,
+            on_kill=lambda: loop.call_soon_threadsafe(out, "KILL SWITCH: Esc x2, stopping"),
+        ).start()
+        brain.user_idle = monitor.idle_for
+        executor.user_event_count = lambda: monitor.user_events
+        if monitor.error:
+            out(f"warning: {monitor.error}; Esc x2 and user-input interruption are OFF")
+            if live:
+                out("refusing --live without the input monitor")
+                monitor.stop()
+                tasks.close()
+                tele.close()
+                await aclose_all()
+                capturer.stop()
+                return 2
+        else:
+            out(
+                "input tap on: Esc twice within 1 s stops everything"
+                + ("; your input pauses the agent" if live else "")
+            )
+
+    task_text = args.text
+    voice_task = None
+    try:
+        if args.voice or args.voice_file:
+            from skydive.voice.voice import TranscriptionFailed, VoiceDecisionFailed
+
+            try:
+                task_text = await _voice_start(args, cfg, decider, brain, out)
+            except TranscriptionFailed as exc:
+                out(
+                    f"speech-to-text failed: {exc}; check the speech-to-text service, its key and the network. Nothing to do"
+                )
+                return 3
+            except VoiceDecisionFailed:
+                out(
+                    "voice decision failed. Speech was transcribed, but the model could not tell "
+                    "whether you were addressing SkyDive. Check --decider and try again."
+                )
+                return 3
+            except Exception as exc:
+                out(f"voice input unavailable: {redact(str(exc))}")
+                return 2
+            if task_text is None:
+                out("no utterance addressed to the agent; nothing to do")
+                return 1
+            voice_task = brain._voice_task  # type: ignore[attr-defined]
+        if not task_text:
+            out("nothing to do: pass --text or --voice/--voice-file")
+            return 2
+        # The database outlives this process. A new request owns its notes,
+        # even if a previous command left an unfinished task active.
+        request = tasks.add(task_text, activate=True)
+        brain.note_task_id = request.id
+        out(f"task: {task_text}")
+        result = await brain.run(task_text)
+    except KeyboardInterrupt:
+        killswitch.trigger("Ctrl+C")
+        raise
+    else:
+        # The planner can activate another task or finish this one explicitly.
+        if result.status == "done" and (record := tasks.get(request.id)) and record.status != "done":
+            tasks.done(request.id)
+    finally:
+        executor.release_all()
+        capturer.stop()
+        if monitor:
+            monitor.stop()
+        if voice_task:
+            voice_task.cancel()
+        await aclose_all()
+
+    if result.status == "unverified":
+        out(
+            f"result: unverified after {result.turns} turn(s), {result.commands} command(s); "
+            f"model claimed: {result.summary}"
+        )
+        out(f"  why: {result.error}")
+    else:
+        out(
+            f"result: {result.status} after {result.turns} turn(s), {result.commands} command(s)"
+            + (f": {result.summary}" if result.summary else "")
+            + (f" [{result.error}]" if result.error else "")
+        )
+    print(
+        "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
+        "disp=dispatch app=app response fb=feedback"
+    )
+    print(timing_table(result.timings))
+    cs = capturer.stats
+    print(
+        f"\ncapture: {cs['grabs']} grabs, {cs['kept']} kept by change gate, last grab {cs['grab_ms']} ms, "
+        f"encode {cs['encode_ms']} ms" + (f", errors {cs['errors']} ({capturer.last_error})" if cs["errors"] else "")
+    )
+    print(f"log: {tele.path}")
+    tele.close()
+    tasks.close()
+    ok = {"done", "asked", "max_turns"} | ({"unverified"} if not live else set())  # dry-run cannot verify
+    return 0 if result.status in ok else 1
+
+
+async def _voice_start(args, cfg: Config, decider, brain, out):
+    """Start the voice pipeline; return the first utterance addressed to us
+    (possibly a partial, before the user finished speaking)."""
+    from skydive.voice import VoicePipeline, make_stt, mic_chunks, wav_chunks
+    from skydive.voice.stt import missing_key
+    from skydive.voice.voice import TranscriptionFailed, VoiceDecisionFailed
+
+    try:
+        stt = make_stt(cfg.stt, cfg)
+    except ValueError as exc:  # unknown spec, or a local STT URL that is not loopback
+        raise SystemExit(f"speech-to-text: {exc}") from None
+    if missing_key(stt):
+        # Listening without a key turns every utterance into a failure that a
+        # live microphone never reports: refuse before recording anything.
+        vendor = split_spec(stt.name)[0]
+        raise SystemExit(
+            f"No key for speech to text {stt.name}, so nothing was recorded. Set "
+            f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run skydive doctor."
+        )
+    first: asyncio.Future = asyncio.get_running_loop().create_future()
+
+    def on_intent(text: str) -> None:
+        out(f"voice intent: {text!r}")
+        brain.task_from_partial = True
+        if not first.done():
+            first.set_result(text)
+
+    def on_final(text: str) -> None:
+        out(f"voice final: {text!r}")
+        brain.add_utterance(text)
+
+    pipe = VoicePipeline(stt, decider, partial_every_s=cfg.partial_every_s, on_intent=on_intent, on_final=on_final)
+    source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
+    out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
+
+    async def mic_with_feedback():
+        # A microphone has no end of file. Report each kind of final failure
+        # once while waiting for the first request, then let the user retry.
+        warned_stt = warned_decision = False
+        async for chunk in source:
+            yield chunk
+            if first.done():
+                continue
+            if not warned_stt and pipe.stt_failures:
+                out(f"speech-to-text failed ({pipe.stt_failures[-1]}). Check --stt. Still listening.")
+                warned_stt = True
+            if not warned_decision and pipe.had_final_decision_failure:
+                out(
+                    "voice decision failed. SkyDive could not tell if you were addressing it. "
+                    "Check --decider. Still listening."
+                )
+                warned_decision = True
+
+    async def run_pipe() -> None:
+        try:
+            async with aclosing(source):
+                await pipe.run(source if args.voice_file else mic_with_feedback())
+        except asyncio.CancelledError:
+            first.cancel()
+            raise
+        except Exception as exc:
+            if not first.done():
+                first.set_exception(exc)
+            elif not first.cancelled():
+                out(f"voice input stopped: {redact(str(exc))}")
+        else:
+            if not first.done():
+                if pipe.stt_failures:
+                    # Speech was heard and could not be transcribed: not the
+                    # same as silence.
+                    n, reasons = len(pipe.stt_failures), ", ".join(dict.fromkeys(pipe.stt_failures))
+                    first.set_exception(
+                        TranscriptionFailed(
+                            f"{stt.name} could not transcribe {n} utterance{'s' if n > 1 else ''} ({reasons})"
+                        )
+                    )
+                elif pipe.had_final_decision_failure:
+                    first.set_exception(VoiceDecisionFailed())
+                else:
+                    first.set_result(None)
+
+    worker = asyncio.create_task(run_pipe())
+    brain._voice_task = worker  # type: ignore[attr-defined]
+    try:
+        return await first
+    except asyncio.CancelledError:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        raise

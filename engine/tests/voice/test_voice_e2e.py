@@ -389,7 +389,7 @@ def test_cloud_speech_names_openai_and_sends_the_audio_once(offline, monkeypatch
     the audio goes to OpenAI (doctor, before anything is sent), reports
     voice_local false, and transcribes each request with one call."""
     as_brain_host(monkeypatch, "macos")
-    from skydive.interfaces.cli import voice_check
+    from skydive.interfaces.commands.doctor import voice_check
 
     posts = []
 

@@ -38,7 +38,7 @@ def test_windows_capture_backend_selection():
 
 
 def test_windows_doctor_permission_rows_need_no_macos_fixes():
-    from skydive.interfaces.cli import _perm_checks_windows
+    from skydive.interfaces.commands.doctor import _perm_checks_windows
 
     rows = _perm_checks_windows()
     names = [name for name, _status, _why in rows]

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from skydive import voice as audio
-from skydive.interfaces.cli import _voice_start
+from skydive.interfaces.commands.run import _voice_start
 from skydive.system.config import Config
 from skydive.voice.stt import make_stt, missing_key
 

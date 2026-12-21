@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from skydive.interfaces import cli
+from skydive.interfaces.commands import run as run_cmd
 from skydive.system.config import load_config
 
 
@@ -30,7 +31,7 @@ def test_invalid_count_stops_before_run(tmp_path, monkeypatch, capsys, name, val
         config.write_text("", encoding="utf-8")
         monkeypatch.setenv(env, str(value))
     run = AsyncMock(return_value=0)
-    monkeypatch.setattr(cli, "_run_async", run)
+    monkeypatch.setattr(run_cmd, "_run_async", run)
 
     assert cli.main(["run", "--config", str(config), "--text", "test", "--dry-run"]) == 2
     assert name in capsys.readouterr().err

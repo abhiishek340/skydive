@@ -13,16 +13,9 @@ from skydive.control.grammar import Command, parse_all, parse_line
 from skydive.gateway.hub import Hub
 from skydive.gateway.session import HEADER, Session
 from skydive.gateway.wire import DryRunOnly, WireSink
-from skydive.interfaces.cli import (
-    app_selection,
-    build_parser,
-    doctor_fixes,
-    doctor_notes,
-    exit_with_app,
-    main,
-    selected_key_report,
-    serve_notes,
-)
+from skydive.interfaces.cli import build_parser, main
+from skydive.interfaces.commands.doctor import app_selection, doctor_fixes, doctor_notes, selected_key_report
+from skydive.interfaces.commands.serve import exit_with_app, serve_notes
 from skydive.models.providers import get_provider
 from skydive.models.providers.fake import DEMO_SCRIPT
 from skydive.system.config import Config
@@ -359,7 +352,7 @@ def test_cli_live_without_a_terminal_aborts_cleanly(monkeypatch, capsys):
         raise AssertionError("_run_async should not be reached without a terminal")
 
     monkeypatch.setattr("builtins.input", no_tty)
-    monkeypatch.setattr("skydive.interfaces.cli._run_async", fail_run)
+    monkeypatch.setattr("skydive.interfaces.commands.run._run_async", fail_run)
     assert main(["run", "--live", "--provider", "openai:gpt-test", "--text", "hi"]) == 2
     assert "no terminal" in capsys.readouterr().out
 

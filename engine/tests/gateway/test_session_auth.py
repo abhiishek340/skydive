@@ -21,6 +21,7 @@ from skydive.gateway import auth
 from skydive.gateway.auth import BRAIN, CLIENT, Authenticator, AuthError, proof
 from skydive.gateway.hub import Hub
 from skydive.interfaces import cli
+from skydive.interfaces.commands import serve as serve_cmd
 from skydive.system.config import Config
 
 TOKEN = "a" * 64
@@ -173,13 +174,13 @@ def _serve_args(**kw):
 
 
 def test_serve_refuses_a_non_loopback_host_without_allow_remote(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
+    monkeypatch.setattr(serve_cmd, "config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
     assert cli.cmd_serve(_serve_args(host="0.0.0.0")) == 2
     assert "--allow-remote" in capsys.readouterr().err
 
 
 def test_a_remote_brain_never_accepts_unauthenticated_clients(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
+    monkeypatch.setattr(serve_cmd, "config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
     assert cli.cmd_serve(_serve_args(host="0.0.0.0", allow_remote=True, allow_unauthenticated=True)) == 2
     assert "--allow-unauthenticated" in capsys.readouterr().err
 
@@ -193,8 +194,8 @@ def _run_serve(monkeypatch, args, stdin=b""):
     import skydive.gateway.hub as server
 
     monkeypatch.setattr(server, "serve", fake_serve)
-    monkeypatch.setattr(cli, "_config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
-    monkeypatch.setattr(cli, "exit_with_app", lambda stdin=None: None)
+    monkeypatch.setattr(serve_cmd, "config_from_args", lambda a: Config(provider="fake:demo", decider="local"))
+    monkeypatch.setattr(serve_cmd, "exit_with_app", lambda stdin=None: None)
     monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(stdin)))
     rc = cli.cmd_serve(args)
     return rc, seen

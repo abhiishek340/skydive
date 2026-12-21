@@ -192,7 +192,7 @@ def test_the_extra_stays_out_of_the_default_install():
 
 
 def test_local_speech_needs_no_key():
-    from skydive.interfaces.cli import serve_notes
+    from skydive.interfaces.commands.serve import serve_notes
 
     cfg = Config(provider="fake:demo", decider="local", stt="parakeet:v3")
     assert serve_notes(cfg) == [] and cfg.stt == "parakeet:v3"

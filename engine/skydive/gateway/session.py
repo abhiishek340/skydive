@@ -53,6 +53,7 @@ from skydive.storage.app_notes import AppNotes
 from skydive.storage.routines import Recording
 from skydive.system.clock import SessionClock
 from skydive.system.config import split_spec
+from skydive.system.keys import key_vendor
 from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from skydive.system.types import Frame
 from skydive.voice.stt import voice_stays_local
@@ -697,16 +698,10 @@ class Session:
         return b
 
     def _brain_config(self, guide):
-        cfg, app = self.cfg, not self.local
-        return BrainConfig(
-            dry_run=self.mode == "dry-run",
-            max_turns=cfg.turns_for(self.mode),
-            max_seconds=cfg.max_seconds,
-            max_tokens=cfg.max_tokens,
-            frames_per_turn=cfg.frames_per_turn,
-            app_response_timeout_s=cfg.app_response_timeout_s,
-            coordinate_space=cfg.coordinate_space,
-            language=cfg.stt_language,
+        app = not self.local
+        return BrainConfig.for_mode(
+            self.cfg,
+            self.mode,
             guide=guide,
             platform=self.platform,
             app_client=app,
@@ -756,9 +751,7 @@ class Session:
 
     def require_key(self, spec):
         """Raise MissingKey when `spec` needs an API key that is not set."""
-        from skydive.interfaces.cli import _key_vendor
-
-        vendor = _key_vendor(spec)
+        vendor = key_vendor(spec)
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0])

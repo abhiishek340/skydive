@@ -12,6 +12,7 @@ import pytest
 from test_voice_local import _fake_capture
 
 from skydive.interfaces import cli
+from skydive.interfaces.commands import args as args_cmd
 from skydive.models.providers.base import ProviderError
 from skydive.models.providers.fake import FakeProvider
 from skydive.policy.redaction import MARK, error_text, redact
@@ -155,8 +156,8 @@ def test_a_cli_run_leaks_no_secret_or_typed_text(monkeypatch, tmp_path, capsys):
     _fake_capture(monkeypatch)
     planner = LeakyProvider(script=[f'type "{PASSWORD}"\npress return\n', 'done "ok"\n'])
     monkeypatch.setattr("skydive.models.providers.get_provider", lambda *_: planner)
-    cfg = cli.Config(provider="fake:scripted", decider="fake", data_dir=str(tmp_path / "data"), max_turns=3)
-    monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
+    cfg = Config(provider="fake:scripted", decider="fake", data_dir=str(tmp_path / "data"), max_turns=3)
+    monkeypatch.setattr(args_cmd, "load_config", lambda *_: cfg)
 
     cli.main(["run", "--text", "log in to the dashboard", "--no-tap"])
 

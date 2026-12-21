@@ -20,7 +20,7 @@ def test_doctor_reports_explicit_config_errors_before_checking_permissions(kind,
     def unexpected_permission_check():
         pytest.fail("an invalid explicit config must stop before permission checks")
 
-    monkeypatch.setattr("skydive.interfaces.cli._perm_checks", unexpected_permission_check)
+    monkeypatch.setattr("skydive.interfaces.commands.doctor._perm_checks", unexpected_permission_check)
     assert main(["doctor", "--config", str(path)]) == 2
     captured = capsys.readouterr()
     assert str(path) in captured.err

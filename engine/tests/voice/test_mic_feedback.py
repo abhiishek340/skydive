@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from skydive import voice as audio
-from skydive.interfaces import cli
+from skydive.interfaces.commands import run as run_cmd
 from skydive.models.deciders import Answer
 from skydive.system.config import Config
 
@@ -57,7 +57,7 @@ def test_mic_reports_failure_before_retry_and_keeps_listening(monkeypatch, trans
         args = SimpleNamespace(voice_file=None)
         cfg = Config(stt="fake", partial_every_s=60)
         try:
-            request = await cli._voice_start(args, cfg, SimpleNamespace(decide=decide), brain, log.append)
+            request = await run_cmd._voice_start(args, cfg, SimpleNamespace(decide=decide), brain, log.append)
             assert request == "open notes" and finals == [request]
             assert "private" not in "\n".join(log)
             first, second = snapshots[:2]
