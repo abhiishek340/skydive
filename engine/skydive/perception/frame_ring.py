@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections import deque
+from collections.abc import Callable
 
 from skydive.system.types import Frame
 
@@ -67,7 +68,7 @@ class FrameRing:
                     return f
         return None
 
-    async def wait_for(self, predicate, timeout: float, poll: float = 0.25) -> Frame | None:
+    async def wait_for(self, predicate: Callable[[Frame], bool], timeout: float, poll: float = 0.25) -> Frame | None:
         """The first kept frame matching `predicate`, waiting up to `timeout`.
         Wakes on `push` and `notify`; `poll` only bounds the wait for a
         change nobody notified (a frame's meta set directly)."""

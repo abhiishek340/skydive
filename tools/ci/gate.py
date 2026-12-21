@@ -8,6 +8,8 @@
     python3 tools/ci/gate.py workflows           workflow policy: no pull_request_target, actions
                                                    pinned by commit, read-only token by default,
                                                    a timeout on every job, no continue-on-error
+    python3 tools/ci/gate.py types MYPY PYTHON   mypy: no error in the gated packages (the strict
+                                                   override in pyproject.toml); a count elsewhere
 
 Exit code 0 when the check passes, 1 with one line per problem otherwise.
 """
@@ -182,6 +184,67 @@ def workflows() -> list[str]:
     return problems
 
 
+# ---------------------------------------------------------------- types
+MYPY_ERROR = re.compile(r"^(?P<path>[^:\n]+\.py):\d+(?::\d+)?: error: ")
+
+
+def gated_modules(pyproject: Path = ROOT / "pyproject.toml") -> list[str]:
+    """Module patterns of the mypy override that requires annotations (T4.5):
+    the one list of gated packages, shared with mypy itself."""
+    cfg = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    for override in cfg.get("tool", {}).get("mypy", {}).get("overrides", []):
+        if override.get("disallow_untyped_defs") and override.get("check_untyped_defs"):
+            modules = override["module"]
+            return [modules] if isinstance(modules, str) else list(modules)
+    return []
+
+
+def module_of(path: str) -> str:
+    """engine/skydive/gateway/hub.py -> skydive.gateway.hub (a package's __init__ is the package)."""
+    parts = Path(path).with_suffix("").parts
+    if "skydive" in parts:
+        parts = parts[parts.index("skydive") :]
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def is_gated(module: str, patterns: list[str]) -> bool:
+    """mypy's own matching: `a.b.*` covers a.b and every module under it."""
+    for pattern in patterns:
+        base = pattern.removesuffix(".*")
+        if module == base or (pattern.endswith(".*") and module.startswith(base + ".")):
+            return True
+    return False
+
+
+def type_problems(output: str, returncode: int, patterns: list[str]) -> tuple[list[str], int]:
+    """(problems, errors outside the gate). mypy exits 1 for type errors and 2
+    when it could not check at all (bad config, crash): that fails the gate too."""
+    if not patterns:
+        return ["no gated packages: pyproject.toml has no strict mypy override"], 0
+    if returncode not in (0, 1):
+        return [f"mypy did not run (exit {returncode}): {output.strip()[-400:]}"], 0
+    problems, elsewhere = [], 0
+    for line in output.splitlines():
+        m = MYPY_ERROR.match(line)
+        if not m:
+            continue
+        if is_gated(module_of(m["path"]), patterns):
+            problems.append(line)
+        else:
+            elsewhere += 1
+    return problems, elsewhere
+
+
+def types(mypy: str, python: str) -> list[str]:
+    patterns = gated_modules()
+    run = subprocess.run([mypy, "--python-executable", python], cwd=ROOT, capture_output=True, text=True)
+    problems, elsewhere = type_problems(run.stdout + run.stderr, run.returncode, patterns)
+    print(f"mypy: gated {', '.join(patterns)}; {elsewhere} error(s) elsewhere in engine/skydive/ (report only)")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -190,6 +253,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("leaks")
     sub.add_parser("conflicts")
     sub.add_parser("workflows")
+    t = sub.add_parser("types")
+    t.add_argument("mypy")
+    t.add_argument("python")
     args = ap.parse_args(argv)
     if args.cmd == "pins":
         problems = pins(args.out)
@@ -197,6 +263,8 @@ def main(argv: list[str] | None = None) -> int:
         problems = leaks()
     elif args.cmd == "conflicts":
         problems = conflicts()
+    elif args.cmd == "types":
+        problems = types(args.mypy, args.python)
     else:
         problems = workflows()
     for line in problems:

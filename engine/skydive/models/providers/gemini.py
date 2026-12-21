@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator, Sequence
+from typing import TYPE_CHECKING
 
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 # Finish reasons that end a reply before the model finished it.
 CUTOFF_REASONS = ("MAX_TOKENS",)
@@ -71,7 +75,10 @@ class GeminiProvider:
         self._key = api_key
         self.base_url = base_url
         # Flash models think by default; for a control loop latency matters more.
-        self.thinking = default_thinking(self.model) if thinking == "auto" else thinking
+        # Anything but a dict (or "auto") turns thinking settings off.
+        self.thinking: dict | None = (
+            default_thinking(self.model) if thinking == "auto" else thinking if isinstance(thinking, dict) else None
+        )
         self.timing = StreamTiming()
 
     async def stream(
@@ -119,5 +126,5 @@ class GeminiProvider:
             return
 
 
-def create(model: str, config) -> GeminiProvider:
+def create(model: str, config: Config) -> GeminiProvider:
     return GeminiProvider(model, config.api_key("gemini"), config.base_url("gemini"))

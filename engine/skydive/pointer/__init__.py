@@ -31,6 +31,7 @@ class Pointer(Protocol):
         frames,
         dispatch: Callable[[str], Awaitable[bool]],
         should_stop: Callable[[], bool] = ...,
+        stop_after_press: bool = False,
     ) -> PointResult: ...
 
 

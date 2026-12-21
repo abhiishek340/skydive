@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -172,3 +173,73 @@ def test_a_job_key_written_plainly_still_needs_a_timeout(gate, tmp_path, key):
     text = GOOD.replace("  a:\n", key).replace("    timeout-minutes: 5\n", "")
     problems = problems_of(gate, tmp_path, text)
     assert any("job a has no timeout-minutes" in p for p in problems), problems
+
+
+# ------------------------------------------------------------ mypy gate (T4.5)
+GATED = ["skydive.agent.*", "skydive.policy.*", "skydive.models.providers.*", "skydive.gateway.*"]
+
+
+def test_the_gate_reads_the_strict_override(gate):
+    assert gate.gated_modules() == GATED
+
+
+@pytest.mark.parametrize(
+    ("path", "gated"),
+    [
+        ("engine/skydive/gateway/hub.py", True),
+        ("engine/skydive/gateway/__init__.py", True),
+        ("engine/skydive/models/providers/gemini.py", True),
+        ("engine/skydive/agent/runtime.py", True),
+        ("engine/skydive/models/deciders/local.py", False),
+        ("engine/skydive/interfaces/live_bench.py", False),
+        ("engine/skydive/gatewayx/hub.py", False),
+    ],
+)
+def test_gated_paths(gate, path, gated):
+    assert gate.is_gated(gate.module_of(path), GATED) is gated
+
+
+def test_type_problems(gate):
+    out = (
+        "engine/skydive/gateway/hub.py:12: error: Missing return  [return]\n"
+        "engine/skydive/gateway/hub.py:12: note: a note is not an error\n"
+        "engine/skydive/control/grammar.py:3:5: error: Incompatible types  [assignment]\n"
+        "Found 2 errors in 2 files (checked 120 source files)\n"
+    )
+    problems, elsewhere = gate.type_problems(out, 1, GATED)
+    assert problems == ["engine/skydive/gateway/hub.py:12: error: Missing return  [return]"]
+    assert elsewhere == 1
+    assert gate.type_problems("Success: no issues found", 0, GATED) == ([], 0)
+    crashed, _ = gate.type_problems("pyproject.toml: invalid config", 2, GATED)
+    assert crashed and "did not run" in crashed[0]
+    assert gate.type_problems("", 0, [])[0]  # no override: never a silent pass
+
+
+MYPY = ROOT / ".tools" / "venv" / "bin" / "mypy"
+
+
+@pytest.mark.skipif(not MYPY.exists(), reason="the pinned mypy is installed by make tools")
+def test_an_unannotated_gated_function_fails_the_gate(gate, tmp_path):
+    """The strict override and the gate together: mypy itself reports the
+    missing annotation, and only the gated package's error fails."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.mypy]\nfiles = ["skydive"]\n\n[[tool.mypy.overrides]]\nmodule = ["skydive.gateway.*"]\n'
+        "check_untyped_defs = true\ndisallow_untyped_defs = true\n",
+        encoding="utf-8",
+    )
+    for pkg in ("skydive", "skydive/gateway", "skydive/other"):
+        (tmp_path / pkg).mkdir()
+        (tmp_path / pkg / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "skydive/gateway/x.py").write_text("def f(a):\n    return a\n", encoding="utf-8")
+    (tmp_path / "skydive/other/y.py").write_text("def g(a):\n    return a\n", encoding="utf-8")
+    run = subprocess.run(
+        [str(MYPY), "--python-executable", sys.executable, "--no-incremental"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    patterns = gate.gated_modules(tmp_path / "pyproject.toml")
+    problems, elsewhere = gate.type_problems(run.stdout + run.stderr, run.returncode, patterns)
+    assert len(problems) == 1 and "skydive/gateway/x.py:1" in problems[0] and "no-untyped-def" in problems[0]
+    assert elsewhere == 0  # skydive.other is not strict: its unannotated function is fine

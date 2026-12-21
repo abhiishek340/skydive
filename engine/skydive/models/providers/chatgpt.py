@@ -41,8 +41,9 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from glob import glob
 from pathlib import Path
 from typing import Any
@@ -162,7 +163,7 @@ def ownership_issue() -> str | None:
 
 def _safe_owner(path: Path) -> bool:
     """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
-    if ownership_issue():
+    if sys.platform == "win32" or ownership_issue():  # no os.getuid there (ownership_issue says so)
         return False
     try:
         st = path.stat()
@@ -191,7 +192,7 @@ def trusted_executable(path: str | Path) -> str | None:
     return None
 
 
-def _path_dirs(env: dict[str, str]) -> list[str]:
+def _path_dirs(env: Mapping[str, str]) -> list[str]:
     """PATH folders that may be searched: absolute only, never empty, relative or the current folder."""
     try:
         cwd = os.path.realpath(os.getcwd())
@@ -205,7 +206,7 @@ def _path_dirs(env: dict[str, str]) -> list[str]:
     return out
 
 
-def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path | None = None) -> str | None:
+def find_codex(config: Any = None, env: Mapping[str, str] | None = None, home: Path | None = None) -> str | None:
     """Absolute path to the user's Codex CLI, or None. Looks only; never installs.
 
     An explicit `codex_bin` / SKYDIVE_CODEX_BIN must be an absolute path to
@@ -216,7 +217,8 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
     Codex command they run."""
     if ownership_issue():
         return None
-    env = os.environ if env is None else env
+    if env is None:
+        env = os.environ
     explicit = (getattr(config, "codex_bin", "") or env.get("SKYDIVE_CODEX_BIN") or "").strip()
     if explicit:
         p = os.path.expanduser(explicit)
@@ -257,11 +259,12 @@ _ENV_KEEP = {
 }
 
 
-def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None = None) -> dict[str, str]:
+def child_env(codex: str, env: Mapping[str, str] | None = None, home: Path | None = None) -> dict[str, str]:
     """A trimmed environment for Codex. PATH holds only trusted folders: where
     `codex` was found, where it really lives (an npm install runs
     `#!/usr/bin/env node`), the usual install folders and the system ones."""
-    env = os.environ if env is None else env
+    if env is None:
+        env = os.environ
     out = {k: v for k, v in env.items() if k in _ENV_KEEP or k.startswith("LC_")}
     folders = [
         os.path.dirname(codex),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Sequence
 
 from skydive.agent.state import BrainState
 from skydive.models.deciders import base as dq
@@ -15,7 +16,9 @@ class Verifier(BrainState):
     """Whether the screen shows the work: settling after an action, small
     changes, and the step_done checks."""
 
-    async def _decide(self, questions, *, text: str, images=()) -> list | None:
+    async def _decide(
+        self, questions: list[dq.Question], *, text: str, images: Sequence[Frame] = ()
+    ) -> list[dq.Answer] | None:
         if self.decider is None:
             return None
         t0 = time.perf_counter()
@@ -98,7 +101,7 @@ class Verifier(BrainState):
         the input does not count, even when it arrived after the input was
         sent; one captured at the input's own time does."""
         c0 = self._changes_at_mutation
-        changes = getattr(self.ring, "changes", 0)
+        changes = self.ring.changes
         if c0 is None or changes <= c0:
             return False
         if client_t is None or self._seq_at_mutation is None:

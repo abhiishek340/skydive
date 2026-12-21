@@ -50,7 +50,7 @@ class Dispatcher(BrainState):
         if moves_focus(cmd):
             self.input.focus = None
 
-    def _refuse(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Task | None) -> None:
+    def _refuse(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> None:
         self._not_run(cmd)
         if assessment is not None:
             assessment.cancel()
@@ -86,7 +86,7 @@ class Dispatcher(BrainState):
         self._log("guide_refused", line=cmd.raw)
         self._finish_timing(timing)
 
-    def refuses_draw(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Task | None) -> bool:
+    def refuses_draw(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> bool:
         """Check a draw line once (capability and limits). True: refused here,
         with feedback for the model; the run goes on (a drawing is not an action)."""
         if cmd.verb not in draw.ALL_DRAW_VERBS:
@@ -227,7 +227,7 @@ class Dispatcher(BrainState):
         # No timing record: the line never ran.
 
     async def _dispatch(
-        self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Task | None = None
+        self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Future | None = None
     ) -> None:
         if (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing:
             self._not_run(cmd)
@@ -337,8 +337,8 @@ class Dispatcher(BrainState):
             self._not_run(cmd)  # the planned focus never happened
             self._stop_on_refused(cmd, f"{cmd.verb} denied")  # after the let-go above, which a stop would skip
             return
-        changes0 = getattr(self.ring, "changes", None)  # counted, not timed: see _settle
-        seq0 = getattr(self.ring, "seq", None)
+        changes0 = self.ring.changes  # counted, not timed: see _settle
+        seq0 = self.ring.seq
         res = await self.executor.execute(
             replace(cmd, args={**cmd.args, "ax_only": True}) if verdict.fast else cmd, frame
         )

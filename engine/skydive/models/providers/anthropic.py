@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from typing import TYPE_CHECKING
 
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 API_VERSION = "2023-06-01"
 # Stop reasons that end a reply before the model finished it.
@@ -92,5 +96,5 @@ class AnthropicProvider:
         raise ProviderError("Anthropic stream ended before message_stop")
 
 
-def create(model: str, config) -> AnthropicProvider:
+def create(model: str, config: Config) -> AnthropicProvider:
     return AnthropicProvider(model, config.api_key("anthropic"), config.base_url("anthropic"))

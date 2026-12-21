@@ -4,6 +4,7 @@ server that speaks /v1/chat/completions. OpenRouter subclasses this."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from skydive.control.grammar import model_space
@@ -11,6 +12,9 @@ from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from skydive.policy.redaction import redact
 from skydive.system.config import _is_loopback
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 OLLAMA_PORT = 11434
 # Thinking off on Ollama. /v1/chat/completions reads `reasoning_effort`
@@ -141,7 +145,7 @@ def is_ollama(vendor: str, base_url: str) -> bool:
         return False
 
 
-def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
+def create(model: str, config: Config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
     key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
     base_url = config.base_url(vendor)
     think_off = is_ollama(vendor, base_url) and not config.ollama_think(model)

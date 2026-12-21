@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
+from typing import TYPE_CHECKING
 
 from skydive.models.providers.base import Frame, Message, StreamTiming, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 DEFAULT_SCRIPT = 'open "Safari"\nwait 500\ndone "opened Safari (scripted)"\n'
 
@@ -83,7 +87,7 @@ class FakeProvider:
         self.timing.mark_done()
 
 
-def create(model: str, config) -> FakeProvider:
+def create(model: str, config: Config) -> FakeProvider:
     """`fake:demo` plays the first-run dry run. Offline benchmarks can script replies without code:
     SKYDIVE_FAKE_SCRIPT_FILE names a text file with one reply per turn,
     separated by a line `---` (the last reply repeats; read when the provider

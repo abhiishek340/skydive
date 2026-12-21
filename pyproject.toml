@@ -161,6 +161,14 @@ files = ["engine/skydive"]
 ignore_missing_imports = true
 warn_unused_configs = true
 
+# The gated packages (T4.5): every function annotated and every body checked.
+# CI fails on any mypy error in them (`make ci-types`); elsewhere mypy reports only.
+[[tool.mypy.overrides]]
+module = ["skydive.agent.*", "skydive.policy.*", "skydive.models.providers.*", "skydive.gateway.*"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
 [tool.coverage.run]
 source = ["skydive"]
 branch = false

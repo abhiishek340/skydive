@@ -11,7 +11,9 @@ isolated; the enforcement is the client's per-frame window mask.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from io import BytesIO
+from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw
 
@@ -62,7 +64,7 @@ def _lit_outside_rects(g: Image.Image, rects: list[list[int]], pad: int = 6) -> 
     return ImageChops.multiply(lit, keep).histogram()[255] / max(1, outside)
 
 
-def _rects(rects) -> list[list[int]]:
+def _rects(rects: Iterable[Any]) -> list[list[int]]:
     return [list(map(int, r)) for r in rects if isinstance(r, list) and len(r) == 4 and r[2] > 0 and r[3] > 0]
 
 
@@ -102,7 +104,7 @@ class FrameGuard:
             self.tripped = f"frames held (unknown size) for over {self.max_held_s:g} s"
         return bool(self.tripped)
 
-    def learn(self, size, rects) -> None:
+    def learn(self, size: object, rects: Iterable[Any]) -> None:
         r = _rects(rects)
         if r and isinstance(size, (list, tuple)) and len(size) == 2:
             self.by_size[(int(size[0]), int(size[1]))] = r

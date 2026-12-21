@@ -6,6 +6,8 @@ random per-run token go to ~/.skydive/control-<port>.json, protected by the
 user profile's ACLs, and every request must carry that token.
 """
 
+from __future__ import annotations
+
 import asyncio
 import hmac
 import json
@@ -16,7 +18,10 @@ import struct
 import sys
 import tempfile
 from pathlib import Path
+from types import FrameType
+from typing import Any
 
+from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
@@ -25,9 +30,10 @@ from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
 from skydive.gateway.wire import DryRunOnly, MissingKey
 from skydive.policy.redaction import redact
+from skydive.system.config import Config
 
 
-def socket_path(port):
+def socket_path(port: int) -> Path:
     directory = Path.home() / ".skydive"
     if sys.platform == "win32":
         directory.mkdir(parents=True, exist_ok=True)
@@ -45,14 +51,14 @@ def socket_path(port):
 
 
 class Hub:
-    def __init__(self, cfg, auth: Authenticator | None = None):
+    def __init__(self, cfg: Config, auth: Authenticator | None = None):
         self.cfg = cfg
-        self.sessions = set()
+        self.sessions: set[Session] = set()
         # None: no token (tests, embedded use); every client is accepted.
         self.auth = auth
 
-    async def websocket(self, ws):
-        if ws.request.path != "/v1/session":
+    async def websocket(self, ws: ServerConnection) -> None:
+        if ws.request is None or ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
         s = Session(self.cfg, ws)
@@ -104,13 +110,16 @@ class Hub:
             self.sessions.discard(s)
             await s.close()
 
-    async def control(self, reader, writer, *, token=None):
+    async def control(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *, token: str | None = None
+    ) -> None:
         try:
             req = json.loads(await asyncio.wait_for(reader.readline(), 5))
             if token is not None:  # Windows loopback port: anyone local can connect
                 presented = req.pop("token", None) if isinstance(req, dict) else None
                 if not isinstance(presented, str) or not hmac.compare_digest(presented, token):
                     raise ValueError("unauthorized")
+            result: dict[str, Any]
             if not self.sessions:
                 result = {"offline": True}
             elif len(self.sessions) > 1:
@@ -131,21 +140,21 @@ class Hub:
 class _WindowsControl:
     """Loopback control server plus its endpoint file, removed on exit."""
 
-    def __init__(self, server, path):
+    def __init__(self, server: asyncio.Server, path: Path):
         self.server = server
         self.path = path
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> _WindowsControl:
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc: object) -> bool:
         self.path.unlink(missing_ok=True)
         self.server.close()
         await self.server.wait_closed()
         return False
 
 
-async def _start_windows_control(hub, path):
+async def _start_windows_control(hub: Hub, path: Path) -> _WindowsControl:
     token = secrets.token_hex(32)
     server = await asyncio.start_server(lambda r, w: hub.control(r, w, token=token), "127.0.0.1", 0, limit=256 << 10)
     path = Path(path)
@@ -188,7 +197,7 @@ def ws_logger() -> logging.Logger:
     return log
 
 
-def _remove_token_on_sigterm(port, token):
+def _remove_token_on_sigterm(port: int, token: str) -> None:
     """The app stops its brain with SIGTERM (and exit-with-app sends one), which
     skips `finally`: remove this run's token file first, then die as before."""
     import signal
@@ -197,7 +206,7 @@ def _remove_token_on_sigterm(port, token):
     if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGTERM"):
         return
 
-    def handler(signum, frame):
+    def handler(signum: int, frame: FrameType | None) -> None:
         remove_token(port, token)
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGTERM)
@@ -205,7 +214,7 @@ def _remove_token_on_sigterm(port, token):
     signal.signal(signal.SIGTERM, handler)
 
 
-async def serve(host, port, cfg, *, token=None, require_auth=False):
+async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, require_auth: bool = False) -> None:
     """`token`: this run's session token (from the app's stdin, or None to make
     one). It goes to ~/.skydive/session-<port>.token for clients the user runs.
     `require_auth`: refuse clients without a valid proof (server/auth.py)."""
@@ -219,7 +228,7 @@ async def serve(host, port, cfg, *, token=None, require_auth=False):
             if sys.platform == "win32":
                 control = await _start_windows_control(hub, path)
             else:
-                control = await asyncio.start_unix_server(hub.control, path)
+                control: _WindowsControl | asyncio.Server = await asyncio.start_unix_server(hub.control, path)
             async with control:
                 await asyncio.Future()
     finally:

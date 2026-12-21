@@ -6,10 +6,14 @@ images. `deepseek-v4-pro` is text only, so it cannot plan from the screen."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from skydive.control.grammar import NORM1000
 from skydive.models.providers.base import Frame, Message, ProviderError
 from skydive.models.providers.openai_compatible import OpenAICompatibleProvider
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
 class DeepSeekProvider(OpenAICompatibleProvider):
@@ -34,5 +38,5 @@ class DeepSeekProvider(OpenAICompatibleProvider):
         return p
 
 
-def create(model: str, config) -> DeepSeekProvider:
+def create(model: str, config: Config) -> DeepSeekProvider:
     return DeepSeekProvider(model, config.api_key("deepseek"), config.base_url("deepseek"))

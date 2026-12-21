@@ -28,7 +28,7 @@ class LiveService:
         self.s = session
         self.agent: Any = None  # the running LiveAgent, if any
 
-    async def start(self, provider=None, speak=False):
+    async def start(self, provider: object = None, speak: bool = False) -> None:
         s = self.s
         if self.agent is not None or s.guard_tripped():
             return
@@ -52,7 +52,7 @@ class LiveService:
         await s.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=AUDIO_RATE)
         await s.label("Listening")
 
-    async def _make(self, spec, speak):
+    async def _make(self, spec: str, speak: bool) -> Any:
         """A started LiveAgent for `spec`, or LiveStartError after telling the client why."""
         from skydive.live import LiveAgent, ProviderGrounder, Resolver, make_backend
 
@@ -85,7 +85,7 @@ class LiveService:
             await s.emit("live.state", on=False, provider=redact(name), error=reason)
             raise LiveStartError(reason) from None
 
-    async def stop(self, notify=True, *, disconnected=False):
+    async def stop(self, notify: bool = True, *, disconnected: bool = False) -> None:
         agent, self.agent = self.agent, None
         if agent is None:
             return
@@ -97,7 +97,7 @@ class LiveService:
                 detail = {"error": "live session closed"} if disconnected else {}
                 await self.s.emit("live.state", on=False, provider=agent.backend.name, **detail)
 
-    async def act(self, lines):
+    async def act(self, lines: list[str]) -> list[str]:
         """Live tool `act`: the same path as MCP act (safety gate, modes).
 
         Takes the one acting turn before the first await. Otherwise a typed

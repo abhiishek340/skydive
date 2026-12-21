@@ -59,6 +59,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any, TypeGuard
 
 from skydive.control.grammar import (
     Command,
@@ -514,7 +515,7 @@ def normalized_score(a: Answer, levels: int) -> float | None:
     return s / top
 
 
-def risk_answer(answers, name: str) -> Answer | None:
+def risk_answer(answers: Iterable[Any] | None, name: str) -> Answer | None:
     """The answer to the question named `name`, or None. A decider may answer
     in another order or answer something else; only the risk answer counts."""
     for a in answers or ():
@@ -672,7 +673,7 @@ class SafetyGate:
         return ""
 
     @staticmethod
-    def fast_field(el: object) -> bool:
+    def fast_field(el: object) -> TypeGuard[dict]:
         """An ordinary named text field the fast path may act on."""
         if not isinstance(el, dict):
             return False

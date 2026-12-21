@@ -183,16 +183,17 @@ fmt: tools
 	$(TPY)/ruff format .
 	$(CARGO) fmt --manifest-path $(CLIENTS) --all
 
-# Lint: ruff (rules in pyproject.toml), ruff format, cargo fmt; mypy reports only.
+# Lint: ruff (rules in pyproject.toml), ruff format, cargo fmt; mypy gate (ci-types).
 ci-lint: tools venv
 	$(TPY)/ruff check .
 	$(TPY)/ruff format --check .
 	$(CARGO) fmt --manifest-path $(CLIENTS) --all --check
 	@$(MAKE) --no-print-directory ci-types
 
+# mypy: 0 errors in agent, policy, models/providers and gateway, every function
+# annotated (the strict override in pyproject.toml); elsewhere a count, report only.
 ci-types: tools venv
-	@n=$$($(TPY)/mypy --python-executable $(PY) 2>&1 | grep -c ': error:' || true); \
-		echo "mypy (report only, not a gate yet): $$n error(s) in engine/skydive/"
+	$(TPY)/python tools/ci/gate.py types $(TPY)/mypy $(PY)
 
 # The protocol schema is valid JSON Schema and every example in it validates,
 # and the brain's frames match it (engine/tests/gateway/test_protocol_spec.py).

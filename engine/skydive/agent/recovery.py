@@ -43,7 +43,7 @@ class Recovery(BrainState):
             return False  # a turn without actions (say, wait) neither repeats nor resets
         # Counted, not timed: a changed frame pushed during the turn can carry
         # the same clock reading as the turn's start where the clock is coarse.
-        moved = changes0 is not None and getattr(self.ring, "changes", changes0) > changes0
+        moved = changes0 is not None and self.ring.changes > changes0
         if acts == self._prev_actions and not moved:
             self._repeat_streak += 1
         else:

@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from skydive.control.grammar import quote
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from skydive.models.providers.openai_compatible import OpenAICompatibleProvider
 from skydive.policy.redaction import redact
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 BASE_URL = "https://ai-gateway.vercel.sh/v1"
 KEY_ENV = "AI_GATEWAY_API_KEY"
@@ -159,5 +162,5 @@ class VercelProvider(OpenAICompatibleProvider):
         self.timing.mark_done()
 
 
-def create(model: str, config) -> VercelProvider:
+def create(model: str, config: Config) -> VercelProvider:
     return VercelProvider(model, config.api_key("vercel"), config.base_url("vercel") or BASE_URL)

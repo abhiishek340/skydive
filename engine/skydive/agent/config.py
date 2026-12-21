@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol, TextIO
+from typing import TYPE_CHECKING, Any, Protocol, TextIO
 
 from skydive.control.events import HeldState, OSEvent
 from skydive.control.executor import ExecResult
@@ -17,6 +18,9 @@ from skydive.policy.killswitch import KillSwitch
 from skydive.system.clock import ActionTiming, SessionClock
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
@@ -70,7 +74,7 @@ class BrainConfig:
     background: bool = False
 
     @classmethod
-    def for_mode(cls, cfg, mode: str, **extra) -> BrainConfig:
+    def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:
         """The run settings every front end takes from the user's Config
         (`skydive run` and the gateway's app sessions). `mode` is dry-run,
         drive, background or guide; `extra` sets the front end's own fields."""
@@ -160,13 +164,29 @@ def _mono_to_session(clock: SessionClock, mono: float | None) -> float | None:
 
 
 class FrameSource(Protocol):
+    """The frames a brain looks at: perception.frame_ring.FrameRing, filled by
+    the CLI's capturer or by a client's frames (gateway)."""
+
+    # Frames marked changed so far. A brain counts, not times, whether its
+    # input changed the screen: coarse clocks can tie (Windows).
+    changes: int
+
+    @property
+    def seq(self) -> int:
+        """The newest frame's sequence number (0 before the first frame)."""
+        ...
+
     def latest(self, n: int = 1) -> list[Frame]: ...
     def newest(self) -> Frame | None: ...
+    async def wait_for(self, predicate: Callable[[Frame], bool], timeout: float) -> Frame | None: ...
     async def wait_first(self, timeout: float = 5) -> Frame | None: ...
     async def wait_change_after(self, t: float, timeout: float, client_t: float | None = None) -> Frame | None: ...
 
 
 class CommandSink(Protocol):
+    """Where a brain's commands go: control.executor.Executor posts them on
+    this computer; gateway.wire.WireSink sends them to a client."""
+
     held: HeldState
     killswitch: KillSwitch
 

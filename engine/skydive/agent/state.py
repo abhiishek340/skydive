@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any
 
 from skydive.agent.config import (
     BrainConfig,
@@ -21,7 +21,7 @@ from skydive.control.grammar import (
     LineParser,
     coordinate_space,
 )
-from skydive.models.deciders.base import Decider
+from skydive.models.deciders.base import Answer, Decider, Question
 from skydive.models.providers.base import Provider
 from skydive.policy.gate import SafetyGate, Verdict
 from skydive.policy.killswitch import KillSwitch
@@ -29,6 +29,11 @@ from skydive.storage.tasks import TaskStore
 from skydive.system.clock import ActionTiming, SessionClock
 from skydive.system.telemetry import Telemetry
 from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.perception.elements import ElementStore, ElementTable
+    from skydive.pointer import Pointer, PointResult
+    from skydive.storage.app_notes import AppNotes
 
 
 class BrainState:
@@ -63,10 +68,10 @@ class BrainState:
         cursor: Callable[[], tuple[float, float]] | None = None,
         ax_chain: Callable[[float, float], list] | None = None,
         user_idle: Callable[[], float] | None = None,
-        pointer=None,
-        elements=None,
-        app_notes=None,
-    ):
+        pointer: Pointer | None = None,
+        elements: ElementStore | None = None,
+        app_notes: AppNotes | None = None,
+    ) -> None:
         self.provider = provider
         # The user's per-app notes (app_notes.AppNotes); None = none sent.
         self.app_notes = app_notes
@@ -75,7 +80,7 @@ class BrainState:
         # Accessibility element tables from the client (elements.ElementStore);
         # None = no tables here, coordinates only.
         self.elements = elements
-        self.table = None  # the table shown to the model this turn
+        self.table: ElementTable | None = None  # the table shown to the model this turn
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.
@@ -115,7 +120,7 @@ class BrainState:
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
-        self.last_point = None  # PointResult of the last `point` line
+        self.last_point: PointResult | None = None  # PointResult of the last `point` line
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
         self._showed = False  # guide: this turn had a line that was not refused
         self._refused_turn = False  # background: a global shortcut was refused, skip the rest of the turn
@@ -139,7 +144,7 @@ class BrainState:
         self._repeat_blocked: list[str] = []  # display lines for the stuck result
 
     # ------------------------------------------------------------------ utils
-    def _log(self, type_: str, **fields) -> None:
+    def _log(self, type_: str, **fields: Any) -> None:
         if self.telemetry:
             self.telemetry.event(type_, **fields)
 
@@ -184,9 +189,9 @@ class BrainState:
 
         def _not_run(self, cmd: Command) -> None: ...
 
-        def _refuse(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Task | None) -> None: ...
+        def _refuse(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> None: ...
 
-        def refuses_draw(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Task | None) -> bool: ...
+        def refuses_draw(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> bool: ...
 
         def _draw_refusal(self, cmd: Command) -> str | None: ...
 
@@ -205,7 +210,7 @@ class BrainState:
         def _skip_interrupted(self, cmd: Command, timing: ActionTiming, mouse: bool) -> None: ...
 
         async def _dispatch(
-            self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Task | None = None
+            self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Future | None = None
         ) -> None: ...
 
         def _stop_on_refused(self, cmd: Command, why: str) -> None: ...
@@ -228,7 +233,9 @@ class BrainState:
 
         async def _replan_watch(self, request_t: float) -> None: ...
 
-        async def _decide(self, questions, *, text: str, images=()) -> list | None: ...
+        async def _decide(
+            self, questions: list[Question], *, text: str, images: Sequence[Frame] = ()
+        ) -> list[Answer] | None: ...
 
         def _small_change(self, f: Frame, base: Frame | None = None) -> bool: ...
 

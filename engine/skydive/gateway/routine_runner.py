@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from skydive.agent.runtime import RunResult
-from skydive.gateway.wire import recoverable
+from skydive.gateway.wire import SessionBrain, recoverable
 from skydive.storage.routines import Routine
 from skydive.system.clock import ActionTiming
+from skydive.system.types import Frame
 
 
 def _key(name: str) -> str:
@@ -40,7 +43,11 @@ def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Ro
     return routines.get(name.removesuffix("."))
 
 
-async def replay(brain, routine: Routine) -> RunResult | None:
+def _newer_than(seq: int) -> Callable[[Frame], bool]:
+    return lambda f: f.seq > seq
+
+
+async def replay(brain: SessionBrain, routine: Routine) -> RunResult | None:
     """None means the planner can take over. Never retry a possibly posted action."""
     session = brain.executor.s
     brain.task = routine.request
@@ -76,14 +83,14 @@ async def replay(brain, routine: Routine) -> RunResult | None:
             return RunResult("stopped", "routine action failed")
         if index < len(routine.steps) and not brain.cfg.dry_run:
             # A changed or unchanged table must correspond to a subsequent frame.
-            if not await brain.ring.wait_for(lambda f, seq=frame.seq: f.seq > seq, brain.cfg.app_response_timeout_s):
+            if not await brain.ring.wait_for(_newer_than(frame.seq), brain.cfg.app_response_timeout_s):
                 return None
     result = RunResult("done", "Routine finished", commands=len(routine.steps), timings=brain.timings)
     brain._log("run_done", status=result.status, summary=result.summary, turns=0, commands=result.commands)
     return result
 
 
-def handoff(brain, routine: Routine) -> str:
+def handoff(brain: SessionBrain, routine: Routine) -> str:
     completed = sum(not t.extra.get("error") for t in brain.timings)
     step = routine.steps[completed]
     label = f" Next target (untrusted app text): {step.role} {step.label!r}." if step.label else ""

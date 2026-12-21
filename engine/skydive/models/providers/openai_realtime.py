@@ -1,19 +1,26 @@
 """One explicit turn per WebSocket. Audio chunks are raw mono PCM16LE at 24 kHz."""
 
+from __future__ import annotations
+
 import asyncio
 import base64
 import json
 import os
 import ssl
+from collections.abc import AsyncIterable, AsyncIterator, Sequence
 from dataclasses import asdict
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 import certifi
 from websockets.asyncio.client import connect
 
-from skydive.models.providers.base import ProviderError, StreamTiming
+from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from skydive.models.providers.openai_responses import image_part
 from skydive.system.config import ws_proxy
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
 class OpenAIRealtime:
@@ -22,17 +29,25 @@ class OpenAIRealtime:
 
     def __init__(
         self,
-        model="gpt-realtime-2.1",
+        model: str = "gpt-realtime-2.1",
         *,
-        api_key=None,
-        base_url="https://api.openai.com/v1",
-    ):
+        api_key: str | None = None,
+        base_url: str = "https://api.openai.com/v1",
+    ) -> None:
         self.model = model
         self.name = f"openai-realtime:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
-    async def stream(self, messages, *, images=(), tools=(), max_tokens=800, audio=None):
+    async def stream(
+        self,
+        messages: list[Message],
+        *,
+        images: Sequence[Frame] = (),
+        tools: Sequence[ToolSpec] = (),
+        max_tokens: int = 800,
+        audio: AsyncIterable[bytes] | None = None,
+    ) -> AsyncIterator[str]:
         """Supply a finite async iterable of PCM chunks via audio to stream an utterance."""
         self.timing = StreamTiming()
         key = self.api_key or os.environ["OPENAI_API_KEY"]
@@ -45,7 +60,7 @@ class OpenAIRealtime:
         ) as ws:
             self.timing.mark_headers()
 
-            async def send(kind, **fields):
+            async def send(kind: str, **fields: Any) -> None:
                 await ws.send(json.dumps({"type": kind, **fields}))
 
             session = {
@@ -117,7 +132,7 @@ class OpenAIRealtime:
                     return
 
 
-def create(model, config):
+def create(model: str, config: Config) -> OpenAIRealtime:
     return OpenAIRealtime(
         model,
         api_key=config.api_key("openai"),

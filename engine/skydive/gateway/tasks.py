@@ -8,6 +8,7 @@ session neither re-sends nor keeps every task it ever ran.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Protocol
 
 from skydive.storage.tasks import Task, TaskStore
@@ -28,7 +29,7 @@ class EventSink(Protocol):
     async def emit(self, kind: str, **data: Any) -> None: ...
 
 
-def memory_hint(text):
+def memory_hint(text: str) -> str:
     """The user's memory as one planner hint: capped, fenced between markers
     and labelled untrusted data. The markers are removed from the text so it
     cannot close the fence early and pose as instructions."""
@@ -42,14 +43,14 @@ def memory_hint(text):
     )
 
 
-def history_hint(history):
+def history_hint(history: Sequence[tuple[object, object, bool]]) -> str:
     """Earlier tasks of this session as one planner hint, fenced between
     markers and labelled untrusted like the memory: the results are a model's
     own summaries of what it saw on screen, and only tasks the user started
     in the app are called the user's (a History replay, a Live-delegated, MCP
     or model-made task is not). `history`: (request, result, from_user) rows."""
 
-    def clean(v):
+    def clean(v: object) -> str:
         v = str(v)
         for marker in (HISTORY_START, HISTORY_END, MEMORY_START, MEMORY_END, "<<<", ">>>"):
             v = v.replace(marker, "")

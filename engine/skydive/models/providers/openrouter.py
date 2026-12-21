@@ -4,9 +4,13 @@ e.g. openrouter:google/gemini-3.1-flash-lite or openrouter:qwen/qwen2.5-vl-72b-i
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from skydive.models.providers.base import Frame, Message, ProviderError
 from skydive.models.providers.openai_compatible import OpenAICompatibleProvider
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
 class OpenRouterProvider(OpenAICompatibleProvider):
@@ -27,5 +31,5 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         return p
 
 
-def create(model: str, config) -> OpenRouterProvider:
+def create(model: str, config: Config) -> OpenRouterProvider:
     return OpenRouterProvider(model, config.api_key("openrouter"), config.base_url("openrouter"))

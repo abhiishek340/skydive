@@ -1,23 +1,30 @@
 """Stream text commands from the OpenAI Responses SSE endpoint."""
 
+from __future__ import annotations
+
 import base64
 import json
 import os
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import asdict
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from skydive.models.providers._http import _sse_lines
-from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming
+from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
-def image_part(frame: Frame):
+def image_part(frame: Frame) -> dict[str, str]:
     data = base64.b64encode(frame.jpeg).decode("ascii")
     return {"type": "input_image", "image_url": "data:image/jpeg;base64," + data}
 
 
-def inputs(messages, images):
-    items = [{"role": m.role, "content": m.content} for m in messages]
+def inputs(messages: Sequence[Message], images: Sequence[Frame]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = [{"role": m.role, "content": m.content} for m in messages]
     if images:
         if not items or items[-1]["role"] != "user":
             items.append({"role": "user", "content": ""})
@@ -31,13 +38,22 @@ class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1"):
+    def __init__(
+        self, model: str = "gpt-6-luna", *, api_key: str | None = None, base_url: str = "https://api.openai.com/v1"
+    ) -> None:
         self.model = model
         self.name = f"openai:{model}"
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
-    async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800):
+    async def stream(
+        self,
+        messages: list[Message],
+        *,
+        images: Sequence[Frame] = (),
+        tools: Sequence[ToolSpec] = (),
+        max_tokens: int = 800,
+    ) -> AsyncIterator[str]:
         self.timing = StreamTiming()
         body = {
             "model": self.model,
@@ -94,7 +110,7 @@ class OpenAIResponses:
                 raise ProviderError("Responses stream ended prematurely")
 
 
-def create(model, config):
+def create(model: str, config: Config) -> OpenAIResponses:
     return OpenAIResponses(
         model,
         api_key=config.api_key("openai"),

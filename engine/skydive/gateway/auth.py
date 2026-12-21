@@ -27,6 +27,7 @@ import secrets
 import sys
 import tempfile
 from pathlib import Path
+from typing import IO, Any
 
 CLIENT = "skydive-client:"
 BRAIN = "skydive-brain:"
@@ -125,7 +126,7 @@ def remove_token(port: int, token: str) -> None:
         pass
 
 
-def read_token_line(stream) -> str:
+def read_token_line(stream: IO[Any]) -> str:
     """The first line of `stream` (the app's stdin pipe) as a token."""
     line = stream.readline(200)
     token = line.decode("ascii", "replace").strip() if isinstance(line, bytes) else str(line).strip()

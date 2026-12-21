@@ -81,7 +81,7 @@ class VoiceService:
     def busy(self) -> bool:
         return self.transcription is not None and not self.transcription.done()
 
-    async def end(self, pointer) -> None:
+    async def end(self, pointer: dict[str, float] | None) -> None:
         """input.audio.end: the talk keys were released."""
         emit = self.s.emit
         if self.invalid:

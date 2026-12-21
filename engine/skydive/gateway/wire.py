@@ -1,13 +1,18 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+from __future__ import annotations
+
+import asyncio
 import base64
 import math
 import uuid
 from contextlib import suppress
 from io import BytesIO
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
+from skydive.agent.config import RunResult
 from skydive.agent.runtime import Brain
 from skydive.control import drawing as draw
 from skydive.control.executor import ExecResult, Executor
@@ -25,9 +30,16 @@ from skydive.perception.elements import _clean_text
 from skydive.policy.gate import MODIFIER_KEYS, SafetyGate, Verdict
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
+from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from skydive.gateway.session import Session
+    from skydive.models.deciders.base import Decider
 
 
-def target(cmd, frame):
+def target(cmd: Command, frame: Frame) -> dict[str, Any] | None:
     if cmd.verb in ELEMENT_REF_VERBS:
         el = cmd.args["element"]
         return dict(x=el["x"] + el["w"] // 2, y=el["y"] + el["h"] // 2, display=frame.meta.get("display", 0))
@@ -44,7 +56,7 @@ def target(cmd, frame):
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
 
 
-def crop_png(frame, a):
+def crop_png(frame: Frame, a: dict[str, Any]) -> dict[str, Any] | None:
     """`copy X Y W H`: that region of `frame` as a base64 PNG with its size,
     clipped to the frame, or None when nothing of it is inside."""
     try:
@@ -60,11 +72,11 @@ def crop_png(frame, a):
     return dict(png=base64.b64encode(buf.getvalue()).decode("ascii"), width=crop.width, height=crop.height)
 
 
-def stale(cmd, frame, latest, now):
+def stale(cmd: Command, frame: Frame, latest: Frame | None, now: float) -> bool:
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
     point = target(cmd, frame)
-    if not point or latest is frame or now - frame.t <= 1.5:
+    if not point or latest is None or latest is frame or now - frame.t <= 1.5:
         return False
     if (frame.width, frame.height, frame.meta.get("display")) != (
         latest.width,
@@ -78,7 +90,7 @@ def stale(cmd, frame, latest, now):
     u, v = cmd.args.get("x2", x), cmd.args.get("y2", y)
     box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
 
-    def pixels(f):
+    def pixels(f: Frame) -> bytes:
         with Image.open(BytesIO(f.jpeg)) as im:
             return im.crop(box).tobytes()
 
@@ -86,7 +98,7 @@ def stale(cmd, frame, latest, now):
 
 
 class WireGate(SafetyGate):
-    def __init__(self, session, decider):
+    def __init__(self, session: Session, decider: Decider | None):
         self.s = session
         cfg = session.cfg
         live = session.mode != "dry-run"
@@ -122,13 +134,13 @@ class WireGate(SafetyGate):
     # still down, the set cleared on Paused or Listening) either can miss a
     # key, so a key either one holds counts: `press delete` under a reported
     # cmd asks like `press cmd+delete`.
-    def held_keys(self, held=()):
+    def held_keys(self, held: Iterable[str] = ()) -> set[str]:
         return super().held_keys(set(held) | self.reported_held())
 
-    def mouse_held(self, held=()):
+    def mouse_held(self, held: Iterable[str] = ()) -> bool:
         return super().mouse_held(set(held) | self.reported_held())
 
-    async def ask(self, cmd, verdict):
+    async def ask(self, cmd: Command, verdict: Verdict) -> bool:
         s = self.s
         key = uuid.uuid4().hex
         await s.label("Waiting for you")
@@ -152,7 +164,7 @@ class WireGate(SafetyGate):
         await s.label("Working")
         return approved is True
 
-    async def finalize(self, cmd, v):
+    async def finalize(self, cmd: Command, v: Verdict) -> Verdict:
         v = self.ordered_verdict(cmd, v)
         s = self.s
         await s.emit(
@@ -210,14 +222,14 @@ def scripted(spec: str | None) -> bool:
 
 
 class WireSink(Executor):
-    def __init__(self, session, scripted=False):
+    def __init__(self, session: Session, scripted: bool = False):
         super().__init__(DryRunBackend(), session.clock)
         self.s = session
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.clipboard_said = False
 
-    async def execute(self, cmd, frame):
+    async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
             return ExecResult(cmd, error="dry_run_only")
@@ -235,11 +247,16 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
+        if frame is None:  # a client acts on the frame the model looked at
+            return ExecResult(cmd, error="no frame")
+        cmd_id = s.cmd_id  # SessionBrain._dispatch numbers each line before it gets here
+        if cmd_id is None:
+            return ExecResult(cmd, error="no command id")
         if stale(cmd, frame, s.ring.newest(), s.clock.now()):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
-        item = dict(
+        item: dict[str, Any] = dict(
             cmd_id=s.cmd_id,
             line=cmd.raw,
             seq=frame.seq,
@@ -267,7 +284,7 @@ class WireSink(Executor):
         decided = s.clock.now()
         await s.label("Working")
         s.sent_cmd_id = s.cmd_id
-        reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+        reply = await s.request(cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
         if cmd.verb in MUTATING:
@@ -313,25 +330,27 @@ MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
 
-def _cmd_serial(cmd_id) -> int:
+def _cmd_serial(cmd_id: object) -> int:
     """c_000000000012 -> 12; 0 for anything else (no command run yet)."""
     if isinstance(cmd_id, str) and cmd_id.startswith("c_") and cmd_id[2:].isdigit() and len(cmd_id) <= 24:
         return int(cmd_id[2:])
     return 0
 
 
-def recoverable(error, mode):
+def recoverable(error: object, mode: str) -> str | None:
     """The planner hint for a client refusal it may recover from, else None."""
     if not isinstance(error, str) or mode not in ("background", "dry-run"):
         return None
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 
 
-def client_to_session(at, frame):
+def client_to_session(at: object, frame: Frame | None) -> float | None:
     """A client-clock time on the session clock, offset by the newest frame
     (its client timestamp vs when it reached the brain; on loopback the
     upload time, a few ms, is the error). None without both."""
-    client_ts = frame.meta.get("client_ts") if frame is not None else None
+    if frame is None:
+        return None
+    client_ts = frame.meta.get("client_ts")
     if not isinstance(at, (int, float)) or not isinstance(client_ts, (int, float)):
         return None
     return at + (frame.t - client_ts)
@@ -341,19 +360,20 @@ class SessionBrain(Brain):
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
+    executor: WireSink  # every session brain sends its lines to the session's client
 
-    def frontmost_app(self):
+    def frontmost_app(self) -> str | None:
         """The client's last report (client.state); None in Private mode when
         another app is in front, or before the first report."""
         name = self.executor.s.state.get("frontmost_app")
         return name if isinstance(name, str) else None
 
-    def notes_app(self):
+    def notes_app(self) -> str | None:
         """The target app when the session has one (input goes only there),
         else the app the client reports in front."""
         return self.executor.s.target_app or self.frontmost_app()
 
-    def _note_focus_moved(self):
+    def _note_focus_moved(self) -> None:
         # Kept on the session, not this brain: each task (and each Insert)
         # gets a new brain, and the client's report may predate any of them.
         super()._note_focus_moved()
@@ -361,7 +381,7 @@ class SessionBrain(Brain):
         s.focus_moved_t = self.input.focus_moved_t
         s.focus_moved_serial = s.serial
 
-    def client_focus(self):
+    def client_focus(self) -> dict | None:
         """The focused element of the target app (the frontmost app without
         one) from the client's last client.state `ax_focus`: {role, title,
         context?}, where context is the title and text of the dialog around
@@ -395,7 +415,9 @@ class SessionBrain(Brain):
             el["dialog"] = context
         return el
 
-    async def _dispatch(self, cmd, timing, frame, assessment=None):
+    async def _dispatch(
+        self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Future | None = None
+    ) -> None:
         if cmd.verb == "point" or self.refuses(cmd):
             # Not sent to the client: the pointer lane returns lines, and each
             # one comes back through this method (cmd id, gate, client ack).
@@ -460,7 +482,7 @@ class SessionBrain(Brain):
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
-                self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
+                self.feedback.append(f"{cmd.raw} did not run ({str(error).split(':')[0]}): {hint}")
             else:
                 self.killswitch.trigger("command failed or denied")
         elif cmd.verb == "note":
@@ -474,7 +496,7 @@ class SessionBrain(Brain):
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
 
-    def _client_cannot(self, cmd, timing, assessment):
+    def _client_cannot(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> bool:
         """`open` and `copy` need the macOS app (the planner prompt offers them
         only there). The Windows and Linux clients refuse them, and a refused
         action in Drive mode used to end the task. Refused here instead,
@@ -510,7 +532,7 @@ class SessionBrain(Brain):
             self.killswitch.trigger(f"the client cannot {what}")
         return True
 
-    async def report(self, timing):
+    async def report(self, timing: ActionTiming) -> None:
         c = timing.clocks()
         await self.executor.s.emit(
             "clock.report",
@@ -524,7 +546,7 @@ class SessionBrain(Brain):
             fb=c["feedback"],
         )
 
-    async def report_updates(self):
+    async def report_updates(self) -> None:
         """Re-send clocks that gained app response or feedback since."""
         for t in self.timings:
             if (
@@ -535,24 +557,27 @@ class SessionBrain(Brain):
                 await self.report(t)
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
-    async def _turn(self, turn):
+    async def _turn(self, turn: int) -> tuple[int, bool]:
         result = await super()._turn(turn)
         await self.report_updates()
         return result
 
-    async def run(self, task):
+    async def run(self, task: str) -> RunResult:
         result = await super().run(task)
         await self.report_updates()
         return result
 
-    async def raw(self, lines):
+    async def raw(self, lines: list[str]) -> list[str]:
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
         table = self.elements.for_frame(frame.width, frame.height) if self.elements else None
-        commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
-        if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
-            raise ValueError("invalid command batch")
+        commands: list[Command] = []
+        for line in lines:
+            c = parse_line(line, width=frame.width, height=frame.height, elements=table)
+            if not isinstance(c, Command) or "\n" in line or "\r" in line:
+                raise ValueError("invalid command batch")
+            commands.append(c)
         self.task = "Direct commands"
         try:
             for i, cmd in enumerate(commands, 1):
@@ -567,7 +592,7 @@ class SessionBrain(Brain):
             await self._let_go_bounded("direct commands ended")
         return self.confirmed
 
-    async def _release_after_stalled_move(self):
+    async def _release_after_stalled_move(self) -> None:
         """The move back stalled: send `release mouse` without waiting for
         its acknowledgement. The client runs lines in order, so the button
         goes up after the move, where it went down."""
