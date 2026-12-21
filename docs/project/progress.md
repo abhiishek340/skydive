@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -528,4 +528,28 @@ backlog for M13.
 | Rust | **134 passed**; clippy `-D warnings` and rustfmt clean; Windows and Linux targets type-check |
 | ruff | clean |
 | mypy (report only) | 132, unchanged |
+
+### 2026-12-20 — T3.5 Windows and Linux clients survive a transient capture or accessibility error (B-R2)
+
+**The bug.** In the Rust session, one failed screen grab, one missing display, or one failed accessibility read
+(for the element table after a frame, or for the brain's `ax.query`) returned an error from `capture_once` or
+`pump`. The runner then ended the whole run, even when the next attempt would have worked.
+
+**The fix** (`native/core/src/session.rs`):
+- **Retry budget.** `RETRY_BUDGET` (5) failures in a row are tolerated for each kind: capture, and accessibility.
+  Each one is noted in the local log and tried again. A success starts the count again. A sixth failure in a row
+  still ends the run, with the last error.
+- **Capture.** A failed grab, or a display that is gone for a moment, sends no frame that round.
+- **Element table.** The frame still goes out, without a table; the brain uses the screenshot alone.
+- **`ax.query`.** A failed read gets no reply. The brain's query times out as unknown, rather than being told the
+  app has no elements.
+- Element commands are unchanged: they already turned a read error into that command's error.
+- The fake backends can fail the next N grabs or tree reads, for tests.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests | 5 in `native/core/tests/session_fake.rs`; all 5 fail on the previous session logic (with only the new constant added so they compile) |
+| Rust | **139 passed**; clippy `-D warnings` (host, Windows and Linux targets) and rustfmt clean |
 

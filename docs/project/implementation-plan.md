@@ -93,7 +93,7 @@ from it.
 | T3.2 ✅ | B-P2 | Truncated output: `StreamTiming.truncated` across providers; partial last line is never executed; `response.incomplete` and Anthropic `max_tokens` continue to the next turn | #470, #722, #364 | A stream cut mid-line runs no partial command; task continues | Provider SSE tests per vendor |
 | T3.3 ✅ `47e296d` | B-P4 | Parser rejects trailing tokens on key and pointer verbs | — | "Press Enter to search." is rejected as prose | `test_commands` additions |
 | T3.4 ✅ | B-R1 | Rust parser accepts legacy ink lines and `copy`, or the brain stops sending them to clients without the `draw` capability | — | Guide session on Rust client produces no `bad_command` for ink lines | Rust `lines.rs` tests; brain dispatch test |
-| T3.5 | B-R2 | Rust session treats capture and AX errors as retryable, with a bounded retry budget | — | A single transient grab error does not end the run | Rust fake-backend tests |
+| T3.5 ✅ | B-R2 | Rust session treats capture and AX errors as retryable, with a bounded retry budget | — | A single transient grab error does not end the run | Rust fake-backend tests |
 | T3.6 | B-M1 | `halt()` never blocks main: generation bump plus async drain; AX calls get a short messaging timeout | — | Esc-twice responds within 100 ms while an AX call hangs (fake) | Swift client test with blocking fake |
 | T3.7 | B-M3 | `BrainConnection.close()` invalidates its `URLSession` | — | No leaked sessions across 100 reconnects | Swift test via weak reference |
 | T3.8 | B-M4 | Data races: audio callback hops to a serial queue; `ScreenCapturer` state behind a lock or actor; `executor.held` snapshot under `work` | — | Thread Sanitizer clean on the client test target | `swift test --sanitize=thread` |

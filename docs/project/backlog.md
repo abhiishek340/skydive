@@ -32,7 +32,6 @@ Open security, correctness and maintainability items, with the code they concern
 | B-M3 | One `URLSession` leaks per reconnect. | `SkyDiveDesktop/Session/BrainConnection.swift` | T3.7 |
 | B-M4 | Data races between the audio thread, capture state and the main queue. | `SkyDiveApp/State/AppState.swift`, `SkyDiveDesktop/Capture/Capture.swift` | T3.8 |
 | B-M6 | The stale-frame check passes an unknown frame number. | `SkyDiveCore/Safety/Safety.swift` | M3 |
-| B-R2 | A transient capture or accessibility error ends a Rust client run. | `native/core/src/session.rs` | T3.5 |
 | B-R3 | The Linux Private mode is fixed to display 1. | `native/core/src/runner.rs` | M13 |
 | B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines are acknowledged but not shown, so the model believes it showed the user something. Draw them, or have the brain refuse them and drop them from the prompt for these clients. | `native/core/src/lines.rs`, `agent/prompts.py` | M13 |
 
