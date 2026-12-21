@@ -41,6 +41,12 @@ Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's
 consent flow, so the headless binaries refuse it).
 
+These clients have no on-screen overlay yet: `point` and the four drawing
+lines the brain sends them (`circle`, `arrow`, `highlight`, `clear`) are
+checked and acknowledged, but nothing is shown. They cannot `open` apps or
+`copy` pictures to the clipboard either; the brain never sends those lines to
+them and tells the model to use the keyboard and pointer instead.
+
 ## Linux client
 
 ```

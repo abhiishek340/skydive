@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -497,4 +497,34 @@ the failures came from T3.2.
 | Rust | 132 passed; clippy `-D warnings` and rustfmt clean; Windows and Linux targets type-check |
 | `make ci-deps` (pip-audit, cargo-deny) | no known vulnerabilities; advisories, bans, licenses and sources ok |
 | ruff | clean |
+
+### 2026-12-20 — T3.4 Windows and Linux clients: ink lines, `open` and `copy` (B-R1)
+
+**The bug.** The brain sends clients without the `draw` capability `point` and the four v1 ink lines (`circle X Y R`,
+`arrow X1 Y1 X2 Y2`, `highlight X Y W H`, `clear`). The Rust parser knew none of the four, so every Guide session on
+Windows or Linux returned `bad_command: unknown verb circle`. A model could also write `open "App"` or
+`copy X Y W H`: the prompt offers them only for the macOS app, but nothing stopped them. The Rust clients refused
+them, and in Drive mode a refused action ended the task.
+
+**The fix:**
+- **Rust parser** (`native/core/src/lines.rs`): accepts the four v1 ink lines, with or without the `ink` prefix, and
+  checks them as the brain's grammar does: exact argument count, numbers, positive sizes, no labels or options.
+  They are acknowledged without input, like `point`.
+- **Brain** (`gateway/wire.py`): on a client that is not the macOS app, `open` and `copy` are refused before they
+  get a command id. The rest of that turn is skipped, since its typing was meant for the app that did not open. The
+  planner is told why and to use the keyboard and pointer. Repeated refusals count towards the existing limit of
+  two in a row, after which the task stops. The macOS app is unchanged.
+
+**Still open (B-R5).** These clients have no overlay, so the acknowledged drawings are not shown. Recorded in the
+backlog for M13.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests | Rust: `accepts_the_v1_ink_lines_without_input`, and `guide_ink_lines_from_the_real_brain_are_acknowledged`, a Guide session against the real brain that reproduced `bad_command: unknown verb circle` before the fix. Python: `engine/tests/gateway/test_client_cannot.py` (9; 8 fail on the previous code) |
+| Python | **2776 passed**, 24 skipped |
+| Rust | **134 passed**; clippy `-D warnings` and rustfmt clean; Windows and Linux targets type-check |
+| ruff | clean |
+| mypy (report only) | 132, unchanged |
 
