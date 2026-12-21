@@ -257,6 +257,7 @@ class LiveAgent:
         self.metrics = LiveMetrics()
         self.refs: dict[str, Found] = {}
         self.tasks: set[asyncio.Task] = set()
+        self._stops: set[asyncio.Task] = set()  # live_stop started by a dead pump
         self._tool_tasks: dict[str, asyncio.Task] = {}
         self._cancelled_calls: set[str] = set()
         # Calls answered so far, and replies sent for calls cancelled before they ran.
@@ -279,6 +280,22 @@ class LiveAgent:
             asyncio.create_task(self._frames()),
             asyncio.create_task(self._audio()),
         ]
+        for task in self.loops:
+            task.add_done_callback(self._pump_done)
+
+    def _pump_done(self, task: asyncio.Task) -> None:
+        """A pump that dies on an error must end Live, not leave it half-running
+        (the session would stay "on" while nothing is heard or seen any more)."""
+        if task.cancelled() or self.closed:
+            return
+        exc = task.exception()
+        if exc is None:
+            return
+        self.metrics.errors.append(f"{type(exc).__name__}: {exc}"[:200])
+        if self.s.live is self:
+            stop = asyncio.create_task(self.s.live_stop(disconnected=True))
+            self._stops.add(stop)  # keep a reference until it is done
+            stop.add_done_callback(self._stops.discard)
 
     async def close(self) -> None:
         self.closed = True
