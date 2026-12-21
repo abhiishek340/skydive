@@ -255,6 +255,7 @@ class Brain:
         self.timings: list[ActionTiming] = []
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
+        self._user_interrupted = False  # the pending interrupt is the user's (B-P7)
         self.task_from_partial = False
         self._done_summary: str | None = None
         self._last_dispatch_t: float | None = None
@@ -294,7 +295,12 @@ class Brain:
             self.telemetry.event(type_, **fields)
 
     def interrupt(self, reason: str = "user input") -> None:
-        """Called from the input monitor (any thread) when the user takes over."""
+        """Stop the current turn. The input monitor calls it (from any
+        thread) with a reason starting "user" when the user takes over; the
+        engine calls it with its own reason ("needs_replan", "command
+        rejected"), whose feedback says why (B-P7). A user takeover wins."""
+        if not self._user_interrupted:
+            self._user_interrupted = reason.startswith("user")
         self.interrupted.set()
         self._log("interrupt", reason=reason)
 
@@ -1538,11 +1544,14 @@ class Brain:
                 released = self.executor.release_all()
                 if released:
                     self.print(f"released held input: {' '.join(e.describe() for e in released)}")
-                self.print("interrupted: waiting for the user to be idle for 1.5 s")
-                while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
-                    await asyncio.sleep(0.1)
+                if self._user_interrupted:
+                    self.print("interrupted: waiting for the user to be idle for 1.5 s")
+                    while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
+                        await asyncio.sleep(0.1)
+                    self.feedback.append("The user interrupted; re-check the screen before acting.")
+                # The engine's own interrupts already told the model why.
+                self._user_interrupted = False
                 self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
             turn += 1
             early = None
             if (
