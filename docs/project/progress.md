@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9 done |
+| M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
 | M4–M15 | Not started | |
 
 ## Log
@@ -712,3 +712,35 @@ inconclusive. This change was written independently, at the decider, and reuses 
 |---|---|
 | Against the old decider | The 4 new tests that use it fail; the control (a decider that can see the screen still verifies) passes on both |
 | Python | **2782 passed**, 24 skipped; ruff clean; mypy 132 (unchanged) |
+
+### 2026-12-21 — T3.10 Selected upstream fixes
+
+Fourteen open upstream pull requests were reviewed against SkyDive's code. Each one taken lands as its own commit,
+with its tests and with its author credited in a `Co-authored-by` trailer and in `THIRD_PARTY_NOTICES.md`. All 14
+are still open (or, for #322, closed) upstream, not merged there.
+
+| Upstream | Author | What it fixes | How it landed | Before the fix |
+|---|---|---|---|---|
+| #255 | @751836594 | A malformed OpenAI Decisions reply escaped as `TypeError`/`KeyError`; a Jev `noul` answer lost its confidence | Ported | 4 of its tests fail (the Jev reply checks were already here) |
+| #475 | @yutianjiang39 | A U+2028 (or U+0085, ...) inside a streamed JSON string split the SSE line | Ported; one test string uses real separators (the original's escape was invalid) | 3 fail |
+| #289 | @Theskr142 | After a rejected line, the rest of the turn still ran (a `type` after a rejected click went wherever focus was) and the turn's `done` was accepted | Loop change written for SkyDive (the PR builds on later upstream code); its tests adapted | 10 fail |
+| #307 | @Theskr142 | Live clicked the only element when the offline chooser tied it with "none of these" | Ported | 4 of 5 fail (the 0.55 control passes on both) |
+| #292 | @Theskr142 | After an invalid push-to-talk chunk, the rest of the press was transcribed as if it were the whole request | Ported (SkyDive has no early transcription) | 3 of 5 fail (the 2 reset checks pass on both) |
+| #204 | @MSedgeMC | A Live pump that died left Live "on" while nothing was heard or seen | Ported; the stop task is kept referenced | 2 fail |
+| #328 | @chenyangsu | A refused line still started an app-response clock, and the clock report then failed the task with `KeyError: 'cmd_id'` | Ported | 3 of 4 fail |
+| #693 | @Theskr142 | An interrupted or unfinished Codex turn counted as a success; a cancel could be lost | Ported; its tests for upstream features SkyDive lacks (stream offsets, Codex retries) left out | 7 fail |
+| #327 | @Theskr142 | A takeover while a line waited for its safety check: the line still ran, after an obsolete prompt | Idea only; code and tests written for SkyDive (the PR depends on upstream code SkyDive lacks) | 2 of 4 fail (the stop-during-prompt and no-takeover checks pass on both) |
+| #319 | @chenyangsu | A restarted macOS capturer counted frames from 1 again; the brain rejected them | Ported | 2 fail |
+| #681 | @Theskr142 | A macOS screen change whose JPEG failed was lost until something else moved | Ported | Its tests cover a new type, so they cannot run on the old code |
+| #99 | @Theskr142 | The Windows privacy test passed even if UI Automation missed the password field | Ported (tests only) | Tests only; the e2e part runs on the Windows CI runner |
+| #322 | @Theskr142 | Rust clients treat scroll pixels as wheel notches | **Not ported:** closed upstream over its design. Backlog B-R6 | — |
+| #250 | @giampaolocasolla | macOS Background `type` reports success when nothing was typed | **Not ported:** needs a decision on unreadable fields and real-app tests. Backlog B-M9 | — |
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **2839 passed**, 24 skipped; ruff clean; mypy 132 (unchanged) |
+| Swift | **482 passed** (`make ci-swift`) |
+| Thread Sanitizer | `make test-swift-tsan`: 482 passed, no race reports |
+| Rust | **140 passed**; rustfmt clean; clippy `-D warnings` clean for the host, Windows and Linux targets |

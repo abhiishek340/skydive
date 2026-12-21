@@ -29,10 +29,12 @@ Open security, correctness and maintainability items, with the code they concern
 | B-P7 | The engine's own interrupts are reported to the model as user interrupts. | `agent/runtime.py` | T4.2 |
 | B-P8 | Live `act` lines cannot hold input across lines. | `live/agent.py`, `gateway/wire.py` | M4 |
 | B-M8 | CI does not run the Swift tests under Thread Sanitizer, so a new data race is caught only by running `make test-swift-tsan` by hand. | `.github/workflows/ci.yml`, `Makefile` | M10 |
+| B-M9 | Background `type` on macOS reports success when its key-event fallback delivered nothing. Upstream #250 (@giampaolocasolla) verifies delivery by reading the field back, and fails with `type_unverified` when the field cannot be read. Decide first whether an unreadable field (common in Electron apps) should fail or only warn, and how the brain recovers from the new errors; then test against real apps. | `SkyDiveDesktop/Input/Executor.swift`, `gateway/wire.py` | M10 |
 | B-M6 | The stale-frame check passes an unknown frame number. | `SkyDiveCore/Safety/Safety.swift` | M3 |
 | B-M7 | A stop cancels the commands still queued, but not one that has already started: if that command is held up (for example in a slow accessibility call), it can still post its input when it returns, after the stop. Its result is dropped, and held input is let go after it. | `SkyDiveDesktop/Input/Executor.swift`, `SkyDiveDesktop/Session/ClientSession.swift` | M10 |
 | B-R3 | The Linux Private mode is fixed to display 1. | `native/core/src/runner.rs` | M13 |
 | B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines are acknowledged but not shown, so the model believes it showed the user something. Draw them, or have the brain refuse them and drop them from the prompt for these clients. | `native/core/src/lines.rs`, `agent/prompts.py` | M13 |
+| B-R6 | The Windows and Linux clients treat the screenshot-pixel distance of `scroll X Y DX DY` as wheel notches: an ordinary `scroll 640 400 0 360` exceeds the Windows wheel range and is refused, and Linux scrolls far too much. Convert pixels to notches in each platform's encoder. Upstream #322 converted in the shared planner and was closed over that design (it double-converted with #1195); the review there suggests per-platform conversion. | `native/windows/src/keys.rs`, `native/windows/src/background.rs`, `native/linux/src/input.rs` | M13 |
 
 ## Maintainability
 
