@@ -5,6 +5,7 @@ import Testing
 
 /// B-M1: a stop never waits on the main thread for the command running on
 /// the input queue. Offline: dry-run executors, no posted events.
+extension MainThreadTimingTests {
 @Suite struct StopWhileBusyTests {
     /// A dry-run session holding shift, with `open` lines that block on the
     /// input queue until `gate` is signalled: the stand-in for an
@@ -27,8 +28,15 @@ import Testing
         return (s, sent)
     }
 
-    /// Waits (off the async context) until the command is inside the hang.
-    func started(_ entered: DispatchSemaphore) -> Bool { entered.wait(timeout: .now() + 2) == .success }
+    /// Waits until the command is inside the hang, without blocking the main
+    /// thread: other suites' timing tests share it.
+    func started(_ entered: DispatchSemaphore) async -> Bool {
+        for _ in 0..<400 {
+            if entered.wait(timeout: .now()) == .success { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return false
+    }
 
     final class Box {
         var envelopes = [Envelope]()
@@ -44,7 +52,7 @@ import Testing
         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(400)) { gate.signal() }
         s.queue = [WireCommand(cmdID: "hung", line: "open Notes", frameSeq: nil, mode: "dry-run")]
         s.pump()
-        #expect(started(entered))
+        #expect(await started(entered))
 
         let start = Date()
         s.userInput(.killAll)
@@ -74,7 +82,7 @@ import Testing
         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(400)) { gate.signal() }
         s.queue = [WireCommand(cmdID: "hung", line: "open Notes", frameSeq: nil, mode: "dry-run")]
         s.pump()
-        #expect(started(entered))
+        #expect(await started(entered))
         let start = Date()
         s.userInput(.interrupt)
         #expect(Date().timeIntervalSince(start) < 0.1)
@@ -98,4 +106,5 @@ import Testing
         _ = AXNode.application(pid: getpid())
         #expect(AXNode.messagingLimited)
     }
+}
 }

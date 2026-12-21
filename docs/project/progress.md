@@ -586,3 +586,11 @@ held input is let go after it.
 
 **Not tested.** The 1 s timeout against a real app that hangs: the tests check only that it is set. Apple documents
 that a timeout set on the system-wide element applies to every element of the process.
+
+**CI follow-up.** The first CI run failed in another suite: `clickRunsWhileTheCompanionIsStillFlying` needs the main
+thread within the 150 ms flight (Reduce Motion is on there), and the click came at 208 ms. Swift Testing ran the new
+stop tests at the same time, and each stop holds the main thread up to 20 ms by design. The two suites now sit under
+one serialized parent, `MainThreadTimingTests`, so they take turns; the rest still runs in parallel. The test helper
+also no longer waits on the main thread. Over 20 local runs, the flight test's click times were alike with and
+without the stop tests (most under 5 ms; the slowest 58 ms and 42 ms). That slow tail comes from the rest of the
+suite and was there before.
