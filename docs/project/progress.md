@@ -20,7 +20,7 @@ is labeled **not run**.
 | M0 Baseline and workspace | In progress | T0.1–T0.3 and T0.5 done; T0.4 (Rust) needs a toolchain install; T0.6 needs the target repository |
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
-| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6, T3.7, T3.8 done |
+| M3 Critical correctness fixes | In progress | T3.3, T3.1, T3.2, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9 done |
 | M4–M15 | Not started | |
 
 ## Log
@@ -674,3 +674,41 @@ still leaves strict concurrency checking off (A-08).
 - **python-windows.** `test_capture_loss` failed again, in its other two cases. It asserted the first planner turn saw
   frame 1. The point is that there is one turn; which frame it sees is timing, at 100 fps. It now checks one turn.
   This was T-02, removed from the backlog.
+
+### 2026-12-21 — T3.9 The offline decider never reports done as verified (B-P10)
+
+**The bug.** With no decider key, SkyDive uses the offline `local` decider, which reads text only and cannot look
+at a screenshot. It answered every yes/no question it had no rule for with 0.5, including `step_done` ("does the
+screen show the task done?"). The done threshold is 0.5, so every done the model wrote was reported as verified
+(`status: done` with `verified_p` 0.5), though nothing had checked the screen. With an early-done threshold of 0.5,
+any acting turn could end the task the same way. Live's `check` tool answered "yes" to any question about the
+screen.
+
+**The fix:**
+- **Offline decider** (`engine/skydive/models/deciders/local.py`). A question about the screen gets no probability:
+  `step_done`, or any yes/no question asked with a screenshot. Questions on text alone keep their answers
+  (`addressed_to_agent`, the 0.1 for `needs_replan`, and 0.5 for the rest). So voice's early-start check is unchanged.
+- **The planner needs no change.** A missing verdict already ends a done as `unverified`, with "model said done but
+  step_done returned no verdict", without repeating the work, which may have succeeded. A missing early verdict lets
+  the next turn run.
+- **Live** (`engine/skydive/live/agent.py`). `check` returns `ok: false` with "no answer: the screen check was
+  inconclusive", never a yes or a no.
+
+**Related upstream work.** Upstream PR #408 ("Report inconclusive screen checks in Live and the planner", by
+Theskr142, open) fixes the same bug another way: the planner and Live treat a probability of exactly 0.5 as
+inconclusive. This change was written independently, at the decider, and reuses none of its code.
+
+**Tests:**
+- New: `engine/tests/agent/test_offline_done.py` (3).
+- New: `test_questions_about_the_screen_get_no_verdict` in `test_local_decider.py`.
+- New: `test_the_offline_decider_never_reports_done_as_verified` in `test_voice_e2e.py`. It runs a spoken request
+  end to end with the real offline decider. The task runs once and ends `unverified`.
+- Changed: the other voice end-to-end tests run the voice path, not verification. They now use the offline decider
+  with `step_done` answering 0.95, so their tasks still end done.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Against the old decider | The 4 new tests that use it fail; the control (a decider that can see the screen still verifies) passes on both |
+| Python | **2782 passed**, 24 skipped; ruff clean; mypy 132 (unchanged) |

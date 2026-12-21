@@ -115,7 +115,8 @@ can never change keys, endpoints, the model, the safety settings or logging.
 ```toml
 # ~/.config/skydive/config.toml
 provider = "anthropic:claude-haiku-5.5"   # the planner: vendor:model
-decider  = "openai:gpt-6-luna"            # fast yes/no decisions; "local" = offline heuristics
+decider  = "openai:gpt-6-luna"            # fast yes/no decisions; "local" = offline heuristics (cannot see
+                                          # the screen: done is then reported unverified)
 stt      = "parakeet:v3"                  # speech-to-text; on-device models keep audio on this Mac
 stt_language = "fr"                       # optional language hint
 confirmations = true                      # ask before sending, deleting, paying, entering credentials
