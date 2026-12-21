@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 CLI := $(PY) -m skydive.interfaces.cli
 
-.PHONY: app app-debug app-stable brain-only open brain doctor demo dmg dmg-check test test-python test-swift clean help
+.PHONY: app app-debug app-stable brain-only open brain doctor demo dmg dmg-check test test-python test-swift test-swift-tsan clean help
 
 help:
 	@echo "make app         Python brain + SkyDive.app in one go (tools/install/source-install.sh)"
@@ -65,8 +65,14 @@ test-python: $(PY)
 test-swift:
 	macos/scripts/test.sh
 
+# Thread Sanitizer (B-M4): any data race fails the run. One test at a time:
+# run in parallel, the sanitizer's own lock deadlocked with SwiftUI's first
+# ImageRenderer in DrawClientTests. Builds in its own folder.
+test-swift-tsan:
+	TSAN_OPTIONS=halt_on_error=1 macos/scripts/test.sh --sanitize=thread --scratch-path .build-tsan --no-parallel
+
 clean:
-	rm -rf .venv macos/build macos/.build build/dmg dist
+	rm -rf .venv macos/build macos/.build macos/.build-tsan build/dmg dist
 
 # ---------------------------------------------------------------- monorepo parts (native/README.md)
 # These targets never write the installed app's brain path: `make venv` builds
