@@ -21,7 +21,7 @@ is labeled **not run**.
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
-| M4 Core decomposition and typing | In progress | T4.1, T4.2, T4.3, T4.4, T4.6 done |
+| M4 Core decomposition and typing | Done | T4.1–T4.6 done; mypy gate on `agent`, `policy`, `models/providers`, `gateway` in CI |
 | M5–M15 | Not started | |
 
 ## Log
@@ -889,3 +889,49 @@ instead of patching nothing.
 | CLI by hand | `skydive run --provider fake:demo --text ... --no-tap` dry run, `skydive doctor`, `notes --json` and `--version` behave as before |
 
 **Still to do in M4:** T4.5, typing the server package, with a mypy gate.
+
+### 2026-12-21 — T4.5 Typed core packages and a mypy gate in CI (M4 done)
+
+**The gate.** `agent`, `policy`, `models/providers` and `gateway` now type-check with every function annotated
+(`disallow_untyped_defs`) and every body checked (`check_untyped_defs`). The override in `pyproject.toml` is the
+one list of gated packages.
+- `make ci-types` runs `tools/ci/gate.py types`. It fails on any mypy error in a gated package, and on a mypy run
+  that could not check at all. Elsewhere it reports a count.
+- The CI lint job runs it on Linux. The gated packages are also clean with `--platform darwin` and
+  `--platform win32`.
+- Tests: a run of the real, pinned mypy on a throwaway package shows that an unannotated function fails the gate
+  in a gated package, and only there.
+
+| | Before | After |
+|---|---|---|
+| Errors in the gated packages, mypy's default settings | 13 | 0 |
+| Errors there with the strict settings now required | 194 | 0 |
+| Errors elsewhere (report-only) | 118 | 117 |
+
+**Protocols completed.**
+- `FrameSource` now declares everything a brain uses: the `changes` count, `seq` and `wait_for`. The brain's four
+  `getattr(self.ring, "changes", …)` fallbacks are gone.
+- `CommandSink` is documented.
+- `SessionBrain` declares its executor as the `WireSink` it always is.
+- `Pointer.point` gained the `stop_after_press` flag that the brain passes and `DexterPointer` takes.
+
+**Typing found places where the code relied on something the types did not say.** Each one now says it, with no
+change for any real input:
+- `WireSink.execute` refuses a missing frame or command id with an error, where it would have raised
+  `AttributeError`. The brain always passes both.
+- A gate assessment can be an already-resolved future (the let-go path), not only a task.
+- `Session.cmd_id` starts as `None`. It was read with `getattr(…, None)` before the first command.
+- `ws_proxy` returns `Literal[True] | None`, which is what websockets accepts.
+- Gemini's `thinking` is a dict or off. Only the default "auto" was ever passed.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **2897 passed**, 24 skipped (10 new, all in `test_ci_gate.py`); ruff clean |
+| mypy gate | 0 errors in the gated packages (darwin, linux and win32); 117 elsewhere |
+| CI gate tests (`test_ci_gate.py`) | 27 passed (10 new; the one skip is the cask test, which needs a file this tree lacks) |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
+
+**M4 is done.** The remaining 117 errors are in backlog item T-01: widen the gate package by package.
+

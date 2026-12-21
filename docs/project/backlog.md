@@ -41,4 +41,4 @@ Open security, correctness and maintainability items, with the code they concern
 | A-01 | `Brain` holds about 50 mutable attributes; `_turn`, `_run` and `_dispatch` are 150–220 lines each. | `agent/runtime.py` | T4.1, T4.2 |
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |
-| T-01 | mypy reports 131 errors (report-only). | `engine/skydive` | T4.5 |
+| T-01 | Outside the gated packages, mypy reports 117 errors (report-only): `control` 41, `interfaces` 31, `live` 16, `perception` 11, the rest 18. | `engine/skydive` | Widen the T4.5 gate package by package (unscheduled) |
