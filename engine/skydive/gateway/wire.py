@@ -22,7 +22,7 @@ from skydive.control.grammar import (
 )
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
-from skydive.policy.gate import MODIFIER_KEYS, SafetyGate
+from skydive.policy.gate import MODIFIER_KEYS, SafetyGate, Verdict
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
 
@@ -426,6 +426,9 @@ class SessionBrain(Brain):
             await s.emit("computer.safety.started", cmd_id=cmd_id)
         try:
             await super()._dispatch(cmd, timing, frame, assessment)
+            if timing.extra.get("skipped") and timing.extra.get("unchecked"):
+                # A takeover before the gate decided: close the client's pending check.
+                await self.gate.finalize(cmd, Verdict("deny", "interrupted"))
         finally:
             if preview and s.sent_cmd_id != cmd_id:
                 # It showed where it would act but never went out (blocked,
@@ -433,6 +436,8 @@ class SessionBrain(Brain):
                 # takes the overlay back instead of leaving it on that target.
                 with suppress(Exception):
                     await s.emit("computer.safety.finished", cmd_id=cmd_id, withdrawn=True)
+        if timing.extra.get("skipped"):
+            return  # a takeover or stop caught it before it was sent: no clock, no rejection
         timing.extra["cmd_id"] = s.cmd_id
         await self.report(timing)
         if timing.extra.get("repeat_skipped"):

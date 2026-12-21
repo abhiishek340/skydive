@@ -708,6 +708,25 @@ class Brain:
             source=cmd.as_written,
         )
 
+    def _stopping(self) -> bool:
+        return (self.killswitch.stopped or self.interrupted.is_set()) and not self._releasing
+
+    def _skip_interrupted(self, cmd: Command, timing: ActionTiming, mouse: bool) -> None:
+        """A line a takeover or stop caught after its safety check started: it
+        never runs, and the turn plans again on the new screen."""
+        self._not_run(cmd)
+        timing.extra["skipped"] = "interrupted"
+        timing.dispatched_t = self.clock.now()
+        self.confirmed.append(f"{cmd.as_written} (skipped: interrupted)")
+        self.print(f"  SKIPPED {cmd.raw}: interrupted while it was checked")
+        if cmd.verb in draw.ALL_DRAW_VERBS:
+            self.draw_budget.release(cmd)
+        if mouse and cmd.verb == "hold":
+            self._planned_held.discard("mouse")  # the button never went down
+        if cmd.verb == "done":
+            self._done_summary = None  # it did not complete: plan again
+        # No timing record: the line never ran.
+
     async def _dispatch(
         self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Task | None = None
     ) -> None:
@@ -784,7 +803,17 @@ class Brain:
                 f"{cmd.as_written} refused: move the pointer to the start point first (move X Y), then hold mouse."
             )
         else:
-            verdict = await self.gate.finalize(cmd, await assessment)
+            assessed = await assessment
+            # The check can take a while: a takeover or a stop meanwhile
+            # skips the line before any confirmation opens, and after one.
+            if self._stopping():
+                timing.extra["unchecked"] = True  # the gate never decided (the client's check is still open)
+                self._skip_interrupted(cmd, timing, mouse)
+                return
+            verdict = await self.gate.finalize(cmd, assessed)
+            if verdict.action != "deny" and self._stopping():
+                self._skip_interrupted(cmd, timing, mouse)
+                return
         timing.extra["verdict"] = verdict.action
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend
@@ -819,6 +848,10 @@ class Brain:
             # client did not fall back to a click or keys at the element's
             # centre (`ax_only`). Check the line the normal way (the decider,
             # and the user if it asks), then send it without the flag.
+            if self._stopping():
+                # A takeover while the field refused focus: no re-check, no prompt, no re-send.
+                self._skip_interrupted(cmd, timing, mouse)
+                return
             self.print(f"  {cmd.raw}: AX focus failed, checking it the normal way")
             self._log("fast_path_fallback", line=cmd.raw)
             context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
