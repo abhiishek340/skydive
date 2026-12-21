@@ -1,4 +1,9 @@
-"""Thread-safe ring buffer of timestamped frames with async waiting."""
+"""Thread-safe ring buffer of timestamped frames with async waiting.
+
+Waiters sleep until a frame is pushed or `notify` says a kept frame changed
+(its metadata arrived), instead of polling every 15 ms (T4.6). Both may be
+called from any thread: the CLI's capturer pushes from its own.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +23,7 @@ class FrameRing:
         # Counts frames marked changed. Unlike last_changed_t it never ties
         # with a clock reading taken just before (coarse clocks on Windows).
         self.changes = 0
+        self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
     def push(self, frame: Frame, *, seq: int | None = None) -> Frame:
         with self._lock:
@@ -27,7 +33,19 @@ class FrameRing:
             if frame.changed:
                 self.last_changed_t = frame.t
                 self.changes += 1
+        self.notify()
         return frame
+
+    def notify(self) -> None:
+        """Wake every waiter to check its predicate again: a frame was pushed,
+        or a kept frame's metadata changed. Safe from any thread."""
+        with self._lock:
+            waiters = list(self._waiters)
+        for loop, event in waiters:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass  # that loop is closed; its waiter is gone
 
     def latest(self, n: int = 1) -> list[Frame]:
         with self._lock:
@@ -49,18 +67,32 @@ class FrameRing:
                     return f
         return None
 
-    async def wait_for(self, predicate, timeout: float, poll: float = 0.015) -> Frame | None:
+    async def wait_for(self, predicate, timeout: float, poll: float = 0.25) -> Frame | None:
+        """The first kept frame matching `predicate`, waiting up to `timeout`.
+        Wakes on `push` and `notify`; `poll` only bounds the wait for a
+        change nobody notified (a frame's meta set directly)."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        while True:
+        waiter = (loop, asyncio.Event())
+        with self._lock:
+            self._waiters.add(waiter)
+        try:
+            while True:
+                waiter[1].clear()  # before the check: a push after it still wakes us
+                with self._lock:
+                    for f in self._frames:
+                        if predicate(f):
+                            return f
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    return None
+                try:
+                    await asyncio.wait_for(waiter[1].wait(), min(poll, remaining))
+                except TimeoutError:
+                    pass
+        finally:
             with self._lock:
-                for f in self._frames:
-                    if predicate(f):
-                        return f
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return None
-            await asyncio.sleep(min(poll, remaining))
+                self._waiters.discard(waiter)
 
     async def wait_first(self, timeout: float = 5.0) -> Frame | None:
         return await self.wait_for(lambda f: True, timeout)

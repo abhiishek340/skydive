@@ -359,23 +359,33 @@ class LiveAgent:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
             last_seq = f.seq
+            # Decoding, comparing and cropping a frame take milliseconds of
+            # CPU: off the event loop, which serves voice and tools (T4.6).
             try:
-                with Image.open(BytesIO(f.jpeg)) as im:
-                    img = im.convert("RGB")
+                img, box, send, note = await asyncio.to_thread(self._prepare, f, prev)
             except Exception:
                 continue
-            frac, box = diff_box(prev, img)
             if box is None:
                 self.metrics.frames_skipped += 1
                 continue
-            send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
-                send, note = self._crop(f, img, box)
+            if send is not f:
                 self.metrics.crops_sent += 1
             if await self.backend.send_frame(send, note):
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
+
+    def _prepare(self, f: Frame, prev: Image.Image | None) -> tuple[Image.Image, tuple | None, Frame, str]:
+        """Decode `f`, compare it with the last frame sent, and crop a small
+        change for backends that bill each image: (image, changed box or
+        None, frame to send, note). Runs in a worker thread."""
+        with Image.open(BytesIO(f.jpeg)) as im:
+            img = im.convert("RGB")
+        frac, box = diff_box(prev, img)
+        send, note = f, ""
+        if box is not None and self.backend.prefers_crops and prev is not None and frac < self.crop_below:
+            send, note = self._crop(f, img, box)
+        return img, box, send, note
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box

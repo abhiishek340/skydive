@@ -183,6 +183,20 @@ def failure_message(result) -> str:
 MAX_TALK_S = 120
 
 
+def _jpeg_size(payload: bytes) -> tuple[int, int]:
+    """Width and height of a frame's JPEG, decoded in full so a broken one is
+    refused; ValueError for one too large."""
+    try:
+        image = Image.open(BytesIO(payload), formats=["JPEG"])
+    except Image.DecompressionBombError as exc:
+        raise ValueError("frame too large") from exc
+    with image as im:
+        if im.width * im.height > 16000000:
+            raise ValueError("frame too large")
+        im.load()
+        return im.size
+
+
 class Session:
     def __init__(self, cfg, ws=None):
         self.ws = ws
@@ -406,7 +420,11 @@ class Session:
         except Exception as exc:
             log(f"provider warm-up skipped: {type(exc).__name__}")
 
-    def media(self, msg):
+    def media(self, msg, decoded=None):
+        """One binary message: a frame or audio. `decoded` is what
+        `_jpeg_size` gave for a frame's JPEG, already checked off the event
+        loop by `receive` (its size, or the error it raised); None checks it
+        here."""
         # Even a truncated header names audio by its first byte.
         push_to_talk = self.live is None and msg[:1] == b"\x02"
         if push_to_talk and (self.audio_invalid or self.audio_overflow):
@@ -438,15 +456,11 @@ class Session:
             return
         if kind != 1 or (self.ring.newest() and seq <= self.ring.seq):
             raise ValueError("invalid frame kind or sequence")
-        try:
-            image = Image.open(BytesIO(payload), formats=["JPEG"])
-        except Image.DecompressionBombError as exc:
-            raise ValueError("frame too large") from exc
-        with image as im:
-            if im.width * im.height > 16000000:
-                raise ValueError("frame too large")
-            im.load()
-            w, h = im.size
+        if decoded is None:
+            decoded = _jpeg_size(payload)
+        elif isinstance(decoded, BaseException):
+            raise decoded
+        w, h = decoded
         if self.frame_guard is not None and not self.frame_guard(payload):
             # Dropped before the ring, so no model ever sees it. A tripped
             # guard ends Live and any task at once; a frame of a new size
@@ -531,7 +545,15 @@ class Session:
 
     async def receive(self, msg):
         if isinstance(msg, bytes):
-            self.media(msg)
+            decoded = None
+            if msg[:1] == b"\x01" and len(msg) > HEADER.size:
+                # Decoding a JPEG takes milliseconds: off the event loop (T4.6).
+                # The hub awaits each message, so frames stay in order.
+                try:
+                    decoded = await asyncio.to_thread(_jpeg_size, msg[HEADER.size :])
+                except Exception as exc:
+                    decoded = exc
+            self.media(msg, decoded)
             return
         event = json.loads(msg)
         d = event["data"]
@@ -561,6 +583,8 @@ class Session:
                             and cap <= ts
                         ):
                             f.meta["captured"] = float(cap)
+                        # A waiter may match this frame only now that its meta is in (_settle).
+                        self.ring.notify()
             case "input.audio.end" if self.audio_invalid:
                 # The client shows Thinking on release: say why nothing starts.
                 self.audio_invalid = False
