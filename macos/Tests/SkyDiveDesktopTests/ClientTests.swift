@@ -595,13 +595,14 @@ import Testing
         #expect(AudioLevel.level(quiet) < AudioLevel.level(loud))
     }
 
-    @Test func micStreamerHandlesGeneratedBuffersWithoutTheMic() {
+    @MainActor @Test func micStreamerHandlesGeneratedBuffersWithoutTheMic() {
         let mic = MicStreamer()
         var chunks = 0
         var level = 0.0
         mic.onChunk = { _ in chunks += 1 }
         mic.onLevel = { level = $0 }
         mic.handle(sine(220, rate: 44_100, seconds: 0.2, amp: 0.3))
+        mic.deliver()  // what the main thread runs next
         #expect(chunks == 4 || chunks == 5)  // 200 ms / 40 ms
         #expect(level > 0.5)
         #expect(!mic.running)

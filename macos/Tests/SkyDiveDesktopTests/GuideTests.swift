@@ -241,9 +241,19 @@ final class FakeSink: PCMSink {
         }
     }
 
-    final class Box<T> { var value: T; init(_ v: T) { value = v } }
+    /// The fetch runs on the speech task, the test reads on main: locked.
+    final class Box<T>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _value: T
+        var value: T {
+            get { lock.withLock { _value } }
+            set { lock.withLock { _value = newValue } }
+        }
+        init(_ v: T) { _value = v }
+    }
 
-    func waitUntil(_ cond: () -> Bool, timeout: Double = 2) async {
+    /// On the main thread, where the session's callbacks change what `cond` reads.
+    @MainActor func waitUntil(_ cond: () -> Bool, timeout: Double = 2) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }

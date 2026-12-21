@@ -71,7 +71,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Diagnostics (target window changes, region switches), logged only,
     /// never sent to the brain.
     public var onLog: ((String) -> Void)?
-    var stream: SCStream?
+    /// Set by `start` (any thread), read on the capture queue, cleared by
+    /// `stop` (main thread, or the capture queue when the app exits): behind
+    /// `stopLock` (B-M4).
+    var stream: SCStream? {
+        get { stopLock.withLock { _stream } }
+        set { stopLock.withLock { _stream = newValue } }
+    }
+    private var _stream: SCStream?
     let queue = DispatchQueue(label: "skydive.perception")
     var gate = FrameGate()
     var seq: UInt32 = 0
@@ -174,7 +181,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         if stopped { throw Self.stoppedError }
         try await s.startCapture()
         stream = s
-        lastRegionCheck = clock.now()
+        // Frames may already be arriving: capture-queue state changes there.
+        queue.sync { lastRegionCheck = clock.now() }
         if stopped { stop() }  // stop() raced the asynchronous start
     }
 
@@ -184,10 +192,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// emitted afterwards.
     private let stopLock = NSLock()
     private var _stopped = false
-    var stopped: Bool {
-        stopLock.lock(); defer { stopLock.unlock() }
-        return _stopped
-    }
+    var stopped: Bool { stopLock.withLock { _stopped } }
 
     var fullDisplay: DisplayGeometry
     var targetPID: pid_t?
@@ -308,14 +313,15 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    var drawObserver: NSObjectProtocol?
+    /// Added by `start`, removed by `stop`, on different threads: behind `stopLock`.
+    private var drawObserver: NSObjectProtocol?
 
     /// The drawing panels were rebuilt or the user hid or showed them to the
     /// model: rebuild the filter of a running full-display capture.
     func followDrawLayer(_ d: SCDisplay) {
-        guard drawObserver == nil else { return }
+        guard stopLock.withLock({ drawObserver == nil && !_stopped }) else { return }
         let includeOwn = options.includeOwnWindows
-        drawObserver = NotificationCenter.default.addObserver(forName: DrawOverlayController.windowsChanged, object: nil,
+        let observer = NotificationCenter.default.addObserver(forName: DrawOverlayController.windowsChanged, object: nil,
                                                               queue: .main) { [weak self] _ in
             guard let self, let s = self.stream else { return }
             Task {
@@ -325,20 +331,37 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                 try? await s.updateContentFilter(Self.displayFilter(d, content: content, includeOwn: includeOwn, me: me))
             }
         }
+        // A stop that came meanwhile never sees this observer: take it back.
+        let kept = stopLock.withLock {
+            guard drawObserver == nil, !_stopped else { return false }
+            drawObserver = observer
+            return true
+        }
+        if !kept { NotificationCenter.default.removeObserver(observer) }
     }
 
+    /// Main thread, or the capture queue when the bound app exits.
     public func stop() {
-        if let o = drawObserver { NotificationCenter.default.removeObserver(o); drawObserver = nil }
-        stopLock.lock()
-        _stopped = true
-        stopLock.unlock()
-        let s = stream
-        stream = nil
+        let (observer, s): (NSObjectProtocol?, SCStream?) = stopLock.withLock {
+            _stopped = true
+            defer {
+                drawObserver = nil
+                _stream = nil
+            }
+            return (drawObserver, _stream)
+        }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
         Task { try? await s?.stopCapture() }
     }
 
-    /// The target process instance this capture is bound to (nil without a target app).
-    var bound: ProcessIdentity?
+    /// The target process instance this capture is bound to (nil without a
+    /// target app). Set by `start`, read on the main thread and the capture
+    /// queue: behind `stopLock`.
+    var bound: ProcessIdentity? {
+        get { stopLock.withLock { _bound } }
+        set { stopLock.withLock { _bound = newValue } }
+    }
+    private var _bound: ProcessIdentity?
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
         onError?("capture stopped: \(error.localizedDescription)")

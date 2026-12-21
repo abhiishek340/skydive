@@ -98,7 +98,7 @@ final class FakeInputs: AudioInputListing {
         #expect(pb.items.count == 1)
     }
 
-    @Test func insertGoesToTheBrainThenRunsInTheDryRunExecutor() async throws {
+    @MainActor @Test func insertGoesToTheBrainThenRunsInTheDryRunExecutor() async throws {
         var config = SessionConfig()
         config.mode = .dryRun
         config.flyToTargets = false

@@ -185,6 +185,12 @@ public final class OpenAISpeech: SpeechEngine {
         return queue.removeFirst()
     }
 
+    func isGeneration(_ gen: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return gen == generation
+    }
+
     func current(_ gen: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -213,7 +219,14 @@ public final class OpenAISpeech: SpeechEngine {
             } catch {
                 guard current(gen) else { return }
                 onError?("cloud voice failed: \(Self.describe(error)); using the on-device voice")
-                if !played { fallback?.speak(text) }
+                // The on-device voice starts on the main thread, where `stop`
+                // runs, and not at all once a stop came first (B-M4).
+                if !played, let fallback {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isGeneration(gen) else { return }
+                        fallback.speak(text)
+                    }
+                }
             }
         }
     }

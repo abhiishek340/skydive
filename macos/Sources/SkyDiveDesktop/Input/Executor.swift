@@ -59,7 +59,16 @@ public final class Executor {
     public var targetApp: String?
     public let poster: EventPoster
     public let clock: SessionClock
-    public private(set) var held = HeldState()
+    /// Changed only on the queue that runs commands. The main thread (and the
+    /// input tap) read it too, for the takeover check and client state, so
+    /// every read and write goes through a lock: a reader never waits for a
+    /// running command, and never sees a half-written value (B-M4).
+    public private(set) var held: HeldState {
+        get { heldLock.withLock { _held } }
+        set { heldLock.withLock { _held = newValue } }
+    }
+    private var _held = HeldState()
+    private let heldLock = NSLock()
     /// Where the last posted pointer event went, and where the held mouse
     /// button went down (global points). A stop lets go there, not over
     /// whatever the pointer was dragged onto.

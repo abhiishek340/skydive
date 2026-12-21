@@ -129,11 +129,30 @@ public final class MicrophonePermission: ObservableObject {
 
 /// Microphone -> 24 kHz mono PCM16 chunks. Starting it opens the mic (and may
 /// prompt for permission); nothing starts it until the user holds the talk key.
+///
+/// The audio thread only converts and chunks, on `work`; levels and chunks
+/// reach `onLevel` and `onChunk` on the main thread, in the order the audio
+/// came in. `stop` hands over every chunk not yet delivered, then the tail,
+/// before it returns, so the brain gets them all before the end of the
+/// utterance (B-M4).
 public final class MicStreamer {
     let engine = AVAudioEngine()
-    var converter: PCMConverter?
-    var chunker = PCMChunker()
+    /// Converting and chunking, one buffer at a time.
+    let work = DispatchQueue(label: "skydive.mic")
+    var converter: PCMConverter?  // on `work`
+    var chunker = PCMChunker()  // on `work`
+    /// False once `stop` took the tail: a buffer still in flight is dropped. On `work`.
+    var accepting = true
+    /// Converted output for the main thread, oldest first.
+    private var outbox: [Output] = []
+    private let outboxLock = NSLock()
+    enum Output {
+        case level(Double)
+        case chunk(Data)
+    }
+    /// Called on the main thread.
     public var onChunk: ((Data) -> Void)?
+    /// Called on the main thread.
     public var onLevel: ((Double) -> Void)?
     public private(set) var running = false
     /// Core Audio device to open; nil = the system default input.
@@ -152,7 +171,10 @@ public final class MicStreamer {
                                      &id, UInt32(MemoryLayout<UInt32>.size))
         }
         let fmt = input.outputFormat(forBus: 0)
-        converter = PCMConverter(from: fmt)
+        work.sync {
+            converter = PCMConverter(from: fmt)
+            accepting = true
+        }
         input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak self] buf, _ in self?.handle(buf) }
         do {
             try engine.start()
@@ -170,14 +192,45 @@ public final class MicStreamer {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         running = false
-        if let tail = chunker.flush() { onChunk?(tail) }
+        finishChunks()
     }
 
-    /// Public so tests can feed generated buffers without a microphone.
+    /// Main thread, once no more audio comes: delivers what is still waiting,
+    /// then the last partial chunk, before it returns.
+    func finishChunks() {
+        let tail: Data? = work.sync {
+            accepting = false
+            return chunker.flush()
+        }
+        deliver()
+        if let tail { onChunk?(tail) }
+    }
+
+    /// The audio thread's tap. Public so tests can feed generated buffers
+    /// without a microphone, from any thread.
     public func handle(_ buf: AVAudioPCMBuffer) {
-        if converter == nil { converter = PCMConverter(from: buf.format) }
-        guard let samples = converter?.convert(buf), !samples.isEmpty else { return }
-        onLevel?(AudioLevel.level(samples))
-        for c in chunker.push(samples) { onChunk?(c) }
+        let queued: Bool = work.sync {
+            guard accepting else { return false }
+            if converter == nil { converter = PCMConverter(from: buf.format) }
+            guard let samples = converter?.convert(buf), !samples.isEmpty else { return false }
+            let out = [Output.level(AudioLevel.level(samples))] + chunker.push(samples).map(Output.chunk)
+            outboxLock.withLock { outbox += out }
+            return true
+        }
+        if queued { DispatchQueue.main.async { [weak self] in self?.deliver() } }
+    }
+
+    /// Main thread: hands over everything converted so far, oldest first.
+    public func deliver() {
+        let out: [Output] = outboxLock.withLock {
+            defer { outbox.removeAll() }
+            return outbox
+        }
+        for o in out {
+            switch o {
+            case .level(let l): onLevel?(l)
+            case .chunk(let c): onChunk?(c)
+            }
+        }
     }
 }

@@ -879,7 +879,7 @@ final class AppState: ObservableObject {
             return
         }
         if listening { stopListening() }
-        mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
+        mic.onLevel = { [weak self] lv in self?.overlay.model.setMicLevel(lv) }  // on main
         mic.onChunk = { [weak self] c in
             guard let self, self.live else { return }
             self.audioSeq &+= 1
@@ -913,7 +913,7 @@ final class AppState: ObservableObject {
         guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
         if session == nil || status != .connected { connect() }
         session?.resumeInput()
-        mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
+        mic.onLevel = { [weak self] lv in self?.overlay.model.setMicLevel(lv) }  // on main
         mic.onChunk = { [weak self] c in
             guard let self else { return }
             self.audioSeq &+= 1
