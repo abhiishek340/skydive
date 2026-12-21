@@ -18,8 +18,8 @@ from test_server import client
 from skydive.models.deciders.fake import FakeDecider
 
 
-def run(monkeypatch, platform, mode, turns):
-    as_brain_host(monkeypatch, platform)
+def run(monkeypatch, platform, mode, turns, host=None):
+    as_brain_host(monkeypatch, host or platform)
     seen, lines = [], []
     planner(monkeypatch, turns, seen)
     # The fixture screen never changes: the stand-in verifier accepts a done.
@@ -76,3 +76,10 @@ def test_a_planner_that_keeps_asking_is_stopped(monkeypatch):
     assert lines == []
     assert result.status == "stopped"
     assert "cannot open" in result.summary
+
+
+def test_a_client_that_names_no_platform_is_not_refused_on_a_windows_brain(monkeypatch):
+    # The macOS app (and the test clients) name no platform: the brain's own
+    # OS says nothing about the client's, so open still goes out.
+    _, lines, _ = run(monkeypatch, None, "dry-run", [['open "Notes"', 'done "opened Notes"']], host="windows")
+    assert lines == ['open "Notes"', 'done "opened Notes"']

@@ -25,7 +25,6 @@ from skydive.perception.elements import _clean_text
 from skydive.policy.gate import MODIFIER_KEYS, SafetyGate
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
-from skydive.system.platforms import resolve_platform
 
 
 def target(cmd, frame):
@@ -478,7 +477,10 @@ class SessionBrain(Brain):
         typing was meant for the app that did not open) and the planner tries
         another way next turn."""
         s = self.executor.s
-        if cmd.verb not in ("open", "copy") or s.local or resolve_platform(self.cfg.platform) == "macos":
+        # Only a client that says it runs Windows or Linux (the Rust clients
+        # always do). The macOS app names no platform, and the brain's own OS
+        # says nothing about the client's.
+        if cmd.verb not in ("open", "copy") or s.local or self.cfg.platform not in ("windows", "linux"):
             return False
         if assessment is not None:
             assessment.cancel()

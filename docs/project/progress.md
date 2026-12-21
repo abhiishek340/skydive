@@ -510,8 +510,9 @@ them, and in Drive mode a refused action ended the task.
 - **Rust parser** (`native/core/src/lines.rs`): accepts the four v1 ink lines, with or without the `ink` prefix, and
   checks them as the brain's grammar does: exact argument count, numbers, positive sizes, no labels or options.
   They are acknowledged without input, like `point`.
-- **Brain** (`gateway/wire.py`): on a client that is not the macOS app, `open` and `copy` are refused before they
-  get a command id. The rest of that turn is skipped, since its typing was meant for the app that did not open. The
+- **Brain** (`gateway/wire.py`): on a client that declares Windows or Linux (the Rust clients always do), `open`
+  and `copy` are refused before they get a command id. A client that declares no platform, like the macOS app, is
+  not affected; a first version used the brain's own OS for those and failed 5 tests on the Windows CI runner. The rest of that turn is skipped, since its typing was meant for the app that did not open. The
   planner is told why and to use the keyboard and pointer. Repeated refusals count towards the existing limit of
   two in a row, after which the task stops. The macOS app is unchanged.
 
@@ -522,8 +523,8 @@ backlog for M13.
 
 | Check | Result |
 |---|---|
-| New tests | Rust: `accepts_the_v1_ink_lines_without_input`, and `guide_ink_lines_from_the_real_brain_are_acknowledged`, a Guide session against the real brain that reproduced `bad_command: unknown verb circle` before the fix. Python: `engine/tests/gateway/test_client_cannot.py` (9; 8 fail on the previous code) |
-| Python | **2776 passed**, 24 skipped |
+| New tests | Rust: `accepts_the_v1_ink_lines_without_input`, and `guide_ink_lines_from_the_real_brain_are_acknowledged`, a Guide session against the real brain that reproduced `bad_command: unknown verb circle` before the fix. Python: `engine/tests/gateway/test_client_cannot.py` (10; 8 fail on the code before T3.4, and the last fails on the first version of the rule) |
+| Python | **2777 passed**, 24 skipped; the 5 Windows CI failures of the first version reproduced on a simulated Windows brain and pass with the fix |
 | Rust | **134 passed**; clippy `-D warnings` and rustfmt clean; Windows and Linux targets type-check |
 | ruff | clean |
 | mypy (report only) | 132, unchanged |
