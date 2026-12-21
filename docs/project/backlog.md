@@ -39,7 +39,6 @@ Open security, correctness and maintainability items, with the code they concern
 | ID | Item | Where | Plan |
 |---|---|---|---|
 | A-01 | `Brain` holds about 50 mutable attributes; `_turn`, `_run` and `_dispatch` are 150–220 lines each. | `agent/runtime.py` | T4.1, T4.2 |
-| A-03 | The CLI is one 1,600-line module. | `interfaces/cli.py` | T4.4 |
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |
 | T-01 | mypy reports 131 errors (report-only). | `engine/skydive` | T4.5 |

@@ -21,7 +21,7 @@ is labeled **not run**.
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
-| M4 Core decomposition and typing | In progress | T4.1, T4.2, T4.3, T4.6 done |
+| M4 Core decomposition and typing | In progress | T4.1, T4.2, T4.3, T4.4, T4.6 done |
 | M5–M15 | Not started | |
 
 ## Log
@@ -845,3 +845,47 @@ re-sent all 120. Now it keeps 50 and re-sends nothing. Both clients were checked
 **Still to do in M4:**
 - T4.4: build the CLI on the same services, under 600 lines.
 - T4.5: type the server package, with a mypy gate.
+
+### 2026-12-21 — T4.4 CLI split into command modules, on the gateway's wiring
+
+`interfaces/cli.py` went from 1,683 lines to 210. It now holds the argument parser, `main`, and one small wrapper per
+command that imports the command's module only when that command runs. The commands live in `interfaces/commands/`:
+
+| Module | Commands |
+|---|---|
+| `commands/run.py` | `skydive run`, with the voice start |
+| `commands/doctor.py` | `skydive doctor` and its checks |
+| `commands/serve.py` | `skydive serve`, `speech-model`, `mcp` |
+| `commands/notes.py` | `skydive notes` |
+| `commands/replay.py`, `commands/bench.py` | `skydive replay`; `skydive bench` and `skydive models` |
+| `commands/args.py` | Config from the command line, for every command |
+
+**Wiring that was written twice now has one home:**
+- `BrainConfig.for_mode(cfg, mode, **extra)` (`agent/config.py`) builds the run settings from the user's Config.
+  `skydive run` and the gateway's app sessions both call it, so a new setting reaches both front ends.
+- `system/keys.py` answers which key a model spec needs (`key_vendor`, `vendor_has_key`), and holds the fallback to
+  the offline `local` safety checker when the decider has no key (`usable_decider`). `skydive run`, `skydive serve`
+  and `doctor` use it. So does `Session.require_key`, which until now imported the whole CLI module, an "up" import
+  from `gateway` into `interfaces`. A test checks that an app session never loads the CLI. On the previous commit,
+  it did.
+- `KEY_ENV_FOR` and SkyDive.app's Keychain names (`APP_*`) moved there too, because both `doctor` and `serve` use them.
+
+**Unchanged behaviour:**
+- every command, flag, output line and exit code is the same;
+- `python -m skydive.interfaces.cli` still works for SkyDive.app, the Windows and Linux packages and the installers;
+- `skydive --version` and `notes --json` no longer import any command module.
+- The DMG smoke import also loads `commands.serve`, because `cli` no longer imports it.
+
+Tests that patched names on `cli` now patch the module that owns them. A name that was not re-exported fails loudly
+instead of patching nothing.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **2887 passed**, 24 skipped (16 new in `test_cli_commands.py`); ruff clean |
+| mypy | 131 errors (unchanged; report-only) |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
+| CLI by hand | `skydive run --provider fake:demo --text ... --no-tap` dry run, `skydive doctor`, `notes --json` and `--version` behave as before |
+
+**Still to do in M4:** T4.5, typing the server package, with a mypy gate.

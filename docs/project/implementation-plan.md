@@ -107,7 +107,7 @@ from it.
 | T4.1 ✅ | Extract `InputState` (held keys, buttons, hold points, planned focus) from `Brain` into one typed object shared by loop and dispatch | No behaviour change; full suite green |
 | T4.2 ✅ (role classes sharing `BrainState`) | Split `Brain` into `Observer` (frames, element tables), `Planner` (prompt + stream + parse), `Dispatcher` (ordered gate + execute), `Verifier` (settle, step_done), `Recovery` (repeat guard, interrupts with a distinct brain-interrupt reason, fixing B-P7) | `agent/runtime.py` < 500 lines; each collaborator unit-tested |
 | T4.3 ✅ | Split `Session` into gateway (transport, auth), `TaskService` (pruned store, publish deltas, fixing B-P5), `VoiceService`, `LiveService` | `receive` dispatches to handlers; no handler > 60 lines |
-| T4.4 | CLI built on the same services (no duplicate wiring) | `interfaces/cli.py` < 600 lines |
+| T4.4 ✅ | CLI built on the same services (no duplicate wiring) | `interfaces/cli.py` < 600 lines |
 | T4.5 | Type the server package; complete `FrameSource`/`CommandSink` protocols; mypy gate on `agent`, `policy`, `providers`, `gateway` | mypy 0 errors on gated packages in CI |
 | T4.6 ✅ (events, not `asyncio.Condition`: pushes come from threads) | `FrameRing` waiters use `asyncio.Condition` (A-10); frame decode and crop compare off the event loop (P-01) | Latency bench no worse; CPU lower in idle bench |
 
