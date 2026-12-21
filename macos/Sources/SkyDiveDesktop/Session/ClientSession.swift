@@ -553,8 +553,16 @@ public final class ClientSession {
         return NSBitmapImageRep(cgImage: img).representation(using: .jpeg, properties: [.compressionFactor: 0.7])
     }
 
-    func sendFrame(_ f: CapturedFrame) {
+    /// The last frame number sent this session.
+    var lastFrameSeq: UInt32 = 0
+
+    func sendFrame(_ captured: CapturedFrame) {
         guard connection.isOpen else { return }
+        // A capturer restarted after the target app relaunches counts from 1
+        // again, and the brain rejects any seq that does not increase.
+        var f = captured
+        if f.seq <= lastFrameSeq { f.seq = lastFrameSeq &+ 1 }
+        lastFrameSeq = f.seq
         lastCaptureFailure = nil
         connection.send(media: MediaFrame(kind: .jpeg, ts: f.ts, seq: f.seq, payload: f.jpeg))
         send(EventType.mediaFrameMeta, f.meta)
