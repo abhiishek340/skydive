@@ -25,7 +25,6 @@ Open security, correctness and maintainability items, with the code they concern
 | ID | Item | Where | Plan |
 |---|---|---|---|
 | B-P3 | The CLI change gate misses small changes, so a correct `done` is refused. | `perception/change_gate.py` | M4 |
-| B-P5 | Session task lists are never pruned; every publish re-sends all tasks. | `gateway/session.py` | T4.3 |
 | B-P8 | Live `act` lines cannot hold input across lines. | `live/agent.py`, `gateway/wire.py` | M4 |
 | B-M8 | CI does not run the Swift tests under Thread Sanitizer, so a new data race is caught only by running `make test-swift-tsan` by hand. | `.github/workflows/ci.yml`, `Makefile` | M10 |
 | B-M9 | Background `type` on macOS reports success when its key-event fallback delivered nothing. Upstream #250 (@giampaolocasolla) verifies delivery by reading the field back, and fails with `type_unverified` when the field cannot be read. Decide first whether an unreadable field (common in Electron apps) should fail or only warn, and how the brain recovers from the new errors; then test against real apps. | `SkyDiveDesktop/Input/Executor.swift`, `gateway/wire.py` | M10 |
@@ -40,7 +39,6 @@ Open security, correctness and maintainability items, with the code they concern
 | ID | Item | Where | Plan |
 |---|---|---|---|
 | A-01 | `Brain` holds about 50 mutable attributes; `_turn`, `_run` and `_dispatch` are 150–220 lines each. | `agent/runtime.py` | T4.1, T4.2 |
-| A-02 | `Session` mixes transport, audio, tasks, Live and MCP operations. | `gateway/session.py` | T4.3 |
 | A-03 | The CLI is one 1,600-line module. | `interfaces/cli.py` | T4.4 |
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |

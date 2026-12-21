@@ -21,7 +21,7 @@ is labeled **not run**.
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
-| M4 Core decomposition and typing | In progress | T4.1, T4.2, T4.6 done |
+| M4 Core decomposition and typing | In progress | T4.1, T4.2, T4.3, T4.6 done |
 | M5–M15 | Not started | |
 
 ## Log
@@ -801,4 +801,47 @@ of the five new tests fail on the old loop.
 **Still to do in M4:**
 - T4.3: split `Session`, and fix B-P5.
 - T4.4: build the CLI on the same services.
+- T4.5: type the server package, with a mypy gate.
+
+### 2026-12-21 — T4.3 `Session` split into services (B-P5)
+
+`gateway/session.py` went from 1,378 lines, one class doing everything, to a `Session` that keeps the transport, the
+handshake, event dispatch and the one acting turn. Three services own the rest:
+
+| Module | Owns |
+|---|---|
+| `gateway/tasks.py` (`TaskService`) | The task store, which tasks the user started or were stopped, the task the turn is on, earlier tasks for follow-ups, Guide answers, and publishing |
+| `gateway/voice.py` (`VoiceService`) | The push-to-talk buffer, its overflow and bad-chunk flags, transcription, and the error the user sees when nothing starts |
+| `gateway/live_service.py` (`LiveService`) | Starting and stopping the Live agent, and its `act` tool |
+
+- `receive` only parses an event and calls the handler `Session.HANDLERS` names; control operations go through
+  `Session.OPS` the same way. The longest handler is 47 lines; a test keeps every handler at 60 lines or fewer.
+- `Session` keeps `tasks`, `live`, `live_start`, `live_stop`, `live_act`, `describe`, `publish_tasks` and `history`
+  as thin delegates, because `LiveAgent`, the wire layer and the MCP surface use them.
+- Tests that read moved state now read it from its service (`s.task_service.stopped`, `s.voice.buffer`); the
+  speech-to-text patches point at `gateway.voice.make_stt`. The bench patches it there too, and still falls back to
+  `session.py` so it can measure older commits.
+
+**B-P5.** A session re-sent every task it had ever run on each publish, and kept them all. Now:
+- a task is sent only when what the client would show has changed (state, title, notes, origin), or when it offers a
+  routine;
+- finished tasks beyond the newest 50 are deleted with their notes, and can no longer be re-activated. Active and
+  queued tasks, and the task the turn is on, are never pruned.
+
+On the previous commit, a session that ran 120 tasks kept all 120, and a second publish with nothing changed
+re-sent all 120. Now it keeps 50 and re-sends nothing. Both clients were checked first:
+- the macOS app merges each `task.updated` into its record by task id, and keeps its own 200 finished records;
+- the Rust runner waits for a `done` update, which is still sent.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **2871 passed**, 24 skipped (10 new in `test_session_services.py`); ruff clean |
+| mypy | 131 errors (unchanged; report-only) |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
+| `bench_speed`, 10 runs per scenario, seed 1 | Latency unchanged against T4.6. p50 values are within 6 ms. The largest p95 change is the search scenario's pointer: 2229 to 2284 ms, within the bench's 15 % jitter on a 1,200 ms model reply. 50 of 50 runs succeeded. |
+
+**Still to do in M4:**
+- T4.4: build the CLI on the same services, under 600 lines.
 - T4.5: type the server package, with a mypy gate.

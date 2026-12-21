@@ -65,7 +65,7 @@ flowchart LR
 | Package | Responsibility |
 |---|---|
 | `agent` | The planner loop (`runtime.py`) and the per-turn prompt (`prompts.py`) |
-| `gateway` | WebSocket hub and owner-only control channel (`hub.py`), per-connection session state (`session.py`), wire dispatch and the gate wiring for clients (`wire.py`), session auth (`auth.py`), saved-routine replay (`routine_runner.py`) |
+| `gateway` | WebSocket hub and owner-only control channel (`hub.py`), per-connection transport, handshake and event dispatch (`session.py`) with its task list (`tasks.py`), push to talk (`voice.py`) and Live mode (`live_service.py`), wire dispatch and the gate wiring for clients (`wire.py`), session auth (`auth.py`), saved-routine replay (`routine_runner.py`) |
 | `policy` | Safety gate, kill switch, secret redaction, privacy rules |
 | `control` | Command grammar, quick commands, drawing lines, `open` link rules, and the CLI's own input backends |
 | `perception` | Capture backends, change gate, frame ring, element tables |
