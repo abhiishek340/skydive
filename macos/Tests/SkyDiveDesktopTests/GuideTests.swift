@@ -252,8 +252,10 @@ final class FakeSink: PCMSink {
         init(_ v: T) { _value = v }
     }
 
-    /// On the main thread, where the session's callbacks change what `cond` reads.
-    @MainActor func waitUntil(_ cond: () -> Bool, timeout: Double = 2) async {
+    /// Polls on the caller's actor: the main thread for the session tests, whose
+    /// callbacks run there; a background thread for the streaming checks, which
+    /// must see the first chunk before the rest arrive.
+    func waitUntil(isolation: isolated (any Actor)? = #isolation, _ cond: () -> Bool, timeout: Double = 2) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
@@ -300,7 +302,8 @@ final class FakeSink: PCMSink {
         tts.stop()
     }
 
-    @Test func cloudErrorsFallBackAndNeverShowTheKey() async {
+    /// The fallback voice starts on the main thread: read it there.
+    @MainActor @Test func cloudErrorsFallBackAndNeverShowTheKey() async {
         let fallback = FakeSpeech()
         let errors = Box<[String]>([])
         let tts = OpenAISpeech(key: "sk-secret-999", sink: FakeSink(), fallback: fallback, fetch: { _ in
