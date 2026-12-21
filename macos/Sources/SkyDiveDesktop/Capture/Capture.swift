@@ -80,7 +80,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
     private var _stream: SCStream?
     let queue = DispatchQueue(label: "skydive.perception")
-    var gate = FrameGate()
+    var gate = FrameDeliveryGate()
     var seq: UInt32 = 0
     var lastSent: Double = -1
     let ci = CIContext(options: [.cacheIntermediates: false])
@@ -392,39 +392,45 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         CVPixelBufferUnlockBaseAddress(pb, .readOnly)
         guard let grid else { return }
-        let changed = gate.feed(grid, width: w, height: h)
-        if changed != nil || clock.now() - lastSent >= options.heartbeat {
-            // An empty rect marks a heartbeat: same picture, nothing to re-check.
-            emit(pb, width: w, height: h, changed: changed ?? [], area: area, captured: captured)
+        // An empty rect marks a heartbeat: same picture, nothing to re-check.
+        // A change whose JPEG never went out is retried (FrameDeliveryGate).
+        gate.complete(grid, width: w, height: h, heartbeatDue: clock.now() - lastSent >= options.heartbeat) { rect in
+            emit(pb, width: w, height: h, changed: rect, area: area, captured: captured)
         }
     }
 
     func heartbeatIfDue(_ pb: CVPixelBuffer, area: DisplayGeometry, captured: Double? = nil) {
         guard clock.now() - lastSent >= options.heartbeat else { return }
-        emit(pb, width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb), changed: [], area: area, captured: captured)
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        gate.idleHeartbeat(width: w, height: h) { rect in
+            emit(pb, width: w, height: h, changed: rect, area: area, captured: captured)
+        }
     }
 
-    func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, captured: Double? = nil) {
-        guard !stopped else { return }
+    /// True when the frame went out.
+    @discardableResult
+    func emit(_ pb: CVPixelBuffer, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, captured: Double? = nil) -> Bool {
+        guard !stopped else { return false }
         let jpeg: Data?
         var windows: Int?
         if options.guardsFrames {
             // Private mode: only while the bound process instance is
             // alive, and only the pixels inside its own window rectangles,
             // whatever the capture filter returned. No window here: send nothing.
-            guard let id = bound, boundAlive(id) else { return }
+            guard let id = bound, boundAlive(id) else { return false }
             guard let out = Self.maskedJPEG(CIImage(cvPixelBuffer: pb), windows: Self.windowBounds(pid: id.pid),
                                             width: width, height: height, area: area, quality: options.jpegQuality, context: ci)
-            else { return }
+            else { return false }
             windows = out.windows
             jpeg = out.jpeg
             // The process may have exited while encoding: drop the frame.
-            guard boundAlive(id) else { return }
+            guard boundAlive(id) else { return false }
         } else {
             jpeg = Self.jpeg(pb, quality: options.jpegQuality, context: ci)
         }
-        guard let jpeg, !stopped else { return }
+        guard let jpeg, !stopped else { return false }
         send(jpeg, width: width, height: height, changed: changed, area: area, windows: windows, captured: captured)
+        return true
     }
 
     /// True while the bound process still runs under its pid. Once it exits
