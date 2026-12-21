@@ -136,8 +136,9 @@ public final class ClientSession {
     /// Runs dry-run commands. Internal so tests can read what it recorded.
     let simulation = Executor(mode: .dryRun)
     /// Changes on every stop. A command checks it on the executor queue right
-    /// before it runs, and `halt` changes it before it waits on that queue,
-    /// so a command still queued when the user stops never posts input.
+    /// before it runs, and `halt` changes it before it queues the release on
+    /// that queue, so a command still queued when the user stops never posts
+    /// input.
     private var generation: UUID {
         get { generationLock.withLock { _generation } }
         set { generationLock.withLock { _generation = newValue } }
@@ -1166,16 +1167,39 @@ public final class ClientSession {
         inFlight = nil
         busy = false
         generation = UUID()
-        let released = work.sync {
-            simulation.releaseAll()
-            return executor.releaseAll()
-        }
+        let released = releaseHeld()
         guard let scope else { return }
-        if interruptPlan || !ids.isEmpty || scope == .escape || !released.isEmpty {
+        // Not released yet (a command is still running): tell the brain now.
+        if interruptPlan || !ids.isEmpty || scope == .escape || released != [] {
             if scope == .userInput { takeoverPending = true }
-            send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released))
-            events.log("nack \(scope.rawValue) cmds=\(ids) released=\(released)")
+            send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released ?? []))
+            events.log("nack \(scope.rawValue) cmds=\(ids) released=\(released.map { "\($0)" } ?? "after the running command")")
         }
+    }
+
+    /// How long a stop waits for held input to be let go before it goes on
+    /// without it. A command stuck in a slow accessibility call holds the
+    /// input queue; waiting for it there froze the app, and Esc with it (B-M1).
+    static let releaseWait = DispatchTimeInterval.milliseconds(20)
+
+    /// Lets go of held keys and buttons on the input queue, after the command
+    /// running there, so nothing that command posts lands after the release.
+    /// Returns what was let go, or nil when that command has not returned
+    /// within `releaseWait`: the release then still happens when it returns,
+    /// and is logged, but the stop does not wait for it.
+    private func releaseHeld() -> [String]? {
+        let handoff = ReleaseHandoff()
+        let done = DispatchSemaphore(value: 0)
+        work.async { [weak self, simulation, executor] in
+            _ = simulation.releaseAll()
+            let names = executor.releaseAll()
+            if !handoff.put(names), !names.isEmpty {
+                DispatchQueue.main.async { self?.events.log("released after stop: \(names)") }
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + Self.releaseWait)
+        return handoff.takeOrAbandon()
     }
 
     /// Release held keys and buttons if the process dies with them down.
@@ -1192,4 +1216,31 @@ public final class ClientSession {
     }
 
     nonisolated(unsafe) static weak var current: ClientSession?
+}
+
+/// Hands what a stop let go of from the input queue to the main thread, or
+/// tells the input queue the stop went on without it.
+private final class ReleaseHandoff: @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: [String]?
+    private var abandoned = false
+
+    /// On the input queue. False when the stop no longer waits for it.
+    func put(_ released: [String]) -> Bool {
+        lock.withLock {
+            guard !abandoned else { return false }
+            names = released
+            return true
+        }
+    }
+
+    /// On the main thread: what was let go, or nil (and stop waiting) if
+    /// the input queue has not got to it yet.
+    func takeOrAbandon() -> [String]? {
+        lock.withLock {
+            if let names { return names }
+            abandoned = true
+            return nil
+        }
+    }
 }

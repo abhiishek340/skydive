@@ -8,8 +8,25 @@ public struct AXNode: CustomStringConvertible {
 
     public init(_ element: AXUIElement) { self.element = element }
 
-    public static func application(pid: pid_t) -> AXNode { AXNode(AXUIElementCreateApplication(pid)) }
-    public static var systemWide: AXNode { AXNode(AXUIElementCreateSystemWide()) }
+    public static func application(pid: pid_t) -> AXNode {
+        _ = messagingLimited
+        return AXNode(AXUIElementCreateApplication(pid))
+    }
+    public static var systemWide: AXNode {
+        _ = messagingLimited
+        return AXNode(AXUIElementCreateSystemWide())
+    }
+
+    /// The longest one accessibility message may wait for an app to answer,
+    /// in seconds. The system default is 6 s, so one hung app could hold the
+    /// input queue that long per call (B-M1). Callers that need a shorter
+    /// limit still set it on their own element.
+    public static let messagingTimeout: Float = 1.0
+    /// Set once, on the system-wide element, which makes it this process's
+    /// default for every element. Every element starts from `application`
+    /// or `systemWide`, so reading this first covers them all.
+    static let messagingLimited: Bool =
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout) == .success
 
     public func attr(_ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
