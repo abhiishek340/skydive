@@ -10,7 +10,10 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public var onOpen: (() -> Void)?
     public var onClose: ((String) -> Void)?
     var task: URLSessionWebSocketTask?
-    lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+    /// Made by `connect` and invalidated by `close`. A URLSession keeps its
+    /// delegate (this connection) until it is invalidated, so without that
+    /// every reconnect kept the old connection and its session (B-M3).
+    private(set) var session: URLSession?
     public private(set) var isOpen = false
     public private(set) var sentFrames = 0
     public private(set) var sentEvents = 0
@@ -22,7 +25,9 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public init(url: URL) { self.url = url }
 
     public func connect() {
-        let t = session.webSocketTask(with: url)
+        let s = session ?? URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        session = s
+        let t = s.webSocketTask(with: url)
         t.maximumMessageSize = 16 << 20
         task = t
         t.resume()
@@ -32,6 +37,9 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public func close() {
         task?.cancel(with: .normalClosure, reason: nil)
         isOpen = false
+        // Lets the closing handshake finish, then lets go of this connection.
+        session?.finishTasksAndInvalidate()
+        session = nil
     }
 
     /// Tests read outgoing events here (no socket needed).
