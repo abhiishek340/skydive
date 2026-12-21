@@ -67,13 +67,13 @@ def test_a_repeat_skipped_line_does_not_leave_its_planned_focus():
     brain.table = parse_table(payload(SEARCH))
     line = parse_line('type #3 "x"', elements=brain.table)
     brain._plan(line)
-    assert brain._focus["role"] == "AXSearchField"
+    assert brain.input.focus["role"] == "AXSearchField"
     brain._repeat_streak, brain._prev_actions = 1, [line.as_written]  # ran in the last two turns
     frame = brain.ring.newest()
     t = ActionTiming(1, 1, line.raw, frame.t, frame.t, frame.t, frame.t, frame.t)
     asyncio.run(brain._dispatch(line, t, frame))
     assert t.extra["verdict"] == "deny" and backend.posted == []  # skipped by the repeat guard
-    assert brain._focus is None
+    assert brain.input.focus is None
 
 
 # ------------------------------------------------ 3: Background lets go where it pressed

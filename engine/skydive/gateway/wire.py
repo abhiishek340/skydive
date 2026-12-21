@@ -358,7 +358,7 @@ class SessionBrain(Brain):
         # gets a new brain, and the client's report may predate any of them.
         super()._note_focus_moved()
         s = self.executor.s
-        s.focus_moved_t = self._focus_moved_t
+        s.focus_moved_t = self.input.focus_moved_t
         s.focus_moved_serial = s.serial
 
     def client_focus(self):
@@ -402,7 +402,7 @@ class SessionBrain(Brain):
             # Guide mode refuses acting lines before they get a command id.
             return await Brain._dispatch(self, cmd, timing, frame, assessment)
         s = self.executor.s
-        if (self.interrupted.is_set() or self.killswitch.stopped) and not self._releasing:
+        if (self.interrupted.is_set() or self.killswitch.stopped) and not self.input.releasing:
             self._not_run(cmd)
             if assessment:
                 assessment.cancel()

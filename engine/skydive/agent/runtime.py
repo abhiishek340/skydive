@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Protocol, TextIO
 
+from skydive.agent.input_state import InputState, moves_focus
 from skydive.agent.prompts import build_context, system_prompt
 from skydive.control import drawing as draw
 from skydive.control.events import HeldState, OSEvent
@@ -40,7 +41,7 @@ from skydive.control.mapping import Mapping
 from skydive.models.deciders import base as dq
 from skydive.models.deciders.base import Decider
 from skydive.models.providers.base import Message, Provider
-from skydive.policy.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
+from skydive.policy.gate import AX_FOCUS_FAILED, FOCUS_KEYS, SafetyGate, Verdict
 from skydive.policy.killswitch import KillSwitch
 from skydive.policy.redaction import error_text
 from skydive.storage.tasks import TaskStore
@@ -53,26 +54,6 @@ DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
 # connection waits for the move back and release that let go of the mouse.
 LET_GO_TIMEOUT_S = 3.0
-
-# Roles that keep keyboard focus once clicked or pressed (Return there
-# submits the field's form or does nothing; it presses no button).
-# "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
-TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
-
-
-def moves_focus(cmd: Command) -> bool:
-    """A line after which keyboard focus may be somewhere else: the client's
-    last focus report no longer counts until a newer one arrives."""
-    v, a = cmd.verb, cmd.args
-    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type"):
-        return True
-    if v in ("hold", "release"):
-        # Any key but a lone modifier: arrows, Escape, letters with a held
-        # Cmd (a shortcut may open a window) all may move focus.
-        return a.get("key") == "all" or a.get("key") not in MODIFIER_KEYS
-    # Every press but plain modifiers: arrows move through a list or a
-    # dialog's buttons, Escape closes a sheet, Cmd+N opens a window.
-    return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
 @dataclass
@@ -249,15 +230,7 @@ class Brain:
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.
-        self._pointer_at: tuple[int, int] | None = None
-        self._focus: dict | None = None  # planned keyboard focus, None = unknown
-        self._client_stale = False  # a line planned this turn moves focus: the client's report is old
-        self._planned_held: set[str] = set()  # keys held once the planned lines have run
-        self._hold_points: dict[int, tuple[int, int] | None] = {}  # id(hold mouse line) -> where it presses
-        self._held_at: tuple[int, int] | None = None  # where the held mouse button went down
-        self._focus_moved_t = 0.0  # monotonic time the last focus-moving line ran
-        self._releasing = False  # letting go of a held mouse button as a run ends: the stop checks let it through
-        self._moving_back = False  # the let-go move back is out and has not finished
+        self.input = InputState()
         self.decider = decider
         self.ring = ring
         self.space = coordinate_space(provider, (config or BrainConfig()).coordinate_space)
@@ -403,7 +376,7 @@ class Brain:
         but never for the move back and release that let go of the mouse."""
         if (
             self.cfg.background
-            and not self._releasing
+            and not self.input.releasing
             and (self._refused_turn or global_shortcut(cmd, self.cfg.platform))
         ):
             return True
@@ -413,7 +386,7 @@ class Brain:
         """A line that did not run (refused, skipped, denied or failed) was
         planned at stream time as if it would: drop the focus it planned."""
         if moves_focus(cmd):
-            self._focus = None
+            self.input.focus = None
 
     def _refuse(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Task | None) -> None:
         self._not_run(cmd)
@@ -522,7 +495,7 @@ class Brain:
     def _note_focus_moved(self) -> None:
         """A line that may have moved keyboard focus just ran: older focus
         reports from the client no longer count."""
-        self._focus_moved_t = time.monotonic()
+        self.input.focus_moved_t = time.monotonic()
 
     def _focused(self) -> list[dict]:
         """What Space or Return would press: the brain's planned focus and,
@@ -531,8 +504,8 @@ class Brain:
         fresh report of button "Delete selected" asks even when an earlier
         turn planned focus on a text field. [] when neither can be named
         (the gate then asks)."""
-        out = [self._focus] if self._focus is not None else []
-        if not self._client_stale and (f := self.client_focus()):
+        out = [self.input.focus] if self.input.focus is not None else []
+        if not self.input.client_stale and (f := self.client_focus()):
             out.append(f)
         return out
 
@@ -553,54 +526,19 @@ class Brain:
         held: keys a `hold` line before this one keeps down, so `hold cmd`
         then `press return` is checked as Cmd+Return."""
         v, a = cmd.verb, cmd.args
-        held = frozenset(self._planned_held)
+        held = frozenset(self.input.planned_held)
         out: list[dict | None] = []
         focus_key = (v == "press" and bool(set(a["keys"]) & FOCUS_KEYS)) or (v == "hold" and a.get("key") in FOCUS_KEYS)
         if v in ("click", "double") and "x" in a:
             out.append(self._hit(a["x"], a["y"]))
         elif v == "drag":
             out.append(self._hit(a["x2"], a["y2"]))
-        elif (
-            v in ("hold", "release")
-            and (a.get("key") == "mouse" or (a.get("key") == "all" and "mouse" in self._planned_held))
-            and self._pointer_at is not None
-        ):
-            out.append(self._hit(*self._pointer_at))
+        elif self.input.holds_mouse(cmd) and self.input.pointer_at is not None:
+            out.append(self._hit(*self.input.pointer_at))
         elif focus_key or (v == "type" and any(c in a["text"] for c in " \n\r")):
             out += self._focused()
         targets = [e for e in out if e]
-        # Planned state after this line.
-        if v in ("move", "click", "double", "scroll") and "x" in a:
-            self._pointer_at = (a["x"], a["y"])
-        elif v == "drag":
-            self._pointer_at = (a["x2"], a["y2"])
-        if v == "hold" and a.get("key") == "mouse":
-            self._hold_points[id(cmd)] = self._pointer_at
-            self._planned_held.add("mouse")
-        elif v == "hold":
-            self._planned_held.add(a["key"])
-        elif v == "release" and a.get("key") == "all":
-            self._planned_held.clear()
-        elif v == "release":
-            self._planned_held.discard(a["key"])
-        if moves_focus(cmd):
-            self._client_stale = True
-            if v in ("el_type", "type") and leaves_field_at(a["text"]) >= 0:
-                # A typed Tab, backtab or Escape (any control character but a
-                # line break) can move focus to a control the brain cannot
-                # name: the next Space, Return or spaced text asks.
-                self._focus = None
-            elif v in ("el_focus", "el_type"):
-                self._focus = a.get("element")
-            elif v == "type":
-                pass  # typing stays in the focused element
-            elif v in ("el_press", "click", "double") or focus_key:
-                # A text field keeps focus once clicked; a button may open a
-                # dialog whose default button takes it.
-                el = a.get("element") if v == "el_press" else (targets[0] if targets else None)
-                self._focus = el if el and el.get("role") in TEXT_ROLES else None
-            else:
-                self._focus = None
+        self.input.advance(cmd, targets, focus_key)
         return {"targets": targets, "held": held}
 
     async def _let_go_before_exit(self, why: str) -> None:
@@ -609,7 +547,7 @@ class Brain:
         Letting go where the pointer is would fire the control under it: move
         back to where the button went down and let go there first, even after
         a stop. Best effort: if the move does not run, the button stays down."""
-        if self._held_at is None:
+        if self.input.held_at is None:
             return
         frame = self.ring.newest()
         release = parse_line("release mouse")
@@ -617,11 +555,11 @@ class Brain:
             return
         now = self.clock.now()
         timing = ActionTiming(0, 0, f"release mouse  [{why}]", frame.t, now, now, now, now)
-        self._releasing = True
+        self.input.releasing = True
         try:
             await self._release_where_pressed(release, timing, frame)
         finally:
-            self._releasing = False
+            self.input.releasing = False
 
     async def _let_go_bounded(self, why: str) -> None:
         """`_let_go_before_exit` within LET_GO_TIMEOUT_S, for a run or a
@@ -633,8 +571,8 @@ class Brain:
             await asyncio.wait_for(self._let_go_before_exit(why), LET_GO_TIMEOUT_S)
         except BaseException:
             pass  # best effort; held input is released after this either way
-        if self._moving_back:
-            self._moving_back = False
+        if self.input.moving_back:
+            self.input.moving_back = False
             try:
                 await asyncio.wait_for(self._release_after_stalled_move(), 1)
             except BaseException:
@@ -651,13 +589,13 @@ class Brain:
         button went down and let go there, only once the move ran: dragging
         off a control before letting go cancels it. Both lines skip the gate:
         they undo a press the gate allowed."""
-        at, self._held_at = self._held_at, None
+        at = self.input.take_held_at()
         if at is None:
             return
         back = parse_line(f"move {at[0]} {at[1]}", width=frame.width, height=frame.height)
         if not isinstance(back, Command):
             return
-        self._pointer_at = at
+        self.input.pointer_at = at
         for c in (back, release):
             done = asyncio.get_running_loop().create_future()
             done.set_result(Verdict("allow", "release where pressed (the release was refused)"))
@@ -665,9 +603,9 @@ class Brain:
             t = ActionTiming(
                 timing.turn, timing.index, f"{c.raw}  [release where pressed]", timing.frame_t, now, now, now, now
             )
-            self._moving_back = c is back  # stays set if the move stalls and is cancelled
+            self.input.moving_back = c is back  # stays set if the move stalls and is cancelled
             await self._dispatch(c, t, frame, done)
-            self._moving_back = False
+            self.input.moving_back = False
             ran = (
                 self.timings
                 and self.timings[-1] is t
@@ -709,7 +647,7 @@ class Brain:
         )
 
     def _stopping(self) -> bool:
-        return (self.killswitch.stopped or self.interrupted.is_set()) and not self._releasing
+        return (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing
 
     def _skip_interrupted(self, cmd: Command, timing: ActionTiming, mouse: bool) -> None:
         """A line a takeover or stop caught after its safety check started: it
@@ -722,7 +660,7 @@ class Brain:
         if cmd.verb in draw.ALL_DRAW_VERBS:
             self.draw_budget.release(cmd)
         if mouse and cmd.verb == "hold":
-            self._planned_held.discard("mouse")  # the button never went down
+            self.input.planned_held.discard("mouse")  # the button never went down
         if cmd.verb == "done":
             self._done_summary = None  # it did not complete: plan again
         # No timing record: the line never ran.
@@ -730,7 +668,7 @@ class Brain:
     async def _dispatch(
         self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Task | None = None
     ) -> None:
-        if (self.killswitch.stopped or self.interrupted.is_set()) and not self._releasing:
+        if (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing:
             self._not_run(cmd)
             self.confirmed.append(f"{cmd.as_written} (skipped: interrupted)")
             if assessment is not None:
@@ -793,7 +731,7 @@ class Brain:
             context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
             assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **self._plan(cmd)))
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
-        hold_at = self._hold_points.pop(id(cmd), None) if mouse and cmd.verb == "hold" else None
+        hold_at = self.input.press_point(cmd) if mouse and cmd.verb == "hold" else None
         if mouse and cmd.verb == "hold" and hold_at is None:
             # With no known point, a refused release could not move back to
             # where the button went down: refuse the hold instead.
@@ -829,12 +767,12 @@ class Brain:
             self.print(f"  DENIED {cmd.raw}: {verdict.reason}")
             self._finish_timing(timing)
             lets_go = cmd.verb == "release" and (
-                cmd.args.get("key") == "mouse" or (cmd.args.get("key") == "all" and self._held_at is not None)
+                cmd.args.get("key") == "mouse" or (cmd.args.get("key") == "all" and self.input.held_at is not None)
             )
             if lets_go:
                 await self._release_where_pressed(cmd, timing, frame)
             elif mouse and cmd.verb == "hold":
-                self._planned_held.discard("mouse")  # the button never went down
+                self.input.planned_held.discard("mouse")  # the button never went down
             self._not_run(cmd)  # the planned focus never happened
             self._stop_on_refused(cmd, f"{cmd.verb} denied")  # after the let-go above, which a stop would skip
             return
@@ -868,9 +806,9 @@ class Brain:
         if moves_focus(cmd):
             self._note_focus_moved()
         if mouse and res.error is None:
-            self._held_at = hold_at if cmd.verb == "hold" else None
+            self.input.held_at = hold_at if cmd.verb == "hold" else None
         elif cmd.verb == "release" and cmd.args.get("key") == "all" and res.error is None:
-            self._held_at = None
+            self.input.held_at = None
         if cmd.verb in MUTATING:
             self._last_dispatch_t = timing.dispatched_t
             self._last_posted_client_t = res.posted_client_t
@@ -1066,8 +1004,7 @@ class Brain:
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
-        self._client_stale = False
-        self._planned_held = set(self.gate.held)
+        self.input.new_turn(self.gate.held)
         table = self.table
         request_t = self.clock.now()
         obs_t = max(frame.t, frame.meta.get("verified_t", frame.t))

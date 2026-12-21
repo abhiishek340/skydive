@@ -1,0 +1,110 @@
+"""Where input will be once the planned lines have run, and what is held.
+
+The planner assesses each streamed line before the earlier ones have run, so
+the safety gate needs the pointer, keyboard focus and held keys as they will
+be after the lines planned so far. The dispatcher then records where a held
+mouse button actually went down, so a run that ends with it still down can
+let go there. One object holds both, shared by the planning loop and the
+dispatcher (T4.1).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from skydive.control.grammar import Command
+from skydive.policy.gate import MODIFIER_KEYS, leaves_field_at
+
+# Roles that keep keyboard focus once clicked or pressed (Return there
+# submits the field's form or does nothing; it presses no button).
+# "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
+TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
+
+Point = tuple[int, int]
+
+
+def moves_focus(cmd: Command) -> bool:
+    """A line after which keyboard focus may be somewhere else: the client's
+    last focus report no longer counts until a newer one arrives."""
+    v, a = cmd.verb, cmd.args
+    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type"):
+        return True
+    if v in ("hold", "release"):
+        # Any key but a lone modifier: arrows, Escape, letters with a held
+        # Cmd (a shortcut may open a window) all may move focus.
+        return a.get("key") == "all" or a.get("key") not in MODIFIER_KEYS
+    # Every press but plain modifiers: arrows move through a list or a
+    # dialog's buttons, Escape closes a sheet, Cmd+N opens a window.
+    return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
+
+
+@dataclass
+class InputState:
+    # Planned: as it will be once the lines assessed so far have run.
+    pointer_at: Point | None = None
+    focus: dict | None = None  # planned keyboard focus; None = unknown
+    client_stale: bool = False  # a line planned this turn moves focus: the client's report is old
+    planned_held: set[str] = field(default_factory=set)  # keys held once the planned lines have run
+    hold_points: dict[int, Point | None] = field(default_factory=dict)  # id(hold mouse line) -> where it presses
+    # Actual: as the dispatcher ran the lines.
+    held_at: Point | None = None  # where the held mouse button went down
+    focus_moved_t: float = 0.0  # monotonic time the last focus-moving line ran
+    releasing: bool = False  # letting go of a held mouse button as a run ends: the stop checks let it through
+    moving_back: bool = False  # the let-go move back is out and has not finished
+
+    def new_turn(self, held: set[str] | frozenset[str]) -> None:
+        """Lines that move focus have run: the client's reports count again,
+        and the planned held keys start from what the gate knows is held."""
+        self.client_stale = False
+        self.planned_held = set(held)
+
+    def holds_mouse(self, cmd: Command) -> bool:
+        """`hold mouse`, `release mouse`, or `release all` with the mouse planned down."""
+        key = cmd.args.get("key")
+        return cmd.verb in ("hold", "release") and (key == "mouse" or (key == "all" and "mouse" in self.planned_held))
+
+    def advance(self, cmd: Command, targets: list[dict], focus_key: bool) -> None:
+        """The planned state after `cmd`. `targets` are the elements it lands
+        on (the first is the one a click focuses); `focus_key` is true for a
+        press or hold of Space or Return."""
+        v, a = cmd.verb, cmd.args
+        if v in ("move", "click", "double", "scroll") and "x" in a:
+            self.pointer_at = (a["x"], a["y"])
+        elif v == "drag":
+            self.pointer_at = (a["x2"], a["y2"])
+        if v == "hold" and a.get("key") == "mouse":
+            self.hold_points[id(cmd)] = self.pointer_at
+            self.planned_held.add("mouse")
+        elif v == "hold":
+            self.planned_held.add(a["key"])
+        elif v == "release" and a.get("key") == "all":
+            self.planned_held.clear()
+        elif v == "release":
+            self.planned_held.discard(a["key"])
+        if moves_focus(cmd):
+            self.client_stale = True
+            if v in ("el_type", "type") and leaves_field_at(a["text"]) >= 0:
+                # A typed Tab, backtab or Escape (any control character but a
+                # line break) can move focus to a control the brain cannot
+                # name: the next Space, Return or spaced text asks.
+                self.focus = None
+            elif v in ("el_focus", "el_type"):
+                self.focus = a.get("element")
+            elif v == "type":
+                pass  # typing stays in the focused element
+            elif v in ("el_press", "click", "double") or focus_key:
+                # A text field keeps focus once clicked; a button may open a
+                # dialog whose default button takes it.
+                el = a.get("element") if v == "el_press" else (targets[0] if targets else None)
+                self.focus = el if el and el.get("role") in TEXT_ROLES else None
+            else:
+                self.focus = None
+
+    def press_point(self, cmd: Command) -> Point | None:
+        """Where a planned `hold mouse` line presses (once: it is forgotten)."""
+        return self.hold_points.pop(id(cmd), None)
+
+    def take_held_at(self) -> Point | None:
+        """Where the held button went down, forgetting it: it is being let go."""
+        at, self.held_at = self.held_at, None
+        return at
