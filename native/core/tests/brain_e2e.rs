@@ -49,6 +49,12 @@ fn repo() -> PathBuf {
 }
 
 fn brain() -> Option<FakeBrain> {
+    brain_with(None)
+}
+
+/// The fake brain; with `script`, the scripted model replies with it (one
+/// reply per turn, separated by a line `---`) instead of the demo.
+fn brain_with(script: Option<(&str, &str)>) -> Option<FakeBrain> {
     let Ok(python) = std::env::var("SKYDIVE_PYTHON") else {
         eprintln!("skipped: set SKYDIVE_PYTHON to a Python with the brain installed");
         return None;
@@ -56,10 +62,18 @@ fn brain() -> Option<FakeBrain> {
     let root = repo();
     let data = root.join(".scratch/fake-brain");
     std::fs::create_dir_all(&data).unwrap();
-    let mut child = Command::new(python)
-        .arg(root.join("native/scripts/fake_brain.py"))
+    let mut cmd = Command::new(python);
+    cmd.arg(root.join("native/scripts/fake_brain.py"))
         .arg("--data-dir")
-        .arg(&data)
+        .arg(&data);
+    if let Some((name, text)) = script {
+        let path = data.join(format!("{name}.txt"));
+        std::fs::write(&path, text).unwrap();
+        cmd.arg("--provider")
+            .arg("fake:scripted")
+            .env("SKYDIVE_FAKE_SCRIPT_FILE", &path);
+    }
+    let mut child = cmd
         .current_dir(&root)
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -269,4 +283,35 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
     assert!(posted.iter().all(|(m, _)| *m == Mode::Background));
     assert!(h.ax_reads.borrow().iter().all(|r| *r == APP));
     assert!(!c.log.iter().any(|l| l.starts_with("brain error")), "{:?}", c.log);
+}
+
+/// T3.4: a Guide session sends this client the four v1 ink lines (it has no
+/// `draw` capability). They used to come back as `bad_command: unknown verb`.
+#[test]
+fn guide_ink_lines_from_the_real_brain_are_acknowledged() {
+    let script = "circle 640 360 40\narrow 100 100 600 340\nhighlight 600 330 80 60\nclear\n\
+                  say \"The blue button is in the middle.\"\n";
+    let Some(b) = brain_with(Some(("guide-ink", script))) else {
+        return;
+    };
+    let (backends, h) = fakes::backends(None);
+    let mut cfg = ClientConfig::new("skydive-test/0.1");
+    cfg.session_token = Some(b.token.clone());
+    cfg.mode = Mode::Guide;
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, backends);
+    c.start(Duration::from_secs(5)).unwrap();
+    run_demo(&mut c);
+    // Four ink lines and the say line, each acknowledged.
+    assert_eq!(c.results.len(), 5, "every line reached the client: {:?}", c.results);
+    assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
+    assert!(
+        !c.results
+            .iter()
+            .any(|r| r.error.as_deref().is_some_and(|e| e.contains("bad_command"))),
+        "{:?}",
+        c.results
+    );
+    assert!(c.said.iter().any(|s| s.contains("blue button")), "{:?}", c.said);
+    assert!(h.posted.borrow().is_empty(), "drawing posts no input");
 }

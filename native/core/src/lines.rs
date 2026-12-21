@@ -15,11 +15,19 @@
 //! `type hello` arrive like that and must mean here what the brain checked.
 //! Element lines always arrive in the form above.
 //!
-//! TODO(draw): drawing on screen (box, circle, arrow, step, label, card, pen,
-//! marker, erase, clear, answer; `x-draw` in spec/skydive-protocol.v1.json
-//! and docs/draw.md) is not implemented on Windows and Linux yet. These clients
-//! do not send the `draw` capability, so the brain sends them only `point` and
-//! the v1 ink lines; an overlay per display, the checks and `draw.event` come later.
+//! Drawing: these clients do not send the `draw` capability, so the brain
+//! sends them only `point` and the four v1 ink lines, always in this form:
+//!
+//! ```text
+//! circle X Y R        arrow X1 Y1 X2 Y2      highlight X Y W H      clear
+//! ```
+//!
+//! They are checked and acknowledged without input, like `point`.
+//!
+//! TODO(draw): there is no overlay on Windows and Linux yet, so nothing is
+//! shown (backlog B-R5). The full drawing set (box, step, label, card, pen,
+//! marker, erase, answer; `x-draw` in spec/skydive-protocol.v1.json), the
+//! checks and `draw.event` come with it.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -336,9 +344,49 @@ pub fn parse(line: &str) -> Result<Line, String> {
             Line::Open { target }
         }
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
+        "circle" | "arrow" | "highlight" | "clear" => ink(verb, rest)?,
+        "ink" => {
+            // `ink circle 1 2 3`: the brain sends the shape alone, but the
+            // grammar takes the prefix too.
+            let (shape, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            match shape.to_ascii_lowercase().as_str() {
+                s @ ("circle" | "arrow" | "highlight" | "clear") => ink(s, tail.trim())?,
+                _ => return Err("this client draws only circle, arrow, highlight and clear".into()),
+            }
+        }
         "" => return Err("empty line".into()),
         other => return Err(format!("unknown verb {other}")),
     })
+}
+
+/// A v1 ink line: its numbers checked as the brain's grammar does, no
+/// options or labels (the brain refuses those for clients without `draw`).
+fn ink(verb: &str, rest: &str) -> Result<Line, String> {
+    let need = match verb {
+        "circle" => 3,
+        "arrow" | "highlight" => 4,
+        _ => 0, // clear
+    };
+    let toks: Vec<&str> = tokens(rest).collect();
+    if toks.len() != need {
+        return Err(match verb {
+            "circle" => "circle needs X Y R",
+            "arrow" => "arrow needs X1 Y1 X2 Y2",
+            "highlight" => "highlight needs X Y W H",
+            _ => "clear takes nothing",
+        }
+        .into());
+    }
+    let n = toks.iter().map(|t| int(Some(t))).collect::<Result<Vec<_>, _>>()?;
+    let sizes_ok = match verb {
+        "circle" => n[2] > 0,
+        "highlight" => n[2] > 0 && n[3] > 0,
+        _ => true,
+    };
+    if !sizes_ok {
+        return Err(format!("{verb} needs a positive size"));
+    }
+    Ok(Line::NoInput { verb: verb.into() })
 }
 
 /// `press #N`, `click #N`, `type #N "text"`, `focus #N`.
@@ -474,6 +522,39 @@ mod tests {
             }
         );
         assert!(open.posts_input(), "open acts, so the mode gate applies");
+    }
+
+    /// T3.4: the v1 ink lines the brain sends to clients without `draw`
+    /// were rejected as unknown verbs (bad_command in every Guide session).
+    #[test]
+    fn accepts_the_v1_ink_lines_without_input() {
+        for (line, verb) in [
+            ("circle 128 160 31", "circle"),
+            ("arrow 1 1 384 320", "arrow"),
+            ("highlight 12 16 38 32", "highlight"),
+            ("clear", "clear"),
+            ("ink circle 100, 200, 30", "circle"),
+            ("Circle 10 20 5", "circle"),
+            ("ink clear", "clear"),
+        ] {
+            let parsed = parse(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_eq!(parsed, Line::NoInput { verb: verb.into() }, "{line}");
+            assert!(!parsed.posts_input(), "{line} posts nothing");
+        }
+        for bad in [
+            "circle 1 2",
+            "circle 1 2 0",
+            "circle 1 2 3 \"label\"",
+            "arrow 1 2 3",
+            "highlight 1 2 0 4",
+            "highlight 1 2 3 4 color=red",
+            "clear all",
+            "ink box 1 2 3 4",
+            "ink",
+            "circle 1e3 2 3",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
