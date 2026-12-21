@@ -35,6 +35,7 @@ that brought them in:
 | Idea: a takeover during a safety check skips the line and its prompt (upstream #327; written for SkyDive) | @Theskr142 |
 | macOS frame numbers keep increasing when capture restarts (upstream #319) | @chenyangsu |
 | macOS retries a screen change whose JPEG failed instead of losing it (upstream #681) | @Theskr142 |
+| Windows privacy tests fail if UI Automation misses the password field (upstream #99) | @Theskr142 |
 | Ideas: redacting error text before truncation (@Duggineniakhil); header and token edge cases (@751836594) | — |
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 
