@@ -26,6 +26,7 @@ that brought them in:
 | Anthropic `max_tokens` cut-off; incomplete Vercel tool calls | @Theskr142 |
 | Malformed OpenAI Decisions replies raise `ValueError`; Jev `noul` answers keep their confidence (upstream #255) | @751836594 |
 | Unicode line separators inside streamed JSON no longer split an SSE line (upstream #475) | @yutianjiang39 |
+| A rejected line skips the rest of its turn and cannot end the task (upstream #289: tests and design) | @Theskr142 |
 | Ideas: redacting error text before truncation (@Duggineniakhil); header and token edge cases (@751836594) | — |
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 

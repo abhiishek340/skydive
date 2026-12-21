@@ -303,6 +303,10 @@ class Brain:
         self._turn_verbs: set[str] = set()
         # The turn's reply was cut off mid-line (T3.2): it did not end how the model meant it to.
         self._turn_cut = False
+        # A line of this turn was rejected when it was parsed: the rest of the
+        # turn did not run (a release still does), and the turn can neither
+        # finish nor ask; the planner gets the rejection and plans again.
+        self._turn_rejected = False
         self.draw_budget = draw.DrawBudget()
         # Repeated-step guard: the action lines of this turn and of the last
         # turn that acted, and how many turns in a row repeated them.
@@ -1155,6 +1159,20 @@ class Brain:
                     self.print(f"rejected: {p.raw!r} ({p.reason})")
                     self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
                     self._log("rejected", raw=p.raw, reason=p.reason)
+                    if not self._turn_rejected:
+                        self._turn_rejected = True
+                        self.feedback.append(
+                            "The lines after it in that turn did not run (a release still did). "
+                            "Plan again from the current screen."
+                        )
+                    continue
+                if self._turn_rejected and p.verb != "release":
+                    # They were planned around the rejected line: a `type`
+                    # after a rejected click would land wherever focus is.
+                    self.print(f"skipped after a rejected line: {p.raw}")
+                    self._log("after_rejected", turn=turn, raw=p.raw)
+                    if p.verb == "done":
+                        done_queued = True  # not run, but still the end of the turn
                     continue
                 n_cmds += 1
                 t = ActionTiming(
@@ -1554,6 +1572,7 @@ class Brain:
             if (
                 self._turn_mutated
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
+                and not self._turn_rejected  # nor on a rejected line
                 and self.cfg.early_done_threshold is not None
                 and self.decider is not None
                 and not self.cfg.dry_run
@@ -1566,6 +1585,7 @@ class Brain:
             self._inspected = self._showed = self._refused_turn = False
             self._turn_verbs = set()
             self._turn_cut = False
+            self._turn_rejected = False
             self._turn_actions, self._repeat_blocked = [], []
             changes0 = getattr(self.ring, "changes", None)
             turn_task = asyncio.create_task(self._turn(turn))
@@ -1596,7 +1616,13 @@ class Brain:
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
                 break
-            if self.cfg.guide and self._showed and (self._done_summary is not None or not self._inspected):
+            # Narration before a rejected line can describe something that never ran.
+            if (
+                self.cfg.guide
+                and self._showed
+                and not self._turn_rejected
+                and (self._done_summary is not None or not self._inspected)
+            ):
                 # Answered (or nothing more to look at): the user acts next.
                 # Nothing changed on screen, so there is nothing to verify.
                 # A turn whose lines were all refused gets another turn, with
@@ -1604,7 +1630,7 @@ class Brain:
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
-            if self._done_summary is None and self._asked():
+            if self._done_summary is None and not self._turn_rejected and self._asked():
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user
                 # answers with a new request.
