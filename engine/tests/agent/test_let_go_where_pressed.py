@@ -23,7 +23,7 @@ DRAG = ["move 10 72", "hold mouse", "move 70 74"]  # from Report 01 onto Delete 
 
 
 def fast_let_go(monkeypatch):
-    monkeypatch.setattr("skydive.agent.runtime.LET_GO_TIMEOUT_S", 0.3)
+    monkeypatch.setattr("skydive.agent.dispatcher.LET_GO_TIMEOUT_S", 0.3)
 
 
 async def _recv(ws, wait):

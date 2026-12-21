@@ -1,0 +1,339 @@
+"""The brain's Planner role (T4.2)."""
+
+from __future__ import annotations
+
+import asyncio
+
+from skydive.agent.config import (
+    _mono_to_session,
+)
+from skydive.agent.prompts import build_context, system_prompt
+from skydive.agent.state import BrainState
+from skydive.control.grammar import (
+    MUTATING,
+    LineParser,
+    Rejected,
+)
+from skydive.models.deciders import base as dq
+from skydive.models.providers.base import Message
+from skydive.policy.redaction import error_text
+from skydive.system.clock import ActionTiming
+
+
+class Planner(BrainState):
+    """One planner turn: the prompt, the streamed reply and its lines, a
+    cut-off reply, a turn that only asks, and the stale-plan watch."""
+
+    # ------------------------------------------------------------------- turn
+    async def _turn(self, turn: int) -> tuple[int, bool]:
+        """Run one planner turn. Returns (#commands, stopped_early)."""
+        frames = self.ring.latest(self.cfg.frames_per_turn)
+        frame = frames[-1]
+        self.draw_budget.new_turn()
+        # The element table read for this frame (the client sends it just
+        # after the frame); none when the client sends no tables or its newest
+        # one is for another frame size.
+        self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        # A new turn: lines that move focus have run, and client_focus() reads
+        # their time against the client's reports instead.
+        self.input.new_turn(self.gate.held)
+        table = self.table
+        request_t = self.clock.now()
+        obs_t = max(frame.t, frame.meta.get("verified_t", frame.t))
+        # feedback clock: this request includes the frames that showed earlier effects
+        for t in self.timings:
+            if (
+                t.app_response_t is not None
+                and t.feedback_t is None
+                and t.extra.get("app_frame_seq", 1 << 30) <= frame.seq
+            ):
+                t.feedback_t = request_t
+        if self.extra_images:
+            # The number of full screenshots is only known on this turn.
+            zooms = ". ".join(
+                f"Image {i} shows {crop.label}" for i, crop in enumerate(self.extra_images, len(frames) + 1)
+            )
+            self.feedback.append(
+                f"Use image {len(frames)} for screen coordinates. "
+                f"Zooms from the previous turn use pixel bounds (left, top, right, bottom). {zooms}."
+            )
+        cursor_px = self._cursor_px(frame)
+        a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
+        parts = dict(
+            task=self.task,
+            frame=frame,
+            turn=turn,
+            max_turns=self.cfg.max_turns,
+            held=self.executor.held.describe(),
+            confirmed=self.confirmed,
+            feedback=self.feedback,
+            tasks_summary=self.tasks.summary(),
+            notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
+            transcript=self.transcript,
+            cursor_px=cursor_px,
+            hints=self.hints,
+            dry_run=self.cfg.dry_run,
+            space=self.space,
+            elements=table.lines(self.space) if table else None,
+            elements_truncated=bool(table and table.truncated),
+            guide=self.cfg.guide,
+            app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+        )
+        context = build_context(**parts)
+        self.feedback = []
+        images = list(frames) + self.extra_images
+        self.extra_images = []
+        prompt = system_prompt(
+            self.space,
+            pointer=self.pointer is not None and not self.cfg.guide,
+            elements=bool(table),
+            guide=self.cfg.guide,
+            platform=self.cfg.platform,
+            language=self.cfg.language,
+            app_client=self.cfg.app_client,
+            draw=self.cfg.draw,
+            draw_visible=self.cfg.draw_visible,
+        )
+        messages = [Message("system", prompt), Message("user", context)]
+        self.print(
+            f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
+            f"{frame.width}x{frame.height}, {len(frame.jpeg) // 1024} KB -> {self.provider.name}"
+        )
+        self._log(
+            "turn",
+            turn=turn,
+            frame_seq=frame.seq,
+            frame_t=frame.t,
+            request_t=request_t,
+            # The context holds screen text, the request, memory and app notes:
+            # the run log keeps only its size.
+            context_chars=len(context),
+            elements=len(table) if table else 0,
+        )
+
+        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        queue: asyncio.Queue = asyncio.Queue()
+        n_cmds = 0
+        watchers: list[asyncio.Task] = []
+
+        async def dispatcher() -> None:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    return
+                cmd, timing, assessment = item
+                if self._hold is not None:
+                    await self._hold.wait()  # an overlapped step_done may still end the task
+                await self._dispatch(cmd, timing, frame, assessment)
+                if self.killswitch.stopped:
+                    continue  # the lines left in the queue are skipped as interrupted
+                if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
+                    self._turn_mutated = True
+                if (
+                    not self.cfg.dry_run
+                    and cmd.verb in MUTATING
+                    and timing.extra.get("verdict") != "deny"
+                    and not timing.extra.get("error")
+                ):
+                    # Only a line that ran gets an app-response clock.
+                    w = asyncio.create_task(self._watch_app_response(timing))
+                    watchers.append(w)
+                    self._watchers.append(w)
+
+        assessments = []
+        disp_task = asyncio.create_task(dispatcher())
+        replan_task = None
+        replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
+        if replan and not self.cfg.guide:
+            replan_task = asyncio.create_task(self._replan_watch(request_t))
+        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
+        line_start: float | None = None
+        stopped = False
+        text_parts: list[str] = []
+
+        done_queued = False
+
+        def handle(parsed: list, now: float, ls: float | None) -> None:
+            nonlocal n_cmds, done_queued
+            pt = getattr(self.provider, "timing", None)
+            headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
+            for p in parsed:
+                if done_queued:
+                    # `done` ends the turn: lines the model wrote after it never run.
+                    self.print(f"ignored after done: {p.raw}")
+                    self._log("after_done", turn=turn, raw=p.raw)
+                    continue
+                if isinstance(p, Rejected):
+                    self.print(f"rejected: {p.raw!r} ({p.reason})")
+                    self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
+                    self._log("rejected", raw=p.raw, reason=p.reason)
+                    if not self._turn_rejected:
+                        self._turn_rejected = True
+                        self.feedback.append(
+                            "The lines after it in that turn did not run (a release still did). "
+                            "Plan again from the current screen."
+                        )
+                    continue
+                if self._turn_rejected and p.verb != "release":
+                    # They were planned around the rejected line: a `type`
+                    # after a rejected click would land wherever focus is.
+                    self.print(f"skipped after a rejected line: {p.raw}")
+                    self._log("after_rejected", turn=turn, raw=p.raw)
+                    if p.verb == "done":
+                        done_queued = True  # not run, but still the end of the turn
+                    continue
+                n_cmds += 1
+                t = ActionTiming(
+                    turn=turn,
+                    index=n_cmds,
+                    command=p.raw,
+                    frame_t=obs_t,
+                    request_t=request_t,
+                    headers_t=headers_t,
+                    line_start_t=ls if ls is not None else now,
+                    line_done_t=now,
+                )
+                self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
+                context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+                assessment = asyncio.create_task(self.gate.assess(p, frame, context, **self._plan(p)))
+                assessments.append(assessment)
+                queue.put_nowait((p, t, assessment))
+                if p.verb == "done":
+                    done_queued = True
+
+        try:
+            async for chunk in stream:
+                now = self.clock.now()
+                text_parts.append(chunk)
+                if self.killswitch.stopped or self.interrupted.is_set():
+                    stopped = True
+                    break
+                if line_start is None and chunk.strip():
+                    line_start = now
+                if "\n" in chunk:
+                    parsed = parser.feed(chunk)
+                    handle(parsed, now, line_start)
+                    line_start = now if parser.buffer.strip() else None
+                else:
+                    parser.feed(chunk)
+            else:
+                if self._cut_off(parser, turn, done_queued):
+                    self._turn_cut = True
+                else:
+                    handle(parser.flush(), self.clock.now(), line_start)
+            queue.put_nowait(None)
+            await disp_task
+        except (asyncio.CancelledError, Exception) as exc:
+            if isinstance(exc, Exception):
+                self.print(f"provider error: {error_text(exc, 320)}")
+                self._log("provider_error", error=error_text(exc))
+            children = [disp_task, *assessments, *watchers]
+            for child in children:
+                child.cancel()
+            await asyncio.gather(*children, return_exceptions=True)
+            stopped = True  # close the model stream below
+            raise
+        finally:
+            if replan_task:
+                replan_task.cancel()
+            aclose = getattr(stream, "aclose", None)
+            if stopped and aclose:
+                try:
+                    await aclose()
+                except Exception:
+                    pass
+        pt = getattr(self.provider, "timing", None)
+        ttft = None
+        if pt is not None and pt.first_token_at is not None:
+            ttft = (pt.first_token_at - pt.request_start) * 1000
+        self._log(
+            "turn_done",
+            turn=turn,
+            commands=n_cmds,
+            text="".join(text_parts),
+            prose=parser.prose[-5:],
+            ttft_ms=ttft,
+            input_tokens=getattr(pt, "input_tokens", None),
+            output_tokens=getattr(pt, "output_tokens", None),
+        )
+        if n_cmds == 0 and not getattr(pt, "truncated", False):
+            self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
+            if parser.prose:
+                self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
+        # App-response watchers keep running into the next turn: they only
+        # fill in clocks, and the loop waits for the screen to react itself.
+        # The dispatcher may have stopped after the provider's last chunk.
+        return n_cmds, stopped or self.killswitch.stopped
+
+    def _cut_off(self, parser: LineParser, turn: int, done_queued: bool) -> bool:
+        """After the provider's last chunk: when the vendor said the reply was
+        cut off, drop the unfinished last line instead of parsing it, and tell
+        the model on its next turn. `click 40 5` cut from `click 40 512` would
+        parse, and click the wrong place; a cut `do` of `done "..."` would end
+        nothing. The complete lines before it have already run. True when a
+        line was dropped."""
+        pt = getattr(self.provider, "timing", None)
+        if not getattr(pt, "truncated", False):
+            return False
+        reason = getattr(pt, "stop_reason", None) or "cut off"
+        tail = parser.buffer.strip()
+        parser.buffer = ""
+        # A lone closing fence is the end of the reply, not an unfinished command.
+        dropped = bool(tail) and tail.strip("`") != "" and not done_queued
+        self._log(
+            "truncated",
+            turn=turn,
+            reason=reason,
+            output_tokens=getattr(pt, "output_tokens", None),
+            dropped_chars=len(tail) if dropped else 0,
+        )
+        if done_queued:
+            return False  # done ends the turn: whatever followed it never runs anyway
+        if dropped:
+            # Only its size: the unfinished line may be text to type.
+            self.print(f"reply cut off ({reason}): unfinished last line ({len(tail)} chars) not run")
+            self.feedback.append(
+                f"Your last reply was cut off at the output limit ({reason}), so its unfinished last line "
+                f"{tail[:80]!r} did not run. The complete lines before it ran. "
+                "Continue from the current screen, and keep replies short: a few command lines per turn."
+            )
+        else:
+            self.print(f"reply cut off ({reason}) at a line break")
+            self.feedback.append(
+                f"Your last reply was cut off at the output limit ({reason}); its complete lines ran. "
+                "Continue from the current screen, and keep replies short: a few command lines per turn."
+            )
+        return dropped
+
+    def _asked(self) -> bool:
+        """This turn said something and did nothing else: no action, no wait,
+        no pointing or inspecting, no done. Not when the reply was cut off
+        mid-line: the model meant to do more than speak."""
+        if self._turn_cut:
+            return False
+        return "say" in self._turn_verbs and self._turn_verbs <= {"say", "note", "task"}
+
+    async def _replan_watch(self, request_t: float) -> None:
+        """Mid-stream stale-plan detection: an unexpected screen change (not
+        right after our own action) triggers a `needs_replan` question."""
+        checked_seq = 0
+        base = self.ring.newest()  # what the planner was shown
+        while True:
+            await asyncio.sleep(0.1)
+            f = self.ring.newest()
+            if f is None or not f.changed or f.t <= request_t or f.seq <= checked_seq:
+                continue
+            if self._last_dispatch_t is not None and f.t - self._last_dispatch_t < 1.0:
+                continue
+            checked_seq = f.seq
+            if self._small_change(f, base):
+                continue  # a caret, a counter, the pointer: not a stale plan
+            plan = "; ".join(self.confirmed[-6:]) or self.task
+            answers = await self._decide(
+                [dq.needs_replan()], text=f"Task: {self.task}\nPlan so far: {plan}", images=[f]
+            )
+            if answers and (answers[0].probability or 0) >= 0.6:
+                self.print(f"needs_replan p={answers[0].probability:.2f}: stopping this turn")
+                self.feedback.append("The screen changed unexpectedly; re-plan from the new screenshot.")
+                self.interrupt("needs_replan")
+                return
