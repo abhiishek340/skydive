@@ -757,3 +757,97 @@ fn stop_cuts_a_wait_short_and_drops_what_follows() {
     let once = ["key_down shift", "key_up shift"];
     assert_eq!(posted, [once, once].concat(), "never `press a`");
 }
+
+// T3.5: a capture or accessibility error is retried within a budget instead
+// of ending the run at once.
+
+#[test]
+fn a_transient_capture_error_skips_one_frame_and_the_run_goes_on() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    *h.fail_grabs.borrow_mut() = 1;
+    assert!(!c.capture_once().unwrap(), "no frame this time");
+    assert!(brain.idle(), "nothing is sent for a failed grab");
+    assert!(
+        c.log.iter().any(|l| l.starts_with("capture failed (1/5)")),
+        "{:?}",
+        c.log
+    );
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+}
+
+#[test]
+fn a_capture_error_that_persists_still_ends_the_run() {
+    let (mut c, _brain, h) = session(Mode::DryRun, false);
+    let budget = skydive_client_core::session::RETRY_BUDGET;
+    // A success in between starts the count again.
+    *h.fail_grabs.borrow_mut() = budget;
+    for _ in 0..budget {
+        assert!(!c.capture_once().unwrap());
+    }
+    assert!(c.capture_once().unwrap());
+    *h.fail_grabs.borrow_mut() = budget + 1;
+    for _ in 0..budget {
+        assert!(!c.capture_once().unwrap());
+    }
+    let err = c.capture_once().unwrap_err();
+    assert!(
+        err.starts_with("capture failed 6 times in a row: capture: frame not ready"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_transient_accessibility_error_sends_the_frame_without_a_table() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    *h.fail_reads.borrow_mut() = 1;
+    assert!(c.capture_once().unwrap(), "the frame still goes out");
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    assert!(brain.idle(), "no element table for that frame");
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let table = brain.expect("ax.elements");
+    assert_eq!(table["elements"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_failed_element_query_is_not_reported_as_no_elements() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    *h.fail_reads.borrow_mut() = 1;
+    brain.say("ax.query", json!({"query_id": "q1"}));
+    c.pump(T).unwrap();
+    // No reply: the brain's query times out as unknown, not as an empty app.
+    assert!(brain.idle());
+    brain.say("ax.query", json!({"query_id": "q2"}));
+    c.pump(T).unwrap();
+    let reply = brain.expect("ax.result");
+    assert_eq!(reply["query_id"], "q2");
+    assert_eq!(reply["elements"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn accessibility_errors_that_persist_still_end_the_run() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    brain.expect("ax.elements");
+    let budget = skydive_client_core::session::RETRY_BUDGET;
+    *h.fail_reads.borrow_mut() = budget + 1;
+    for i in 0..budget {
+        brain.say("ax.query", json!({"query_id": format!("q{i}")}));
+        c.pump(T).unwrap();
+    }
+    brain.say("ax.query", json!({"query_id": "last"}));
+    let err = c.pump(T).unwrap_err();
+    assert!(err.starts_with("accessibility read failed 6 times in a row"), "{err}");
+}

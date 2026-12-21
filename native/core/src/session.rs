@@ -15,7 +15,7 @@ use crate::backend::{AxAction, Backends};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
-use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
+use crate::privacy::{self, AxNode, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport};
@@ -56,6 +56,24 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
+/// Capture or accessibility failures in a row a run survives. A transient
+/// error (a display change, an app busy for a moment) is skipped and tried
+/// again; one that keeps failing still ends the run, with the last error.
+pub const RETRY_BUDGET: u32 = 5;
+
+/// Count one failure of `what`: Ok while the budget lasts (noted in the
+/// local log), else the error that ends the run.
+fn retry(failures: &mut u32, log: &mut Vec<String>, what: &str, e: String) -> Result<(), String> {
+    *failures += 1;
+    if *failures > RETRY_BUDGET {
+        return Err(format!("{what} failed {} times in a row: {e}", *failures));
+    }
+    log.push(format!(
+        "{what} failed ({}/{RETRY_BUDGET}), trying again: {e}",
+        *failures
+    ));
+    Ok(())
+}
 
 pub struct Client<T: Transport> {
     pub cfg: ClientConfig,
@@ -80,6 +98,9 @@ pub struct Client<T: Transport> {
     /// Results not sent yet.
     finished: Vec<CommandResult>,
     stopped: bool,
+    /// Capture and accessibility reads that failed in a row (see RETRY_BUDGET).
+    capture_failures: u32,
+    ax_failures: u32,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
@@ -113,6 +134,8 @@ impl<T: Transport> Client<T> {
             wake: None,
             finished: Vec::new(),
             stopped: false,
+            capture_failures: 0,
+            ax_failures: 0,
             monitor: None,
             log: Vec::new(),
             said: Vec::new(),
@@ -207,7 +230,16 @@ impl<T: Transport> Client<T> {
             return Ok(false);
         }
         let display = self.cfg.scope.display();
-        let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+        let Some(bounds) = self.b.capture.display_bounds(display) else {
+            // A display being reconnected or rearranged is gone for a moment.
+            retry(
+                &mut self.capture_failures,
+                &mut self.log,
+                "capture",
+                format!("display {display} not found"),
+            )?;
+            return Ok(false);
+        };
         let windows = self.b.capture.windows();
         let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
             Ok(p) => p,
@@ -219,7 +251,18 @@ impl<T: Transport> Client<T> {
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
-        let frame = self.b.capture.grab(display, &plan)?;
+        let frame = match self.b.capture.grab(display, &plan) {
+            Ok(frame) => {
+                self.capture_failures = 0;
+                frame
+            }
+            Err(e) => {
+                // One failed grab (a display change, a busy compositor) is
+                // not the end of the run: the next capture tries again.
+                retry(&mut self.capture_failures, &mut self.log, "capture", e)?;
+                return Ok(false);
+            }
+        };
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
@@ -259,8 +302,30 @@ impl<T: Transport> Client<T> {
         Ok(true)
     }
 
+    /// The target's accessibility tree; None after a failed read within the
+    /// retry budget.
+    fn read_tree(
+        &mut self,
+        target: TargetBinding,
+        region: [f64; 4],
+        size: [u32; 2],
+    ) -> Result<Option<Vec<AxNode>>, String> {
+        match self.b.ax.tree(target, region, size) {
+            Ok(tree) => {
+                self.ax_failures = 0;
+                Ok(Some(tree))
+            }
+            Err(e) => {
+                retry(&mut self.ax_failures, &mut self.log, "accessibility read", e)?;
+                Ok(None)
+            }
+        }
+    }
+
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
-        let tree = self.b.ax.tree(target, region, size)?;
+        let Some(tree) = self.read_tree(target, region, size)? else {
+            return Ok(()); // no table for this frame; the brain uses the screenshot alone
+        };
         let (elements, truncated) = privacy::element_table(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()
@@ -367,10 +432,12 @@ impl<T: Transport> Client<T> {
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
-                    (Some(target), Some(m)) => {
-                        let tree = self.b.ax.tree(target, m.region, m.frame)?;
-                        (privacy::element_table(&tree, target, m.frame).0, Some(m.frame))
-                    }
+                    (Some(target), Some(m)) => match self.read_tree(target, m.region, m.frame)? {
+                        Some(tree) => (privacy::element_table(&tree, target, m.frame).0, Some(m.frame)),
+                        // A failed read is not "no elements": no reply, and
+                        // the brain's query times out as unknown.
+                        None => return Ok(()),
+                    },
                     _ => (Vec::new(), None),
                 };
                 let app = match &self.cfg.scope {
