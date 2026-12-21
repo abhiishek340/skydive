@@ -21,7 +21,8 @@ is labeled **not run**.
 | M1 Identity and provenance | Mostly done | Renamed to SkyDive everywhere with a clean break (D-016); NOTICE added; README and guides rewritten. Open: the public repository (PUBLIC_RELEASE_PLAN) |
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
-| M4–M15 | Not started | |
+| M4 Core decomposition and typing | In progress | T4.1, T4.2, T4.6 done |
+| M5–M15 | Not started | |
 
 ## Log
 
@@ -744,3 +745,60 @@ are still open (or, for #322, closed) upstream, not merged there.
 | Swift | **482 passed** (`make ci-swift`) |
 | Thread Sanitizer | `make test-swift-tsan`: 482 passed, no race reports |
 | Rust | **140 passed**; rustfmt clean; clippy `-D warnings` clean for the host, Windows and Linux targets |
+
+### 2026-12-21 — M4 started: T4.1, T4.2 and T4.6
+
+**T4.1 InputState** (`agent/input_state.py`). Nine loose `Brain` attributes are now one typed object, shared by the
+planning loop and the dispatcher:
+- the planned pointer, keyboard focus, held keys and hold points;
+- where a held mouse button went down;
+- the let-go flags.
+
+The planned-state update after each line is its own method. `TEXT_ROLES` and `moves_focus` moved with it. There is
+no behaviour change: only two assertions that read `brain._focus` changed.
+
+**T4.2 role modules.** `agent/runtime.py` went from 1,713 lines to about 290. `Brain` now combines role classes, each
+in its own module:
+- `observer.py`: element tables under a point, keyboard focus, the planned state the gate checks, the frontmost app,
+  inspect lines and grounding;
+- `planner.py`: one turn, a cut-off reply, a turn that only asks, and the stale-plan watch;
+- `dispatcher.py`: running each line (refusals, gate, executor, let-go, timings, reports);
+- `verifier.py`: settling and the step_done checks;
+- `recovery.py`: interrupts and the repeated-step guard.
+
+`state.py` holds the shared state: the constructor, plus the role methods declared for the type checker so one role
+can call another. `config.py` holds the configuration, results and protocols, re-exported from `runtime`. All 51
+methods have identical syntax trees before and after (checked with `ast`). The roles still share `Brain`'s state;
+giving each its own state would be a further redesign. `test_brain_roles.py` checks:
+- `runtime.py` stays under 500 lines;
+- each method lives in exactly one role;
+- each role works when called through its own class.
+
+**B-P7** (with T4.2). The stale-plan watch and a client rejection interrupt the turn with their own feedback. The
+loop then also told the model "The user interrupted", and waited for the user to be idle. Now only a user interrupt
+(the input monitor's reasons start with "user") does that; a user takeover wins over a pending engine interrupt. Two
+of the five new tests fail on the old loop.
+
+**T4.6 frame waits and decoding:**
+- `FrameRing.wait_for` sleeps until a push or `notify()`, instead of polling every 15 ms. Both are thread-safe (the
+  CLI's capturer pushes from its own thread), so this uses an event per waiter rather than `asyncio.Condition`.
+- The session and the capturer notify when a kept frame's metadata changes. A 250 ms re-check remains as a safety net.
+- Live's frame pump now decodes, compares and crops in a worker thread, and the session checks each frame's JPEG in
+  one too. Frames stay in order, because the hub awaits each message.
+
+| Check | Result |
+|---|---|
+| Idle CPU, one 3 s wait | 3.8 ms, against 19.6 ms polling |
+| `bench_speed`, 10 runs per scenario, seed 1 | Latency unchanged within a few ms. The largest change is the search scenario's pointer p50: 2072 to 2078 ms. Every p95 is equal or lower. 50 of 50 runs succeeded before and after. |
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **2861 passed**, 24 skipped; ruff clean |
+| mypy | 131 errors (was 132; report-only) |
+
+**Still to do in M4:**
+- T4.3: split `Session`, and fix B-P5.
+- T4.4: build the CLI on the same services.
+- T4.5: type the server package, with a mypy gate.
