@@ -167,3 +167,31 @@ def test_backend_factory_selects_by_platform():
 
     assert isinstance(make_input_backend(False), DryRunBackend)
     assert isinstance(make_input_backend(True), WindowsBackend)
+
+
+def test_plus_is_typed_with_shift(backend):
+    """Before: `press plus` sent VK_OEM_PLUS alone, which types "=" on Windows."""
+    from skydive.control import windows as W
+    from skydive.control.events import HeldState, OSEvent, plan_events
+    from skydive.control.grammar import parse_line
+
+    b, sent = backend
+    for ev in plan_events(parse_line("press plus"), None, HeldState()):
+        b.post(ev)
+    strokes = [(i.ki.wVk, bool(i.ki.dwFlags & W.KEYEVENTF_KEYUP)) for batch in sent for i in batch]
+    assert strokes == [(0xA0, False), (0xBB, False), (0xBB, True), (0xA0, True)]  # VK_LSHIFT around VK_OEM_PLUS
+    sent.clear()
+    b.post(OSEvent("key_down", key="="))  # "=" stays unshifted
+    assert [i.ki.wVk for i in sent[-1]] == [0xBB]
+
+
+def test_plus_with_shift_already_down_adds_no_shift(backend):
+    from skydive.control import windows as W
+    from skydive.control.events import HeldState, plan_events
+    from skydive.control.grammar import parse_line
+
+    b, sent = backend
+    for ev in plan_events(parse_line("press shift++"), None, HeldState()):
+        b.post(ev)
+    strokes = [(i.ki.wVk, bool(i.ki.dwFlags & W.KEYEVENTF_KEYUP)) for batch in sent for i in batch]
+    assert strokes == [(0xA0, False), (0xBB, False), (0xBB, True), (0xA0, True)]

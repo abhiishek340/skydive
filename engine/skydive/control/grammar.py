@@ -272,6 +272,22 @@ def _unterminated_quote(text: str) -> bool:
     return True
 
 
+def _quoted_end(text: str) -> int | None:
+    """The index just after the quote that closes the quoted token at the
+    start of `text`, or None when it never closes. A single quote followed by a letter
+    is an apostrophe, not the end: 'don't' is one token."""
+    q = text[0]
+    i = 1
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == q and not (q == "'" and i + 1 < len(text) and (text[i + 1].isalnum() or text[i + 1] == "_")):
+            return i + 1
+        i += 1
+    return None
+
+
 def _clean(line: str) -> str:
     s = line.translate(_SMART).strip()
     s = _PREFIX.sub("", s, count=1)
@@ -481,6 +497,16 @@ def parse_line(
             rest = rest[1:].strip()
         if _unterminated_quote(rest):
             return bad("unterminated quoted string")
+        if rest[:1] in {'"', "'"}:
+            # Quoted text is one complete quoted token: `type "pw" and press
+            # return` never types the quotes and the words after them.
+            end = _quoted_end(rest)
+            if end is None:
+                return bad("unterminated quoted string")
+            if tail := rest[end:].strip():
+                if verb_word[0].isupper():
+                    return None  # 'Type "hello" into the search box' is prose
+                return bad(f'unexpected words after the quoted text: {tail[:60]!r} (escape inner quotes as \\")')
         text = _unquote(rest)
         if verb in {"type"} and not text:
             return bad("type needs text")

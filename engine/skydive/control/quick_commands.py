@@ -270,9 +270,14 @@ def match(
         chord = re.sub(r"^(the\s+)", "", rest, flags=re.I)
         chord = re.sub(r"\s+(key|keys)$", "", chord, flags=re.I).strip()
         words = chord.replace("+", " ").split()
+        if chord.split()[-1:] == ["+"] and len(chord.split()) > 1:
+            words = chord.rstrip()[:-1].replace("+", " ").split() + ["+"]  # "command +": the plus key
         if not words or len(words) > 5:
             return None
-        combo = parse_combo("+".join(words))
+        # "cmd++" and "cmd + +" are cmd and the plus key; parse_combo reads them
+        # compact. Other chords ("ctrl shift t") are words joined by +.
+        compact = parse_combo("".join(chord.split())) if "+" in chord else None
+        combo = compact or parse_combo("+".join(words))
         if combo is None:
             return None
         return Intent("press", keys=tuple(combo))

@@ -315,3 +315,28 @@ def test_input_monitor_logic():
     assert not ks.stopped
     mon.handle("key_down", ESC_KEYCODE, tagged=False, now=3.2)
     assert ks.stopped and killed == [1]
+
+
+def test_press_keeps_an_already_held_modifier_down():
+    """Before: `hold shift` then `press shift+a` posted key_up shift and the
+    executor dropped shift from the held keys."""
+    held = HeldState()
+    plan_events(parse_line("hold shift"), RETINA, held)
+    evs = plan_events(parse_line("press shift+a"), RETINA, held)
+    assert [(e.kind, e.key) for e in evs] == [("key_down", "a"), ("key_up", "a")]
+    assert all(e.flags & MODIFIER_FLAGS["shift"] for e in evs)
+    executor = Executor(DryRunBackend(), SessionClock())
+
+    async def run():
+        await executor.execute(parse_line("hold shift"), None)
+        return await executor.execute(parse_line("press cmd+shift+a"), None)
+
+    res = asyncio.run(run())
+    assert [(e.kind, e.key) for e in res.events] == [
+        ("key_down", "cmd"),
+        ("key_down", "a"),
+        ("key_up", "a"),
+        ("key_up", "cmd"),
+    ]
+    assert executor.held.keys == ["shift"]
+    assert [(e.kind, e.key) for e in executor.release_all()] == [("key_up", "shift")]

@@ -466,3 +466,13 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna", "openai:gpt-6-luna"]
+
+
+@pytest.mark.parametrize("text", ["press command +", "press cmd++", "press cmd + +", "press command plus"])
+def test_press_keeps_a_trailing_plus_key(text):
+    """Before: "press command +" and "press cmd++" lost the + and pressed cmd alone."""
+    intent = instant.match(text)
+    assert intent is not None and intent.keys == ("cmd", "+")
+    lines = instant.plan(intent, 640, 400)
+    command = parse_line(lines[0])
+    assert isinstance(command, Command) and command.args["keys"] == ["cmd", "+"]

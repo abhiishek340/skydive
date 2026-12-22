@@ -91,3 +91,28 @@ def test_wire_opens_without_planner_and_refuses_unknown_scheme():
             await asyncio.wait_for(session.job, 2)
 
     asyncio.run(asyncio.wait_for(run(), 6))
+
+
+@pytest.mark.parametrize(
+    "name, address",
+    [
+        ("zoom.us", None),  # the Zoom app's name on macOS
+        ("main.py", None),
+        ("photo.png", None),
+        ("notes.md", None),
+        ("script.sh", None),
+        ("github.com", "https://github.com"),
+        ("www.example.org", "https://www.example.org"),
+        ("example.com/path", "https://example.com/path"),
+        ("www.zoom.us", "https://www.zoom.us"),
+        ("claude.ai", "https://claude.ai"),
+        ("example.de", "https://example.de"),
+    ],
+)
+def test_only_web_shaped_names_become_links(name, address):
+    """Before: any name.tld (zoom.us, main.py, photo.png) opened https://name."""
+    from skydive.control.links import instant_link
+
+    assert instant_link(name) == address
+    intent = instant.match("open " + name)
+    assert intent is not None and intent.text == (address or name)

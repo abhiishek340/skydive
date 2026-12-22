@@ -12,14 +12,36 @@ REFUSED = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft"
 INVALID = "open_invalid_url: check the address and encode spaces as %20"
 
 
+# Endings that make a bare `name.tld` a web address. Anything else (zoom.us,
+# main.py, photo.png, Notes.app) is an app or file name the client resolves.
+WEB_TLDS = frozenset({"com", "org", "net", "io", "dev", "ai", "co", "edu", "gov", "info"})
+# Two-letter endings are country codes (example.de, bit.ly), except these,
+# which are far more often file extensions (or, for us, the Zoom app's name
+# zoom.us). Such a site still opens with www., a path or a scheme.
+NOT_WEB_2 = frozenset(
+    {"py", "md", "rs", "js", "ts", "sh", "go", "pl", "rb", "cs", "kt", "hs", "ml", "mm", "cc", "hh", "el", "ex"}
+    | {"fs", "jl", "pm", "sc", "tf", "vb", "ui", "db", "gz", "xz", "bz", "so", "ps", "us"}
+)
+
+
 def instant_link(name: str) -> str | None:
-    """Recognize explicit schemes even when invalid, so the planner never retries them."""
+    """Recognize explicit schemes even when invalid, so the planner never retries them.
+
+    A name without a scheme is a web address only when it is shaped like a
+    domain and also has a path (`example.com/a`), starts with `www.`, or ends
+    in a common web ending (WEB_TLDS, or a two-letter country code not in
+    NOT_WEB_2). So `open github.com` opens the site, while `open zoom.us`,
+    `open main.py` and `open photo.png` open the app or file."""
     host = re.split(r"[/#?]", name, maxsplit=1)[0]
     domain, _, port = host.partition(":")
+    low = domain.lower()
     # Preserve bundle identifiers and common local names such as Notes.app.
-    local = domain.lower().startswith(("com.", "org.", "net.", "io.")) and domain.count(".") >= 2
-    local |= domain.lower().endswith((".app", ".exe", ".txt", ".md", ".pdf", ".docx", ".xlsx"))
-    if not local and _DOMAIN.fullmatch(domain) and (not port or port.isdecimal()):
+    local = low.startswith(("com.", "org.", "net.", "io.")) and domain.count(".") >= 2
+    local |= low.endswith((".app", ".exe", ".txt", ".md", ".pdf", ".docx", ".xlsx"))
+    tld = low.rpartition(".")[2]
+    web = name[len(host) :].startswith("/") or low.startswith("www.") or tld in WEB_TLDS
+    web |= len(tld) == 2 and tld not in NOT_WEB_2
+    if not local and web and _DOMAIN.fullmatch(domain) and (not port or port.isdecimal()):
         return "https://" + name
     if SCHEME.match(name):
         return name

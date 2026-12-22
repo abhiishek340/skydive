@@ -13,6 +13,7 @@ from ctypes import wintypes
 from typing import Any
 
 from skydive.control.events import OSEvent
+from skydive.control.keys import MODIFIER_FLAGS
 from skydive.system.win32 import OUR_TAG, ensure_dpi_aware
 
 INPUT_MOUSE = 0
@@ -117,7 +118,7 @@ for _ch in "0123456789":
 VK_NAMES.update(
     {
         "=": 0xBB,
-        "+": 0xBB,
+        "+": 0xBB,  # VK_OEM_PLUS types "=": post() adds Shift (SHIFTED_KEYS)
         "-": 0xBD,
         "[": 0xDB,
         "]": 0xDD,
@@ -174,6 +175,11 @@ VK_NAMES.update(
 EXTENDED_VKS = frozenset(
     {0x2D, 0x2E, 0x24, 0x23, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x90, 0x2C, 0x91, 0x5B, 0x5C, 0xA3, 0xA5}
 )
+
+# Keys that share a virtual key with another character and need Shift on a
+# US layout: "+" is Shift+VK_OEM_PLUS ("=" unshifted).
+SHIFTED_KEYS = frozenset({"+"})
+VK_LSHIFT = 0xA0
 
 BUTTON_DOWN = {"left": MOUSEEVENTF_LEFTDOWN, "right": MOUSEEVENTF_RIGHTDOWN, "middle": MOUSEEVENTF_MIDDLEDOWN}
 BUTTON_UP = {"left": MOUSEEVENTF_LEFTUP, "right": MOUSEEVENTF_RIGHTUP, "middle": MOUSEEVENTF_MIDDLEUP}
@@ -258,7 +264,14 @@ class WindowsBackend:
             vk = VK_NAMES.get(e.key or "")  # already canonicalized by the parser
             if vk is None:
                 raise ValueError(f"unavailable key on Windows: {e.key!r}")
-            self._dispatch(self._vk_inputs(vk, up=e.kind == "key_up"))
+            up = e.kind == "key_up"
+            inputs = self._vk_inputs(vk, up=up)
+            if e.key in SHIFTED_KEYS and not e.flags & MODIFIER_FLAGS["shift"]:
+                # Shift goes down just before the key and up just after it,
+                # unless Shift is already down (held or part of the combo).
+                shift = self._vk_inputs(VK_LSHIFT, up=up)
+                inputs = inputs + shift if up else shift + inputs
+            self._dispatch(inputs)
             return
         if e.kind == "unicode":
             units = (e.text or "").encode("utf-16-le")

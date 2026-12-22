@@ -120,7 +120,8 @@ class Executor:
                 self.held.button = ev.button
                 # `hold mouse` goes down where the last move left the pointer.
                 self.pressed_at = (ev.x, ev.y) if ev.x is not None and ev.y is not None else self.pointer
-            elif ev.kind == "mouse_up":
+            elif ev.kind == "mouse_up" and ev.button == self.held.button:
+                # Only the held button's own release lets go of the hold.
                 self.held.button = None
                 self.pressed_at = None
             if ev.x is not None and ev.y is not None:

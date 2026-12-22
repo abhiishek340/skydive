@@ -75,3 +75,47 @@ def test_well_formed_lines_still_parse(line, verb, args):
     out = parse(line)
     assert isinstance(out, Command), out
     assert out.verb == verb and out.args == args
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'type "hunter2" and press return',
+        'type "a" "b"',
+        'say "done" now',
+        'open "Safari" please',
+        'note "first" "second"',
+        'done "saved" and closed',
+        "type 'hello' world",
+    ],
+)
+def test_words_after_quoted_text_are_rejected(line):
+    """Before: these typed (or said, opened, noted) the quotes and the words."""
+    out = parse(line)
+    assert isinstance(out, Rejected), out
+    assert "unexpected words after the quoted text" in out.reason
+
+
+@pytest.mark.parametrize("line", ['Type "hello" into the search box', 'Say "hi" "there"', 'Open "Safari" first'])
+def test_capitalised_sentence_with_quoted_words_is_prose(line):
+    assert parse(line) is None
+
+
+@pytest.mark.parametrize(
+    "line, verb, text",
+    [
+        ('type "hunter2"', "type", "hunter2"),
+        ("type hello world", "type", "hello world"),
+        ('type: "x"', "type", "x"),
+        ('type "a \\"b\\" c"', "type", 'a "b" c'),
+        ("say 'don't stop'", "say", "don't stop"),
+        ("open Safari", "open", "Safari"),
+        ('open "Google Chrome"', "open", "Google Chrome"),
+        ('done "Opened it."', "done", "Opened it."),
+        ("note remember the tab", "note", "remember the tab"),
+    ],
+)
+def test_one_quoted_token_or_unquoted_text_still_parses(line, verb, text):
+    out = parse(line)
+    assert isinstance(out, Command), out
+    assert out.verb == verb and out.args == {"text": text}

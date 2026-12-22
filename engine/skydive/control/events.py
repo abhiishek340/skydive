@@ -91,6 +91,11 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
     if v in {"move", "click", "double", "scroll", "drag"} and mapping is None:
         raise ValueError("pointer command without a frame mapping")
 
+    if v in {"click", "double", "drag"} and held.button:
+        # A click or drag presses and lets go of its own button; with another
+        # button held down, that release would be taken for the held one.
+        raise ValueError(f"mouse {held.button} is held: release mouse first")
+
     if v == "move":
         x, y = to_global(a["x"], a["y"])
         if held.button:  # moving with a held button is a drag
@@ -139,7 +144,9 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
 
     if v == "press":
         keys = a["keys"]
-        mods = [k for k in keys if k in MODIFIERS]
+        # A modifier already held stays down: pressing and letting it go here
+        # would release the hold (its flag is already in `f`).
+        mods = [k for k in keys if k in MODIFIERS and k not in held.keys]
         mains = [k for k in keys if k not in MODIFIERS] or []
         flags = f | flags_for(mods)
         evs = []
