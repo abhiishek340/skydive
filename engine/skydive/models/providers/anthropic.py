@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 API_VERSION = "2023-06-01"
 # Stop reasons that end a reply before the model finished it.
 CUTOFF_REASONS = ("max_tokens", "model_context_window_exceeded")
+# An SSE `error` event's type -> the HTTP status Anthropic gives that error.
+SSE_ERROR_STATUS = {"overloaded_error": 529, "rate_limit_error": 429, "api_error": 500}
 # The stop reason under which the reply's tool_use blocks are to be run.
 TOOL_USE = "tool_use"
 
@@ -137,7 +139,12 @@ class AnthropicProvider:
                 if reason in CUTOFF_REASONS:
                     self.timing.mark_truncated(reason)
             elif kind == "error":
-                raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
+                err = ev.get("error")
+                etype = err.get("type") if isinstance(err, dict) else None
+                etype = etype if isinstance(etype, str) and etype else "unknown"
+                # The status the same error has as an HTTP reply, so the
+                # router falls back on an overload or rate limit mid-stream.
+                raise ProviderError(f"Anthropic error: {etype}", status=SSE_ERROR_STATUS.get(etype))
             elif kind == "message_stop":
                 for line in self._call_lines(calls, starts, reason, tools):
                     self.timing.mark_token()
