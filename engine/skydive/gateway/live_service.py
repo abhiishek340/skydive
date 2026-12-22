@@ -27,6 +27,7 @@ class LiveService:
     def __init__(self, session: Session):
         self.s = session
         self.agent: Any = None  # the running LiveAgent, if any
+        self.tool_results: list[str] = []  # what the user's MCP tools returned in the last act (P-29)
 
     async def start(self, provider: object = None, speak: bool = False) -> None:
         s = self.s
@@ -101,6 +102,11 @@ class LiveService:
                 detail = {"error": "live session closed"} if disconnected else {}
                 await self.s.emit("live.state", on=False, provider=agent.backend.name, **detail)
 
+    def take_tool_results(self) -> list[str]:
+        """What the user's MCP tools returned in the last act, once."""
+        out, self.tool_results = self.tool_results, []
+        return out
+
     async def act(self, lines: list[str]) -> list[str]:
         """Live tool `act`: the same path as MCP act (safety gate, modes).
 
@@ -110,6 +116,7 @@ class LiveService:
         dropped, and the model retries an action that already ran.
         """
         s = self.s
+        self.tool_results = []
         if s.turn_busy():
             return ["busy: a delegated task is running (task stop to cancel it)"]
         s.acting = True
@@ -119,7 +126,10 @@ class LiveService:
                 return ["denied: " + DryRunOnly.MESSAGE]
             await s.fresh()
             try:
-                return await s.brain().raw(lines)
+                brain = s.brain()
+                out = await brain.raw(lines)
+                self.tool_results = list(brain.tool_results)  # P-29: handed to the Live model
+                return out
             finally:
                 await s.label("Listening")
         finally:

@@ -22,7 +22,7 @@ It runs on macOS 14 or later. Windows and Linux clients are in preview.
 | **Any model** | OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan through the Codex CLI. A separate fast "decider" answers quick yes/no questions. |
 | **Quick commands** | "Scroll down", "next tab", "open Safari", "type hello" and similar run instantly with no model call. "Undo that" takes back what SkyDive last typed, in the app it typed in, and says so when the last step was a send or anything else it cannot undo. |
 | **Live mode** (preview) | One realtime model hears you and watches the screen continuously, acting through tools while you speak. |
-| **Automation hooks** | An MCP server so other agents (Claude Code, Codex, Cursor) can observe the screen and run tasks through the same safety checks; your own MCP servers as tools for the planner, each call through the same checks; saved routines that replay without the model, with scheduled runs whose first run is always a dry run; a queue for requests made while a task runs; "tell me when …" watches that notify and never act; `skydive://ask?text=…` links that fill the request box. |
+| **Automation hooks** | An MCP server so other agents (Claude Code, Codex, Cursor) can observe the screen and run tasks through the same safety checks; your own MCP servers as tools for the planner and Live mode, each call through the same checks; saved routines that replay without the model, with scheduled runs whose first run is always a dry run; a queue for requests made while a task runs; "tell me when …" watches that notify and never act; `skydive://ask?text=…` links that fill the request box. |
 
 ## How it is built
 

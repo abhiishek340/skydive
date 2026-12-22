@@ -135,6 +135,8 @@ class BrainState:
         self.unsure_target: Any = None  # observer.UnsureTarget: a deictic target the decider was unsure of (T8.4)
         self.journal: UndoJournal | None = None  # the session's undo journal (agent/undo.py, T8.5)
         self.external_tools: ExternalTools | None = None  # the user's MCP tools (agent/external_tools.py, T11.6)
+        # What those tools returned in this brain, for a caller that is not the planner (Live act, P-29).
+        self.tool_results: list[str] = []
         self.extra_images: list[Frame] = []
         # Compaction (P-18): reported/estimated prompt size of each provider's last turn.
         self.token_ratio: dict[str, float] = {}

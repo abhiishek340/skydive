@@ -1303,6 +1303,10 @@ class Session:
     async def live_act(self, lines: list[str]) -> list[str]:
         return await self.live_service.act(lines)
 
+    def live_tool_results(self) -> list[str]:
+        """What the user's MCP tools returned in the last Live act (P-29), once."""
+        return self.live_service.take_tool_results()
+
     async def ax_query(self) -> list[dict] | None:
         """Actionable elements of the session's target app (only that app when
         one is set; the frontmost app only without a target), in frame px."""

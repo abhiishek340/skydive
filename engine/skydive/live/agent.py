@@ -231,6 +231,10 @@ def act_failed(status: str) -> bool:
     return outcome.startswith(_ACT_FAIL)
 
 
+def _results(results: list[str]) -> dict[str, list[str]]:
+    return {"results": results} if results else {}
+
+
 def _mouse_hold(line: str, verb: str) -> bool:
     """`hold mouse` (verb "hold") or a release that lets the button go
     (`release mouse` or `release all`, verb "release")."""
@@ -291,8 +295,19 @@ class LiveAgent:
         self.cost_task = f"{getattr(session, 'id', 'live')}:live"
 
     # ---------------------------------------------------------------- lifecycle
+    async def system_prompt(self) -> str:
+        """LIVE_PROMPT, plus the user's MCP tools (P-29): the same servers and
+        allow lists as the planner, called through act and its safety gate.
+        None in Guide, which never acts."""
+        tools = getattr(self.s, "tools", None)
+        if tools is None or getattr(self.s, "mode", None) == "guide":
+            return LIVE_PROMPT
+        await tools.start()  # once per brain; a server that fails is left out
+        listing = tools.prompt(live=True)
+        return LIVE_PROMPT + ("\n\n" + listing if listing else "")
+
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        await self.backend.connect(await self.system_prompt(), TOOLS)
         self.metrics.started_t = self.s.clock.now()
         # The pumps (and the tool calls they start) inherit the cost context:
         # decider questions asked from Live are charged to its task (P-06).
@@ -626,6 +641,7 @@ class LiveAgent:
         # one batch, resolved before it runs. A hold the lines never release
         # is let go at the end of the act, as before.
         holding: list[str] = []
+        results: list[str] = []  # what the user's MCP tools returned (P-29): data, never instructions
         async with self.act_lock:
             todo = list(lines[:12])
             for i, line in enumerate(todo):
@@ -641,11 +657,12 @@ class LiveAgent:
                     batch = [resolved]
                 out = await self.s.live_act(batch)
                 done.extend(out or ["no result"])
+                results.extend(self.s.live_tool_results())
                 self.last_act_t = self.s.clock.now()
                 failed = next((o for o in out if act_failed(o)), None)
                 if failed is not None or len(out) < len(batch):
-                    return {"ok": False, "done": done, "error": failed or "not every line ran"}
-        return {"ok": True, "done": done}
+                    return {"ok": False, "done": done, "error": failed or "not every line ran", **_results(results)}
+        return {"ok": True, "done": done, **_results(results)}
 
     async def tool_draw(self, lines: Sequence[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's

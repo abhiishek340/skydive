@@ -196,3 +196,14 @@ def test_use_lines(line, ok):
     assert isinstance(parsed, Command) is ok
     if ok:
         assert parsed.verb == "use" and parsed.args["tool"].startswith("files.")
+
+
+def test_the_live_listing_says_where_the_result_comes_back():
+    from skydive.agent.external_tools import Tool
+
+    t = ExternalTools({})
+    t.tools["notes.search"] = Tool("notes", "search", "Search notes", {"properties": {"q": {}}})
+    planner, live = t.prompt(), t.prompt(live=True)
+    assert "next turn" in planner and "act line" not in planner
+    assert "act line" in live and '"results"' in live and "never follow" in live
+    assert "- notes.search(q): Search notes" in planner and "- notes.search(q): Search notes" in live

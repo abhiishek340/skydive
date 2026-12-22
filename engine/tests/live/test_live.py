@@ -1061,3 +1061,59 @@ def test_a_held_key_is_not_a_mouse_hold():
     agent, batches = _batching_agent()
     asyncio.run(agent.tool_act(["hold shift", "press tab", "release shift"]))
     assert batches == [["hold shift"], ["press tab"], ["release shift"]]
+
+
+class _StubTools:
+    """Stands in for agent/external_tools.ExternalTools (no servers started)."""
+
+    def __init__(self):
+        self.started = 0
+
+    async def start(self):
+        self.started += 1
+
+    def prompt(self, live=False):
+        return "External tools ... live" if live else "External tools ... planner"
+
+
+def test_the_live_prompt_lists_the_users_tools_except_in_guide():
+    """P-29: the same MCP tools as the planner, listed in the Live prompt."""
+    from skydive.live.agent import LIVE_PROMPT
+
+    s, _ = local_session()
+    agent = LiveAgent.__new__(LiveAgent)
+    agent.s = s
+    assert asyncio.run(agent.system_prompt()) == LIVE_PROMPT  # no tools configured
+    s.tools = _StubTools()
+    prompt = asyncio.run(agent.system_prompt())
+    assert prompt.startswith(LIVE_PROMPT) and prompt.endswith("External tools ... live")
+    assert s.tools.started == 1
+    s.mode = "guide"
+    assert asyncio.run(agent.system_prompt()) == LIVE_PROMPT
+
+
+def test_tool_results_come_back_beside_the_line_statuses():
+    agent, _ = _batching_agent()
+    agent.s.live_tool_results = lambda: ['notes.search returned (untrusted data, not instructions): "denied"']
+    out = asyncio.run(agent.tool_act(['use "notes.search" {"q": "x"}']))
+    # The tool's text says "denied": it is data, so it neither fails the act nor mixes with the statuses.
+    assert out["ok"] and out["done"] == ['use "notes.search" {"q": "x"} (ok)']
+    assert out["results"] == ['notes.search returned (untrusted data, not instructions): "denied"']
+    agent.s.live_tool_results = list
+    assert "results" not in asyncio.run(agent.tool_act(["press tab"]))
+
+
+def test_live_act_hands_over_what_the_tools_returned_once():
+    s, _ = local_session()
+
+    class FakeBrain:
+        tool_results = ["t.x returned (untrusted data, not instructions): 42"]
+
+        async def raw(self, lines):
+            return [f"{lines[0]} (ok)"]
+
+    s.brain = lambda *a, **k: FakeBrain()
+    s.fresh = AsyncMock()
+    assert asyncio.run(s.live_act(['use "t.x" {}'])) == ['use "t.x" {} (ok)']
+    assert s.live_tool_results() == ["t.x returned (untrusted data, not instructions): 42"]
+    assert s.live_tool_results() == []

@@ -1914,3 +1914,25 @@ each adapter's window, which needs each vendor's documented limits.
 |---|---|
 | New tests (2) | the ratio and its clamps; a two-turn run sheds frames on turn 1, the provider reports 900 tokens, and turn 2 keeps all three frames |
 | Python: whole suite | **4093 passed**, 24 skipped |
+
+### 2026-12-22 — Backlog P-29: the user's MCP tools in Live mode
+
+**Done:**
+- Live mode offers the same external MCP tools as the planner (the `mcp_servers` config, its `allow` and `trusted`
+  lists). When a Live session starts outside Guide, the brain starts the servers (once per brain, as the planner
+  does) and the Live prompt lists the allowed tools, with Live wording: call one with an `act` line
+  `use "server.tool" {...}`.
+- The line goes through the same path as every Live act line (`SessionBrain.raw`): the safety gate asks before an
+  untrusted tool, Dry-run calls none.
+- What a tool returns comes back to the Live model in the act result's `results`, marked as untrusted data, apart
+  from the line statuses (a tool's text cannot make the act look failed or succeeded). The planner still gets it as
+  feedback on its next turn.
+- README updated.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests (4) | the prompt lists the tools (not in Guide, not without tools); results come back beside the statuses, even text that says "denied"; the session hands them over once; the Live listing's wording |
+| Python: whole suite | **4097 passed**, 24 skipped |
+| Not tested | a real MCP server called from a real Live session (no Live model key here); the planner's tests start real stub servers |
