@@ -8,6 +8,8 @@ struct PopoverView: View {
     var openSettings: () -> Void = {}
     var openHistory: () -> Void = {}
     @FocusState var askFocused: Bool
+    /// Drive was chosen without consent: ask first.
+    @ViewState var askDrive = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -98,7 +100,7 @@ struct PopoverView: View {
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                Button(offer.title) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(PrimaryButton())
+                Button(offer.title) { if !state.acceptModelOffer() { openSettings() } }.buttonStyle(.primaryAction)
                 if offer.provider != nil {
                     Button(L("Other models")) { openSettings() }.buttonStyle(LinkButton())
                 }
@@ -243,7 +245,7 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             Circle().fill(state.live ? P.accent : P.ink3).frame(width: 6, height: 6)
             VStack(alignment: .leading, spacing: 1) {
-                Text(L("Live")).font(T.label).foregroundStyle(P.ink)
+                Text(L("Live")).font(T.headline).foregroundStyle(P.ink)
                 Text(state.live ? (state.liveDetail ?? L("Listening and watching")) : L("Talk while it watches and acts"))
                     .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
             }
@@ -260,7 +262,7 @@ struct PopoverView: View {
         HStack(spacing: 8) {
             Circle().fill(state.handsFree ? P.accent : P.ink3).frame(width: 6, height: 6)
             VStack(alignment: .leading, spacing: 1) {
-                Text(L("Hands-free")).font(T.label).foregroundStyle(P.ink)
+                Text(L("Hands-free")).font(T.headline).foregroundStyle(P.ink)
                 Text(state.handsFree ? (state.handsFreeNote ?? L("Listening"))
                      : (state.handsFreeNote ?? (state.handsFreeWakeWord ? "Say “SkyDive, …” without a key" : L("Talk without a key"))))
                     .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
@@ -276,10 +278,14 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 7) {
             liveToggle.padding(.bottom, 3)
             handsFreeToggle.padding(.bottom, 3)
-            ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent)
+            ModeMenu(mode: $state.mode, driveAllowed: state.driveConsent, shown: state.effectiveMode) { askDrive = true }
+                .driveConsentDialog(isPresented: $askDrive) {
+                    state.driveConsent = true
+                    state.mode = .drive
+                }
             Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
                  ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."
-                 : state.mode.note).font(T.callout).foregroundStyle(P.ink2)
+                 : state.mode.subtitle).font(T.callout).foregroundStyle(P.ink2)
                 .animation(Theme.Motion.snappy, value: state.mode)
         }
     }
@@ -291,8 +297,8 @@ struct PopoverView: View {
             Text(text).font(T.body).foregroundStyle(P.ink).lineLimit(6).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                Button(L("Copy")) { state.copyAnswer() }.buttonStyle(SecondaryButton())
-                Button(L("Insert")) { state.insertAnswer() }.buttonStyle(SecondaryButton())
+                Button(L("Copy")) { state.copyAnswer() }.buttonStyle(.secondaryAction).controlSize(.small)
+                Button(L("Insert")) { state.insertAnswer() }.buttonStyle(.secondaryAction).controlSize(.small)
                     .help("Types the answer into the field you were in, through the safety checks, in the current mode.")
                 Spacer()
                 if let note = state.answerNote { Text(note).font(T.caption).foregroundStyle(P.ink2) }
@@ -345,15 +351,10 @@ struct PopoverView: View {
                         Spacer()
                         Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
                         Button { state.stop() } label: {
-                            HStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 1.5).fill(P.danger).frame(width: 7, height: 7)
-                                Text(L("Stop")).font(T.label).foregroundStyle(P.ink)
-                            }
-                            .padding(.horizontal, 7).frame(height: 22)
-                            .background(Capsule().fill(P.surface))
-                            .overlay(Capsule().stroke(P.hairlineStrong, lineWidth: 0.5))
+                            Label(L("Stop"), systemImage: "stop.fill")
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.destructiveAction).controlSize(.small)
+                        .help("Stop (Esc Esc)")
                         .accessibilityLabel(L("Stop task"))
                     }
                     .padding(.bottom, 8)

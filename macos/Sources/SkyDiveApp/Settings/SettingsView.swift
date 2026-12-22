@@ -29,6 +29,8 @@ struct SettingsView: View {
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
+    /// Drive was chosen without consent: ask first.
+    @ViewState var askDrive = false
     @Environment(\.uiSnapshot) var snapshot
 
     init(state: AppState, pane: Pane = .general) {
@@ -63,14 +65,14 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .toggleStyle(CanopySwitch())
+            .toggleStyle(.switch)
             .safeAreaInset(edge: .top, spacing: 0) {
                 Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.top, 14)
             }
         }
-        .tint(P.accent)
+        .tint(P.actionFill)
         .frame(width: 700, height: 520)
     }
 
@@ -78,7 +80,11 @@ struct SettingsView: View {
         Form {
             Section(header: FormHeader("Behaviour")) {
                 LabeledContent("Input mode") {
-                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
+                    ModeMenu(mode: $state.mode, driveAllowed: state.driveConsent) { askDrive = true }
+                        .driveConsentDialog(isPresented: $askDrive) {
+                            state.driveConsent = true
+                            state.mode = .drive
+                        }
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {

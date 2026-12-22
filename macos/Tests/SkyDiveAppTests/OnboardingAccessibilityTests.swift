@@ -5,28 +5,7 @@ import SwiftUI
 import Testing
 @testable import SkyDiveApp
 
-// MARK: - Contrast (WCAG 2.1 AA)
-
-@Test func onboardingTextMeetsAAContrastInLightAndDark() {
-    #expect(abs(OB.contrast(0x000000, 0xFFFFFF) - 21) < 0.01)
-    for p in OB.textPairs {
-        let light = OB.contrast(p.text.light, p.on.light)
-        let dark = OB.contrast(p.text.dark, p.on.dark)
-        #expect(light >= 4.5, "\(p.name), light: \(light)")
-        #expect(dark >= 4.5, "\(p.name), dark: \(dark)")
-    }
-}
-
-@Test func heroTextAndControlsStandOut() {
-    // The welcome's words sit on the sky; every stop of it passes AA.
-    for stop in OB.skyLight { #expect(OB.contrast(OB.heroInkHex.light, stop) >= 4.5) }
-    for stop in OB.skyDark { #expect(OB.contrast(OB.heroInkHex.dark, stop) >= 4.5) }
-    // Buttons and selected borders against the page: 3:1 for non-text (WCAG 1.4.11).
-    #expect(OB.contrast(OB.actionHex.light, OB.surfaceHex.light) >= 3)
-    #expect(OB.contrast(OB.actionHex.dark, OB.surfaceHex.dark) >= 3)
-    #expect(OB.contrast(OB.okHex.light, OB.cardHex.light) >= 3)
-    #expect(OB.contrast(OB.okHex.dark, OB.cardHex.dark) >= 3)
-}
+// Contrast (WCAG 2.1 AA) for onboarding and every other app screen: ContrastTests.swift.
 
 // MARK: - VoiceOver labels on every screen
 //

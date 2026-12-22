@@ -2,8 +2,260 @@ import SkyDiveDesktop
 import SkyDiveCore
 import SwiftUI
 
-typealias P = Theme.Palette
-typealias T = Theme.Typography
+// SkyDive's app components. Every screen builds on these and on native
+// controls; there is no custom button or switch chrome.
+//
+// Tokens: `P` (colours), `T` (type), `Theme.Space` (4 pt grid),
+// `Theme.Radius`, `Theme.Metric`. See Theme.swift.
+//
+// Buttons: native styles only.
+//   .buttonStyle(.primaryAction)      filled, tinted `P.actionFill` (one per surface)
+//   .buttonStyle(.secondaryAction)    `.bordered`
+//   .buttonStyle(.destructiveAction)  `.bordered`, red label (Stop, Clear, Delete)
+//   .buttonStyle(LinkButton())        `.borderless`, secondary text (quiet text actions)
+//   IconButton(symbol:help:action:)   borderless 24 pt icon, always with a tooltip
+// Toggles: `.toggleStyle(.switch)`. Section headers: `Section("Title")`.
+// Notices: `NoticeRow` for one, `NoticeSlot` for the highest-priority one of many.
+
+typealias P = Theme.Chrome.Palette
+typealias T = Theme.Chrome.Typography
+
+// MARK: - Buttons
+
+/// The one filled button on a surface: `.borderedProminent` tinted `P.actionFill`.
+struct PrimaryActionStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.borderedProminent).tint(P.actionFill)
+    }
+}
+
+/// A plain bordered button.
+struct SecondaryActionStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.bordered)
+    }
+}
+
+/// A bordered button with a red label, for Stop, Delete and Clear.
+struct DestructiveActionStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.bordered).foregroundStyle(P.dangerText)
+    }
+}
+
+extension PrimitiveButtonStyle where Self == PrimaryActionStyle {
+    /// Filled, tinted `P.actionFill`. One per surface.
+    static var primaryAction: PrimaryActionStyle { PrimaryActionStyle() }
+}
+
+extension PrimitiveButtonStyle where Self == SecondaryActionStyle {
+    /// Native `.bordered`.
+    static var secondaryAction: SecondaryActionStyle { SecondaryActionStyle() }
+}
+
+extension PrimitiveButtonStyle where Self == DestructiveActionStyle {
+    /// `.bordered` with a red label.
+    static var destructiveAction: DestructiveActionStyle { DestructiveActionStyle() }
+}
+
+/// A quiet text action: native `.borderless`, secondary text (or `color`).
+struct LinkButton: PrimitiveButtonStyle {
+    var color: Color = P.secondaryText
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration).buttonStyle(.borderless).font(T.secondary).foregroundStyle(color)
+    }
+}
+
+/// An icon-only button: borderless, 24×24 hit area, 12 pt symbol. The
+/// `help` text is the tooltip and the VoiceOver label, so it is required.
+struct IconButton: View {
+    let symbol: String
+    let help: String
+    var tint: Color = P.secondaryText
+    let action: () -> Void
+
+    init(_ symbol: String, help: String, tint: Color = P.secondaryText, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.help = help
+        self.tint = tint
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: Theme.Metric.icon, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: Theme.Metric.iconHit, height: Theme.Metric.iconHit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+// MARK: - Notices
+
+/// How urgent a notice is: picks its symbol and colour.
+enum NoticeTone: Sendable {
+    /// Something is broken and needs the user (brain down, missing key).
+    case critical
+    /// Needs attention soon (takeover permission, shortcut clash).
+    case warning
+    /// Good to know (update available, talk key moved).
+    case info
+    /// Working on it: a spinner instead of a symbol.
+    case progress
+
+    var symbol: String {
+        switch self {
+        case .critical: return "exclamationmark.triangle.fill"
+        case .warning: return "exclamationmark.circle.fill"
+        case .info, .progress: return "info.circle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .critical: return P.danger
+        case .warning: return P.hold
+        case .info, .progress: return P.accent
+        }
+    }
+}
+
+/// A button at the end of a notice: a text action, or an icon with a tooltip.
+struct NoticeAction: Identifiable {
+    enum Look { case text(String), icon(symbol: String, help: String) }
+    let look: Look
+    let perform: () -> Void
+
+    var id: String {
+        switch look {
+        case .text(let t): return "t:" + t
+        case .icon(let s, let h): return "i:\(s):\(h)"
+        }
+    }
+
+    /// A borderless text button ("Retry", "Add Key…").
+    static func button(_ title: String, _ perform: @escaping () -> Void) -> NoticeAction {
+        NoticeAction(look: .text(title), perform: perform)
+    }
+
+    /// An icon button with a tooltip ("doc.on.doc", "Copy").
+    static func icon(_ symbol: String, help: String, _ perform: @escaping () -> Void) -> NoticeAction {
+        NoticeAction(look: .icon(symbol: symbol, help: help), perform: perform)
+    }
+
+    /// The ✕ that dismisses the notice.
+    static func dismiss(_ perform: @escaping () -> Void) -> NoticeAction {
+        .icon("xmark", help: "Dismiss", perform)
+    }
+}
+
+/// One notice: a 12 pt symbol in `tint`, one line of text (wraps to 3), and
+/// borderless actions. No card, no border: it sits in the flow of the surface.
+struct NoticeRow: View {
+    let icon: String
+    let tint: Color
+    let text: String
+    var actions: [NoticeAction] = []
+    var busy = false
+
+    init(icon: String, tint: Color, text: String, actions: [NoticeAction] = []) {
+        self.icon = icon
+        self.tint = tint
+        self.text = text
+        self.actions = actions
+    }
+
+    init(_ tone: NoticeTone, _ text: String, actions: [NoticeAction] = []) {
+        self.init(icon: tone.symbol, tint: tone.tint, text: text, actions: actions)
+        busy = tone == .progress
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+            Group {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: icon).font(.system(size: Theme.Metric.icon, weight: .semibold)).foregroundStyle(tint)
+                }
+            }
+            .frame(width: Theme.Metric.icon + Theme.Space.xs)
+            .accessibilityHidden(true)
+            Text(text).font(T.secondary).foregroundStyle(P.text)
+                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(actions) { a in
+                switch a.look {
+                case .text(let title):
+                    Button(title, action: a.perform).buttonStyle(.borderless).font(T.secondary).foregroundStyle(P.accentText)
+                        .fixedSize()
+                case .icon(let symbol, let help):
+                    IconButton(symbol, help: help, action: a.perform).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                }
+            }
+        }
+        .padding(.vertical, Theme.Space.xs)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A notice waiting for the one notice slot. Lower `priority` wins (1 first).
+struct Notice: Identifiable {
+    let id: String
+    let priority: Int
+    let row: NoticeRow
+
+    init(_ id: String, priority: Int, _ row: NoticeRow) {
+        self.id = id
+        self.priority = priority
+        self.row = row
+    }
+}
+
+/// Shows at most one notice: the highest priority. When more are pending, a
+/// trailing "+N" shows how many; clicking it cycles through them.
+struct NoticeSlot: View {
+    let notices: [Notice]
+    @ViewState private var offset = 0
+
+    var body: some View {
+        let sorted = notices.sorted { $0.priority < $1.priority }
+        if !sorted.isEmpty {
+            let shown = sorted[offset % sorted.count]
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
+                shown.row
+                if sorted.count > 1 {
+                    Button("+\(sorted.count - 1)") { offset += 1 }
+                        .buttonStyle(.borderless).font(T.caption).foregroundStyle(P.secondaryText)
+                        .help("Show the next notice")
+                        .accessibilityLabel("\(sorted.count - 1) more notices")
+                }
+            }
+            .id(shown.id)
+            .onChange(of: sorted.map(\.id)) { offset = 0 }
+        }
+    }
+}
+
+// MARK: - Small views
+
+/// A small status dot. With a label it is read by VoiceOver; without one it is decoration.
+struct StatusDot: View {
+    let color: Color
+    var label: String?
+    var size: CGFloat = Theme.Space.s
+
+    var body: some View {
+        Circle().fill(color).frame(width: size, height: size)
+            .accessibilityHidden(label == nil)
+            .accessibilityLabel(label ?? "")
+    }
+}
 
 /// The companion as a brand mark.
 struct DropMark: View {
@@ -16,72 +268,136 @@ struct DropMark: View {
     }
 }
 
+/// A key as a ghost keycap: mono text, secondary, hairline outline.
 struct Keycap: View {
     let text: String
-    var lit = false
     var body: some View {
         Text(text)
             .font(T.mono)
-            .foregroundStyle(P.ink2)
-            .padding(.horizontal, 6)
-            .frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5).fill(P.surface))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(lit ? P.accent : P.hairlineStrong, lineWidth: lit ? 1.5 : 0.5))
+            .foregroundStyle(P.secondaryText)
+            .padding(.horizontal, Theme.Space.xs)
+            .frame(minWidth: 20, minHeight: 20)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(P.separator, lineWidth: 0.5))
+            .accessibilityLabel(text)
     }
 }
 
-/// Dry-run | Background | Drive | Guide, styled like the mock (white selected segment on a sunken track).
-struct ModeSegments: View {
-    @Binding var mode: InputMode
-    var driveAllowed: Bool
+/// A section header inside a custom stack (Recent, Up Next). In a `Form`
+/// use `Section("Title")`.
+struct SectionHeader: View {
+    let text: String
+    var trailing: AnyView? = nil
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(InputMode.allCases, id: \.self) { m in
-                let disabled = m == .drive && !driveAllowed
-                Button { if !disabled { mode = m } } label: {
-                    Text(m.title)
-                        .font(.system(size: 12, weight: mode == m ? .semibold : .regular))
-                        .foregroundStyle(disabled ? P.ink3 : P.ink)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 24)
-                        .background {
-                            if mode == m {
-                                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(P.surface)
-                                    .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(disabled ? "Turn on Allow Drive mode in Settings first" : m.note)
-                .accessibilityLabel(m.title)
-                .accessibilityAddTraits(mode == m ? .isSelected : [])
-            }
+        HStack {
+            Text(text).font(T.caption).foregroundStyle(P.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            trailing
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 9).fill(P.surfaceSunken))
-        .animation(Theme.Motion.snappy, value: mode)
     }
 }
+
+/// Legacy (WS1 shim): a plain `Text`, so a `Form` draws its native section
+/// header. New code writes `Section("Title") { … }`.
+struct FormHeader: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text) }
+}
+
+// MARK: - Mode
 
 extension InputMode {
     var title: String {
         switch self {
-        case .dryRun: return "Dry-run"
+        case .dryRun: return "Dry Run"
         case .background: return "Background"
         case .drive: return "Drive"
         case .guide: return "Guide"
         }
     }
-    var note: String {
+
+    /// One line, shown as the mode's menu subtitle.
+    var subtitle: String {
         switch self {
-        case .dryRun: return "Shows what it would do. Nothing is clicked."
-        case .background: return "Acts in your apps while you keep working. Your pointer stays put."
-        case .drive: return "Uses your real mouse and keyboard. Move to take over."
-        case .guide: return "Explains, points and draws. You do the clicking; it never acts."
+        case .dryRun: return "Shows what it would do"
+        case .background: return "Works in your apps; your pointer stays put"
+        case .drive: return "Uses your mouse and keyboard"
+        case .guide: return "Points and explains; you click"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .dryRun: return "eye"
+        case .background: return "rectangle.on.rectangle"
+        case .drive: return "cursorarrow.motionlines"
+        case .guide: return "hand.point.up.left"
         }
     }
 }
+
+/// The mode as a compact menu: the current mode's symbol and title; each
+/// item has a one-line subtitle. Choosing Drive without consent calls
+/// `onDriveRequest` (show `.driveConsentDialog`) instead of switching.
+struct ModeMenu: View {
+    @Binding var mode: InputMode
+    let driveAllowed: Bool
+    /// What the label shows when it differs from the choice (the Demo model always runs as Dry Run).
+    var shown: InputMode?
+    let onDriveRequest: () -> Void
+
+    init(mode: Binding<InputMode>, driveAllowed: Bool, shown: InputMode? = nil, onDriveRequest: @escaping () -> Void) {
+        _mode = mode
+        self.driveAllowed = driveAllowed
+        self.shown = shown
+        self.onDriveRequest = onDriveRequest
+    }
+
+    var body: some View {
+        let current = shown ?? mode
+        Menu {
+            Picker("Mode", selection: Binding(get: { mode }, set: { choose($0) })) {
+                ForEach(InputMode.allCases, id: \.self) { m in
+                    Label {
+                        Text(m.title)
+                        Text(m.subtitle)
+                    } icon: {
+                        Image(systemName: m.symbol)
+                    }
+                    .tag(m)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Label(current.title, systemImage: current.symbol).font(T.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Mode: \(current.subtitle)")
+        .accessibilityLabel("Mode")
+        .accessibilityValue(current.title)
+    }
+
+    private func choose(_ m: InputMode) {
+        if m == .drive && !driveAllowed { onDriveRequest() } else { mode = m }
+    }
+}
+
+extension View {
+    /// Asks before SkyDive may use the real mouse and keyboard (Drive mode).
+    func driveConsentDialog(isPresented: Binding<Bool>, onAllow: @escaping () -> Void) -> some View {
+        confirmationDialog("Let SkyDive use your mouse and keyboard?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Allow Drive", action: onAllow)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Press Esc twice to stop it.")
+        }
+    }
+}
+
+// MARK: - Steps
 
 /// 16 pt status glyph for a step or task.
 struct StepGlyph: View {
@@ -100,7 +416,7 @@ struct StepGlyph: View {
             case .waiting:
                 Circle().stroke(P.hold, lineWidth: 2).padding(2)
             case .todo:
-                Circle().stroke(P.ink3, lineWidth: 1).padding(1.5)
+                Circle().stroke(P.tertiaryText, lineWidth: 1).padding(1.5)
             case .failed:
                 Circle().fill(P.danger.opacity(0.14))
                 Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(P.danger)
@@ -109,80 +425,6 @@ struct StepGlyph: View {
         .frame(width: 16, height: 16)
         .accessibilityHidden(true)
     }
-}
-
-struct SectionHeader: View {
-    let text: String
-    var trailing: AnyView? = nil
-    var body: some View {
-        HStack {
-            Text(text).font(T.caption).foregroundStyle(P.ink3)
-            Spacer()
-            trailing
-        }
-    }
-}
-
-struct PrimaryButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.button)
-                .fill(LinearGradient(colors: [P.accentBright, configuration.isPressed ? P.accentDeep : P.accent], startPoint: .top, endPoint: .bottom)))
-            .shadow(color: P.accent.opacity(0.35), radius: 4, y: 2)
-    }
-}
-
-struct SecondaryButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(P.ink)
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairlineStrong, lineWidth: 0.5))
-            .opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
-struct LinkButton: ButtonStyle {
-    var color: Color = P.ink2
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(T.callout).foregroundStyle(color).opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
-/// Switch tinted Canopy in every window state (the system switch greys out
-/// in inactive windows, which reads as "off").
-struct CanopySwitch: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-            Spacer()
-            Button { configuration.isOn.toggle() } label: {
-                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule().fill(configuration.isOn ? P.accent : P.ink.opacity(0.12)).frame(width: 32, height: 19)
-                    Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).frame(width: 17, height: 17).padding(1)
-                }
-                .animation(Theme.Motion.snappy, value: configuration.isOn)
-            }
-            .buttonStyle(.plain)
-        }
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .toggleStyle(.switch)
-        }
-    }
-}
-
-struct FormHeader: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(T.caption).foregroundStyle(P.ink3) }
 }
 
 func formatDuration(_ s: Double) -> String {

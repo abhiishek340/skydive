@@ -112,16 +112,16 @@ struct HistoryView: View {
                     Button("Replay in Dry-run") {
                         state.mode = .dryRun
                         state.ask(t.title, replay: true)  // never remembered: the title may be model text
-                    }.buttonStyle(SecondaryButton())
+                    }.buttonStyle(.secondaryAction)
                     if Self.finished(t) {
-                        Button("Receipt") { receiptFor = t }.buttonStyle(SecondaryButton())
+                        Button("Receipt") { receiptFor = t }.buttonStyle(.secondaryAction)
                         ReceiptExportMenu(task: t)
                     }
                     Button("Copy log") {
                         let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(log, forType: .string)
-                    }.buttonStyle(SecondaryButton())
+                    }.buttonStyle(.secondaryAction)
                 }
             }
             .padding(20)
@@ -140,7 +140,7 @@ struct HistoryView: View {
     /// The run's receipt (T10.2): each line with the policy's verdict and what came of it.
     func receiptSection(_ r: Receipt) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Receipt").font(T.label).foregroundStyle(P.ink)
+            Text("Receipt").font(T.headline).foregroundStyle(P.ink)
             Text("\(r.confirmations.asked) asked, \(r.confirmations.approved) approved"
                  + (r.done_check.map { String(format: " · done check p=%.2f", $0.p) } ?? ""))
                 .font(T.caption).foregroundStyle(P.ink2)
@@ -236,7 +236,7 @@ struct HistoryView: View {
             }
             .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))
             Spacer()
-            Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.monoStrong.monospacedDigit()).foregroundStyle(P.ink)
+            Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.mono.weight(.semibold).monospacedDigit()).foregroundStyle(P.ink)
                 .fixedSize().frame(width: 58, alignment: .trailing)
         }
         .padding(.vertical, 9)

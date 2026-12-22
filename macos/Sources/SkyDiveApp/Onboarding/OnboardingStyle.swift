@@ -2,58 +2,25 @@ import AppKit
 import SkyDiveDesktop
 import SwiftUI
 
-/// Onboarding look: big type, few colours, every text pair at least WCAG AA
-/// (4.5:1) in light and dark. The colours are hex pairs so the contrast test
-/// can check the exact values drawn.
+/// Onboarding look. Colours come from the app's one design system
+/// (`Theme.Chrome`, `P`); only the sky band and the hero text on it are
+/// onboarding's own. ContrastTests checks every pair drawn.
 enum OB {
-    struct Pair: Equatable { let light: UInt32, dark: UInt32 }
+    // Legacy names (WS1 shims) for the app tokens; new code uses `P` directly.
+    static let ink = P.text
+    static let ink2 = P.secondaryText
+    static let surface = P.controlBackground
+    static let card = P.fill
+    static let cardOn = P.accentSoft
+    static let action = P.actionFill
+    static let actionText = Color.white
+    static let accentText = P.accentText
+    static let ok = P.successText
+    static let line = P.separator
 
-    // Text and surfaces
-    static let inkHex = Pair(light: 0x15171C, dark: 0xF3F4F7)
-    static let ink2Hex = Pair(light: 0x50555F, dark: 0xB4B9C4)
-    static let surfaceHex = Pair(light: 0xFFFFFF, dark: 0x17191F)
-    static let cardHex = Pair(light: 0xF6F7F9, dark: 0x22252D)
-    static let cardOnHex = Pair(light: 0xFFF3EE, dark: 0x3A2620)
-    /// Buttons and the selected border. White text on it passes AA in both modes.
-    static let actionHex = Pair(light: 0xC93C12, dark: 0xC93C12)
-    static let actionTextHex = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
-    /// Accent text (links, "Selected"): on surface and card.
-    static let accentTextHex = Pair(light: 0xB33A10, dark: 0xFF9A78)
-    /// Granted.
-    static let okHex = Pair(light: 0x137A50, dark: 0x4FD39A)
-    static let lineHex = Pair(light: 0xD5D8DE, dark: 0x3A3E48)
     /// Hero text on the sky band.
-    static let heroInkHex = Pair(light: 0x15171C, dark: 0xFFFFFF)
-
-    static func color(_ p: Pair) -> Color {
-        Color(nsColor: NSColor(name: nil) { app in
-            let dark = app.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua]) != nil
-            return NSColor(hex: dark ? p.dark : p.light)
-        })
-    }
-
-    static let ink = color(inkHex)
-    static let ink2 = color(ink2Hex)
-    static let surface = color(surfaceHex)
-    static let card = color(cardHex)
-    static let cardOn = color(cardOnHex)
-    static let action = color(actionHex)
-    static let actionText = color(actionTextHex)
-    static let accentText = color(accentTextHex)
-    static let ok = color(okHex)
-    static let line = color(lineHex)
-    static let heroInk = color(heroInkHex)
-
-    /// Text drawn on a background; the contrast test walks this list.
-    static let textPairs: [(name: String, text: Pair, on: Pair)] = [
-        ("ink on surface", inkHex, surfaceHex), ("ink2 on surface", ink2Hex, surfaceHex),
-        ("ink on card", inkHex, cardHex), ("ink2 on card", ink2Hex, cardHex),
-        ("ink on selected card", inkHex, cardOnHex), ("ink2 on selected card", ink2Hex, cardOnHex),
-        ("accent on surface", accentTextHex, surfaceHex), ("accent on card", accentTextHex, cardHex),
-        ("accent on selected card", accentTextHex, cardOnHex),
-        ("ok on card", okHex, cardHex), ("ok on surface", okHex, surfaceHex),
-        ("button text", actionTextHex, actionHex),
-    ]
+    static let heroInkHex = Theme.HexPair(0x15171C, 0xFFFFFF)
+    static let heroInk = heroInkHex.color
 
     /// The sky band: day in light mode, dusk in dark mode. Hero text sits on
     /// its lightest (light) or darkest (dark) stop; both are checked.
@@ -63,21 +30,6 @@ enum OB {
     static func sky(_ scheme: ColorScheme) -> LinearGradient {
         LinearGradient(colors: (scheme == .dark ? skyDark : skyLight).map { Color(nsColor: NSColor(hex: $0)) },
                        startPoint: .top, endPoint: .bottom)
-    }
-
-    // MARK: - WCAG
-
-    static func luminance(_ hex: UInt32) -> Double {
-        func ch(_ v: UInt32) -> Double {
-            let c = Double(v) / 255
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * ch((hex >> 16) & 0xFF) + 0.7152 * ch((hex >> 8) & 0xFF) + 0.0722 * ch(hex & 0xFF)
-    }
-
-    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
-        let la = luminance(a), lb = luminance(b)
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 }
 
@@ -115,48 +67,32 @@ extension View {
     }
 }
 
-// MARK: - Buttons
+// MARK: - Legacy controls (WS1 shims over native controls)
+//
+// The onboarding's custom buttons, switch, segments and keycap are gone;
+// these names now draw native controls in the app's style. New code uses
+// `.buttonStyle(.primaryAction)` / `.secondaryAction` / `LinkButton()`,
+// `Toggle` with `.toggleStyle(.switch)`, `Picker(.segmented)` and `Keycap`.
 
-struct OBPrimaryButton: ButtonStyle {
-    @Environment(\.isEnabled) var enabled
+/// Legacy: `.buttonStyle(.primaryAction)` at `.large` size.
+struct OBPrimaryButton: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(.body, weight: .bold))
-            .foregroundStyle(OB.actionText)
-            .padding(.horizontal, 20)
-            .frame(minHeight: 38)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.action))
-            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+        Button(configuration).buttonStyle(.borderedProminent).tint(P.actionFill).controlSize(.large)
     }
 }
 
-struct OBSecondaryButton: ButtonStyle {
-    @Environment(\.isEnabled) var enabled
+/// Legacy: `.buttonStyle(.secondaryAction)` at `.large` size.
+struct OBSecondaryButton: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(.body, weight: .semibold))
-            .foregroundStyle(OB.ink)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 36)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.card))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(OB.line, lineWidth: 1))
-            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+        Button(configuration).buttonStyle(.bordered).controlSize(.large)
     }
 }
 
-/// Quiet text button (Back, Skip, links). Underlined when it is a link.
-struct OBTextButton: ButtonStyle {
+/// Legacy: a borderless text button (Back, Skip, links).
+struct OBTextButton: PrimitiveButtonStyle {
     var accent = false
-    @Environment(\.isEnabled) var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(.body, weight: .medium))
-            .foregroundStyle(accent ? OB.accentText : OB.ink2)
-            .padding(.vertical, 6).padding(.horizontal, 4)
-            .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.45)
-            .contentShape(Rectangle())
+        Button(configuration).buttonStyle(.borderless).foregroundStyle(accent ? P.accentText : P.secondaryText)
     }
 }
 
@@ -209,7 +145,8 @@ struct OBChoiceCard: View {
     }
 }
 
-/// A two or three way choice drawn as pills (pure SwiftUI so it renders to PNG).
+/// Legacy: a native segmented picker. Each option is still labelled
+/// "Label: Option" for VoiceOver.
 struct OBSegments<V: Hashable>: View {
     let label: String
     let options: [(value: V, title: String)]
@@ -217,33 +154,23 @@ struct OBSegments<V: Hashable>: View {
     var enabled = true
 
     var body: some View {
-        HStack(spacing: 4) {
+        Picker(label, selection: $selection) {
             ForEach(options.indices, id: \.self) { i in
                 let o = options[i]
-                let on = o.value == selection
-                Button { selection = o.value } label: {
-                    HStack(spacing: 5) {
-                        if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).accessibilityHidden(true) }
-                        Text(o.title).font(.system(.callout, weight: on ? .semibold : .regular))
-                    }
-                    .foregroundStyle(on ? OB.actionText : OB.ink)
-                    .padding(.horizontal, 12).frame(minHeight: 30)
-                    .background(Capsule().fill(on ? OB.action : OB.surface))
-                    .overlay(Capsule().stroke(on ? Color.clear : OB.line, lineWidth: 1))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .obControl("\(label): \(o.title)", hint: "Choose \(o.title) for \(label.lowercased())",
-                           value: on ? "Selected" : "Not selected")
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                Text(o.title).tag(o.value)
+                    .obControl("\(label): \(o.title)", hint: "Choose \(o.title) for \(label.lowercased())",
+                               value: o.value == selection ? "Selected" : "Not selected")
             }
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
+        .accessibilityLabel(label)
     }
 }
 
-/// On/off switch with the word next to it, never colour alone.
+/// Legacy: a native switch with its title (and an optional detail line).
 struct OBSwitch: View {
     let title: String
     var detail: String?
@@ -251,56 +178,42 @@ struct OBSwitch: View {
     var hint: String
 
     var body: some View {
-        Button { isOn.toggle() } label: {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                    if let detail {
-                        Text(detail).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 8)
-                Text(isOn ? "On" : "Off").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
-                ZStack(alignment: isOn ? .trailing : .leading) {
-                    Capsule().fill(isOn ? OB.action : OB.line).frame(width: 38, height: 22)
-                    Circle().fill(.white).frame(width: 18, height: 18).padding(2)
-                        .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
+        HStack(spacing: Theme.Space.m) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(T.body)
+                if let detail {
+                    Text(detail).font(T.secondary).foregroundStyle(P.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .contentShape(Rectangle())
+            .accessibilityHidden(true)
+            Spacer(minLength: Theme.Space.s)
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .tint(P.actionFill)
+                .obControl(title, hint: hint, value: isOn ? "On" : "Off")
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .obControl(title, hint: hint, value: isOn ? "On" : "Off")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
-/// "On" with a check, or "Off" with an empty circle.
+/// A status: a green check and the word when on; an empty circle when off.
 struct OBStatusTag: View {
     let on: Bool
     var onText = "On"
     var offText = "Off"
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 13, weight: .semibold))
-            Text(on ? onText : offText).font(.system(.callout, weight: .semibold))
+        Label {
+            Text(on ? onText : offText).foregroundStyle(on ? P.text : P.secondaryText)
+        } icon: {
+            Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? P.success : P.tertiaryText)
         }
-        .foregroundStyle(on ? OB.ok : OB.ink2)
-        .padding(.horizontal, 10).frame(minHeight: 26)
-        .background(Capsule().fill(OB.surface))
-        .overlay(Capsule().stroke(on ? OB.ok : OB.line, lineWidth: 1))
+        .font(T.secondary)
     }
 }
 
+/// Legacy: `Keycap`.
 struct OBKeycap: View {
     let text: String
     var small = false
-    var body: some View {
-        Text(text).font(.system(small ? .callout : .title3, design: .rounded, weight: .semibold)).foregroundStyle(OB.ink)
-            .padding(.horizontal, small ? 7 : 12).frame(minWidth: small ? 32 : 44, minHeight: small ? 26 : 40)
-            .background(RoundedRectangle(cornerRadius: 9).fill(OB.surface))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(OB.line, lineWidth: 1))
-            .shadow(color: .black.opacity(0.08), radius: 0, y: 2)
-    }
+    var body: some View { Keycap(text: text) }
 }

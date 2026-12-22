@@ -253,7 +253,7 @@ struct ReceiptView: View {
             HStack(spacing: 8) {
                 ReceiptExportMenu(task: task)
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.buttonStyle(.primaryAction).keyboardShortcut(.defaultAction)
             }
             .padding(12)
         }
@@ -268,7 +268,7 @@ struct ReceiptView: View {
             if let e = r.ending {
                 HStack(spacing: 6) {
                     StepGlyph(status: e.status == "done" ? .done : .failed)
-                    Text(e.headline).font(T.label).foregroundStyle(e.status == "done" ? P.ink : P.danger)
+                    Text(e.headline).font(T.headline).foregroundStyle(e.status == "done" ? P.ink : P.danger)
                 }
                 Text(e.reason).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
             } else {
@@ -280,7 +280,7 @@ struct ReceiptView: View {
 
     func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(T.label).foregroundStyle(P.ink)
+            Text(title).font(T.headline).foregroundStyle(P.ink)
             content()
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)

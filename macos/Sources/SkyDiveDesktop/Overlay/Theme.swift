@@ -1,17 +1,64 @@
 import AppKit
 import SwiftUI
 
-/// SkyDive design tokens. Every colour, font,
-/// radius, spring and timing used by the overlay and the app comes from here.
+/// SkyDive design tokens: the one design system for the app and the overlay.
+///
+/// Two surfaces, one system:
+/// - **App chrome** (popover, Settings, History, onboarding) uses `Theme.Chrome`
+///   (`P` and `T` in SkyDiveApp): semantic system colours and fonts, so it
+///   matches Finder, Mail and System Settings and follows light/dark,
+///   Increase Contrast and Dynamic Type for free. Native controls
+///   (`.borderedProminent` tinted `P.actionFill`, `.bordered`, `.borderless`,
+///   the `.switch` toggle) take their look from it.
+/// - **Overlay** (companion, pills, on-screen cards) uses `Theme.Palette` and
+///   `Theme.Typography`: fixed values, because it floats over any app.
+///
+/// Shared by both: the brand teal, the status colours, `Space` (4 pt grid),
+/// `Radius`, `Metric`, `Motion`.
 public enum Theme {
-    /// Light/dark colour from two hex values (alpha optional).
-    static func dynamic(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1) -> Color {
-        Color(nsColor: NSColor(name: nil) { app in
-            let isDark = app.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua]) != nil
-            return isDark ? NSColor(hex: dark, alpha: da) : NSColor(hex: light, alpha: la)
-        })
+    /// Light/dark colour from two hex values (alpha optional). Increase
+    /// Contrast uses `hcLight` / `hcDark` when given.
+    static func dynamic(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1,
+                        hcLight: UInt32? = nil, hcDark: UInt32? = nil) -> Color {
+        Color(nsColor: nsDynamic(HexPair(light, dark, hcLight: hcLight, hcDark: hcDark), la: la, da: da))
     }
 
+    static func nsDynamic(_ p: HexPair, la: CGFloat = 1, da: CGFloat = 1) -> NSColor {
+        NSColor(name: nil) { app in
+            let name = app.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark,
+                                            .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+                                            .accessibilityHighContrastVibrantLight, .accessibilityHighContrastVibrantDark])
+            let dark = name == .darkAqua || name == .vibrantDark || name == .accessibilityHighContrastDarkAqua
+                || name == .accessibilityHighContrastVibrantDark
+            let high = name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
+                || name == .accessibilityHighContrastVibrantLight || name == .accessibilityHighContrastVibrantDark
+            return NSColor(hex: p.hex(dark: dark, highContrast: high), alpha: dark ? da : la)
+        }
+    }
+
+    /// A colour as hex values per appearance. Custom colours that draw text,
+    /// or sit behind text, are declared this way so ContrastTests can check
+    /// the exact values drawn (WCAG AA).
+    public struct HexPair: Equatable, Sendable {
+        public let light: UInt32, dark: UInt32
+        public let hcLight: UInt32, hcDark: UInt32
+        public init(_ light: UInt32, _ dark: UInt32, hcLight: UInt32? = nil, hcDark: UInt32? = nil) {
+            self.light = light; self.dark = dark
+            self.hcLight = hcLight ?? light; self.hcDark = hcDark ?? dark
+        }
+        public func hex(dark isDark: Bool, highContrast: Bool) -> UInt32 {
+            switch (isDark, highContrast) {
+            case (false, false): return light
+            case (true, false): return dark
+            case (false, true): return hcLight
+            case (true, true): return hcDark
+            }
+        }
+        public var color: Color { Color(nsColor: Theme.nsDynamic(self)) }
+    }
+
+    /// Overlay palette (companion, pills, on-screen cards) and the brand and
+    /// status colours shared with the app. App chrome uses `Chrome.Palette`.
     public enum Palette {
         // Accent: SkyDive teal. Info: indigo.
         public static let accent = dynamic(0x0E9FAE, 0x2CC4D2)
@@ -23,6 +70,7 @@ public enum Theme {
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
         public static let danger = dynamic(0xE3365A, 0xFF5577)
         public static let success = dynamic(0x1FA971, 0x38C98B)
+        // Overlay only: fixed ink and surfaces for cards that float over any app.
         public static let ink = dynamic(0x15171C, 0xF3F4F7)
         public static let ink2 = dynamic(0x5A606C, 0xA4A9B5)
         public static let ink3 = dynamic(0x8C919C, 0x6D7380)
@@ -51,8 +99,9 @@ public enum Theme {
             startPoint: .top, endPoint: .bottom)
     }
 
+    /// Overlay type: fixed sizes (pills and cards over any app). App chrome
+    /// uses `Chrome.Typography`.
     public enum Typography {
-        public static let display = Font.system(size: 26, weight: .semibold)
         public static let title = Font.system(size: 15, weight: .semibold)
         public static let headline = Font.system(size: 13, weight: .semibold)
         public static let body = Font.system(size: 13)
@@ -64,15 +113,129 @@ public enum Theme {
         public static let monoStrong = Font.system(size: 11, weight: .semibold, design: .monospaced)
     }
 
-    public enum Radius {
-        public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 10
-        public static let field: CGFloat = 8, button: CGFloat = 7, segment: CGFloat = 7, keycap: CGFloat = 8
+    /// App chrome: the popover, Settings, History, receipts, onboarding.
+    /// In SkyDiveApp, `P` is `Chrome.Palette` and `T` is `Chrome.Typography`.
+    public enum Chrome {
+        /// Colours for app windows. Text, separators and backgrounds are
+        /// system colours; only the brand accent and status colours are custom.
+        public enum Palette {
+            /// Hex values of the custom colours that draw text or sit behind it.
+            public enum Hex {
+                /// Filled buttons, selected rows. White text on it: 5.0:1 (AA), 7:1 with Increase Contrast.
+                public static let actionFill = HexPair(0x0A7B87, 0x0A7B87, hcLight: 0x075F69, hcDark: 0x075F69)
+                /// Teal text and links on window and control backgrounds (AA in every appearance).
+                public static let accentText = HexPair(0x0A7B87, 0x5BD6E0, hcLight: 0x075F69, hcDark: 0x8EE6EE)
+                /// Red text: errors, refusals.
+                public static let dangerText = HexPair(0xC8213F, 0xFF6B88, hcLight: 0x9E1030, hcDark: 0xFF9DB1)
+                /// Secondary text. macOS's own secondary label is 3.9:1 on a light
+                /// window, below AA for 11-12 pt text; this keeps the same look at 5:1+.
+                public static let secondaryText = HexPair(0x5F636B, 0xA1A5AE, hcLight: 0x3C4048, hcDark: 0xC8CCD4)
+                /// Green text: granted, saved.
+                public static let successText = HexPair(0x137A50, 0x4FD39A, hcLight: 0x0B5E3C, hcDark: 0x86E6BC)
+            }
+
+            // Brand
+            /// The SkyDive teal: glyphs, dots, the companion. Not for body text (use `accentText`).
+            public static let accent = Theme.Palette.accent
+            /// Tinted background for a selected row or a done step.
+            public static let accentSoft = Theme.Palette.accentSoft
+            /// `.tint` for `.borderedProminent` buttons and switches.
+            public static let actionFill = Hex.actionFill.color
+            /// Teal text and links.
+            public static let accentText = Hex.accentText.color
+
+            // Status: dots, icons, fills. For status text use the `…Text` colours.
+            public static let info = Theme.Palette.info
+            public static let hold = Theme.Palette.hold
+            public static let danger = Theme.dynamic(0xE3365A, 0xFF5577, hcLight: 0xB0103A, hcDark: 0xFF8FA6)
+            public static let success = Theme.dynamic(0x1FA971, 0x38C98B, hcLight: 0x0E7A4E, hcDark: 0x7EE0B4)
+            public static let dangerText = Hex.dangerText.color
+            public static let successText = Hex.successText.color
+
+            // System
+            public static let text = Color.primary
+            /// Secondary text (AA). For icons and glyphs the system `.secondary` is fine.
+            public static let secondaryText = Hex.secondaryText.color
+            public static let tertiaryText = Color(nsColor: .tertiaryLabelColor)
+            public static let separator = Color(nsColor: .separatorColor)
+            public static let windowBackground = Color(nsColor: .windowBackgroundColor)
+            /// Fields, cards and list backgrounds inside a window.
+            public static let controlBackground = Color(nsColor: .controlBackgroundColor)
+            /// A faint fill for a grouped block or a track (system quinary label).
+            public static let fill = Color(nsColor: .quinaryLabel)
+
+            // Legacy names (WS1 shims). They map the old custom chrome onto the
+            // system colours above; replace them as each screen is reworked.
+            /// Legacy: use `text`.
+            public static let ink = text
+            /// Legacy: use `secondaryText`.
+            public static let ink2 = secondaryText
+            /// Legacy: use `tertiaryText`.
+            public static let ink3 = tertiaryText
+            /// Legacy: use `separator` (or `Divider()`).
+            public static let hairline = separator
+            /// Legacy: use `separator`.
+            public static let hairlineStrong = separator
+            /// Legacy: use `controlBackground`, or no fill at all.
+            public static let surface = controlBackground
+            /// Legacy: use `fill`.
+            public static let surfaceSunken = fill
+            /// Legacy: overlay teal, kept for the History timing chart.
+            public static let accentBright = Theme.Palette.accentBright
+        }
+
+        /// Semantic text styles: they scale with the system text size and
+        /// match the rest of macOS. Colour is separate: pair `secondary` and
+        /// `caption` with `.foregroundStyle(P.secondaryText)`.
+        public enum Typography {
+            /// Window or detail titles (15 semibold).
+            public static let title = Font.title3.weight(.semibold)
+            /// The running task title, list row emphasis (13 semibold).
+            public static let headline = Font.headline
+            /// Fields and rows (13).
+            public static let body = Font.body
+            /// The single footer line, notices (12). Use with `P.secondaryText`.
+            public static let secondary = Font.callout
+            /// Section headers, timestamps (11). Use with `P.secondaryText`.
+            public static let caption = Font.subheadline
+            /// Keycaps, model ids, receipt command lines only.
+            public static let mono = Font.system(.subheadline, design: .monospaced)
+            /// Legacy (WS1 shim): use `secondary`.
+            public static let callout = secondary
+        }
     }
 
+    /// The 4 pt spacing grid. No other paddings in app chrome.
     public enum Space {
-        public static let s4: CGFloat = 4, s6: CGFloat = 6, s8: CGFloat = 8, s12: CGFloat = 12
-        public static let s16: CGFloat = 16, s20: CGFloat = 20, s24: CGFloat = 24, s32: CGFloat = 32
-        public static let popoverPadding: CGFloat = 14
+        public static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12
+        public static let l: CGFloat = 16, xl: CGFloat = 24, xxl: CGFloat = 32
+    }
+
+    public enum Radius {
+        /// App chrome: text fields and the ask field.
+        public static let field: CGFloat = 8
+        /// App chrome: cards (answer, notices with a background); overlay cards.
+        public static let card: CGFloat = 10
+        /// The popover and windows.
+        public static let popover: CGFloat = 14, window: CGFloat = 12
+        /// Overlay only: the speech bubble.
+        public static let bubble: CGFloat = 14
+    }
+
+    /// Fixed heights and hit areas in app chrome.
+    public enum Metric {
+        /// A list row (Recent, Up Next, History).
+        public static let row: CGFloat = 28
+        /// The ask field.
+        public static let field: CGFloat = 36
+        /// The popover's bottom bar.
+        public static let bar: CGFloat = 32
+        /// Hit area of an icon-only button.
+        public static let iconHit: CGFloat = 24
+        /// Symbol size in icon buttons and notices.
+        public static let icon: CGFloat = 12
+        /// The popover's width.
+        public static let popoverWidth: CGFloat = 340
     }
 
     public enum Motion {

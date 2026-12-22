@@ -597,9 +597,9 @@ struct OnboardingView: View {
 }
 
 /// A button style chosen at run time (the current permission is the primary one).
-struct AnyButtonStyle: ButtonStyle {
+struct AnyButtonStyle: PrimitiveButtonStyle {
     private let make: (Configuration) -> AnyView
-    init<S: ButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
     func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
 
