@@ -123,6 +123,49 @@ import Testing
         #expect(open.fileHandleForReading.availableData == Data("t0k3n\n".utf8))
     }
 
+    /// A stand-in brain: `python -m skydive.interfaces.cli serve --port N`
+    /// answers one connection on N, then exits on its own.
+    static let python3 = "/usr/bin/python3"
+    static var hasPython3: Bool { FileManager.default.isExecutableFile(atPath: python3) }
+
+    @Test(.enabled(if: BrainProcessTests.hasPython3)) func theTokenEndsWithABrainThatExitsOnItsOwn() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("skydive-fake-brain-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: dir) }
+        try fm.createDirectory(at: dir.appendingPathComponent("skydive/interfaces"), withIntermediateDirectories: true)
+        for f in ["skydive/__init__.py", "skydive/interfaces/__init__.py"] {
+            try "".write(to: dir.appendingPathComponent(f), atomically: true, encoding: .utf8)
+        }
+        try """
+        import socket, sys
+        port = int(sys.argv[sys.argv.index("--port") + 1])
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", port))
+        s.listen(1)
+        s.settimeout(20)
+        conn, _ = s.accept()
+        conn.close()
+        """.write(to: dir.appendingPathComponent("skydive/interfaces/cli.py"), atomically: true, encoding: .utf8)
+        let b = BrainProcess()
+        b.install = BrainLaunch.Install(python: Self.python3)
+        b.bundlePath = "/nonexistent/app/build/SkyDive.app"
+        b.logURL = scratchLog("exits-later")
+        b.baseEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasSuffix("_API_KEY") }
+        b.baseEnvironment["PYTHONPATH"] = dir.path
+        b.startTimeout = 15
+        guard b.start(host: "127.0.0.1", port: freePort(), providerSpec: "fake:demo", keys: [:]) == .started else {
+            Issue.record("the stand-in brain did not start: \(b.logTail())")
+            return
+        }
+        // Our readiness probe was its one connection: it exits now, by itself.
+        let deadline = Date().addingTimeInterval(10)
+        while (b.running || b.token != nil), Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        #expect(!b.running)
+        #expect(b.token == nil)
+        b.stop()
+    }
+
     @Test func userRunBrainGetsNoKeys() {
         let b = BrainProcess()
         b.logURL = scratchLog("foreign")

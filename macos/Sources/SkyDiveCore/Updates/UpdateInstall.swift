@@ -307,7 +307,9 @@ public final class UpdateInstaller {
 
     /// Swap the bundle in place (FileManager.replaceItemAt, same folder, same
     /// name), keep the old one as SkyDive-previous.app in the profile, and
-    /// record the state the new build reads on launch.
+    /// record the state the new build reads on launch. Throws only when the
+    /// app was not replaced; once it is, keeping the old build and the state
+    /// is best effort.
     @discardableResult
     public func install(_ staged: Staged, runningApp: URL) throws -> UpdateInstall.State {
         try prepareProfile()
@@ -325,10 +327,14 @@ public final class UpdateInstaller {
         } catch {
             throw UpdateInstall.Failure("Could not replace SkyDive (\(error.localizedDescription)). Nothing was changed.")
         }
-        if fm.fileExists(atPath: backup.path) { try fm.moveItem(at: backup, to: previousApp) }
+        // The new build is in place: what follows is best effort, so a failure
+        // here never reads as a failed install (the caller relaunches). If the
+        // old build cannot move to the profile, the state names it where it is.
+        var previous = previousApp
+        if fm.fileExists(atPath: backup.path), (try? fm.moveItem(at: backup, to: previousApp)) == nil { previous = backup }
         let state = UpdateInstall.State(fromVersion: fromVersion, toVersion: staged.version, appPath: runningApp.path,
-                                        previousPath: previousApp.path)
-        try save(state)
+                                        previousPath: previous.path)
+        try? save(state)
         return state
     }
 

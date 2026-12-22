@@ -95,6 +95,22 @@ enum TaskBook {
         return tasks.firstIndex { $0.state == "active" && ($0.run?.hasPrefix(prefix) ?? false) }
     }
 
+    /// Marks unfinished records of earlier sessions stopped (the brain or the
+    /// app quit mid-task): they never finish, and an "active" one would keep
+    /// counting as a running task. Returns whether anything changed.
+    @discardableResult
+    static func stopStale(session: String?, in tasks: inout [TaskRecord], now: Date = Date()) -> Bool {
+        let prefix = run(session: session, task: "")
+        var changed = false
+        for i in tasks.indices where tasks[i].state == "active" || tasks[i].state == "queued" {
+            guard !(tasks[i].run?.hasPrefix(prefix) ?? false) else { continue }
+            tasks[i].state = "stopped"
+            tasks[i].ended = tasks[i].ended ?? now
+            changed = true
+        }
+        return changed
+    }
+
     /// Attaches a finished task's receipt to its record in this session (T10.2).
     static func attach(_ r: TaskReceipt, session: String?, in tasks: inout [TaskRecord]) {
         let key = run(session: session, task: r.task_id)
@@ -158,9 +174,16 @@ final class AppState: ObservableObject {
                 session = nil
                 takeoverNote = nil
                 status = .off
+                label = .idle
+                // The first-run dry run's session is gone with its task: it
+                // fails (and drops its request and forced dry run) instead of
+                // staying Running forever.
+                if demo == .running { failPending("The mode changed before the dry run finished.") }
                 // Live sends no request that would reconnect: without a new
-                // session its open mic would stream to nothing.
-                if live { connect() }
+                // session its open mic would stream to nothing. A typed
+                // request still waiting for the closed session goes to the
+                // new one, as it does when the mode changes while the brain starts.
+                if live || !pendingText.isEmpty { connect() }
             }
         }
     }
@@ -185,7 +208,14 @@ final class AppState: ObservableObject {
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
-    @Published var letModelSeeSkyDive: Bool { didSet { defaults.set(letModelSeeSkyDive, forKey: "seeSkyDive") } }
+    /// Applied like the other capture settings: a fresh session picks it up
+    /// (capture.includeOwnWindows and the overlay's capture visibility).
+    @Published var letModelSeeSkyDive: Bool {
+        didSet {
+            defaults.set(letModelSeeSkyDive, forKey: "seeSkyDive")
+            captureChanged(oldValue != letModelSeeSkyDive)
+        }
+    }
     /// Settings > Privacy: every display in each frame (T7.5), off by default.
     /// Whole-screen sharing only; Private mode shares one app.
     @Published var shareAllDisplays: Bool {
@@ -623,7 +653,9 @@ final class AppState: ObservableObject {
         return "\(p.name) needs a key. Paste it in Settings > Models."
     }
 
-    var current: TaskRecord? { tasks.first { $0.state == "active" } }
+    /// This session's running task; a record left "active" by an earlier
+    /// session never counts (it would block updates forever).
+    var current: TaskRecord? { TaskBook.activeIndex(session: brainSession, in: tasks).map { tasks[$0] } }
     var recent: [TaskRecord] { Array(tasks.filter { $0.state != "active" && $0.state != "queued" }.prefix(3)) }
     /// This session's requests waiting behind the running task (T11.1), oldest first.
     var waiting: [TaskRecord] {
@@ -656,6 +688,8 @@ final class AppState: ObservableObject {
         connectionAttempt = attempt
         session?.close()
         session = nil
+        label = .idle  // the closed session's label no longer applies
+        watches = []  // watches live in the brain session that just closed
         brainReportsVoiceLocal = nil  // the next brain says for itself
         // Nothing is captured or sent before the user accepted the disclosure.
         guard disclosureAccepted else {
@@ -764,7 +798,7 @@ final class AppState: ObservableObject {
         session?.close()
         var cfg = SessionConfig()
         cfg.brainURL = url
-        switch BrainLaunch.sessionToken(url: url.absoluteString, started: brain.token, published: { SessionAuth.readToken(port: $0) }) {
+        switch BrainLaunch.sessionToken(url: url.absoluteString, started: brain.running ? brain.token : nil, published: { SessionAuth.readToken(port: $0) }) {
         case .token(let t):
             cfg.sessionToken = t
         case .remote:
@@ -808,6 +842,10 @@ final class AppState: ObservableObject {
             guard let self, let s, self.session === s else { return }
             self.status = .connected
             self.brainSession = created.session
+            self.watches = []  // a new brain session starts with none
+            if TaskBook.stopStale(session: created.session, in: &self.tasks) {
+                HistoryStore.save(self.tasks, session: created.session)
+            }
             self.brainReportsVoiceLocal = created.voice_local
             self.rememberedTaskIDs.removeAll()
             self.sendMemory()  // before any queued request, so its plan gets it
@@ -831,6 +869,7 @@ final class AppState: ObservableObject {
             guard let self, let s, self.session === s else { return }
             self.status = .unreachable(why)
             self.routines.disconnected()
+            self.label = .idle  // no task runs without a session
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
         }
@@ -1268,6 +1307,7 @@ final class AppState: ObservableObject {
         routines.offer(t)  // a routine candidate, for the user to save in Settings > Routines
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
+           AppState.memorable(title: t.title),
            rememberedTaskIDs.insert(t.task_id).inserted {
             remember(task: t.title)
         }
@@ -1276,6 +1316,10 @@ final class AppState: ObservableObject {
         // A task that went well clears the last problem (T10.4).
         if t.state == "done", t.ending.map({ $0.status == "done" || $0.status == "asked" }) ?? true { lastProblem = nil }
     }
+
+    /// Memory goes to the model with later plans: a request that carries
+    /// typed text (`type "password"`) is never remembered.
+    static func memorable(title: String) -> Bool { !TypedText.hidesText(title) }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
         let text = out.ok ? Step.words(for: c.line) : Step.failedWords(for: c.line)
@@ -1352,11 +1396,12 @@ extension Step {
 }
 
 extension TaskRecord {
-    /// This record as history.json keeps it (see Step.forDisk). Notes and the
+    /// This record as history.json keeps it (see Step.forDisk). The title, notes and the
     /// ending's reason are masked too: an older brain's instant notes quoted
     /// the typed line (T10.1).
     var forDisk: TaskRecord {
         var r = self
+        r.title = TypedText.masked(title)  // the user's request: it can say `type "password"`
         r.steps = steps.map(\.forDisk)
         r.notes = notes.map(TypedText.masked)
         if var e = ending {

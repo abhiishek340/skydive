@@ -157,6 +157,11 @@ public final class BrainProcess {
         }
         let pipe = Pipe()  // we keep the write end; it closes when this app exits
         p.standardInput = pipe
+        // Our brain may exit on its own: its token must not outlive it, or the
+        // next session would send it to whatever answers on the port next.
+        p.terminationHandler = { [weak self] ended in
+            self?.queue.async { if let self, self.process === ended { self.setToken(nil) } }
+        }
         do {
             try p.run()
         } catch {

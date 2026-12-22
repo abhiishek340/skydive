@@ -149,6 +149,28 @@ import Testing
         #expect(i.recordBrain(ok: false, version: "9.9.9") == .nothingPending)
     }
 
+    /// Once the new build is in place, a failure to keep the old one in the
+    /// profile or to write the state is not a failed install: the caller must
+    /// relaunch, and the state names the old build where it stayed.
+    @Test func stepsAfterTheSwapAreBestEffort() throws {
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: profile.path)
+            cleanup()
+        }
+        try Self.makeApp(at: running, version: "0.2.0", sig: "valid adhoc")
+        let i = installer()
+        let staged = try i.stage(dmg: try dmg(version: "0.3.0", sig: "valid adhoc"), runningApp: running,
+                                 expectedVersion: "0.3.0", manifestTeamID: nil)
+        // The profile turns read-only: the old build cannot move there, the state cannot be written.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: profile.path)
+        let state = try i.install(staged, runningApp: running)
+        #expect(version(running) == "0.3.0")
+        let backup = apps.appendingPathComponent(".SkyDive-previous.app")
+        #expect(state.previousPath == backup.path)
+        #expect(version(backup) == "0.2.0")
+        #expect(!FileManager.default.fileExists(atPath: i.previousApp.path))
+    }
+
     @Test func differentTeamIDRefusedAndAppUnchanged() throws {
         defer { cleanup() }
         try Self.makeApp(at: running, version: "0.2.0", sig: "valid ABCDE12345")
