@@ -79,7 +79,7 @@ clean:
 # .venv for tests only.
 CLIENTS := native/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv wire-types test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -102,10 +102,15 @@ test-all: test-brain test-macos test-clients
 test-brain: venv
 	$(PY) -m pytest -p no:cacheprovider
 
+# Regenerate the Swift and Rust brain-to-client types from the spec (T12.2).
+wire-types:
+	python3 tools/protocol/wire_types.py
+
 test-protocol: venv
-	$(PY) -m pytest -p no:cacheprovider engine/tests/gateway/test_protocol_spec.py
-	macos/scripts/test.sh --filter ProtocolSpecTests
-	cargo test --locked --manifest-path $(CLIENTS) -p skydive-client-core --test spec
+	$(PY) tools/protocol/wire_types.py --check
+	$(PY) -m pytest -p no:cacheprovider engine/tests/gateway/test_protocol_spec.py engine/tests/gateway/test_wire_types.py
+	macos/scripts/test.sh --filter 'ProtocolSpecTests|WireTypesTests'
+	cargo test --locked --manifest-path $(CLIENTS) -p skydive-client-core --test spec --test wire
 
 test-clients: venv
 	SKYDIVE_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
