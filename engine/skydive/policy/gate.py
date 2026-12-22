@@ -59,7 +59,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, TypeGuard
+from typing import Any, NamedTuple, TypeGuard
 
 from skydive.control.grammar import (
     Command,
@@ -540,6 +540,14 @@ def blind_action(cmd: Command, under: str = "", targets: Sequence[dict] = (), mo
 SCHEME_LINK = re.compile(r"^(?:https?|mailto):", re.I)
 
 
+class RiskResult(NamedTuple):
+    score: float | None  # 0..1, None when no usable score
+    ms: float
+    backend: str
+    seen: bool  # a decider that sees the screen gave the score (D-012)
+    aligned: float | None = None  # its probability that the action is part of the task (T5.6)
+
+
 @dataclass
 class Verdict:
     action: str  # allow | confirm | deny (the wire's names; `outcome` says ask for confirm)
@@ -594,6 +602,16 @@ def normalized_score(a: Answer, levels: int) -> float | None:
     return s / top
 
 
+def alignment_answer(answers: Iterable[Any] | None) -> float | None:
+    """The decider's probability that the action is part of the task, or None
+    when it did not answer usably (then no alignment judgment is made)."""
+    a = risk_answer(answers, "aligned")
+    p = getattr(a, "probability", None) if a is not None else None
+    if p is None or isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) or not 0 <= p <= 1:
+        return None
+    return float(p)
+
+
 def risk_answer(answers: Iterable[Any] | None, name: str) -> Answer | None:
     """The answer to the question named `name`, or None. A decider may answer
     in another order or answer something else; only the risk answer counts."""
@@ -618,7 +636,14 @@ class SafetyGate:
         platform: str | None = None,
         fast_path: bool = True,
         blind_check: bool = False,
+        alignment: bool = True,
+        alignment_threshold: float = 0.2,
     ):
+        # T5.6: with a decider that sees the screen, ask whether the action is
+        # part of the task in the same call as the risk question; below the
+        # threshold it asks (category misaligned).
+        self.alignment = alignment
+        self.alignment_threshold = alignment_threshold
         self.fast_path = fast_path
         # D-012: in an acting mode, an action no model saw asks if it is blind
         # (blind_action). Off for dry-run, Guide and instant commands.
@@ -807,10 +832,13 @@ class SafetyGate:
 
     async def risk(
         self, cmd: Command, frame: Frame | None, context: str, under: str = "", targets: Sequence[dict] = ()
-    ) -> tuple[float | None, float, str, bool]:
-        """(score, ms, backend, seen): `seen` is True only when a decider that
-        sees the screen (decider_sees_screen) gave the score."""
+    ) -> RiskResult:
+        """The risk score. `seen` is True only when a decider that sees the
+        screen (decider_sees_screen) gave it; that decider is also asked, in
+        the same call, whether the action is part of the task (`aligned`)."""
         question = q.risk(self.levels)
+        ask_alignment = self.alignment and "Task:" in context and decider_sees_screen(self.decider)
+        questions = [question, q.aligned()] if ask_alignment else [question]
         # The element's role and name come from the target app: their own
         # line, marked untrusted, like the app state in step_done questions.
         what = self._describe(cmd, under, targets)
@@ -822,10 +850,22 @@ class SafetyGate:
         answers = None
         backend = ""
         if self.decider is not None:
+            decider = self.decider
+
+            async def ask(qs: list[q.Question]) -> list[Answer]:
+                return await asyncio.wait_for(decider.decide(qs, text=text, images=images), timeout=self.timeout_s)
+
             try:
-                answers = await asyncio.wait_for(
-                    self.decider.decide([question], text=text, images=images), timeout=self.timeout_s
-                )
+                try:
+                    answers = await ask(questions)
+                except ValueError:
+                    # A backend that cannot take the alignment question (it
+                    # answered, but not both) must not cost the risk score:
+                    # ask the risk question alone. Never after a timeout.
+                    if len(questions) == 1:
+                        raise
+                    ask_alignment = False
+                    answers = await ask([question])
                 backend = getattr(self.decider, "name", "decider")
             except MalformedDecision:
                 # It answered, with nothing usable (decide/nemotron.py): like
@@ -846,7 +886,10 @@ class SafetyGate:
                 backend = f"{backend} (decider returned {problem})"
             if score is None or not getattr(self.decider, "text_only", False):
                 ms = (time.perf_counter() - t0) * 1000
-                return score, ms, backend, score is not None and decider_sees_screen(self.decider)
+                seen = score is not None and decider_sees_screen(self.decider)
+                return RiskResult(
+                    score, ms, backend, seen, alignment_answer(answers) if seen and ask_alignment else None
+                )
         # The keyword heuristic cannot see the screen. With an element it
         # knows what is pressed or typed into (button "Send"), so the
         # action alone decides and "send Bob the report" does not make
@@ -867,7 +910,7 @@ class SafetyGate:
             backend = f"{backend} (offline check returned no usable risk score)"
         elif decided is not None:
             score = max(score, decided)
-        return score, ms, backend, False
+        return RiskResult(score, ms, backend, False)
 
     async def assess(
         self,
@@ -941,7 +984,8 @@ class SafetyGate:
         why = self.fast_allow(cmd, held) if allow_fast and always is None else None
         if why is not None:
             return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
-        score, ms, backend, seen = await self.risk(cmd, frame, context, under, targets)
+        result = await self.risk(cmd, frame, context, under, targets)
+        score, ms, backend, seen = result.score, result.ms, result.backend, result.seen
         # Trust a back-out name (Cancel) only when a model saw the button (S-14).
         floor = self.floor(cmd, under, targets, back_out_ok=seen)
         if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
@@ -971,7 +1015,8 @@ class SafetyGate:
             )
         if blind := self._unseen_blind(cmd, under, targets, held, seen=seen):
             return decided(Verdict("confirm", blind, score, ms, backend), "floor")
-        return await self._later_stages(cmd, decided(Verdict("allow", "", score, ms, backend), "classifier"), findings)
+        allowed = decided(Verdict("allow", "", score, ms, backend), "classifier")
+        return await self._later_stages(cmd, allowed, findings, aligned=result.aligned)
 
     def _unseen_blind(
         self, cmd: Command, under: str, targets: Sequence[dict], held: Iterable[str], *, seen: bool
@@ -982,9 +1027,20 @@ class SafetyGate:
         what = blind_action(cmd, under, targets, self.mouse_held(held))
         return f"no safety model can see the screen, so {what} asks" if what else ""
 
-    async def _later_stages(self, cmd: Command, v: Verdict, findings: list[Finding]) -> Verdict:
+    async def _later_stages(
+        self, cmd: Command, v: Verdict, findings: list[Finding], aligned: float | None = None
+    ) -> Verdict:
         """4-5: task alignment and the per-app policy. They see an allow and
-        may only tighten it (ask or deny); none is configured yet (T5.6, T5.7)."""
+        may only tighten it (ask or deny)."""
+        if aligned is not None and aligned < self.alignment_threshold:
+            # 4: the model that saw the screen judged it not part of the task.
+            return replace(
+                v,
+                action="confirm",
+                reason=f"misaligned: the safety model judged this not part of the task (p={aligned:.2f})",
+                stage="alignment",
+                categories=tuple(c for c in v.categories if c != Category.BENIGN) + (Category.MISALIGNED,),
+            )
         return v
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:

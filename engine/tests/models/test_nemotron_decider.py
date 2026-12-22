@@ -85,7 +85,11 @@ def test_gate_verdict_has_the_same_shape_as_with_jev():
     def verdict(decider):
         with server(reply):
             return asyncio.run(
-                SafetyGate(decider).check(parse_line("click 500 300"), None, "Task: open the weather app")
+                # The shape of one risk verdict: no alignment question (T5.6),
+                # whose second request this one-reply stub cannot serve.
+                SafetyGate(decider, alignment=False).check(
+                    parse_line("click 500 300"), None, "Task: open the weather app"
+                )
             )
 
     nemo, jev = verdict(NemotronDecider()), verdict(JevDecider(api_key="test"))
