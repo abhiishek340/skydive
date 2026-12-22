@@ -1820,3 +1820,24 @@ used (`ClientSession.axTarget`).
 | Swift `BrainProcessTests.keychainKeyReachesTheChildOnly` (live repo brain) | passed, now also checking `ps eww` on the brain |
 | Python: whole suite | **4084 passed**, 24 skipped |
 | Rust: workspace tests against this brain | 150 passed |
+
+### 2026-12-22 — Backlog B-P3: the CLI change gate sees small changes
+
+**Found:** `skydive run` (and the brain's own capture) called a frame changed only when the mean difference of
+96 x 60 gray thumbnails reached 1.5 levels. A ticked checkbox, a few typed characters or a label update moved the
+mean by a few hundredths, so no changed frame came after the action: the verifier reported "no visible screen
+change" and could refuse a correct `done`. The macOS client had the same problem and fixed it with a dense point
+grid (`FrameGate`).
+
+**Done:** `ChangeGate` also samples a 256 x 160 luma point grid (one point every ~5 px of a 1280 px frame, no
+averaging) and calls a frame changed when any point moved by more than 6 levels since the last change, as the
+macOS client does. The point baseline stays until a change is reported, so small updates add up. The mean test
+and `change_threshold` are unchanged; the frame's `diff` is still the mean.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests (3) | a 14 x 14 checkbox tick on a 1280 x 800 frame is a change (the mean alone stays under 1.5); a 4-level patch is not; two 4-level steps add up to one |
+| Cost | 0.49 ms per 1280 x 800 frame against 0.44 ms before (50 frames, this Mac) |
+| Python: whole suite | **4087 passed**, 24 skipped |

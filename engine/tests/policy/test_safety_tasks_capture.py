@@ -432,6 +432,50 @@ def test_change_gate():
     assert g.check(white, 1.5)[:2] == (True, False)  # heartbeat
 
 
+def _screen_with_box(on: bool, size=(1280, 800)) -> Image.Image:
+    """A light window; `on` ticks a 14 x 14 checkbox (a change of about 0.02%)."""
+    from PIL import ImageDraw
+
+    img = Image.new("RGB", size, (236, 236, 236))
+    d = ImageDraw.Draw(img)
+    d.rectangle((600, 390, 614, 404), outline=(120, 120, 120))
+    if on:
+        d.rectangle((603, 393, 611, 401), fill=(20, 110, 230))
+    return img
+
+
+def test_change_gate_sees_a_small_change():
+    """B-P3: the thumbnail mean misses a ticked checkbox; the point grid does not."""
+    g = ChangeGate()  # defaults, as skydive run uses
+    assert g.check(_screen_with_box(False), 0.0)[:2] == (True, True)
+    keep, changed, score = g.check(_screen_with_box(True), 0.25)
+    assert score < g.threshold  # the mean alone would have called it unchanged
+    assert keep and changed
+    assert g.check(_screen_with_box(True), 0.5) == (False, False, 0.0)  # nothing new since
+
+
+def _patch(level: int) -> Image.Image:
+    """A gray screen with one 40 x 40 patch at `level` (the rest at 100)."""
+    img = Image.new("RGB", (640, 400), (100, 100, 100))
+    img.paste((level, level, level), (300, 180, 340, 220))
+    return img
+
+
+def test_change_gate_ignores_noise_below_the_point_threshold():
+    g = ChangeGate(heartbeat_s=60)
+    g.check(_patch(100), 0.0)
+    assert g.check(_patch(104), 0.1)[:2] == (False, False)  # 4 levels: noise
+
+
+def test_small_updates_add_up_across_heartbeats():
+    g = ChangeGate(heartbeat_s=0.1)
+    g.check(_patch(100), 0.0)
+    # +4 is under the point threshold: a heartbeat keeps the frame, not a change.
+    assert g.check(_patch(104), 0.2)[:2] == (True, False)
+    # Another +4 is +8 from the last change: reported.
+    assert g.check(_patch(108), 0.4)[1] is True
+
+
 def test_ring_wait_for_change():
     async def go():
         ring = FrameRing(4)
