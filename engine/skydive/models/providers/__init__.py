@@ -23,8 +23,8 @@ VENDORS: dict[str, str] = {
     "google": "gemini",
     "gemini-live": "gemini_live",
     "gemini-computer-use": "gemini_computer_use",
-    "openrouter": "openrouter",
-    "deepseek": "deepseek",
+    "openrouter": "presets",  # OpenAI-compatible gateways as data (presets.py)
+    "deepseek": "presets",
     "vercel": "vercel",
     "openai-compatible": "openai_compatible",
     "ollama": "openai_compatible",
@@ -57,7 +57,7 @@ def instantiate(module: Any, suffix: str, rest: str, config: Config, **extra: An
 def get_provider(spec: str, config: Config | None = None) -> Provider:
     config = config or Config()
     vendor, model = split_spec(spec)
-    mod_name = VENDORS.get(vendor)
+    mod_name = VENDORS.get(vendor) or ("presets" if vendor in config.presets else None)
     if mod_name is None:
         raise ValueError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
     if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
@@ -66,5 +66,5 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
         module = importlib.import_module(f"{__name__}.{mod_name}")
     except ModuleNotFoundError as exc:
         raise ValueError(f"provider {vendor!r} is not available in this build ({exc.name})") from exc
-    extra = {"vendor": vendor} if mod_name == "openai_compatible" else {}
+    extra = {"vendor": vendor} if mod_name in ("openai_compatible", "presets") else {}
     return instantiate(module, "Provider", model, config, **extra)

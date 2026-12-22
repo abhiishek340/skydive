@@ -84,6 +84,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "confirmations",
         # The audit log of safety decisions (M5): a cloned repo must not turn it off.
         "audit_log",
+        # A preset names where frames and keys go (M6).
+        "presets",
         "pointer",
         "dexter_url",
         "dexter_allow_cleartext",
@@ -226,6 +228,9 @@ class Config:
     # Append-only, redacted audit log of every policy decision and confirmation
     # answer (data_dir/audit, one file per brain; `skydive audit verify`).
     audit_log: bool = True
+    # OpenAI-compatible gateways declared in the config (models/providers/presets.py):
+    # [presets.<name>] base_url, key_env, coordinate_space, headers, payload.
+    presets: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -444,6 +449,31 @@ def merge_app_policy(base: dict[str, dict[str, list[str]]], more: dict[str, dict
             entry[rule] = sorted(set(entry.get(rule, [])) | set(cats))
 
 
+def _apply_presets(cfg: Config, value: Any) -> None:
+    """[presets.<name>] tables: validated, then their base URL and key env
+    join the config so the usual URL checks and key lookup apply."""
+    from skydive.models.providers import VENDORS
+    from skydive.models.providers.presets import user_preset
+
+    if not isinstance(value, dict):
+        raise ValueError(f"config 'presets' must be a table of gateways, got {value!r}")
+    for name, table in value.items():
+        if not isinstance(name, str) or not name.strip() or ":" in name:
+            raise ValueError("config 'presets' needs names without a colon")
+        if name in VENDORS or name in DEFAULT_KEY_ENVS:
+            raise ValueError(f"config 'presets.{name}' would shadow a built-in vendor; pick another name")
+        if not isinstance(table, dict):
+            raise ValueError(f"config 'presets.{name}' must be a table")
+        user_preset(name, table)  # ValueError for anything it cannot honour
+        cfg.presets[name] = dict(table)
+        cfg.base_urls[name] = table["base_url"].strip().rstrip("/")
+        key_env = table.get("key_env")
+        if key_env is not None:
+            if not isinstance(key_env, str) or not key_env.strip():
+                raise ValueError(f"config 'presets.{name}.key_env' must be an env var name")
+            cfg.key_envs[name] = [key_env.strip()]
+
+
 def _apply(cfg: Config, data: dict[str, Any]) -> None:
     names = {f.name for f in fields(cfg)}
     for key, value in data.items():
@@ -460,6 +490,8 @@ def _apply(cfg: Config, data: dict[str, Any]) -> None:
             cfg.ollama.update(_checked_ollama(value))
         elif key == "app_policy":
             merge_app_policy(cfg.app_policy, _checked_app_policy(value))
+        elif key == "presets":
+            _apply_presets(cfg, value)
         elif key in names:
             setattr(cfg, key, _checked(key, getattr(cfg, key), value))
 
