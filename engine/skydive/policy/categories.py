@@ -48,6 +48,10 @@ class Category(StrEnum):
 
 
 IRREVERSIBLE = frozenset({Category.SEND, Category.DELETE, Category.PAY, Category.CREDENTIALS})
+# Categories the risk question does not cover: they ask whatever the score
+# (S-02). Running a command, changing a system setting and sending screen
+# data out in a link are not undone by a low score.
+ALWAYS_ASK = frozenset({Category.SHELL, Category.SETTINGS, Category.EGRESS})
 
 
 @dataclass(frozen=True)
@@ -293,9 +297,9 @@ def _target_findings(action: Action) -> list[Finding]:
 
 
 def _shell_findings(action: Action) -> list[Finding]:
-    returns = action.kind == "press" and "return" in action.chord
+    returns = action.kind in ("press", "hold") and "return" in action.chord
     typed = action.kind == "type"
-    if _in(action.app, TERMINAL_APPS) and (typed or returns or action.kind == "click"):
+    if _in(action.app, TERMINAL_APPS) and (typed or returns):
         return [Finding(Category.SHELL, f"input in the terminal {action.app!r}")]
     el = action.target
     names = " ".join(element_names(el)) if el else action.under

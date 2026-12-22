@@ -76,7 +76,7 @@ from skydive.models.deciders.base import Answer, Decider, MalformedDecision
 from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from skydive.policy.action import normalize as normalize_action
 from skydive.policy.action import unside
-from skydive.policy.categories import Category, Finding, categories, classify
+from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
 
@@ -918,12 +918,19 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None:
             return decided(v, "hard_deny" if v.action == "deny" else "floor")
+        always = next((f for f in findings if f.category in ALWAYS_ASK), None)
         if not self.needs_risk_check(cmd, held):
+            # Safe combos skip the score, not the categories: Cmd+R reloads a
+            # browser but runs the file in an editor.
+            if always is not None:
+                return decided(Verdict("confirm", f"{always.category}: {always.evidence}"), "classifier")
             if blind := self._unseen_blind(cmd, under, targets, held, seen=False):
                 return decided(Verdict("confirm", blind), "floor")
             return await self._later_stages(cmd, decided(Verdict("allow"), "classifier"), findings)
-        # 3: the classifier.
-        why = self.fast_allow(cmd, held) if allow_fast else None
+        # 3: the classifier. A category the risk question does not cover
+        # (shell, settings, egress: S-02) asks whatever the score, and never
+        # takes the fast path.
+        why = self.fast_allow(cmd, held) if allow_fast and always is None else None
         if why is not None:
             return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
         score, ms, backend, seen = await self.risk(cmd, frame, context, under, targets)
@@ -949,6 +956,10 @@ class SafetyGate:
             # target whose own name says send, submit, delete, pay or
             # credentials always asks, whatever the score.
             return decided(Verdict("confirm", floor, score, ms, backend), "floor")
+        if always is not None:
+            return decided(
+                Verdict("confirm", f"{always.category}: {always.evidence}", score, ms, backend), "classifier"
+            )
         if blind := self._unseen_blind(cmd, under, targets, held, seen=seen):
             return decided(Verdict("confirm", blind, score, ms, backend), "floor")
         return await self._later_stages(cmd, decided(Verdict("allow", "", score, ms, backend), "classifier"), findings)
