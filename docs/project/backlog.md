@@ -41,7 +41,6 @@ Open security, correctness and maintainability items, with the code they concern
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |
 | T-01 | Outside the gated packages, mypy reports 117 errors (report-only): `control` 41, `interfaces` 31, `live` 16, `perception` 11, the rest 18. | `engine/skydive` | Widen the T4.5 gate package by package (unscheduled) |
-| P-03 | The audit log keeps one file per brain run with no retention limit. | `policy/audit.py` | Add pruning by age or size, keeping the chain of the files kept |
 | P-04 | The per-app policy needs the app name: app sessions report it, `skydive run` has none, so its policy is inert there. | `interfaces/commands/run.py`, `policy/gate.py` | Read the frontmost app on the brain host |
 | P-05 | Measured false positives on benign tasks (T5.9): the name floor asks for "Reply" (opens a draft) and "Remove filter" (a filter chip), and the 48-character egress threshold asks for a long maps share link. | `policy/gate.py`, `policy/categories.py`, `tools/bench/policy_fp.py` | Tune with the corpus; keep fail-closed |
 | P-06 | The cost meter counts planner turns only: decider calls and Live mode are not metered, so the daily cap does not include them. | `models/costs.py`, `policy/gate.py`, `live/` | Meter them with the same ledger |

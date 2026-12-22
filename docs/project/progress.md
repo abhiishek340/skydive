@@ -1366,3 +1366,21 @@ and still read the 1 word outside it.
 - The release gate has not run on a real tag. No tag was pushed.
 - Signing, a signed SHA256SUMS, the update key, the tap and the domain need the owner (see the plan).
 
+### 2026-12-22 — Backlog P-03: audit log retention
+
+**Done:**
+- When a brain starts, its new audit log prunes earlier runs' logs: those last written more than `audit_keep_days`
+  ago (default 365), then the oldest until the folder fits `audit_keep_mb` MiB (default 100). 0 turns a limit off.
+- Only whole files go, so every file kept still verifies end to end. The new log never removes itself, a log written
+  in the last day (another brain may still be writing it), links, folders or other files.
+- The new log's `prune` record counts the files removed and names up to 50, so a removal is itself on record.
+- A working-folder `skydive.toml` cannot set either key (same rule as `audit_log`); negative values are refused.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/policy/test_audit_retention.py` (new) and the audit and gateway tests | **390 passed**, 1 skipped |
+
+**Not done:**
+- No age or size check runs while a brain is up: a brain that runs for months prunes only when the next one starts.

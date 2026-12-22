@@ -267,7 +267,11 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     one). It goes to ~/.skydive/session-<port>.token for clients the user runs.
     `require_auth`: refuse clients without a valid proof (server/auth.py)."""
     token = token or new_token()
-    audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
+    audit = (
+        AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
+        if cfg.audit_log
+        else None
+    )
     meter = CostMeter(cfg, Path(cfg.data_dir) / "costs.jsonl") if cfg.cost_log else None
     tools = ExternalTools(cfg.mcp_servers) if cfg.mcp_servers else None
     hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter, tools)

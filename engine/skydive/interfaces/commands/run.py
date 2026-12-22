@@ -167,7 +167,11 @@ async def _run_async(args, cfg: Config) -> int:
     )
     capturer.start()
 
-    audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
+    audit = (
+        AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
+        if cfg.audit_log
+        else None
+    )
     # The user's MCP tools (T11.6), started on the first turn.
     external = ExternalTools(cfg.mcp_servers) if getattr(cfg, "mcp_servers", None) else None
     gate = SafetyGate(

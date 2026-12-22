@@ -124,6 +124,8 @@ stt      = "parakeet:v3"                  # speech-to-text; on-device models kee
 stt_language = "fr"                       # optional language hint
 confirmations = true                      # ask before sending, deleting, paying, entering credentials
 audit_log = true                          # hash-chained log of every safety decision (skydive audit verify)
+audit_keep_days = 365                     # earlier runs' logs older than this are removed (0 = keep)
+audit_keep_mb = 100                       # then the oldest, until the folder fits (0 = no limit)
 
 fallback = ["openrouter:google/gemini-3.1-flash-lite"]  # tried on 429, 5xx or timeout, before any reply
 daily_budget_usd = 5                      # refuse new tasks past today's planner spend (0 = no cap)

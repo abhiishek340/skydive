@@ -10,6 +10,12 @@ is still running, or stopped without closing it).
 One file per brain run (data_dir/audit/<started>-<pid>-<random>.jsonl): two
 brains never interleave one chain. Directory 0700, files 0600.
 
+Retention (P-03): a new log may prune its folder by age (`keep_days`) and
+total size (`keep_mb`). Only whole files of earlier runs go, oldest first,
+never the new log itself or one written in the last day (another brain may
+still be writing it): every file kept still verifies end to end. The new
+log's `prune` record names what was removed, so a removal is on record too.
+
 Redaction: every string goes through system.telemetry.scrub (keys and
 token shapes redacted, `type` text masked). Reasons and evidence keep the
 app's own names and dialog text, capped: they say why an action asked.
@@ -32,6 +38,8 @@ from skydive.system.telemetry import scrub
 
 GENESIS = "0" * 64
 MAX_TEXT = 300  # characters kept of a reason or evidence line
+MAX_NAMED = 50  # removed files a prune record names (it always gives the count)
+RECENT_S = 86400  # a log written this recently is kept: another brain may still be writing it
 
 
 def digest(record: dict[str, Any]) -> str:
@@ -53,7 +61,18 @@ def _capped(value: Any) -> Any:
 class AuditLog:
     """Thread-safe: one brain's sessions share it."""
 
-    def __init__(self, directory: str | Path, *, name: str | None = None):
+    def __init__(
+        self,
+        directory: str | Path,
+        *,
+        name: str | None = None,
+        keep_days: int = 0,
+        keep_mb: int = 0,
+        now: float | None = None,
+    ):
+        """`keep_days`, `keep_mb`: prune earlier runs' logs older than that
+        many days, then the oldest until the folder fits that many MiB
+        (0: no limit). `now` is for tests."""
         d = Path(directory)
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
         stem = name or f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{secrets.token_hex(3)}"
@@ -64,6 +83,10 @@ class AuditLog:
         self._prev = GENESIS
         self._seq = 0
         self.record("start", pid=os.getpid())
+        if keep_days > 0 or keep_mb > 0:
+            removed = prune(d, keep_days=keep_days, keep_mb=keep_mb, keep=self.path, now=now)
+            if removed:
+                self.record("prune", removed=len(removed), files=[f.name for f in removed[:MAX_NAMED]])
 
     def record(self, kind: str, **fields: Any) -> None:
         """Append one record. Never raises into the gate: an audit write that
@@ -91,6 +114,64 @@ class AuditLog:
         with self._lock:
             self._fh.close()
             self._fh = None
+
+
+def prune(
+    directory: str | Path,
+    *,
+    keep_days: int = 0,
+    keep_mb: int = 0,
+    keep: Path | None = None,
+    now: float | None = None,
+) -> list[Path]:
+    """Remove whole `.jsonl` logs from `directory`: those last written more
+    than `keep_days` ago, then the oldest until the folder's logs total at
+    most `keep_mb` MiB (0 turns either limit off). `keep` (the running log)
+    is never removed, nor one written in the last day (another brain running
+    at the same time owns it), nor anything but a plain file: links and
+    folders stay.
+    Returns what was removed, oldest first. Never raises: a file that cannot
+    be removed is reported on stderr and counted as kept."""
+    now = time.time() if now is None else now
+    logs: list[tuple[float, str, int, Path]] = []
+    total = 0
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return []
+    for entry in entries:
+        try:
+            if not entry.name.endswith(".jsonl") or not entry.is_file(follow_symlinks=False):
+                continue
+            st = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        total += st.st_size
+        path = Path(entry.path)
+        if keep is not None and path.name == keep.name:
+            continue
+        logs.append((st.st_mtime, entry.name, st.st_size, path))
+    logs.sort()
+    cutoff = now - keep_days * 86400 if keep_days > 0 else None
+    budget = keep_mb * 1024 * 1024 if keep_mb > 0 else None
+    removed: list[Path] = []
+    for mtime, _, size, path in logs:
+        if mtime > now - RECENT_S:
+            break  # this one and every later one may belong to a brain still running
+        too_old = cutoff is not None and mtime < cutoff
+        too_big = budget is not None and total > budget
+        if not (too_old or too_big):
+            break  # oldest first: nothing later is older, and the folder already fits
+        try:
+            path.unlink()
+        except OSError as exc:
+            import sys
+
+            print(f"audit log prune failed for {path.name}: {exc.strerror}", file=sys.stderr, flush=True)
+            continue
+        total -= size
+        removed.append(path)
+    return removed
 
 
 @dataclass

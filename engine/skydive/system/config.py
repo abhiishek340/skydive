@@ -89,8 +89,11 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "voice_confirm",
         # External MCP servers (M11): each names a program to run.
         "mcp_servers",
-        # The audit log of safety decisions (M5): a cloned repo must not turn it off.
+        # The audit log of safety decisions (M5): a cloned repo must not turn it
+        # off, or shorten how long it is kept.
         "audit_log",
+        "audit_keep_days",
+        "audit_keep_mb",
         # A preset or a fallback names where frames and keys go (M6).
         "presets",
         "fallback",
@@ -240,6 +243,12 @@ class Config:
     # Append-only, redacted audit log of every policy decision and confirmation
     # answer (data_dir/audit, one file per brain; `skydive audit verify`).
     audit_log: bool = True
+    # Audit log retention (P-03): when a brain starts, earlier runs' logs last
+    # written more than audit_keep_days ago are removed, then the oldest until
+    # the folder fits audit_keep_mb MiB. Whole files only, never the running
+    # log; the new log records what went. 0 turns a limit off.
+    audit_keep_days: int = 365
+    audit_keep_mb: int = 100
     # OpenAI-compatible gateways declared in the config (models/providers/presets.py):
     # [presets.<name>] base_url, key_env, coordinate_space, headers, payload.
     presets: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -680,6 +689,9 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         raise ConfigError(
             "act_min_confidence must be between 0 (off) and 1 (check SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"
         )
+    for key in ("audit_keep_days", "audit_keep_mb"):
+        if getattr(cfg, key) < 0:
+            raise ConfigError(f"{key} must be 0 (no limit) or more (check SKYDIVE_{key.upper()} or the config file)")
     if cfg.daily_budget_usd < 0 or not math.isfinite(cfg.daily_budget_usd):
         raise ConfigError(
             "daily_budget_usd must be 0 (no cap) or more (check SKYDIVE_DAILY_BUDGET_USD or the config file)"
