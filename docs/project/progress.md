@@ -1991,3 +1991,45 @@ API call (no keys here).
 | Swift: whole suite | 554 passed (216 + 288 + 50) before P-28; P-28's own full run passed in its worktree |
 | ruff, type gate | clean, ok |
 | Not verified | live API calls for the three adapters; the receipt sheet and Routines pane on screen; a routine run against a live brain |
+
+### 2026-12-22 — Review round: ten reviewers, ten fix agents
+
+Ten read-only reviewers covered the gateway, agent loop, safety policy, control and perception, model adapters,
+storage/system/voice/CLI, the macOS client, the macOS app, the Rust core and the Windows and Linux clients; about
+70 findings were confirmed (most reproduced with scratch scripts). Ten fix agents, one per area, fixed them, each
+with regression tests that fail before the fix; their commits were cherry-picked here and tested together.
+
+Privacy and safety:
+- Typed text is masked for every spelling the grammar runs as `type` (the `write` alias, `type:"…"`, `type("…")`,
+  `type#3`), in the brain's logs and in the Mac app (history, receipts); `use` tool arguments too. Task titles in
+  history.json are masked, and requests carrying typed text are never written to memory.
+- The structured, Decisions API and Jev deciders fail closed: an error status or unusable reply makes the gate ask
+  instead of falling back to the offline check.
+- Never-touch apps: not read through Accessibility on the Mac (AX query, element table, focus, Background
+  `inspect`); `skydive run --live` checks pointerless presses, releases, scrolls and drags against the cursor.
+- Policy: Control+J/M/O and paste in a terminal ask as shell input; a per-app ask rule and a failed policy stage
+  survive confirmations-off; the pre-send check compares whole email addresses; egress reads URL paths and
+  subdomains (policy bench unchanged at 3/22/3 of 43; 3 of 59 ordinary links with opaque IDs now ask); the audit log
+  no longer raises on text it cannot encode.
+- Config: non-finite floats are refused everywhere (a bad command-line value is a config error, exit 2); a
+  working-folder config can only lower max_seconds, frames_per_turn, watch_minutes, watch_checks_per_minute,
+  pointer_max_presses and handsfree_quiet_s, and may not set codex_effort, partial_every_s or element_budget.
+- Rust clients: a loopback brain with no published token is refused instead of skipping the handshake; Private-mode
+  pointer lines from a frame the window has moved since are `stale_target`; `ax.query` is empty after a stop. Linux:
+  XTest input from VNC/Barrier users counts as theirs (Esc twice works); terminal text is never read (S-16).
+
+Correctness: held mouse buttons and modifiers are tracked per button and key (no stuck right button, `press shift+a`
+keeps a held shift); quoted text must be one complete token; `open zoom.us`/`main.py` open the app or file, not a
+website; Windows `+` types plus; interrupted turns leave no stale pointer, held-key or unsure state and do not end as
+"asked"; feedback past the shown window carries over; undo commits only after it ran; the session's close cancels
+jobs first; the push-to-talk pointer goes only with its own request; a per-task mode lasts only for that task; queued
+requests start after a Live act; streams with no or a non-normal finish reason count as cut off; Anthropic stream
+errors trigger the fallback; Gemini thinking tokens and Realtime usage are metered; the Mac app clears phantom
+active tasks, applies "let the model see SkyDive" live, clears watches on reconnect, survives a dead capture stream,
+releases input from signal handlers on the input queue, and does not crash without a microphone.
+
+Found while merging: a data race Thread Sanitizer caught in the new exited-brain token code (fixed: pid under the
+token lock), and command-line config errors raising a traceback (fixed).
+
+Not fixed: Windows background clicks on DPI-unaware windows (B-R9, needs a Windows machine), the never-touch names
+in process arguments (P-31), and the Rust line parser's leniency after quoted text (parity work in progress).
