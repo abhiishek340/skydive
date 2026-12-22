@@ -29,6 +29,7 @@ from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_tok
 from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
 from skydive.gateway.wire import DryRunOnly, MissingKey
+from skydive.policy.gate import DeciderRequired
 from skydive.policy.redaction import redact
 from skydive.system.config import Config
 
@@ -83,6 +84,8 @@ class Hub:
                     await s.emit("error", code="dry_run_only", message=redact(str(exc)))
                 except MissingKey as exc:
                     await s.emit("error", code="missing_key", message=redact(str(exc)))
+                except DeciderRequired as exc:
+                    await s.emit("error", code="decider_required", message=str(exc))
                 except (
                     ValueError,
                     TypeError,

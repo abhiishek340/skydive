@@ -54,6 +54,7 @@ from skydive.models.deciders.base import Decider
 from skydive.models.providers import get_provider
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
+from skydive.policy.gate import DeciderRequired, decider_sees_screen
 from skydive.policy.redaction import redact
 from skydive.storage.app_notes import AppNotes
 from skydive.storage.routines import Recording, Routine
@@ -699,9 +700,13 @@ class Session:
         decider: str | None = None,
         planning: bool = False,
         model: Provider | None = None,
+        instant: bool = False,
     ) -> SessionBrain:
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
-        model: a provider object to use instead of building one (instant commands)."""
+        model: a provider object to use instead of building one (instant commands).
+        instant: the lines come from an instant command (exempt from D-012's blind check).
+
+        Raises DeciderRequired in Drive without a safety model that sees the screen (D-012)."""
         cfg = self.cfg
         decision: Decider | None
         if model is None:
@@ -711,6 +716,8 @@ class Session:
                 decision = get_decider(decider or cfg.decider, cfg)
             except Exception:
                 decision = None  # no key yet: the gate's offline checker answers
+        if self.mode == "drive" and not decider_sees_screen(decision):
+            raise DeciderRequired()
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
         sink.held.keys = list(self.state.get("held", []))
         guide = self.mode == "guide"
@@ -721,7 +728,7 @@ class Session:
             executor=sink,
             clock=self.clock,
             tasks=self.tasks,
-            gate=WireGate(self, decision),
+            gate=WireGate(self, decision, instant=instant),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.target_app and not self.local else None,
@@ -962,7 +969,7 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: SkyDive needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
-                b = self.brain(decider=decider, model=NoModel())
+                b = self.brain(decider=decider, model=NoModel(), instant=True)
                 await self.publish_tasks()
                 await b.raw(lines)
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)

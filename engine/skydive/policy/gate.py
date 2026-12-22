@@ -486,6 +486,60 @@ def plain_line(text: str) -> bool:
     return not has_line_break(text) and not any(unicodedata.category(ch) in ("Cc", "Cf") for ch in text)
 
 
+class DeciderRequired(ValueError):
+    """Drive mode needs a safety model that can see the screen (D-012)."""
+
+    MESSAGE = (
+        "Drive needs a safety model that can see the screen, and none is set up. Add one (for example an "
+        "OpenAI key in Settings > Models), or use Background or Dry-run."
+    )
+
+    def __init__(self, message: str = MESSAGE):
+        super().__init__(message)
+
+
+def decider_sees_screen(decider: object) -> bool:
+    """A model decider that looks at the screenshot: not the offline keyword
+    check, not a text-only model, not a structured decider on a provider
+    that takes no images (D-012)."""
+    if decider is None or isinstance(decider, LocalDecider) or getattr(decider, "text_only", False):
+        return False
+    provider = getattr(decider, "provider", None)
+    return provider is None or bool(getattr(provider, "supports_images", True))
+
+
+# Roles where typing goes; a press on one only moves focus (D-012: never blind).
+TEXT_INPUT_ROLES = {"AXTextField", "AXSearchField", "AXTextArea"}
+
+
+def blind_action(cmd: Command, under: str = "", targets: Sequence[dict] = (), mouse_held: bool = False) -> str:
+    """What a click-like action is when no model watches it, or "" (D-012):
+    clicks, button presses, drops and mouse releases; Return or Space outside
+    a search field; web and mail links. Typing into fields, focusing text
+    fields, scrolling and moving are not blind."""
+    el = command_element(cmd)
+    target = el if el else (targets[0] if targets else None)
+    role = str(target.get("role") or "") if isinstance(target, dict) else ""
+    if cmd.verb in ("click", "double"):
+        return "a click"
+    if cmd.verb == "el_press":
+        return "" if role in TEXT_INPUT_ROLES else "a button press"
+    if cmd.verb == "drag":
+        return "a drop"
+    if cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse":
+        return "a mouse button press" if cmd.verb == "hold" else "a mouse release"
+    if cmd.verb == "release" and cmd.args.get("key") == "all" and mouse_held:
+        return "a mouse release"
+    if is_focus_key(cmd):
+        return "" if role == "AXSearchField" else "Return or Space outside a search field"
+    if cmd.verb == "open" and SCHEME_LINK.match(str(cmd.args.get("text", ""))):
+        return "a link"
+    return ""
+
+
+SCHEME_LINK = re.compile(r"^(?:https?|mailto):", re.I)
+
+
 @dataclass
 class Verdict:
     action: str  # allow | confirm | deny (the wire's names; `outcome` says ask for confirm)
@@ -563,8 +617,12 @@ class SafetyGate:
         confirmations: bool = True,
         platform: str | None = None,
         fast_path: bool = True,
+        blind_check: bool = False,
     ):
         self.fast_path = fast_path
+        # D-012: in an acting mode, an action no model saw asks if it is blind
+        # (blind_action). Off for dry-run, Guide and instant commands.
+        self.blind_check = blind_check
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -741,7 +799,9 @@ class SafetyGate:
 
     async def risk(
         self, cmd: Command, frame: Frame | None, context: str, under: str = "", targets: Sequence[dict] = ()
-    ) -> tuple[float | None, float, str]:
+    ) -> tuple[float | None, float, str, bool]:
+        """(score, ms, backend, seen): `seen` is True only when a decider that
+        sees the screen (decider_sees_screen) gave the score."""
         question = q.risk(self.levels)
         # The element's role and name come from the target app: their own
         # line, marked untrusted, like the app state in step_done questions.
@@ -778,7 +838,7 @@ class SafetyGate:
                 backend = f"{backend} (decider returned {problem})"
             if score is None or not getattr(self.decider, "text_only", False):
                 ms = (time.perf_counter() - t0) * 1000
-                return score, ms, backend
+                return score, ms, backend, score is not None and decider_sees_screen(self.decider)
         # The keyword heuristic cannot see the screen. With an element it
         # knows what is pressed or typed into (button "Send"), so the
         # action alone decides and "send Bob the report" does not make
@@ -799,7 +859,7 @@ class SafetyGate:
             backend = f"{backend} (offline check returned no usable risk score)"
         elif decided is not None:
             score = max(score, decided)
-        return score, ms, backend
+        return score, ms, backend, False
 
     async def assess(
         self,
@@ -859,12 +919,14 @@ class SafetyGate:
         if v is not None:
             return decided(v, "hard_deny" if v.action == "deny" else "floor")
         if not self.needs_risk_check(cmd, held):
+            if blind := self._unseen_blind(cmd, under, targets, held, seen=False):
+                return decided(Verdict("confirm", blind), "floor")
             return await self._later_stages(cmd, decided(Verdict("allow"), "classifier"), findings)
         # 3: the classifier.
         why = self.fast_allow(cmd, held) if allow_fast else None
         if why is not None:
             return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
-        score, ms, backend = await self.risk(cmd, frame, context, under, targets)
+        score, ms, backend, seen = await self.risk(cmd, frame, context, under, targets)
         floor = self.floor(cmd, under, targets)
         if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
             floor = "the focused element is unknown"
@@ -887,7 +949,18 @@ class SafetyGate:
             # target whose own name says send, submit, delete, pay or
             # credentials always asks, whatever the score.
             return decided(Verdict("confirm", floor, score, ms, backend), "floor")
+        if blind := self._unseen_blind(cmd, under, targets, held, seen=seen):
+            return decided(Verdict("confirm", blind, score, ms, backend), "floor")
         return await self._later_stages(cmd, decided(Verdict("allow", "", score, ms, backend), "classifier"), findings)
+
+    def _unseen_blind(
+        self, cmd: Command, under: str, targets: Sequence[dict], held: Iterable[str], *, seen: bool
+    ) -> str:
+        """The reason a blind action asks because no model saw it, or "" (D-012)."""
+        if not self.blind_check or seen:
+            return ""
+        what = blind_action(cmd, under, targets, self.mouse_held(held))
+        return f"no safety model can see the screen, so {what} asks" if what else ""
 
     async def _later_stages(self, cmd: Command, v: Verdict, findings: list[Finding]) -> Verdict:
         """4-5: task alignment and the per-app policy. They see an allow and

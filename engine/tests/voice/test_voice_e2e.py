@@ -146,6 +146,10 @@ class Client:
                 self.events.append(ev)
                 if ev["type"] == "computer.commands":
                     asyncio.create_task(self.ack(ev["data"]["cmds"]))
+                elif ev["type"] == "confirm.request":
+                    # The user approves. With the offline decider every click
+                    # asks first in Background (D-012, T5.3).
+                    asyncio.create_task(self.send("confirm.reply", confirm_id=ev["data"]["confirm_id"], approved=True))
 
     async def ack(self, cmds):
         from websockets.exceptions import ConnectionClosed
@@ -289,6 +293,8 @@ def test_the_offline_decider_never_reports_done_as_verified(offline, whisper, mo
         await c.wait(finished, 10)
         await c.settle()
         assert c.lines == [FIRST, 'type "hello"', 'say "I typed hello"', 'done "typed hello"']
+        # No model sees the screen, so the click asked first (D-012); typing did not.
+        assert [q["summary"] for q in c.of("confirm.request")] == [FIRST]
         assert c.of("error") == [
             {
                 "code": "unverified",

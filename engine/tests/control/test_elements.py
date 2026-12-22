@@ -241,7 +241,9 @@ async def client(
 
 def test_element_command_reaches_the_client_with_its_table():
     async def run():
-        async with client() as (ws, s):
+        # A model decider sees the screen: without one, `press #2` (a button)
+        # would ask first in Background (D-012, T5.3).
+        async with client(decider="fake") as (ws, s):
             await send(ws, "ax.elements", **payload(FIELD, SEARCH, SEND, RESULT))
             await asyncio.sleep(0.05)
             assert s.elements.latest.table == "t1"
@@ -371,7 +373,8 @@ def test_session_table_json_roundtrip():
 @pytest.mark.skipif(sys.platform == "win32", reason="the test server listens on a unix socket")
 def test_acknowledged_actions_keep_frame_decision_post_and_ack_marks():
     async def run():
-        async with client() as (ws, s):
+        # A model decider: without one `press #2` (a button) asks first (D-012, T5.3).
+        async with client(decider="fake") as (ws, s):
             await send(ws, "ax.elements", **payload(FIELD, SEARCH))
             await asyncio.sleep(0.05)
             newest = s.ring.newest()

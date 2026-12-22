@@ -69,6 +69,7 @@ async def _run_async(args, cfg: Config) -> int:
     from skydive.perception.displays import cursor_position, pick_display
     from skydive.perception.frame_ring import FrameRing
     from skydive.policy import KillSwitch, SafetyGate, terminal_confirm
+    from skydive.policy.gate import decider_sees_screen
     from skydive.storage.tasks import TaskStore
     from skydive.system.clock import SessionClock
     from skydive.system.telemetry import Telemetry
@@ -85,6 +86,15 @@ async def _run_async(args, cfg: Config) -> int:
     if decider_spec != cfg.decider:
         out(f"decider {cfg.decider}: key missing, using offline 'local' decider")
     decider = get_decider(decider_spec, cfg)
+    if live and not decider_sees_screen(decider):
+        # D-012: no model would see what --live clicks and types.
+        out(
+            f"refusing --live: the safety checker {getattr(decider, 'name', decider_spec)} cannot see the screen. "
+            "Set up a model decider (for example OPENAI_API_KEY with --decider openai:gpt-6-luna), or run without "
+            "--live (dry-run)."
+        )
+        tele.close()
+        return 2
     out(f"provider={provider.name} decider={getattr(decider, 'name', decider_spec)}")
     tele.event(
         "session",
@@ -141,6 +151,7 @@ async def _run_async(args, cfg: Config) -> int:
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
         fast_path=cfg.risk_fast_path,
+        blind_check=live,  # D-012: a blind action the decider did not see (it failed) asks
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
     from skydive.control.ax import element_chain

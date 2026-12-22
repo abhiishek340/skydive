@@ -98,7 +98,7 @@ def stale(cmd: Command, frame: Frame, latest: Frame | None, now: float) -> bool:
 
 
 class WireGate(SafetyGate):
-    def __init__(self, session: Session, decider: Decider | None):
+    def __init__(self, session: Session, decider: Decider | None, *, instant: bool = False):
         self.s = session
         cfg = session.cfg
         live = session.mode != "dry-run"
@@ -116,6 +116,9 @@ class WireGate(SafetyGate):
             confirmations=getattr(session, "confirmations", True),
             platform=getattr(session, "platform", None),
             fast_path=cfg.risk_fast_path,
+            # D-012: in Background and Drive, a blind action no model saw asks.
+            # Instant commands (quick_commands.py) are exempt.
+            blind_check=live and session.mode != "guide" and not instant,
         )
 
         self.held = session.held
