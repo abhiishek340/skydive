@@ -1737,3 +1737,20 @@ on another. The Windows and Linux clients already refuse such a line with `no_fr
 |---|---|
 | New `UnknownFrameTests` (3) and `SafetyTests.aFrameOutOfTheHistoryIsStale` | passed; `staleTargets` now expects an unknown frame to be stale |
 | Swift: whole suite | **536 passed** (208 + 286 + 42) |
+
+### 2026-12-22 — Backlog S-09: `ax.query` no longer reads an app the brain names
+
+**Found:** in a session without a target app, the macOS client honoured the `app` field of an `ax.query`, so a
+brain could have it read the accessibility tree of any running app, including one not on screen. The protocol says
+the answer holds only the bound target's elements, or the frontmost app's without a target; the brain never sends
+`app`, and the Windows and Linux clients ignore it.
+
+**Done:** the client reads the session's target app, or with none the frontmost app; the query's `app` is never
+used (`ClientSession.axTarget`).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `AXQueryTargetTests` (2) | passed |
+| Swift: whole suite | **538 passed** (210 + 286 + 42) |

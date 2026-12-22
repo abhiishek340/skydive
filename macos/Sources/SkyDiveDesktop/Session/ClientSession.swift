@@ -540,11 +540,18 @@ public final class ClientSession {
         voice.flush()
     }
 
+    /// The app an `ax.query` may read: the session's target app, or with none
+    /// the frontmost app (`AXSearch.app`). The query's own `app` is never
+    /// honoured (S-09): the brain does not send one, and it must not be able
+    /// to read an app the user did not put on screen or choose.
+    static func axTarget(configured: String?, asked: String?) -> String? {
+        configured
+    }
+
     func answerAX(_ q: AXQuery) {
         // A session with a target app answers about that target only (in
-        // Private mode, the process the capture is bound to); the query's own
-        // `app` is ignored.
-        let target = config.targetApp ?? q.app
+        // Private mode, the process the capture is bound to).
+        let target = Self.axTarget(configured: config.targetApp, asked: q.app)
         let bound = config.isPrivate ? capturer?.bound : nil
         let mapping = latest
         let t0 = Date()
