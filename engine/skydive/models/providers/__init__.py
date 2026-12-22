@@ -9,7 +9,17 @@ from typing import Any
 from skydive.models.providers.base import Frame, Message, Provider, ProviderError, StreamTiming, ToolSpec
 from skydive.system.config import Config, split_spec
 
-__all__ = ["get_provider", "VENDORS", "Provider", "Message", "Frame", "ToolSpec", "StreamTiming", "ProviderError"]
+__all__ = [
+    "get_provider",
+    "unknown_vendor",
+    "VENDORS",
+    "Provider",
+    "Message",
+    "Frame",
+    "ToolSpec",
+    "StreamTiming",
+    "ProviderError",
+]
 
 # vendor alias -> module name inside skydive.models.providers
 VENDORS: dict[str, str] = {
@@ -54,12 +64,22 @@ def instantiate(module: Any, suffix: str, rest: str, config: Config, **extra: An
     raise ValueError(f"{module.__name__} has no create() or *{suffix} class")
 
 
+def unknown_vendor(spec: str, config: Config | None = None) -> str:
+    """Why `spec` names no planner vendor ("unknown provider vendor 'opnai';
+    known: ..."), or "" when it names one. Checked before any key: a typo
+    such as opnai:gpt is not a missing key for "opnai"."""
+    vendor, _ = split_spec(spec)
+    if vendor in VENDORS or (config is not None and vendor in config.presets):
+        return ""
+    return f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}"
+
+
 def get_provider(spec: str, config: Config | None = None) -> Provider:
     config = config or Config()
     vendor, model = split_spec(spec)
-    mod_name = VENDORS.get(vendor) or ("presets" if vendor in config.presets else None)
-    if mod_name is None:
-        raise ValueError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
+    if why := unknown_vendor(spec, config):
+        raise ValueError(why)
+    mod_name = VENDORS.get(vendor) or "presets"
     if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
         raise ValueError(f"provider spec {spec!r} needs a model, e.g. {vendor}:<model>")
     try:

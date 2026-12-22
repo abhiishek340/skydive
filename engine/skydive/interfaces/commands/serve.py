@@ -33,7 +33,12 @@ def serve_notes(cfg: Config) -> list[str]:
         cfg.stt = "deepseek:asr"
     from_app = os.environ.get(APP_KEYS_ENV)
     needs = key_vendor(cfg.provider)
-    if not vendor_has_key(cfg, cfg.provider):
+    from skydive.models.providers import unknown_vendor
+
+    if why := unknown_vendor(cfg.provider, cfg):
+        # A typo (opnai:gpt) is not a missing key for "opnai".
+        notes.append(f"model {cfg.provider} is refused: {why}: tasks will fail until you pick another model")
+    elif not vendor_has_key(cfg, cfg.provider):
         env = KEY_ENV_FOR.get(needs or "", f"a {needs} key")
         if from_app is not None:
             notes.append(

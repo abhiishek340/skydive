@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from skydive.control.grammar import coordinate_space
-from skydive.models.providers import get_provider
+from skydive.models.providers import get_provider, unknown_vendor
 from skydive.models.providers.base import Frame, Message, Provider, ProviderError, StreamTiming, ToolSpec
 from skydive.models.providers.capabilities import capabilities_of
 from skydive.system.keys import vendor_has_key
@@ -107,6 +107,8 @@ def get_planner(spec: str, config: Config) -> Provider:
     space = coordinate_space(primary, config.coordinate_space)
     chain: list[Provider] = [primary]
     for fallback in specs:
+        if why := unknown_vendor(fallback, config):
+            raise ValueError(f"fallback {fallback}: {why}")  # a typo, not a missing key
         if not vendor_has_key(config, fallback):
             _note(f"fallback {fallback} left out: its API key is not set")
             continue

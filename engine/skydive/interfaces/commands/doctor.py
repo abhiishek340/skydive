@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     import httpx
 
+from skydive.models.providers import unknown_vendor
 from skydive.system.keys import APP_ID, APP_PROVIDERS, KEY_ENV_FOR, app_keychain_service, key_vendor, vendor_has_key
 
 DEFAULT_PING_MODELS = {
@@ -216,7 +217,9 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
     """Plain words: the selected model, and whether its key is available. Never a key value."""
     lines = []
     needs = key_vendor(cfg.provider)
-    if needs is None:
+    if why := unknown_vendor(cfg.provider, cfg):
+        lines.append(f"Selected model: {cfg.provider}. FAIL: {why}.")  # a typo, not a missing key
+    elif needs is None:
         lines.append(f"Selected model: {cfg.provider} (needs no key)")
     else:
         env = " or ".join(cfg.key_envs.get(needs, [])) or f"a {needs} key"
@@ -321,6 +324,8 @@ def doctor_fixes(
             "only to the brain it starts, not to this terminal. To try it with no model at all: "
             "skydive run --provider fake:demo --text hi"
         )
+    elif why := unknown_vendor(cfg.provider, cfg):
+        fixes.append(f"The configured model {cfg.provider} names no provider: {why}. Check the spelling.")
     elif not vendor_has_key(cfg, cfg.provider):
         # The key's vendor, not the spec's: claude:... and openai-responses:...
         # need the Anthropic and OpenAI keys the app's providers use.

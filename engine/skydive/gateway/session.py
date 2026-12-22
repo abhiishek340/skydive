@@ -73,7 +73,7 @@ from skydive.models.costs import BudgetExceeded, CostMeter, metering
 from skydive.models.costs import describe as describe_cost
 from skydive.models.deciders import Question, get_decider
 from skydive.models.deciders.base import Decider
-from skydive.models.providers import get_provider
+from skydive.models.providers import get_provider, unknown_vendor
 from skydive.models.providers.router import get_planner
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
@@ -1193,7 +1193,11 @@ class Session:
             raise Refused("Still busy with a task: stop it first")
 
     def require_key(self, spec: str) -> None:
-        """Raise MissingKey when `spec` needs an API key that is not set."""
+        """Raise MissingKey when `spec` needs an API key that is not set, and
+        ModelUnavailable first when it names no provider (a typo such as
+        opnai:gpt is not a missing key for "opnai")."""
+        if why := unknown_vendor(spec, self.cfg):
+            raise ModelUnavailable(spec, ValueError(why))
         vendor = key_vendor(spec)
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
