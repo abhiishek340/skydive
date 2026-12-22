@@ -1884,3 +1884,17 @@ the click, and now checks that nothing was queued for the landing when the click
 earlier failures were the first run after Python changes). All passed in 2.0-2.6 s, against the 20 s limit. The
 brain prints its port only when it listens, so its start is not inside the limit. Not fixed: the cause is unknown;
 B-R8 now says what to keep if it fails again.
+
+### 2026-12-22 — Backlog B-M8: CI runs the Swift tests under Thread Sanitizer
+
+**Done:** the `swift` CI job runs `make test-swift-tsan` after the normal Swift tests, on the same runner, so no
+extra macOS job waits for a runner (macOS jobs already wait the longest). Any data race fails the job
+(`halt_on_error=1`). The lint step's name now says the mypy gate covers every engine package.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `make test-swift-tsan` on this Mac | 546 passed (216 + 288 + 42), no race reported, 59 s with a warm build |
+| `tools/ci/gate.py workflows`, release tests | ok; 121 passed, 12 skipped |
+| Not yet run | the new CI step (first run with the next CI run of this branch) |
