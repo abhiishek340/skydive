@@ -303,3 +303,16 @@ the first SkyDive commit on top of `736c837`.
 - **Trade-off.** A user who turned confirmations off can still be asked once per uncertain "this", and a send whose
   recipient field shows someone else cannot go out until the model finds the right chat.
 
+## D-024 — Hands-free listens only with consent, checks every utterance, and keeps no ignored words (Accepted 2026-12-22)
+
+- **Context.** #145 asks for talking without a key; #585 proposed one design. An open microphone in a room hears
+  conversation not meant for SkyDive, and with a cloud speech service that audio leaves the machine.
+- **Decision.** Off by default and at every launch, with a constant menu-bar indicator. Room audio goes to a cloud
+  speech service only after a warning the user accepts (the app sends `cloud_ok`); otherwise the brain refuses unless
+  speech stays on the machine. Every utterance passes the addressed-to-agent check; with no safety model the wake word
+  is required. Ignored speech is reported without its words. No partial transcripts: nothing starts before an
+  utterance ends. It turns off after a quiet period, on screen lock or sleep, on Esc and Stop, and when Live starts.
+  A spoken yes never approves a payment or credential entry.
+- **Trade-off.** No early start on long requests, and the wake word (on by default) makes casual use stricter. The
+  user can turn the wake word off; the addressed check stays.
+

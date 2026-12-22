@@ -15,7 +15,7 @@ It runs on macOS 14 or later. Windows and Linux clients are in preview.
 
 | Area | Capabilities |
 |---|---|
-| **Talk or type** | Push-to-talk (⌃Space by default) or a text box. Speech-to-text in the cloud or fully on-device (Parakeet, Canary, Whisper). Optional spoken replies. |
+| **Talk or type** | Push-to-talk (⌃Space by default) or a text box. Speech-to-text in the cloud or fully on-device (Parakeet, Canary, Whisper), with your own custom words. A dictation shortcut types what you say into the field you are in. Opt-in hands-free listening, with an optional "SkyDive" wake word. Answer a confirmation with a spoken yes or no. Optional spoken replies, which start with the first sentence and stop when you talk over them. |
 | **See the screen** | Streams only frames that changed, downscaled and timestamped, plus the target app's accessibility elements as a numbered list the model can act on by number: ranked by your request when the list is long, optionally numbered on the screenshot itself, and backed by on-device text recognition when an app exposes few elements. Optionally every display in one frame. |
 | **Act** | Four modes: **Dry-run** (shows the plan, posts nothing), **Background** (acts inside one app without moving your pointer), **Drive** (real mouse and keyboard, opt-in) and **Guide** (points and draws on screen, never acts). |
 | **Stay safe** | Every action runs through a policy pipeline: hard-deny rules for dangerous shell text, a floor that always asks before sending, deleting, paying or entering credentials, risk scoring with a check that the action belongs to your task, and per-app rules. Terminals, system settings and links that carry data out always ask; every decision lands in a tamper-evident audit log. Private mode (one app only), password fields never read, Esc-Esc kill switch, takeover when you touch the mouse or keyboard. |
@@ -137,6 +137,9 @@ ocr_min_elements = 10                     # rows; "off" never reads them
 act_min_confidence = 0.6                  # "click this" resolved with less confidence asks first (0 = off)
 context_tokens = 0                        # the planner's window; 0 = the adapter's or the cached catalog's
 compact_at = 0.7                          # past this share of the window, the prompt sheds frames and rows
+custom_words = ["Kubernetes", "Jev"]      # names and terms speech-to-text should get right (at most 100)
+voice_confirm = true                      # a spoken yes or no answers a confirmation (never payments or passwords)
+handsfree_quiet_s = 600                   # hands-free turns itself off after this long without speech
 
 [costs."anthropic:claude-haiku-5.5"]      # USD per million tokens; OpenRouter's catalog supplies its own
 input = 1.0
@@ -209,6 +212,11 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
 - **Never-touch apps:** apps listed in `never_touch` are blacked out of every frame and never get input, in any
   mode. A whole-screen session from a client that cannot black them out (the Windows and Linux clients today) is
   refused while the list is set; Private mode still works for any other app.
+- **Hands-free:** off by default and whenever the app starts; the menu-bar icon shows it the whole time it is on.
+  Every utterance is checked for whether it was meant for SkyDive (and, with the wake word setting, must start with
+  "SkyDive"); speech that was not is dropped without its words being shown or logged. While it is on, your
+  speech-to-text service hears the room: SkyDive warns you first unless speech stays on this Mac. It turns off after
+  10 minutes without speech, when the screen locks or sleeps, and on Esc.
 - **What stays private:** keys and tokens are scrubbed from every log and error; run logs (`~/.skydive/runs`) and
   history never store what was typed or what was on screen, only timings and command shapes.
 - **What stops it:** Esc twice, or touching the mouse or keyboard in Drive and Dry-run.

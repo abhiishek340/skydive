@@ -26,7 +26,7 @@ is labeled **not run**.
 | M6 Model router | Done | T6.1–T6.7 |
 | M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
-| M9 Voice experience | In progress | Plan: T9.1–T9.9 |
+| M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
 | M10–M15 | Not started | |
 
 ## Log
@@ -1154,4 +1154,50 @@ and still read the 1 word outside it.
   window title (P-14). Receipts have no view or export in the app yet (P-15); the new settings are config-file only
   (P-16). Ask-when-unsure covers only the decider's deictic grounding (P-17). Compaction sizes are estimates and no
   adapter declares its window (P-18).
+
+### 2026-12-22 — M9 Voice experience (T9.1–T9.9)
+
+**Done:**
+- **T9.1 Voice fails closed on incomplete decisions** (idea from upstream #445 by @Theskr142). Each voice question
+  needs exactly one valid answer, matched by name; a partial with a missing or invalid answer starts nothing and the
+  final is judged afresh. Against the old pipeline 9 of the 12 new pipeline cases fail.
+- **T9.2 No whole-utterance copy between partials** (idea from upstream #674 by @Theskr142). The detector copies the
+  utterance only when a partial will be transcribed. Measured on 3 s of synthetic speech: 1 copy instead of more than
+  90, and less than a twentieth of the bytes; on 5 s through the pipeline, at most 3 copies for over 150 voiced chunks.
+- **T9.3 Discrete multichannel microphones** (the fix by @jiangjiangshishi123, upstream #713, with a
+  `Co-authored-by` trailer). Its 3- and 9-channel tests fail without the fix and pass with it.
+- **T9.4 Custom words** (#146): `custom_words` sent as the transcription prompt (OpenAI-compatible, Gemini) and
+  used to correct near mishearings (one edit, two from 10 letters; same first letter; short words only for case).
+- **T9.5 Voice yes/no for confirmations** (#148): a short spoken yes or no answers an open confirmation; the new
+  `confirm.closed` event closes the app's prompt; payments and credentials are click only; `voice_confirm` off switch.
+- **T9.6 Dictation** (#147): a "Dictate (hold)" shortcut (none by default) types the tidied words into the focused
+  field as one gated `type` line; never planned; refused in password fields. Instant task notes now mask typed text.
+  `input.audio.end` gets its own schema (it already carried `pointer`, which the spec did not list).
+- **T9.7 Spoken replies by sentence** (#149): `say` lines are queued sentence by sentence; stopping drops the rest.
+- **T9.8 Hands-free** (#145; the design of #585 by @ThalesMMS reviewed, not imported; D-024): opt-in switch, constant
+  indicator, addressed check on every utterance, optional wake word (on by default), ignored speech without its
+  words, no partials, cloud consent, auto-off (quiet, lock, Esc, Live), barge-in with an echo guard.
+- **T9.9 Streamed transcription text:** OpenAI's transcription models stream their text (checked against OpenAI's
+  documentation on 2026-12-22: `stream=true`, `transcript.text.delta` and `transcript.text.done`; whisper-1 ignores
+  it); push to talk shows the words as they arrive (`voice.transcript`). It streams the answer, not the audio (P-22).
+- **Also fixed:** M8's CI found a clippy lint in the Rust runner and an undo test that depended on the brain's
+  platform; both fixed before M8 went to `main`.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3912 passed**, 24 skipped; ruff clean |
+| Swift (`macos/scripts/test.sh`) | **511 passed** (200 + 275 + 36) |
+| Protocol spec: brain, Swift, Rust | passed |
+| Rust: core unit, spec, `brain_e2e` against the real brain; clippy, fmt | passed (`brain_e2e` 7); clean |
+| mypy gate | 0 errors in the gated packages; 119 elsewhere (unchanged) |
+| Leak scan, gitleaks (M9 commits) | clean |
+| No test writes into the real home | `~/.skydive` holds only the older `tasks.sqlite` |
+
+**Not done or not measured:**
+- No real microphone, speaker or speech service was used: all voice tests use synthetic audio, fake recognizers and
+  mock transports. Barge-in levels and hands-free timing are untuned on hardware (P-21).
+- The Windows and Linux clients have none of the new voice features (P-19); languages beyond English and Spanish
+  are not covered (P-20); no realtime audio streaming (P-22).
 
