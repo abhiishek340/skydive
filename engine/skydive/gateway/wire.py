@@ -120,6 +120,11 @@ class WireGate(SafetyGate):
 
         self.held = session.held
 
+    def app(self) -> str | None:
+        """The session's target app, or the app the client last reported in front."""
+        front = self.s.state.get("frontmost_app")
+        return self.s.target_app or (front if isinstance(front, str) else None)
+
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the
         gate names them (mouse_left is the mouse). A report the gate cannot

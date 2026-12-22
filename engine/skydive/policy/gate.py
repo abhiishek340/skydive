@@ -58,7 +58,7 @@ import re
 import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypeGuard
 
 from skydive.control.grammar import (
@@ -74,6 +74,9 @@ from skydive.control.grammar import (
 from skydive.models.deciders import base as q
 from skydive.models.deciders.base import Answer, Decider, MalformedDecision
 from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, readings, risky
+from skydive.policy.action import normalize as normalize_action
+from skydive.policy.action import unside
+from skydive.policy.categories import Category, Finding, categories, classify
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
 
@@ -321,9 +324,7 @@ def _tab_then_press(text: str) -> bool:
     return i >= 0 and (" " in text[i:] or has_line_break(text[i:]))
 
 
-def _unside(k: str) -> str:
-    """rightcmd -> cmd (a right-hand modifier counts as the modifier)."""
-    return k.removeprefix("right") if k.startswith("right") and k != "right" else k
+_unside = unside  # rightcmd -> cmd (policy/action.py)
 
 
 def typed_key(ch: str) -> str:
@@ -487,12 +488,36 @@ def plain_line(text: str) -> bool:
 
 @dataclass
 class Verdict:
-    action: str  # allow | confirm | deny
+    action: str  # allow | confirm | deny (the wire's names; `outcome` says ask for confirm)
     reason: str = ""
     risk: float | None = None  # normalized 0..1
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    # The pipeline stage that decided (STAGES, or "error" when a stage failed
+    # and the gate asked), the action's categories and the evidence for them
+    # (policy/categories.py). App text in evidence is marked untrusted.
+    stage: str = ""
+    categories: tuple[str, ...] = ()
+    evidence: tuple[str, ...] = ()
+
+    @property
+    def outcome(self) -> str:
+        """allow, ask or deny: the policy's own words (M5)."""
+        return "ask" if self.action == "confirm" else self.action
+
+
+# The rule pipeline (M5, T5.2), in order. The first stage that decides ends
+# it; a later stage only ever tightens an allow.
+# 1. hard_deny: dangerous shell text and the rules that never run.
+# 2. floor: what always asks (delete and send shortcuts, multiline typing,
+#    a target named send/delete/pay/credentials, an unknown focus), the same
+#    floor the clients mirror.
+# 3. classifier: the risk score (model decider, offline heuristic as the
+#    backstop) with the action's categories as evidence; the fast path.
+# 4. alignment: is the action part of the task (T5.6).
+# 5. app_policy: the user's per-app policy (T5.7).
+STAGES = ("hard_deny", "floor", "classifier", "alignment", "app_policy")
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -559,6 +584,20 @@ class SafetyGate:
         }.get(self.platform, [])
         self.send_combos = WINDOWS_SEND_COMBOS if pc else SEND_COMBOS
         self.safe_combos = WINDOWS_SAFE_COMBOS if pc else SAFE_COMBOS
+
+    def app(self) -> str | None:
+        """The app the input goes to, when the gate knows it (WireGate: the
+        session's target app or the client's frontmost app). Untrusted."""
+        return None
+
+    def findings(
+        self, cmd: Command, under: str = "", targets: Sequence[dict] = (), held: Iterable[str] = ()
+    ) -> list[Finding]:
+        """The action's categories with their evidence (policy/categories.py)."""
+        held_now = set(held) | self.held
+        return classify(
+            normalize_action(cmd, under=under, targets=targets, app=self.app(), held=held_now), platform=self.platform
+        )
 
     def keys_down(self, cmd: Command, held: Iterable[str] = ()) -> set[str]:
         """The keys a press or key hold puts down together, with the keys
@@ -782,38 +821,78 @@ class SafetyGate:
         Space and Return); element commands carry their own. `under`: the
         same as plain text (`button "Delete selected"`). `held`: keys earlier
         planned lines hold down. Space or Return with no named focus asks:
-        the gate cannot tell a search field from a Send button."""
+        the gate cannot tell a search field from a Send button.
+
+        Fails closed (D-007): when a stage cannot judge (raises), the action
+        asks, with stage "error"."""
+        try:
+            return await self._pipeline(cmd, frame, context, under, targets, held, allow_fast)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            return Verdict(
+                "confirm", f"the safety policy could not judge this action ({type(exc).__name__})", stage="error"
+            )
+
+    async def _pipeline(
+        self,
+        cmd: Command,
+        frame: Frame | None,
+        context: str,
+        under: str,
+        targets: Sequence[dict],
+        held: Iterable[str],
+        allow_fast: bool,
+    ) -> Verdict:
+        findings = self.findings(cmd, under, targets, held)
+
+        def decided(v: Verdict, stage: str) -> Verdict:
+            return replace(
+                v,
+                stage=stage,
+                categories=tuple(categories(findings)),
+                evidence=tuple(f.evidence for f in findings if f.category != Category.BENIGN),
+            )
+
+        # 1-2: the rules. A deny never runs; a rule that asks needs no score.
         v = self.rule_check(cmd, held)
-        if v is not None and v.action == "deny":
-            return v
-        if v is None and self.needs_risk_check(cmd, held):
-            why = self.fast_allow(cmd, held) if allow_fast else None
-            if why is not None:
-                return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
-            score, ms, backend = await self.risk(cmd, frame, context, under, targets)
-            floor = self.floor(cmd, under, targets)
-            if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
-                floor = "the focused element is unknown"
-            if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):
-                # Tab moves focus mid-text; the space or line break after it
-                # presses whatever took focus.
-                floor = "the focused element is unknown"
-            if score is None:
-                # No usable score (a broken decider, see risk()): ask rather
-                # than read nothing as "no risk".
-                v = Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend)
-            elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
-            elif floor:
-                # Floor: the decider's score varies from call to call. Live, the
-                # same press on button "Delete selected" scored 0.93, 0.70 and
-                # 0.36, and at 0.36 a report was deleted without asking. A
-                # target whose own name says send, submit, delete, pay or
-                # credentials always asks, whatever the score.
-                v = Verdict("confirm", floor, score, ms, backend)
-            else:
-                v = Verdict("allow", "", score, ms, backend)
-        return v or Verdict("allow")
+        if v is not None:
+            return decided(v, "hard_deny" if v.action == "deny" else "floor")
+        if not self.needs_risk_check(cmd, held):
+            return await self._later_stages(cmd, decided(Verdict("allow"), "classifier"), findings)
+        # 3: the classifier.
+        why = self.fast_allow(cmd, held) if allow_fast else None
+        if why is not None:
+            return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
+        score, ms, backend = await self.risk(cmd, frame, context, under, targets)
+        floor = self.floor(cmd, under, targets)
+        if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
+            floor = "the focused element is unknown"
+        if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):
+            # Tab moves focus mid-text; the space or line break after it
+            # presses whatever took focus.
+            floor = "the focused element is unknown"
+        if score is None:
+            # No usable score (a broken decider, see risk()): ask rather
+            # than read nothing as "no risk".
+            return decided(Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend), "classifier")
+        if score >= self.threshold:
+            return decided(
+                Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend), "classifier"
+            )
+        if floor:
+            # Floor: the decider's score varies from call to call. Live, the
+            # same press on button "Delete selected" scored 0.93, 0.70 and
+            # 0.36, and at 0.36 a report was deleted without asking. A
+            # target whose own name says send, submit, delete, pay or
+            # credentials always asks, whatever the score.
+            return decided(Verdict("confirm", floor, score, ms, backend), "floor")
+        return await self._later_stages(cmd, decided(Verdict("allow", "", score, ms, backend), "classifier"), findings)
+
+    async def _later_stages(self, cmd: Command, v: Verdict, findings: list[Finding]) -> Verdict:
+        """4-5: task alignment and the per-app policy. They see an allow and
+        may only tighten it (ask or deny); none is configured yet (T5.6, T5.7)."""
+        return v
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
@@ -828,15 +907,21 @@ class SafetyGate:
         if v.action == "allow":
             again = self.rule_check(cmd)
             if again is not None and again.action != "allow":
-                v = Verdict(again.action, again.reason, v.risk, v.decision_ms, v.backend)
+                v = replace(
+                    v,
+                    action=again.action,
+                    reason=again.reason,
+                    fast=False,
+                    stage="hard_deny" if again.action == "deny" else "floor",
+                )
         if v.action == "allow" and v.fast and (self.held_keys() or self.mouse_held()):
             # The fast path was granted with nothing held. A key or button
             # the line into a chord the decider never saw: fail closed.
-            v = Verdict(
-                "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
+            v = replace(
+                v, action="confirm", reason="a key or mouse button is held (fast path withdrawn)", risk=None, fast=False
             )
         if v.action == "confirm" and not self.confirmations:
-            return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
+            return replace(v, action="allow", reason=v.reason + " (confirmations off)", fast=False)
         return v
 
     async def finalize(self, cmd: Command, v: Verdict) -> Verdict:
