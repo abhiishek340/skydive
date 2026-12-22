@@ -1578,3 +1578,25 @@ the same check, at the executor's ten AX write and press calls.
 | Type gate (`make ci-types`) | ok: 8 packages gated, 105 errors elsewhere |
 | Python: whole suite | **4057 passed**, 24 skipped (one gate test updated to the new list) |
 
+
+### 2026-12-22 — Backlog T-01: all of `skydive.models` under the type gate
+
+**Done:**
+- The strict mypy override covers `skydive.models.*`, replacing `skydive.models.providers.*`. The deciders and
+  `accounts.py` are now gated as well. Errors elsewhere: 105 → 101.
+- Most of the 27 errors were missing annotations on the decider adapters (`structured`, `openai_decisions`, `jev`,
+  `nemotron`, `fake`, `local`). Each `decide` now has the `Decider` protocol's signature, and each `create` takes a
+  `Config`. Code changed beyond annotations, with the same behaviour:
+  - A choice question's options are read as `q.options or []` in the adapters. `validate` already refuses a choice
+    question with fewer than two options before any of them runs.
+  - `fake`: the default choice is the first option, or None when there are none, as before.
+  - `local`: the most likely option is picked from a local dict; ties still go to the first option.
+  - `accounts.find`: takes any `Mapping` for the environment and keeps `os.environ` in its own variable.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Type gate (`make ci-types`) | ok: 8 packages gated, 101 errors elsewhere |
+| Python: whole suite | **4058 passed**, 24 skipped (gate test updated; one gated-path case added) |
+| ruff check, ruff format, leak scan | clean |

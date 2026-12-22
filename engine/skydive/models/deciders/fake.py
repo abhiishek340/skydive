@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from skydive.models.deciders.base import Answer, Question
 from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
 class FakeDecider:
@@ -32,14 +35,14 @@ class FakeDecider:
             if q.kind == "predicate":
                 a.probability = 0.5 if v is None else float(v)
             elif q.kind == "choice":
-                a.choice = v if v is not None else (q.options or [None])[0]
+                a.choice = v if v is not None else (q.options[0] if q.options else None)
             else:
                 a.score = 0.0 if v is None else float(v)
             out.append(a)
         return out
 
 
-def create(spec_rest: str, config) -> FakeDecider:
+def create(spec_rest: str, config: Config) -> FakeDecider:
     """Offline benchmarks can set SKYDIVE_FAKE_ANSWERS (JSON, question
     name -> answer) and SKYDIVE_FAKE_DECIDE_MS (simulated latency)."""
     import json

@@ -168,7 +168,7 @@ warn_unused_configs = true
 module = [
     "skydive.agent.*",
     "skydive.policy.*",
-    "skydive.models.providers.*",
+    "skydive.models.*",
     "skydive.gateway.*",
     "skydive.storage.*",
     "skydive.system.*",

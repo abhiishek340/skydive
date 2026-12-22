@@ -1,19 +1,28 @@
 """One Decisions request per shared observation."""
 
+from __future__ import annotations
+
 import os
+from collections.abc import Sequence
 from time import perf_counter
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from skydive.models.deciders.base import Answer, Question
 from skydive.models.deciders.structured import answers, levels, validate
 from skydive.models.providers._http import client
 from skydive.models.providers.openai_responses import image_part
+from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
-def question(q):
-    item = {"name": q.name, "type": q.kind, "instructions": q.instructions}
+def question(q: Question) -> dict[str, Any]:
+    item: dict[str, Any] = {"name": q.name, "type": q.kind, "instructions": q.instructions}
     if q.kind == "choice":
-        item["choices"] = [{"value": option} for option in q.options]
+        item["choices"] = [{"value": option} for option in q.options or []]
     elif q.kind == "score":
         item["levels"] = [{"label": str(i), "description": label} for i, label in enumerate(levels(q))]
     return item
@@ -22,16 +31,18 @@ def question(q):
 class OpenAIDecisions:
     name = "openai:gpt-6-luna"
 
-    def __init__(self, *, api_key=None, base_url="https://api.openai.com/v1"):
+    def __init__(self, *, api_key: str | None = None, base_url: str = "https://api.openai.com/v1") -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
-    async def decide(self, questions, *, text="", images=(), state=None):
+    async def decide(
+        self, questions: list[Question], *, text: str = "", images: Sequence[Frame] = (), state: dict | None = None
+    ) -> list[Answer]:
         if not questions:
             return []
         validate(questions)
         start = perf_counter()
-        parts = [{"type": "input_text", "text": text}] if text else []
+        parts: list[dict[str, Any]] = [{"type": "input_text", "text": text}] if text else []
         if state is not None:
             parts.append({"type": "input_json", "data": state})
         parts.extend(image_part(frame) for frame in images)
@@ -56,7 +67,7 @@ class OpenAIDecisions:
         return answers(questions, data["answers"], self.name, start)
 
 
-def create(model, config):
+def create(model: str, config: Config) -> OpenAIDecisions:
     if model and model != "gpt-6-luna":
         raise ValueError("Decisions requires gpt-6-luna")
     return OpenAIDecisions(

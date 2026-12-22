@@ -1,14 +1,22 @@
 """Portable JSON fallback and shared answer validation."""
 
+from __future__ import annotations
+
 import json
+from collections.abc import Sequence
 from time import perf_counter
+from typing import TYPE_CHECKING, Any
 
 from skydive.models.costs import report
 from skydive.models.deciders.base import Answer, Question
 from skydive.models.providers.base import Message, Provider
+from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
-def validate(questions):
+def validate(questions: Sequence[Question]) -> None:
     if len({q.name for q in questions}) != len(questions):
         raise ValueError("Duplicate question name")
     for q in questions:
@@ -20,17 +28,17 @@ def validate(questions):
             raise ValueError("Provide 2 to 10 score levels")
 
 
-def levels(q):
+def levels(q: Question) -> list[str]:
     return [f"Level {i} on a scale from 0 to {(q.levels or 5) - 1}" for i in range(q.levels or 5)]
 
 
-def number(value, maximum=1):
+def number(value: Any, maximum: float = 1) -> float:
     if type(value) not in (float, int) or not 0 <= value <= maximum:
         raise ValueError("Invalid decision value")
     return float(value)
 
 
-def _field(row, key):
+def _field(row: object, key: str) -> Any:
     """One required field of an answer row, as a ValueError when missing."""
     if not isinstance(row, dict):
         raise ValueError("Invalid decision answer")
@@ -40,7 +48,7 @@ def _field(row, key):
         raise ValueError(f"Missing {key} in decision answer") from None
 
 
-def _rows(raw):
+def _rows(raw: str) -> list[Any]:
     """The answers list of a model reply, as a ValueError when malformed."""
     try:
         rows = json.loads(raw)["answers"]
@@ -51,7 +59,7 @@ def _rows(raw):
     return rows
 
 
-def answers(questions, rows, backend, start):
+def answers(questions: Sequence[Question], rows: object, backend: str, start: float) -> list[Answer]:
     if not isinstance(rows, (list, tuple)):
         raise ValueError("Decision answers must be a list")
     if any(not isinstance(row, dict) or not isinstance(row.get("name"), str) for row in rows):
@@ -70,7 +78,7 @@ def answers(questions, rows, backend, start):
             answer.probability = number(_field(row, "probability"))
         elif q.kind == "choice":
             choice = _field(row, "choice")
-            if choice not in q.options:
+            if choice not in (q.options or []):
                 raise ValueError("Unknown choice")
             answer.choice = choice
         else:
@@ -84,7 +92,7 @@ def answers(questions, rows, backend, start):
                     raise ValueError("Invalid probabilities") from None
             if not isinstance(probs, dict):
                 raise ValueError("Invalid probabilities")
-            if q.kind == "choice" and set(probs) != set(q.options):
+            if q.kind == "choice" and set(probs) != set(q.options or []):
                 raise ValueError("Invalid choice probabilities")
             answer.probabilities = {str(k): number(v) for k, v in probs.items()}
         if row.get("confidence") is not None:
@@ -105,7 +113,9 @@ class StructuredDecider:
         self.provider = provider
         self.name = f"structured:{provider.name}"
 
-    async def decide(self, questions: list[Question], *, text="", images=(), state=None):
+    async def decide(
+        self, questions: list[Question], *, text: str = "", images: Sequence[Frame] = (), state: dict | None = None
+    ) -> list[Answer]:
         if not questions:
             return []
         validate(questions)
@@ -138,7 +148,7 @@ class StructuredDecider:
         return answers(questions, _rows(raw), self.name, start)
 
 
-def create(spec_rest, config):
+def create(spec_rest: str, config: Config) -> StructuredDecider:
     from skydive.models.providers import get_provider
 
     return StructuredDecider(get_provider(spec_rest, config))

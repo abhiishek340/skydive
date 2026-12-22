@@ -16,12 +16,20 @@ be reached or times out is a failed decider, like any other backend. No key
 is sent or read, and errors never echo the reply body or the URL.
 """
 
-from time import perf_counter
+from __future__ import annotations
 
-from skydive.models.deciders.base import MalformedDecision
+from collections.abc import Sequence
+from time import perf_counter
+from typing import TYPE_CHECKING
+
+from skydive.models.deciders.base import Answer, MalformedDecision, Question
 from skydive.models.deciders.jev import systemone_answers, systemone_questions
 from skydive.models.deciders.structured import validate
 from skydive.models.providers._http import client
+from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 MODEL = "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-NVFP4"
 
@@ -29,12 +37,14 @@ MODEL = "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-NVFP4"
 class NemotronDecider:
     text_only = True
 
-    def __init__(self, model=MODEL, *, base_url="http://127.0.0.1:8000/v1"):
+    def __init__(self, model: str = MODEL, *, base_url: str = "http://127.0.0.1:8000/v1") -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.name = f"nemotron:{model}"
 
-    async def decide(self, questions, *, text="", images=(), state=None):
+    async def decide(
+        self, questions: list[Question], *, text: str = "", images: Sequence[Frame] = (), state: dict | None = None
+    ) -> list[Answer]:
         if not questions:
             return []
         validate(questions)
@@ -56,5 +66,5 @@ class NemotronDecider:
             raise MalformedDecision("Nemotron server sent no usable answers") from None
 
 
-def create(model, config):
+def create(model: str, config: Config) -> NemotronDecider:
     return NemotronDecider(model or MODEL, base_url=config.base_url("nemotron") or "http://127.0.0.1:8000/v1")

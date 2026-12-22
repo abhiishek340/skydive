@@ -10,9 +10,13 @@ import re
 import time
 import unicodedata
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from skydive.models.deciders.base import Answer, Question
 from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 # Irreversible, high-risk actions only: sending (a form submit sends what was
 # typed), deleting, paying, credentials (signing in sends them), leaving a
@@ -255,8 +259,9 @@ class LocalDecider:
                 words = set(re.findall(r"\w+", text.lower()))
                 scores = [len(words & set(re.findall(r"\w+", o.lower()))) + 0.01 for o in opts]
                 total = sum(scores) or 1.0
-                a.probabilities = {o: s / total for o, s in zip(opts, scores)}
-                a.choice = max(a.probabilities, key=a.probabilities.get) if opts else None
+                probs = {o: s / total for o, s in zip(opts, scores)}
+                a.probabilities = probs
+                a.choice = max(probs, key=lambda o: probs[o]) if opts else None
             else:
                 a.score = risk_level(text, q.levels or 5)
             a.latency_ms = (time.perf_counter() - start) * 1000
@@ -264,5 +269,5 @@ class LocalDecider:
         return out
 
 
-def create(spec_rest: str, config) -> LocalDecider:
+def create(spec_rest: str, config: Config) -> LocalDecider:
     return LocalDecider()

@@ -179,7 +179,7 @@ def test_a_job_key_written_plainly_still_needs_a_timeout(gate, tmp_path, key):
 GATED = [
     "skydive.agent.*",
     "skydive.policy.*",
-    "skydive.models.providers.*",
+    "skydive.models.*",
     "skydive.gateway.*",
     "skydive.storage.*",
     "skydive.system.*",
@@ -199,7 +199,8 @@ def test_the_gate_reads_the_strict_override(gate):
         ("engine/skydive/gateway/__init__.py", True),
         ("engine/skydive/models/providers/gemini.py", True),
         ("engine/skydive/agent/runtime.py", True),
-        ("engine/skydive/models/deciders/local.py", False),
+        ("engine/skydive/models/deciders/local.py", True),
+        ("engine/skydive/modelsx/deciders.py", False),
         ("engine/skydive/interfaces/live_bench.py", False),
         ("engine/skydive/gatewayx/hub.py", False),
     ],
