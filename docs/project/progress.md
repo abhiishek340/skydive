@@ -2033,3 +2033,45 @@ token lock), and command-line config errors raising a traceback (fixed).
 
 Not fixed: Windows background clicks on DPI-unaware windows (B-R9, needs a Windows machine), the never-touch names
 in process arguments (P-31), and the Rust line parser's leniency after quoted text (parity work in progress).
+
+### 2026-12-22 — Wave two: parity, Rust speed, change detection, journeys, cleanup, redesign (part)
+
+Built by parallel agents in their own worktrees, cherry-picked here and tested together.
+
+- **One grammar for three parsers.** `spec/line-vectors.json` (347 lines, generated from the Python grammar by
+  `tools/protocol/line_vectors.py`) is read by Python, Rust (`native/core/tests/line_vectors.rs`) and Swift
+  (`LineVectorTests.swift`) tests; `make test-protocol` runs all three. The Rust parser disagreed with Python on 103
+  lines (it accepted capitalised prose as commands, never checked key names, ignored trailing words, applied none of
+  the brain's `open` link rules) and Swift on 48; both now match. A Python bug that kept words after the closing
+  quote for `type #N`, point labels and `task add` is fixed.
+- **Rust per-frame speed.** Linux pixel conversion and downscale, and Windows downscale and crop, rewritten with the
+  same output bytes (the old per-pixel code is kept as a test reference). Apple M4, 2560x1600: a Linux X11 frame
+  18.99 → 7.45 ms, a Windows frame before WIC encode 6.88 → 2.86 ms. JPEG encoding is now the main Linux cost.
+- **Rust change detection.** The Rust clients gate frames like the macOS client (`native/core/src/frame_gate.rs`:
+  256x160 luma grid, threshold 6, 1 s heartbeat): changed frames go out with `changed_rect`, unchanged ones only on
+  the heartbeat with `[]`, sampled at 4 fps (the macOS cap). Fake backend, 60 s: a changing screen gets 233
+  frames/min instead of 57; a static one stays at about 1 per second.
+- **End-to-end journeys.** `native/core/tests/journeys.rs` (Rust client core with fake backends against the real
+  brain) and `engine/tests/e2e/test_journeys_wire.py` (the real hub, a client that checks every frame against the
+  spec) cover the nine critical journeys: request to done with a receipt, the queue, Stop, confirm deny/allow,
+  never-touch and Private mode, instant commands, session auth, brain restart and config errors, Live find/act/check.
+  They found three bugs, fixed: a model that cannot be set up showed "Invalid event or busy session"; a Live check
+  in the same turn as an act answered before the act ran; the Rust client dropped the brain's close reason.
+- **Cleanup.** Provably dead engine code removed (including the unused `DEEPGRAM_API_KEY`), the four loopback checks
+  share one function, all Swift warnings in SkyDiveCore and SkyDiveDesktop fixed, the Python suite warning-free.
+- **Docs.** README, SECURITY, CONTRIBUTING and the guides rewritten to be concise and current: a complete settings
+  table checked against `Config`, every command and the README sections the app links to.
+- **Design system and redesign (WS1, WS2, WS5, WS6 of the spec).** One design system (system colours and fonts,
+  native controls, a notice component that shows one notice at a time by priority; onboarding's second accent is
+  gone). The popover keeps the ask field, one notice slot with the background-control warning pinned, the running
+  task, the answer, the queue and recent tasks, and a bottom bar (mode, a short "Screen → OpenAI" caption, a ⋯ menu
+  with Live, Hands-Free, History, Settings and Quit); idle it is about 97 pt tall instead of about 330 pt, and the
+  menu-bar text shows only while something is active. History: the sidebar clipping bug fixed (fixed-width detail
+  columns squeezed the sidebar), steps in plain words, timing collapsed, two actions; routines moved into History.
+  Overlay: the confirmation pill says Allow and Cancel with equal weight, and core messages are shorter. A snapshot
+  harness (`macos/scripts/snapshots.sh`) renders every screen to PNG in light and dark, which the redesign was
+  checked against.
+- **Found while merging:** CI failed off macOS on a test that started real screen capture and on two stop tests
+  that waited too few loop turns, and on a Windows-only timing (the monotonic clock ticks every ~16 ms); the leak
+  scan rejected test addresses and now accepts reserved example subdomains; a settings pane used bare `@State`
+  (lint); History's Copy Log copied typed text unmasked (fixed: it copies the masked steps).
