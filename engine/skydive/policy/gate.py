@@ -564,6 +564,8 @@ class Verdict:
     stage: str = ""
     categories: tuple[str, ...] = ()
     evidence: tuple[str, ...] = ()
+    # The user's answer when the gate asked (True: approved); None: not asked.
+    answered: bool | None = None
 
     @property
     def outcome(self) -> str:
@@ -1169,6 +1171,7 @@ class SafetyGate:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
+            v.answered = ok
             self._audit("confirmation", cmd, v, approved=ok)
         if v.action != "deny":
             if cmd.verb == "hold":

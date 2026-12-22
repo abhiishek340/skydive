@@ -159,6 +159,8 @@ class RunResult:
     timings: list[ActionTiming] = field(default_factory=list)
     error: str | None = None
     verified_p: float | None = None  # step_done probability when the model said done
+    reason: str = ""  # the ending in plain words (agent/receipt.py), set when the run ends
+    receipt: dict | None = None  # what happened, scrubbed (agent/receipt.py), set when the run ends
 
 
 class Printer:

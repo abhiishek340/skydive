@@ -126,6 +126,9 @@ class BrainState:
         # Hints that go to the model but stay out of run logs (the user's memory).
         self.private_hints: list[str] = []
         self.timings: list[ActionTiming] = []
+        # Lines a stop or takeover caught before they ran: not timed, but on the receipt (T8.2).
+        self.not_run: list[ActionTiming] = []
+        self.receipt_evidence: list[str] = []  # what the target checks saw (T8.3)
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
         self._user_interrupted = False  # the pending interrupt is the user's (B-P7)

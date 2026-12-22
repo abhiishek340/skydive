@@ -659,6 +659,32 @@ public struct NamedRoutine: Codable, Equatable, Sendable {
     }
 }
 
+/// How a task ended (T8.2): done, asked, or one of the ways it did not
+/// finish, with the brain's reason in plain words.
+public struct TaskEnding: Codable, Equatable, Sendable {
+    public var status: String  // done | asked | unverified | max_turns | timeout | stopped | stuck | error
+    public var reason: String
+    public init(status: String, reason: String) {
+        self.status = status
+        self.reason = reason
+    }
+
+    /// A short label for the task list; the reason says the rest.
+    public var headline: String {
+        switch status {
+        case "done": return "Done"
+        case "asked": return "Waiting for your answer"
+        case "unverified": return "Not verified"
+        case "max_turns": return "Out of turns"
+        case "timeout": return "Timed out"
+        case "stopped": return "Stopped"
+        case "stuck": return "Stuck"
+        case "error": return "Failed"
+        default: return "Ended"
+        }
+    }
+}
+
 public struct TaskUpdated: Codable, Equatable, Sendable {
     public var routine: RoutinePlan? = nil
     public var task_id: String
@@ -668,12 +694,16 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
     /// "user" when the user started it (typed, spoken, re-activated); "model"
     /// for a task the model added. Memory keeps only "user" tasks.
     public var origin: String?
-    public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil) {
+    /// How a finished task ended; nil while it runs and from older brains.
+    public var ending: TaskEnding?
+    public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil,
+                ending: TaskEnding? = nil) {
         self.task_id = taskID
         self.state = state
         self.title = title
         self.notes = notes
         self.origin = origin
+        self.ending = ending
     }
 
     public var startedByUser: Bool { origin == "user" }
@@ -697,6 +727,7 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
         }
         origin = try? c.decode(String.self, forKey: .origin)
         routine = try? c.decode(RoutinePlan.self, forKey: .routine)
+        ending = try? c.decode(TaskEnding.self, forKey: .ending)
     }
 }
 

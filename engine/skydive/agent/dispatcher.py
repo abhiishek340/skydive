@@ -59,8 +59,10 @@ class Dispatcher(BrainState):
         if not self.cfg.guide:
             # Background: never a `done` from a turn whose plan could not run.
             if self._refused_turn:
+                timing.extra["reason"] = "an earlier line of the turn was refused"
                 self.confirmed.append(f"{cmd.as_written} (skipped: an earlier line was refused)")
             else:
+                timing.extra["reason"] = "background mode: keys reach only the app in front"
                 self._refused_turn = True
                 self.confirmed.append(f"{cmd.as_written} (refused: background mode)")
                 can_open = self.cfg.app_client and resolve_platform(self.cfg.platform) == "macos"
@@ -77,6 +79,7 @@ class Dispatcher(BrainState):
                 self._log("background_refused", line=cmd.raw)
             self._finish_timing(timing)
             return
+        timing.extra["reason"] = "guide mode never acts"
         self.confirmed.append(f"{cmd.as_written} (refused: guide mode never acts)")
         self.feedback.append(
             f"{cmd.as_written} refused: Guide mode never acts. Show it with point, circle or arrow "
@@ -215,6 +218,7 @@ class Dispatcher(BrainState):
         self._not_run(cmd)
         timing.extra["skipped"] = "interrupted"
         timing.dispatched_t = self.clock.now()
+        self.not_run.append(timing)
         self.confirmed.append(f"{cmd.as_written} (skipped: interrupted)")
         self.print(f"  SKIPPED {cmd.raw}: interrupted while it was checked")
         if cmd.verb in draw.ALL_DRAW_VERBS:
@@ -231,6 +235,8 @@ class Dispatcher(BrainState):
     ) -> None:
         if (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing:
             self._not_run(cmd)
+            timing.extra["skipped"] = "interrupted"
+            self.not_run.append(timing)
             self.confirmed.append(f"{cmd.as_written} (skipped: interrupted)")
             if assessment is not None:
                 assessment.cancel()
@@ -314,6 +320,7 @@ class Dispatcher(BrainState):
                 self._skip_interrupted(cmd, timing, mouse)
                 return
         timing.extra["verdict"] = verdict.action
+        self._note_verdict(timing, verdict)
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend
         if verdict.risk is not None:
@@ -356,6 +363,7 @@ class Dispatcher(BrainState):
             context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
             verdict = await self.gate.finalize(cmd, await self.gate.assess(cmd, frame, context, allow_fast=False))
             timing.extra["verdict"] = verdict.action
+            self._note_verdict(timing, verdict)
             timing.extra["risk_backend"] = verdict.backend
             if verdict.risk is not None:
                 timing.extra["risk"] = round(verdict.risk, 3)
@@ -396,6 +404,15 @@ class Dispatcher(BrainState):
             self.feedback.append(f"{cmd.as_written} failed: {res.error}")
             self._stop_on_refused(cmd, f"{cmd.verb} failed: {res.error}")
         self._finish_timing(timing)
+
+    @staticmethod
+    def _note_verdict(timing: ActionTiming, verdict: Verdict) -> None:
+        """The receipt's view of a decision: why a line was denied or asked,
+        and the user's answer when the gate asked (T8.2)."""
+        if verdict.action == "deny" or verdict.answered is not None:
+            timing.extra["reason"] = verdict.reason[:160]
+        if verdict.answered is not None:
+            timing.extra["approved"] = verdict.answered
 
     def _stop_on_refused(self, cmd: Command, why: str) -> None:
         # A release counts too: a declined `release mouse` lets go where the

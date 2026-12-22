@@ -29,6 +29,7 @@ from PIL import Image
 from skydive.agent import BrainConfig
 from skydive.agent.config import RunResult
 from skydive.agent.prompts import BACKGROUND_HINT
+from skydive.agent.receipt import ending_reason
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
@@ -133,21 +134,9 @@ def log(line: str) -> None:
 
 def failure_message(result: RunResult) -> str:
     """What the user sees when a planned task ends without `done`: the
-    status in plain words, plus the error when there is one (keys scrubbed)."""
-    reason = redact(result.error or "").strip()
-    if result.status == "error":
-        text = "Task failed" + (f": {reason}" if reason else "")
-    elif result.status == "max_turns":
-        text = f"Stopped after {result.turns} turns without finishing"
-    elif result.status == "timeout":
-        text = "Task exceeded its time limit"
-    elif result.status == "stuck":
-        text = "Stopped: " + (reason or "the same actions kept repeating")
-    elif result.status == "stopped":
-        text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
-    else:
-        text = "Task ended without verification" + (f": {reason}" if reason else "")
-    return text[:300]
+    status in plain words, plus the error when there is one (keys scrubbed).
+    The same words as the run's receipt (agent/receipt.py)."""
+    return ending_reason(result)
 
 
 def _jpeg_size(payload: bytes) -> tuple[int, int]:
@@ -941,11 +930,13 @@ class Session:
         # "asked": the model put a question to the user (spoken as a say
         # line); the user answers with a new request. Not a failure.
         if result.status in ("done", "asked"):
+            self.task_service.ended(t.id, result.status, ending_reason(result))
             self.tasks.note(result.summary or result.status, t.id)
             recording = getattr(b, "recording", None)
             return recording.candidate(result.status) if recording is not None else None
         message = failure_message(result)
-        self.task_service.fail(t.id, result.summary if result.status == "unverified" and result.summary else message)
+        note = result.summary if result.status == "unverified" and result.summary else message
+        self.task_service.fail(t.id, note, status=result.status, reason=message)
         log(f"task {t.id} {result.status}: {message}")
         await self.emit("error", code=result.status, message=message)
         return None
@@ -962,7 +953,7 @@ class Session:
 
     async def _timed_out(self, t: Task) -> None:
         message = "Task exceeded its time limit"
-        self.task_service.fail(t.id, message)
+        self.task_service.fail(t.id, message, status="timeout")
         await self.emit("error", code="timeout", message=message)
 
     async def task_crashed(self, t: Task, exc: Exception) -> None:
@@ -1017,7 +1008,11 @@ class Session:
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if why := self._instant_failure(b, lines):
                 self.task_service.stopped.add(t.id)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+                message = f"“{t.title[:80]}” did not run: {why}"[:300]
+                self.task_service.ended(t.id, "error", message)
+                await self.emit("error", code="instant", message=message)
+            else:
+                self.task_service.ended(t.id, "done", "Done")
         except instant.InstantError as exc:
             self.task_service.fail(t.id, redact(str(exc)))
             await self.emit("error", code="instant", message=redact(str(exc)))

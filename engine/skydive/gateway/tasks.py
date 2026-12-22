@@ -80,6 +80,8 @@ class TaskService:
         self.store = store if store is not None else TaskStore()
         self.keep_finished = keep_finished
         self.stopped: set[int] = set()
+        # How each finished task ended (T8.2): {"status": one of agent/receipt.ENDINGS, "reason": plain words}.
+        self.endings: dict[int, dict[str, str]] = {}
         self.user_tasks: set[int] = set()  # task ids the user started in the app (origin "user")
         self.current: int | None = None  # the task the acting turn is on
         self._sent: dict[int, dict] = {}  # what the client was last told about each task
@@ -100,13 +102,20 @@ class TaskService:
         if user:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
+        self.endings.pop(t.id, None)
         self.current = t.id
         return t
 
-    def fail(self, task_id: int, message: str) -> None:
-        """The task ended without its result: stopped, with `message` as its note."""
+    def ended(self, task_id: int, status: str, reason: str) -> None:
+        """How the task ended, for the client's task list (T8.2)."""
+        self.endings[task_id] = {"status": status, "reason": reason[:300]}
+
+    def fail(self, task_id: int, message: str, status: str = "error", reason: str | None = None) -> None:
+        """The task ended without its result: stopped, with `message` as its
+        note; its ending is `status` with `reason` (default: the message)."""
         self.stopped.add(task_id)
         self.store.note(message, task_id)
+        self.ended(task_id, status, reason or message)
 
     def end(self, task_id: int) -> None:
         """The turn is done with this task, however it went."""
@@ -118,6 +127,7 @@ class TaskService:
         if self.current:
             self.stopped.add(self.current)
             self.store.done(self.current)
+            self.ended(self.current, "stopped", "Stopped by you")
             self.current = None
 
     def close(self, task_id: int, dismissed: bool) -> None:
@@ -125,22 +135,28 @@ class TaskService:
         self.store.done(task_id)
         if dismissed:
             self.stopped.add(task_id)
+            self.ended(task_id, "stopped", "Dismissed by you")
         else:
             self.stopped.discard(task_id)
+            self.ended(task_id, "done", "Marked done by you")
 
     # ------------------------------------------------------------- client view
     def describe(self, t: Task | None) -> dict:
         if t is None:
             raise ValueError("unknown task")
-        return dict(
+        state = "stopped" if t.id in self.stopped else t.status
+        view: dict[str, Any] = dict(
             task_id=t.id,
             title=t.title,
-            state="stopped" if t.id in self.stopped else t.status,
+            state=state,
             notes=self.store.notes(t.id),
             # "user": typed, spoken or re-activated in the app. The app's
             # memory keeps only these, never a task the model added.
             origin="user" if t.id in self.user_tasks else "model",
         )
+        if state in ("done", "stopped") and (ending := self.endings.get(t.id)):
+            view["ending"] = dict(ending)
+        return view
 
     def views(self) -> list[dict]:
         return [self.describe(t) for t in self.store.list()]
@@ -168,6 +184,7 @@ class TaskService:
         self.store.forget(old)
         for key in old:
             self.stopped.discard(key)
+            self.endings.pop(key, None)
             self.user_tasks.discard(key)
             self._sent.pop(key, None)
 

@@ -409,11 +409,21 @@ pub struct AxQuery {
     pub app: Option<String>,
 }
 
+/// How a finished task ended (T8.2): its status and the brain's reason in plain words.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct TaskEnding {
+    pub status: String,
+    pub reason: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct TaskUpdated {
     pub task_id: Value,
     pub state: String,
     pub title: String,
+    /// Absent while the task runs, and from older brains.
+    #[serde(default)]
+    pub ending: Option<TaskEnding>,
 }
 
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.

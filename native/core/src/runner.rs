@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use crate::backend::Backends;
 use crate::fakes;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
-use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
+use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode, TaskUpdated};
 use crate::session::{Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
@@ -241,6 +241,14 @@ pub fn run_with_output(
 /// pressed Esc twice (their own stop, reported as a line); an error when the
 /// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
 /// huge `--seconds` never overflows an `Instant`.
+/// What a stopped task reports: the brain's reason when it sent one (T8.2).
+fn stop_message(t: &TaskUpdated) -> String {
+    match &t.ending {
+        Some(e) if !e.reason.trim().is_empty() => format!("task stopped: {}", e.reason.trim()),
+        _ => "task stopped".to_string(),
+    }
+}
+
 fn wait_for_task<T: Transport>(
     c: &mut Client<T>,
     budget: Duration,
@@ -263,7 +271,7 @@ fn wait_for_task<T: Transport>(
         if let Some(BrainEvent::TaskUpdated(t)) = event {
             match t.state.as_str() {
                 "done" => return Ok(()),
-                "stopped" => return Err("task stopped".into()),
+                "stopped" => return Err(stop_message(&t).into()),
                 _ => {}
             }
         }
@@ -328,6 +336,25 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    #[test]
+    fn a_stopped_task_reports_the_brains_reason() {
+        let task = |ending: serde_json::Value| -> TaskUpdated {
+            let mut t = serde_json::json!({"task_id": 1, "state": "stopped", "title": "t"});
+            if !ending.is_null() {
+                t["ending"] = ending;
+            }
+            serde_json::from_value(t).unwrap()
+        };
+        assert_eq!(stop_message(&task(serde_json::Value::Null)), "task stopped");
+        let timed_out = serde_json::json!({"status": "timeout", "reason": "Task exceeded its time limit"});
+        assert_eq!(
+            stop_message(&task(timed_out)),
+            "task stopped: Task exceeded its time limit"
+        );
+        let blank = serde_json::json!({"status": "error", "reason": " "});
+        assert_eq!(stop_message(&task(blank)), "task stopped");
     }
 
     #[test]

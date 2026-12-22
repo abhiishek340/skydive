@@ -65,7 +65,7 @@ struct HistoryView: View {
             StepGlyph(status: t.state == "active" ? .active : t.landed ? .done : .failed)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(T.body).lineLimit(1)
-                Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
+                Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(P.ink3)
             }
             Spacer()
             Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
@@ -82,6 +82,9 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t.title).font(T.title).foregroundStyle(P.ink)
                     Text(meta(t, waited: waited)).font(T.caption).foregroundStyle(P.ink2)
+                    if let e = t.ending, e.status != "done" {
+                        Text("\(e.headline). \(e.reason)").font(T.callout).foregroundStyle(P.ink2)
+                    }
                 }
                 if !t.notes.isEmpty {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
@@ -111,6 +114,13 @@ struct HistoryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(P.surface)
+    }
+
+    /// The start time, and how it ended when that was not plain done (T8.2).
+    static func rowCaption(_ t: TaskRecord) -> String {
+        let time = t.started.formatted(date: .omitted, time: .shortened)
+        guard let e = t.ending, e.status != "done" else { return time }
+        return "\(time) · \(e.headline)"
     }
 
     func meta(_ t: TaskRecord, waited: Double) -> String {

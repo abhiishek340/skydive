@@ -96,3 +96,41 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(!tasks.contains { $0.id == "stale" })
     #expect(tasks.contains { $0.title == "B" && $0.state == "active" })
 }
+
+// T8.2: how a task ended travels with task.updated and stays on its record.
+@Test func aTaskRecordKeepsHowItEndedAndForgetsItWhenReactivated() throws {
+    var tasks: [TaskRecord] = []
+    let now = Date(timeIntervalSince1970: 1000)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "reply to Anna"), session: "s_a", mode: "drive", in: &tasks, now: now)
+    #expect(tasks[0].ending == nil)
+    let json = #"{"task_id": 1, "state": "stopped", "title": "reply to Anna", "ending": {"status": "timeout", "reason": "Task exceeded its time limit"}}"#
+    let stopped = try JSONDecoder().decode(TaskUpdated.self, from: Data(json.utf8))
+    TaskBook.update(stopped, session: "s_a", mode: "drive", in: &tasks, now: now)
+    #expect(tasks[0].ending == TaskEnding(status: "timeout", reason: "Task exceeded its time limit"))
+    #expect(tasks[0].ending?.headline == "Timed out")
+    #expect(HistoryView.rowCaption(tasks[0]).hasSuffix(" · Timed out"))
+
+    // A later update without an ending (an older brain) keeps the one it had.
+    TaskBook.update(TaskUpdated(taskID: "1", state: "stopped", title: "reply to Anna"), session: "s_a", mode: "drive", in: &tasks, now: now)
+    #expect(tasks[0].ending?.status == "timeout")
+    // Re-activated: it runs again, the old ending no longer applies.
+    TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "reply to Anna"), session: "s_a", mode: "drive", in: &tasks, now: now)
+    #expect(tasks[0].ending == nil)
+}
+
+@Test func aDoneTaskCaptionIsJustItsTimeAndOlderRecordsStillLoad() throws {
+    let done = TaskRecord(id: "1", title: "t", state: "done", started: Date(timeIntervalSince1970: 0), mode: "drive",
+                          ending: TaskEnding(status: "done", reason: "Done"))
+    #expect(!HistoryView.rowCaption(done).contains("·"))
+    // history.json written before T8.2 has no "ending".
+    let old = #"[{"id": "1", "title": "t", "state": "stopped", "started": 0, "mode": "drive", "notes": [], "steps": []}]"#
+    let records = try JSONDecoder().decode([TaskRecord].self, from: Data(old.utf8))
+    #expect(records[0].ending == nil)
+}
+
+@Test func everyEndingHasItsOwnHeadline() {
+    let statuses = ["done", "asked", "unverified", "max_turns", "timeout", "stopped", "stuck", "error"]
+    let headlines = statuses.map { TaskEnding(status: $0, reason: "").headline }
+    #expect(Set(headlines).count == statuses.count)
+    #expect(!headlines.contains("Ended"))
+}

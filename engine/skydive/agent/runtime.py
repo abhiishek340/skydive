@@ -28,6 +28,7 @@ from skydive.agent.config import (  # noqa: F401  (re-exported)
 from skydive.agent.dispatcher import Dispatcher
 from skydive.agent.observer import Observer
 from skydive.agent.planner import Planner
+from skydive.agent.receipt import build_receipt, ending_reason
 from skydive.agent.recovery import Recovery
 from skydive.agent.verifier import Verifier
 from skydive.system.clock import ActionTiming  # noqa: F401  (re-exported)
@@ -53,7 +54,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
         """Run a task. Held keys and buttons are released however it ends,
         including a cancel (user stop, session closed) or an unexpected error."""
         try:
-            return await self._run(task)
+            return self._seal(await self._run(task))
         except BaseException:
             for w in self._watchers:
                 w.cancel()
@@ -63,6 +64,30 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
             if released:
                 self.print(f"released held input: {' '.join(e.describe() for e in released)}")
             raise
+
+    @property
+    def mode(self) -> str:
+        if self.cfg.guide:
+            return "guide"
+        if self.cfg.dry_run:
+            return "dry-run"
+        return "background" if self.cfg.background else "drive"
+
+    def _seal(self, result: RunResult) -> RunResult:
+        """The run's ending in words and its receipt (T8.2), kept in the run log."""
+        result.reason = ending_reason(result)
+        lines = sorted([*result.timings, *self.not_run], key=lambda t: (t.turn, t.index))
+        sealed = RunResult(**{**result.__dict__, "timings": lines})
+        result.receipt = build_receipt(
+            sealed,
+            request=getattr(self, "task", ""),
+            mode=self.mode,
+            planner=getattr(self.provider, "name", ""),
+            done_threshold=self.cfg.done_threshold if self.cfg.verify_done else None,
+            evidence=self.receipt_evidence,
+        )
+        self._log("receipt", **result.receipt)
+        return result
 
     async def _run(self, task: str) -> RunResult:
         self.task = task

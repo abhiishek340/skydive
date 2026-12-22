@@ -33,6 +33,8 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var mode: String
     var notes: [String] = []
     var steps: [Step] = []
+    /// How it ended (T8.2); nil in older records and while it runs.
+    var ending: TaskEnding? = nil
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
 }
@@ -61,10 +63,12 @@ enum TaskBook {
             tasks[i].title = t.title
             if let n = t.notes { tasks[i].notes = n }
             if t.state == "done" || t.state == "stopped" { tasks[i].ended = tasks[i].ended ?? now }
+            // A re-activated task runs again: its old ending no longer applies.
+            tasks[i].ending = t.state == "active" || t.state == "queued" ? nil : t.ending ?? tasks[i].ending
         } else {
             let ended: Date? = t.state == "done" || t.state == "stopped" ? now : nil
             tasks.insert(TaskRecord(id: UUID().uuidString, run: key, title: t.title, state: t.state, started: now, ended: ended,
-                                    mode: mode, notes: t.notes ?? []), at: 0)
+                                    mode: mode, notes: t.notes ?? [], ending: t.ending), at: 0)
         }
         tasks = retainingHistory(tasks, session: session)
     }

@@ -58,6 +58,7 @@ def cmd_run(args) -> int:
 
 async def _run_async(args, cfg: Config) -> int:
     from skydive.agent import Brain, BrainConfig, Printer, timing_table
+    from skydive.agent.receipt import receipt_text
     from skydive.control.backend import make_input_backend
     from skydive.control.executor import Executor
     from skydive.models.costs import BudgetExceeded, CostMeter
@@ -302,6 +303,8 @@ async def _run_async(args, cfg: Config) -> int:
         "disp=dispatch app=app response fb=feedback"
     )
     print(timing_table(result.timings))
+    if result.receipt is not None:
+        print("\n" + receipt_text(result.receipt))
     cs = capturer.stats
     print(
         f"\ncapture: {cs['grabs']} grabs, {cs['kept']} kept by change gate, last grab {cs['grab_ms']} ms, "
