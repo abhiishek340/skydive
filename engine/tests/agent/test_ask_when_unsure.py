@@ -168,3 +168,32 @@ def test_the_setting_is_checked_and_a_working_folder_cannot_change_it(tmp_path):
     (tmp_path / "ok.toml").write_text("act_min_confidence = 0\n")
     assert load_config(tmp_path / "ok.toml").act_min_confidence == 0
     assert "act_min_confidence" in CWD_CONFIG_UNTRUSTED
+
+
+def test_lines_of_one_streamed_batch_ask_once_and_a_yes_runs_them_all():
+    (x1, y1), (x2, y2) = centre(LEFT), centre(RIGHT)
+    brain, _, backend, asked = unsure_brain(0.55, [f"click {x1} {y1}\nclick {x2} {y2}\n", 'done "clicked"\n'])
+    result = asyncio.run(brain.run("click this"))
+    assert len(asked) == 1 and asked[0].stage == "unsure"
+    assert clicks(backend) == 2 and result.status == "done"
+    assert [e["line"] for e in brain.events if e["type"] == "unsure_settled"] == [f"click {x2} {y2}"]
+
+
+def test_a_no_in_a_streamed_batch_asks_once_and_runs_none_of_it():
+    (x1, y1), (x2, y2) = centre(LEFT), centre(RIGHT)
+    brain, _, backend, asked = unsure_brain(
+        0.55, [f"click {x1} {y1}\nclick {x2} {y2}\n", 'say "Which button?"\n'], approve=False
+    )
+    result = asyncio.run(brain.run("click that"))
+    assert len(asked) == 1 and clicks(backend) == 0
+    assert result.status == "asked"
+    assert not any(e["type"] == "unsure_settled" for e in brain.events)
+
+
+def test_a_settled_line_keeps_the_rest_of_its_verdict():
+    from skydive.policy.gate import SafetyGate, Verdict
+
+    base = Verdict("confirm", "the floor asks", stage="floor")
+    v = SafetyGate._unsure_stage(base, "unsure which element you meant")
+    assert v.stage == "unsure" and v.before_unsure is base
+    assert SafetyGate._unsure_stage(Verdict("deny", "no"), "unsure").before_unsure is None

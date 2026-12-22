@@ -58,7 +58,7 @@ import re
 import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple, TypeGuard
 
 from skydive.control.grammar import (
@@ -570,6 +570,10 @@ class Verdict:
     # A send's pre-send target check (policy/recipient.py): "match: ..." or
     # "unsure: ..." for the confirmation, "mismatch: ..." when it denied.
     target_check: str = ""
+    # What the line would have been without ask-when-unsure (T8.4): a later
+    # line of the same streamed batch whose uncertain target the user already
+    # answered for falls back to it instead of asking again.
+    before_unsure: Verdict | None = field(default=None, repr=False, compare=False)
 
     @property
     def outcome(self) -> str:
@@ -1107,7 +1111,7 @@ class SafetyGate:
         so it holds with confirmations off."""
         if not unsure or v.action == "deny":
             return v
-        return replace(v, action="confirm", reason=unsure, stage="unsure", fast=False)
+        return replace(v, action="confirm", reason=unsure, stage="unsure", fast=False, before_unsure=v)
 
     def _apply_app_policy(self, cmd: Command, v: Verdict) -> Verdict:
         """5: the user's per-app policy. A deny holds over any earlier ask (the

@@ -310,6 +310,12 @@ class Dispatcher(BrainState):
             )
         else:
             assessed = await assessment
+            if assessed.stage == "unsure" and self.unsure_target is None and assessed.before_unsure is not None:
+                # Ask when unsure asks once (T8.4): this line was assessed in
+                # the same streamed batch, before an earlier line's question
+                # was answered. A no interrupted the batch, so this was a yes.
+                self._log("unsure_settled", line=cmd.raw)
+                assessed = assessed.before_unsure
             # The check can take a while: a takeover or a stop meanwhile
             # skips the line before any confirmation opens, and after one.
             if self._stopping():
