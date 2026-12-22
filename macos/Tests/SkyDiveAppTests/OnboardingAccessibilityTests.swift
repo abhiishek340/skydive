@@ -43,10 +43,7 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
     OBAccessibilityLog.entries = []
     OBAccessibilityLog.recording = true
     defer { OBAccessibilityLog.recording = false }
-    var install = SpeechInstall()  // no brain is asked in tests
-    for m in LocalSpeechModel.all { install.status(line: "\(m.id) missing") }
-    let r = ImageRenderer(content: OnboardingView(state: state, flow: .walked(to: step), previewGrants: [true, false, false],
-                                                  speechPreview: install)
+    let r = ImageRenderer(content: OnboardingView(state: state, flow: .walked(to: step), previewGrants: [true, false, false])
         .environment(\.onboardingStatic, true))
     r.scale = 0.25  // only the view bodies matter here, not the pixels
     let image = r.cgImage
@@ -56,18 +53,20 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
-    .agent: ["Step 1 of 3: Agent", "Pick your agent", "Signed in on this Mac", "Use ChatGPT", "Check again",
-             "Configure manually", "Just looking? Use the Demo model", "Skip", "Continue"],
-    .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "SkyDive sends your screen",
-             "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
-    .permissions: ["Step 2 of 3: Permissions", "Let SkyDive see, hear and act", "Accessibility: ", "Screen Recording: ",
+    .agent: ["Step 1 of 4: Agent", "Choose an agent", "ChatGPT", "OpenAI", "Anthropic", "Gemini", "OpenRouter",
+             "Ollama", "Just looking (Demo)", "Skip", "Continue"],
+    .share: ["Step 2 of 4: What gets shared", "What gets shared", "SkyDive sends your screen", "Share", "Back", "I Agree"],
+    .permissions: ["Step 3 of 4: Access", "Allow access", "Accessibility: ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
-    .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
-             "Cloud speech to text", "Also speak replies", "Reply voice: On this Mac", "Reply voice: OpenAI",
-             "Play a test reply", "Skip", "Continue"],
-    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen", "Mode: Background",
-                "Mode: Guide", "Press Escape twice to stop everything", "asks first", "to open SkyDive from any app",
-                "Open SkyDive at login", "Remember my recent tasks", "Back", "Done"],
+    .practice: ["Step 4 of 4: Try it", "Try it", "Show Me", "Practice: ", "Try on My Screen",
+                "Press Escape twice", "asks before sending", "to talk", "to open SkyDive from any app",
+                "Open SkyDive at login", "Back", "Start Using SkyDive"],
+]
+
+/// What each screen must no longer offer: one clear path per page.
+let removedLabels: [OnboardingStep: [String]] = [
+    .agent: ["Signed in on this Mac", "Check again", "Configure manually", "Model name"],
+    .practice: ["Mode: Background", "Mode: Guide", "Remember my recent tasks"],
 ]
 
 @MainActor
@@ -79,6 +78,9 @@ let expectedLabels: [OnboardingStep: [String]] = [
         #expect(entries.contains { $0.control }, "\(step.name): no controls")
         for want in expectedLabels[step] ?? [] {
             #expect(labels.contains { $0.contains(want) }, "\(step.name): nothing labelled \"\(want)\"")
+        }
+        for gone in removedLabels[step] ?? [] {
+            #expect(!labels.contains(gone), "\(step.name): still offers \"\(gone)\"")
         }
         for e in entries {
             #expect(!e.label.isEmpty, "\(step.name): an element with no label")
@@ -105,21 +107,57 @@ let expectedLabels: [OnboardingStep: [String]] = [
 }
 
 @MainActor
-@Test func theAgentPageOffersSignedInAccountsBeforeManualSetup() async {
+@Test func theAgentPageListsSignedInAccountsFirstInOneList() async {
     let state = onboardingState()
-    var labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Use ChatGPT") && labels.contains("Configure manually"))
-    // Folded while an account is signed in and no key is saved: no key field yet.
+    var entries = await spoken(.agent, state)
+    var labels = entries.map(\.label)
+    // The signed-in account is the first choice; the providers follow in the same list.
+    let first = labels.firstIndex(of: "ChatGPT"), openAI = labels.firstIndex(of: "OpenAI")
+    #expect(first != nil && openAI != nil && first! < openAI!)
+    #expect(entries.first { $0.label == "ChatGPT" }?.hint?.contains("Signed in") == true)
+    // Closed while an account is signed in and no key is saved: no key field yet.
     #expect(!labels.contains("OpenAI API key"))
-    // Nothing signed in: the manual setup is open, with the checked key field.
+    // Nothing signed in: the selected provider's checked key field is open.
     state.agentAccounts = [.codex: .signedOut, .claude: .missing, .antigravity: .timedOut]
-    labels = await spoken(.agent, state).map(\.label)
-    #expect(!labels.contains("Use ChatGPT"))
-    #expect(labels.contains("No signed-in agent found on this Mac. Set one up below."))
-    #expect(labels.contains("OpenAI API key") && labels.contains("Check and save key"))
+    state.chatgptSignIn = .signedOut
+    entries = await spoken(.agent, state)
+    labels = entries.map(\.label)
+    #expect(labels.contains("OpenAI API key") && labels.contains("Save key") && labels.contains("Get a key from OpenAI"))
+    // Codex there but signed out: said plainly, never "Signed in".
+    #expect(entries.first { $0.label == "ChatGPT" }?.hint?.contains("Signed in") == false)
     // A Claude sign-in leads to an Anthropic key, never to the Claude plan.
     state.agentAccounts = [.codex: .missing, .claude: .signedIn, .antigravity: .missing]
     labels = await spoken(.agent, state).map(\.label)
-    #expect(labels.contains("Add Anthropic key"))
+    #expect(labels.contains("Claude") && !labels.contains("Anthropic"))
     #expect(!labels.contains { $0.hasPrefix("Use Claude") })
+}
+
+@Test func anAccountRowPicksTheProviderItLeadsTo() {
+    let rows = OnboardingView.agentRows(accounts: [.codex, .claude, .antigravity], provider: "OpenAI", chatgpt: .chatgpt)
+    #expect(rows.map(\.title) == ["ChatGPT", "Claude", "Antigravity", "OpenAI", "OpenRouter", "Ollama", "Just looking (Demo)"])
+    #expect(rows.first { $0.title == "ChatGPT" }?.provider == ChatGPTPlan.providerName)
+    #expect(rows.first { $0.title == "Claude" }?.provider == "Anthropic")  // never a Claude plan
+    #expect(rows.first { $0.title == "Antigravity" }?.provider == "Gemini")
+    // No provider is offered twice, and the Demo model is always last.
+    #expect(Set(rows.map(\.provider)).count == rows.count)
+    #expect(rows.last?.provider == "Demo")
+    // Nothing signed in: every provider, and a provider chosen in Settings is kept in the list.
+    let plain = OnboardingView.agentRows(accounts: [], provider: "DeepSeek", chatgpt: .missing)
+    #expect(plain.map(\.provider) == ["OpenAI", "Anthropic", "Gemini", "OpenRouter", "Local", "DeepSeek", "Demo"])
+    // Codex found but signed out: shown, and not choosable.
+    let out = OnboardingView.agentRows(accounts: [], provider: "OpenAI", chatgpt: .signedOut)
+    #expect(out.first?.provider == ChatGPTPlan.providerName && out.first?.enabled == false)
+}
+
+@Test func onboardingHasNoColourSystemOfItsOwn() throws {
+    // One visual system: the old orange is gone from every onboarding file,
+    // and the only colours of its own are the sky band's (ContrastTests).
+    let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Sources/SkyDiveApp/Onboarding").standardized
+    let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
+    #expect(!files.isEmpty)
+    for f in files {
+        let text = try String(contentsOf: f, encoding: .utf8)
+        #expect(!text.contains("C93C12"), "\(f.lastPathComponent) still uses the old orange")
+    }
 }

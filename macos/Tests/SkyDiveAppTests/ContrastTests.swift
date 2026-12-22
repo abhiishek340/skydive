@@ -114,11 +114,3 @@ private func ratio(_ text: Color, on background: NSColor, _ appearance: NSAppear
     for stop in OB.skyLight { #expect(contrast(rgba(OB.heroInkHex.light), rgba(stop)) >= 4.5) }
     for stop in OB.skyDark { #expect(contrast(rgba(OB.heroInkHex.dark), rgba(stop)) >= 4.5) }
 }
-
-@Test func onboardingUsesTheAppTealNotItsOldOrange() {
-    // One visual system: onboarding's filled controls are the app's action colour.
-    for (_, appearance) in appearances {
-        let a = resolve(NSColor(OB.action), in: appearance), b = resolve(NSColor(P.actionFill), in: appearance)
-        #expect(abs(a.r - b.r) < 0.01 && abs(a.g - b.g) < 0.01 && abs(a.b - b.b) < 0.01)
-    }
-}

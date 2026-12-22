@@ -99,6 +99,10 @@ import Testing
 }
 
 @Test func demoLineDoesNotPromiseNothingLeavesTheMac() {
-    #expect(OnboardingView.demoLine.hasPrefix("Demo runs on this Mac and never acts."))
-    #expect(!OnboardingView.demoLine.contains("Nothing leaves"))
+    #expect(OnboardingView.demoLine == "Shows a plan, never acts")
+    #expect(!OnboardingView.demoLine.contains("Nothing leaves") && !OnboardingView.demoLine.contains("on this Mac"))
+    // Who gets data with the Demo model is said by the data line, from the
+    // disclosure's own rule, once the row is selected.
+    let demo = OnboardingView.agentRows(accounts: [], provider: "Demo", chatgpt: .missing).last
+    #expect(demo?.provider == "Demo" && demo?.selectedDetail == OnboardingView.demoLine)
 }

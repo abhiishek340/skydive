@@ -2,9 +2,10 @@ import Foundation
 
 /// The first-run flow as a pure state machine, so its gates are tested.
 ///
-/// Three steps on screen (Agent, Permissions, Voice), then an optional
-/// practice run. The Agent tab has two pages: pick the agent, then what is
-/// sent and to whom, because who receives data depends on the agent.
+/// Four pages: Agent, What gets shared, Allow access, Try it. The share page
+/// comes right after the agent, because who receives data depends on it.
+/// Voice has no page: speech goes to the cloud (`speechModel = ""`) and
+/// spoken replies stay off, both changeable in Settings > Voice.
 ///
 /// Two pages are gates that Skip never passes:
 /// - `share`: the disclosure (what is sent, and to whom). Nothing moves past
@@ -14,9 +15,9 @@ import Foundation
 ///   turned on later. When all three are already allowed it is passed over
 ///   (counted as shown): finished setup is never asked again.
 /// The only thing that may send a frame (the dry run on your own screen on
-/// the practice page) comes after both, and needs the consent at that moment.
+/// the last page) comes after both, and needs the consent at that moment.
 public enum OnboardingStep: Int, CaseIterable, Sendable, Comparable {
-    case agent, share, permissions, voice, practice
+    case agent, share, permissions, practice
 
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
@@ -24,22 +25,14 @@ public enum OnboardingStep: Int, CaseIterable, Sendable, Comparable {
     public var name: String {
         switch self {
         case .agent: return "Agent"
-        case .share: return "What is sent"
-        case .permissions: return "Permissions"
-        case .voice: return "Voice"
-        case .practice: return "Practice"
+        case .share: return "What gets shared"
+        case .permissions: return "Access"
+        case .practice: return "Try it"
         }
     }
 
-    /// The tab this page belongs to; the practice page has none.
-    public var tab: OnboardingTab? {
-        switch self {
-        case .agent, .share: return .agent
-        case .permissions: return .permissions
-        case .voice: return .voice
-        case .practice: return nil
-        }
-    }
+    /// 1-based, for the page dots ("Step 2 of 4").
+    public var number: Int { rawValue + 1 }
 
     /// Saved between launches (`OnboardingFlow.resume`). Stable words, not raw values.
     public var key: String {
@@ -47,33 +40,20 @@ public enum OnboardingStep: Int, CaseIterable, Sendable, Comparable {
         case .agent: return "agent"
         case .share: return "share"
         case .permissions: return "permissions"
-        case .voice: return "voice"
         case .practice: return "practice"
         }
     }
 
+    /// A saved key. "voice" is the page this version dropped: it resumes on
+    /// the page that now follows the permissions.
     public init?(key: String) {
+        if key == "voice" { self = .practice; return }
         guard let s = Self.allCases.first(where: { $0.key == key }) else { return nil }
         self = s
     }
 
     /// Skip never moves past a gate.
     public var isGate: Bool { self == .share || self == .permissions }
-}
-
-/// The three steps shown at the top of every page.
-public enum OnboardingTab: Int, CaseIterable, Sendable {
-    case agent, permissions, voice
-
-    public var name: String {
-        switch self {
-        case .agent: return "Agent"
-        case .permissions: return "Permissions"
-        case .voice: return "Voice"
-        }
-    }
-
-    public var number: Int { rawValue + 1 }
 }
 
 public struct OnboardingFlow: Equatable, Sendable {
@@ -100,20 +80,17 @@ public struct OnboardingFlow: Equatable, Sendable {
         seen = [step]
     }
 
-    public static let tabCount = OnboardingTab.allCases.count
+    /// How many page dots there are.
+    public static let pageCount = OnboardingStep.allCases.count
 
-    /// "Step 2 of 3", or "Practice" after the three steps.
-    public var position: String {
-        guard let tab = step.tab else { return "Practice, optional" }
-        return "Step \(tab.number) of \(Self.tabCount)"
-    }
+    /// "Step 2 of 4".
+    public var position: String { "Step \(step.number) of \(Self.pageCount)" }
 
     public var canGoBack: Bool { step != .agent && !finished }
 
-    /// Skip is offered on the agent page (it lands on the disclosure) and on
-    /// Voice (it lands on the practice page). Never on a gate, and not on the
-    /// practice page, whose Done already finishes.
-    public var canSkip: Bool { (step == .agent || step == .voice) && !finished }
+    /// Skip is offered only on the agent page (it lands on the disclosure).
+    /// Never on a gate, and not on the last page, whose button already finishes.
+    public var canSkip: Bool { step == .agent && !finished }
 
     /// May the user leave this page forward?
     public func canContinue(_ f: Facts) -> Bool {
@@ -150,7 +127,7 @@ public struct OnboardingFlow: Equatable, Sendable {
 
     /// Continue. On the last page it finishes. Returns false when refused.
     /// Leaving the disclosure with every permission already allowed goes
-    /// straight to Voice: the permissions page has nothing left to do.
+    /// straight to Try it: the permissions page has nothing left to do.
     @discardableResult
     public mutating func next(_ f: Facts) -> Bool {
         guard canContinue(f) else { return false }
@@ -161,7 +138,7 @@ public struct OnboardingFlow: Equatable, Sendable {
         guard canEnter(n, f) else { return false }
         if n == .permissions && f.permissionsGranted {
             seen.insert(.permissions)
-            n = .voice
+            n = .practice
         }
         go(n)
         return true
@@ -174,7 +151,7 @@ public struct OnboardingFlow: Equatable, Sendable {
         return true
     }
 
-    /// Where Skip goes: the next gate, else the practice page. Never past a gate.
+    /// Where Skip goes: the next gate, else the last page. Never past a gate.
     public func skipTarget(_ f: Facts) -> OnboardingStep? {
         guard canSkip else { return nil }
         return OnboardingStep.allCases.first { $0 > step && $0.isGate } ?? .practice

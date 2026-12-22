@@ -238,11 +238,7 @@ final class SnapshotHarness {
             let s = state()
             OnboardingRender.reset(s)
             shot.setup(s)
-            let view = OnboardingView(state: s, flow: .walked(to: shot.step), guide: shot.guide,
-                                      previewGrants: shot.grants ?? [true, false, false], speechPreview: shot.speech,
-                                      keyCheck: shot.keyCheck, manualOpen: shot.manualOpen)
-                .environment(\.onboardingStatic, true)
-            render(view, "onboarding-\(shot.name)", dark, .window())
+            render(OnboardingRender.view(shot, s), "onboarding-\(shot.name)", dark, .window())
         }
     }
 
