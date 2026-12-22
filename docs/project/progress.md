@@ -24,7 +24,8 @@ is labeled **not run**.
 | M4 Core decomposition and typing | Done | T4.1–T4.6 done; mypy gate on `agent`, `policy`, `models/providers`, `gateway` in CI |
 | M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
 | M6 Model router | Done | T6.1–T6.7 |
-| M7–M15 | Not started | |
+| M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
+| M8–M15 | Not started | |
 
 ## Log
 
@@ -1022,3 +1023,81 @@ Before M6, M5 was pushed after two fixes on its own line:
   token). It was tested against sample data, not a live fetch.
 - Follow-ups: P-06 (decider and Live cost not metered), P-07 (tool calls for Anthropic, Gemini and Responses).
 
+
+### 2026-12-21 — M7 Perception and grounding (T7.1–T7.6)
+
+M6 went to `main` first (`bc95eb8..c8cbdba`, fast-forward), after its temporary branch passed CI.
+
+| Task | What landed |
+|---|---|
+| T7.1 | Element ranking (#127). Over `element_budget` (80), the prompt carries the rows that best match the task and the newest note, by word and near-word overlap. The focused element, dialog rows, rows the task quotes and rows acted on recently always stay. Under the budget the prompt is unchanged. Numbers never change; the parser and the gate keep the whole table. The run log records rows shown and dropped. |
+| T7.2 | Set-of-mark overlay (#125), `marks = true`, off by default: outlines and numbered badges on the planner's copy of the newest frame only. The gate, verifier, `copy`, zooms and logs keep the client's frame. |
+| T7.3 | Text recognition (#123), D-021. When a target app's table has fewer than 10 rows, the brain reads the frame with Apple Vision, loaded through pyobjc-core (no new dependency, no network), and lists the words as rows from #1001. A press on one is a pixel click through the normal gate; type, focus and drawing are refused; the numbers never reach the client. |
+| T7.4 | Never-touch apps (#150), D-020. The gate denies input in a listed app and `open` of one, in its first stage. The macOS client declares `never_touch`, streams nothing before `session.created`, leaves listed apps out of capture, paints their windows black in every frame and refuses input aimed at them. Clients without the capability get no whole-screen session while the list is set. `skydive run` uses ScreenCaptureKit's filter plus a per-frame black-out, and checks every live input before posting it. |
+| T7.5 | All displays (#126). Settings > Share all displays (off by default) composes every display into one frame, as arranged. `media.frame.meta.displays` gives each display's rect; the prompt names them; a change only on displays none of the turn's pointer lines aim at no longer stops the plan. |
+| T7.6 | `tools/bench/grounding.py`, below. |
+
+Also fixed: `BrainProcessTests` started real brains in the user's `~/.skydive` (a gap since M5), leaving start-only
+audit files after each local Swift run. They now use a temporary data folder. The 21 files this session's runs had
+left were checked (start records only) and removed.
+
+**Grounding benchmark** (`.venv/bin/python tools/bench/grounding.py`, seed 1; this Mac, Python 3.12.16; two runs,
+identical except for timings):
+
+Ranking, 400 cases, 150-row tables. Recall = the row the request needs is among the rows the prompt carries.
+
+| Layout | Budget | Client order, cut at the budget | Ranked |
+|---|---|---|---|
+| Actions in the window toolbar (first in the tree) | 20 | 0.743 | 0.953 |
+| | 40 | 0.915 | 1.000 |
+| | 80 | 0.990 | 1.000 |
+| Actions in the message viewer (last in the tree) | 20 | 0.268 | 0.953 |
+| | 40 | 0.338 | 1.000 |
+| | 80 | 0.395 | 1.000 |
+
+Requests that name the row with another word ("remove" for Delete, 103 cases) keep it 1.000 → 0.816 at budget 20 in
+the toolbar layout: ranking can push such a row out (P-13). At budgets 40 and 80 every such row was kept, through the
+reading-order tie-break, which favours this layout's top-of-window controls. The tables are synthetic.
+
+Text recognition (Apple Vision, accurate):
+
+| Frame | Labels read | Time |
+|---|---|---|
+| FixtureApp light, 2x (840×680) | 10 of 10 | 102–139 ms |
+| FixtureApp dark, 2x | 10 of 10 | 42–51 ms |
+| FixtureApp light, 1x (420×340) | 8 of 10 (missed Send, Not sent) | 22–27 ms |
+| FixtureApp dark, 1x | 9 of 10 (missed Results for invoice) | 19–24 ms |
+| Synthetic labels on 1280×800, 10 / 12 / 14 / 18 / 24 px | 18 / 11 / 16 / 20 / 20 of 20 | 60–74 ms |
+
+Mark legibility (numbers read back by Vision at their badges; Vision is a weak stand-in for a vision model):
+
+| Frame | Default size | 14 px | 18 px | 22 px |
+|---|---|---|---|---|
+| FixtureApp light 2x (default 12 px) | 0.00 | 0.00 | 0.10 | 0.50 |
+| FixtureApp dark 2x (default 12 px) | 0.00 | 0.20 | 0.50 | 0.80 |
+| FixtureApp light 1x (default 10 px) | 0.00 | 0.00 | 0.00 | 0.33 |
+| FixtureApp dark 1x (default 10 px) | 0.36 | 0.55 | 0.45 | 0.73 |
+
+Never-touch black-out (CLI path): 0.0% of pixels lit inside the window; Vision read 4 words there before, 0 after,
+and still read the 1 word outside it.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3668 passed**, 24 skipped; ruff clean |
+| Swift (`macos/scripts/test.sh`) | **494 passed** (195 + 266 + 33) |
+| Protocol spec: brain, Swift, Rust | 10 + 2 + 3 passed |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
+| mypy gate | 0 errors in the gated packages; 117 elsewhere (unchanged) |
+| Leak scan | clean |
+| No test writes into the real home | `~/.skydive/audit` and `~/.skydive/costs.jsonl` absent after both suites |
+
+**Not done or not measured:**
+- No model was run: whether ranking, marks or text rows change a planner's accuracy is not measured (P-09).
+- "Recorded frames": the repository has none from real sessions; the benchmark uses FixtureApp's own rendering
+  and synthetic frames and tables (P-11).
+- The all-displays composition and the never-touch black-out were tested on synthetic images and with injected
+  window lists; no multi-display Mac or live listed app was used.
+- Windows and Linux: no never-touch black-out, no all-displays frame (P-08); no text recognition on those brain
+  hosts (P-10).

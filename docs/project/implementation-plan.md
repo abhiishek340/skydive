@@ -179,12 +179,12 @@ from it.
 
 | Task | Description | Acceptance criteria |
 |---|---|---|
-| T7.1 | Element ranking by request (#127): rows scored by word and near-word match with the task and the last note; dialog rows, the focused element and text fields always kept; a row budget (`element_budget`) | Ranking tests; the parser and the safety gate still see the whole table |
-| T7.2 | Set-of-mark overlay (#125): numbered marks drawn on the planner's copy of the newest frame, for the rows the prompt shows (`marks`, off by default) | The gate, verifier, `copy` and logs keep the unmarked frame; mark placement tested |
-| T7.3 | On-device OCR fallback (#123): macOS Vision on the brain host when a target app's table is thin; a text row is clicked at its centre as a pixel click | Text rows never reach the client as element ids; an OCR click is a blind click (D-012) and its text can only tighten the gate |
-| T7.4 | Never-touch apps (#150): `never_touch` (tighten only); the brain refuses input in them and `open` of them; the macOS client blacks out their windows and refuses input aimed at them; a client that cannot black them out gets no whole-screen session while the list is set | Policy tests; Swift mask and hit tests; fails closed |
-| T7.5 | All displays in one turn (#126): an opt-in composite frame of every display from the macOS client, each display's rectangle in the frame metadata; the brain names the displays in the prompt and checks staleness per display | Mapping and composite tests; a change on one display does not make lines aimed at another stale |
-| T7.6 | Offline grounding benchmark: element recall within the budget, OCR hit rate, mark legibility (marks read back by OCR), never-touch leak | Numbers from real runs only, recorded in `progress.md` |
+| T7.1 ✅ | Element ranking by request (#127): rows scored by word and near-word match with the task and the last note; the focused element, dialog rows, rows the task quotes and rows acted on recently always kept; a row budget (`element_budget`) | Ranking tests; the parser and the safety gate still see the whole table |
+| T7.2 ✅ | Set-of-mark overlay (#125): numbered marks drawn on the planner's copy of the newest frame, for the rows the prompt shows (`marks`, off by default) | The gate, verifier, `copy` and logs keep the unmarked frame; mark placement tested |
+| T7.3 ✅ | On-device OCR fallback (#123): macOS Vision on the brain host when a target app's table is thin; a text row is clicked at its centre as a pixel click | Text rows never reach the client as element ids; an OCR click is a blind click (D-012) and its text can only tighten the gate |
+| T7.4 ✅ | Never-touch apps (#150): `never_touch` (tighten only); the brain refuses input in them and `open` of them; the macOS client blacks out their windows and refuses input aimed at them; a client that cannot black them out gets no whole-screen session while the list is set | Policy tests; Swift mask and hit tests; fails closed |
+| T7.5 ✅ | All displays in one turn (#126): an opt-in composite frame of every display from the macOS client, each display's rectangle in the frame metadata; the brain names the displays in the prompt and checks staleness per display | Mapping and composite tests; a change on one display does not make lines aimed at another stale |
+| T7.6 ✅ | Offline grounding benchmark: element recall within the budget, OCR hit rate, mark legibility (marks read back by OCR), never-touch leak | Numbers from real runs only, recorded in `progress.md` |
 
 ## M8 — Verification and recovery (P1)
 

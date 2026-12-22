@@ -16,7 +16,7 @@ It runs on macOS 14 or later. Windows and Linux clients are in preview.
 | Area | Capabilities |
 |---|---|
 | **Talk or type** | Push-to-talk (⌃Space by default) or a text box. Speech-to-text in the cloud or fully on-device (Parakeet, Canary, Whisper). Optional spoken replies. |
-| **See the screen** | Streams only frames that changed, downscaled and timestamped, plus the target app's accessibility elements as a numbered list the model can act on by number. |
+| **See the screen** | Streams only frames that changed, downscaled and timestamped, plus the target app's accessibility elements as a numbered list the model can act on by number: ranked by your request when the list is long, optionally numbered on the screenshot itself, and backed by on-device text recognition when an app exposes few elements. Optionally every display in one frame. |
 | **Act** | Four modes: **Dry-run** (shows the plan, posts nothing), **Background** (acts inside one app without moving your pointer), **Drive** (real mouse and keyboard, opt-in) and **Guide** (points and draws on screen, never acts). |
 | **Stay safe** | Every action runs through a policy pipeline: hard-deny rules for dangerous shell text, a floor that always asks before sending, deleting, paying or entering credentials, risk scoring with a check that the action belongs to your task, and per-app rules. Terminals, system settings and links that carry data out always ask; every decision lands in a tamper-evident audit log. Private mode (one app only), password fields never read, Esc-Esc kill switch, takeover when you touch the mouse or keyboard. |
 | **Any model** | OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan through the Codex CLI. A separate fast "decider" answers quick yes/no questions. |
@@ -111,7 +111,7 @@ uv pip install --python .venv/bin/python -e '.[dev]'      # add ,voice for the m
 Settings are read in this order, later sources winning: built-in defaults → `~/.config/skydive/config.toml` →
 `./skydive.toml` → `SKYDIVE_*` environment variables → command-line flags. A `./skydive.toml` in the working folder
 can never change keys, endpoints, the model, fallbacks, presets, prices, the budget, the safety settings or logging;
-it can only add per-app rules (`app_policy`), never remove one.
+it can only add per-app rules (`app_policy`) and never-touch apps (`never_touch`), never remove one.
 
 ```toml
 # ~/.config/skydive/config.toml
@@ -127,6 +127,13 @@ audit_log = true                          # hash-chained log of every safety dec
 fallback = ["openrouter:google/gemini-3.1-flash-lite"]  # tried on 429, 5xx or timeout, before any reply
 daily_budget_usd = 5                      # refuse new tasks past today's planner spend (0 = no cap)
 tool_calls = false                        # true: offer commands as native tools to planners that take them
+
+never_touch = ["1Password", "com.example.bank"]  # names or bundle ids: blacked out of every frame and never given
+                                          # input; whole-screen sessions need a client that can do this
+element_budget = 80                       # most accessibility rows per prompt; over it, ranked by the request
+marks = false                             # true: number the listed rows on the model's copy of the screenshot
+ocr = "auto"                              # read on-screen words (Apple Vision) when an app exposes < ocr_min_elements
+ocr_min_elements = 10                     # rows; "off" never reads them
 
 [costs."anthropic:claude-haiku-5.5"]      # USD per million tokens; OpenRouter's catalog supplies its own
 input = 1.0
@@ -164,7 +171,8 @@ Local data lives in `~/.skydive` (tasks, session token, per-app notes). On-devic
 
 **In the app:** hold ⌃Space (⌃⇧Space when you have several keyboard layouts) and speak, or type in the menu-bar
 popover. Pick Dry-run, Background, Drive or Guide in the popover; Settings > Privacy switches between the whole
-screen and Private mode for one app.
+screen and Private mode for one app, and **Share all displays** sends every display in one frame, as they are
+arranged (off by default).
 
 **From the terminal:**
 
@@ -190,6 +198,9 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
   your machine.
 - **What asks first:** sending messages, deleting, payments and entering credentials; dangerous shell commands are
   refused outright.
+- **Never-touch apps:** apps listed in `never_touch` are blacked out of every frame and never get input, in any
+  mode. A whole-screen session from a client that cannot black them out (the Windows and Linux clients today) is
+  refused while the list is set; Private mode still works for any other app.
 - **What stays private:** keys and tokens are scrubbed from every log and error; run logs (`~/.skydive/runs`) and
   history never store what was typed or what was on screen, only timings and command shapes.
 - **What stops it:** Esc twice, or touching the mouse or keyboard in Drive and Dry-run.

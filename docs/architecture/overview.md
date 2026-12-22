@@ -66,9 +66,9 @@ flowchart LR
 |---|---|
 | `agent` | The planner loop (`runtime.py`) and the per-turn prompt (`prompts.py`) |
 | `gateway` | WebSocket hub and owner-only control channel (`hub.py`), per-connection transport, handshake and event dispatch (`session.py`) with its task list (`tasks.py`), push to talk (`voice.py`) and Live mode (`live_service.py`), wire dispatch and the gate wiring for clients (`wire.py`), session auth (`auth.py`), saved-routine replay (`routine_runner.py`) |
-| `policy` | The safety policy: the gate's rule pipeline (`gate.py`), action normalisation (`action.py`) and categories (`categories.py`), the audit log (`audit.py`); kill switch, secret redaction, privacy rules |
+| `policy` | The safety policy: the gate's rule pipeline (`gate.py`), action normalisation (`action.py`) and categories (`categories.py`), the audit log (`audit.py`), never-touch apps (`never_touch.py`); kill switch, secret redaction, privacy rules |
 | `control` | Command grammar, quick commands, drawing lines, `open` link rules, and the CLI's own input backends |
-| `perception` | Capture backends, change gate, frame ring, element tables |
+| `perception` | Capture backends, change gate, frame ring, element tables; element ranking, set-of-mark overlay, on-device text recognition, all-displays layout (M7) |
 | `models` | Planner providers (one conformance contract; capabilities in `capabilities.py`; OpenAI-compatible gateways as presets in `presets.py`; the fallback chain in `router.py`), decision backends, model catalog, cost meter (`costs.py`), agent accounts |
 | `voice` | VAD, utterance assembly, cloud and on-device speech-to-text |
 | `live` | Realtime agent and its backends |

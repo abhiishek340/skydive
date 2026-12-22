@@ -256,3 +256,26 @@ the first SkyDive commit on top of `736c837`.
 - **Exit.** Backlog item S-17: bump pillow and remove the ignore as soon as a fixed release exists. Any new use of
   `ImageMath` or of TIFF input reopens this decision.
 
+
+## D-020 — Never-touch apps fail closed on clients that cannot honour them (Accepted 2026-12-21)
+
+- **Context.** #150 asks for apps that never reach a model and never take input, without single-app Private mode.
+  Only the client sees which window is under a point and can paint those windows out of its frames; the brain
+  sees app names, not windows.
+- **Decision.** Three layers. The gate denies, in its first stage, any input while the app it knows is listed and
+  any `open` of one, whatever the confirmation setting. A client that declares the `never_touch` capability gets the
+  list in `session.created`, streams nothing before it, blacks out those windows in every frame and refuses input
+  aimed at them (`never_touch`). A whole-screen session from a client without the capability is refused while the
+  list is set, and so is a Private session on a listed app. `skydive run` uses ScreenCaptureKit's filter plus a
+  per-frame black-out, and refuses any other capture backend.
+- **Trade-off.** The Windows and Linux clients lose whole-screen sessions while the list is set (backlog P-08).
+  Leaking a listed app into a frame was judged worse than refusing the session.
+
+## D-021 — A click on recognised text is a pixel click (Accepted 2026-12-21)
+
+- **Context.** On-device text recognition (#123) lists words as rows the model can name, but the client cannot
+  re-check words the way it re-checks an accessibility element before acting.
+- **Decision.** `press #N` on a text row becomes `click X Y` at the middle of the words, in frame pixels, and goes
+  through the gate like any pixel click: a blind click asks in Background without a watching model (D-012), and the
+  words are untrusted app text that can only make the gate stricter. `type`, `focus` and drawing on a text row are
+  refused, and text row numbers never reach the client.
