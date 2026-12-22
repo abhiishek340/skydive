@@ -125,3 +125,11 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
     yield
     if problems:
         pytest.fail("this test depends on the OS it runs on:\n  " + "\n  ".join(sorted(set(problems))))
+
+
+@pytest.fixture(autouse=True)
+def _no_text_recognition_by_default(monkeypatch: pytest.MonkeyPatch):
+    """Planner tests read no words from their frames (perception/ocr.py): Apple
+    Vision exists only on a Mac runner, and a test must not pass there and
+    differ elsewhere. OCR tests install their own reader."""
+    monkeypatch.setattr("skydive.agent.planner.shared_reader", lambda setting="auto": None)

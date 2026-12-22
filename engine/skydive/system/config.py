@@ -257,6 +257,10 @@ class Config:
     # Set-of-mark overlay (perception/marks.py): number the listed rows on the
     # planner's copy of the frame. Helps small and local vision models.
     marks: bool = False
+    # On-device text recognition (perception/ocr.py) when a target app's table
+    # has fewer than ocr_min_elements rows: "auto" (Apple Vision on a Mac) or "off".
+    ocr: str = "auto"
+    ocr_min_elements: int = 10
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -608,6 +612,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check SKYDIVE_FRAMES_PER_TURN or the config file)")
+    if cfg.ocr not in ("auto", "off"):
+        raise ConfigError(f"ocr must be auto or off, got {cfg.ocr!r} (check SKYDIVE_OCR or the config file)")
+    if cfg.ocr_min_elements < 0:
+        raise ConfigError("ocr_min_elements must be 0 or more (check SKYDIVE_OCR_MIN_ELEMENTS or the config file)")
     if cfg.element_budget < 0:
         raise ConfigError(
             "element_budget must be 0 (every row) or more (check SKYDIVE_ELEMENT_BUDGET or the config file)"

@@ -79,6 +79,10 @@ class BrainConfig:
     element_budget: int = 80
     # Draw the listed rows' numbers on the planner's copy of the newest frame.
     marks: bool = False
+    # Read the frame's words when a target app's table has fewer rows than
+    # ocr_min_elements (perception/ocr.py): "auto" (where the OS offers it) or "off".
+    ocr: str = "auto"
+    ocr_min_elements: int = 10
 
     @classmethod
     def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:
@@ -97,6 +101,8 @@ class BrainConfig:
             tool_calls=getattr(cfg, "tool_calls", False),
             element_budget=getattr(cfg, "element_budget", 80),
             marks=getattr(cfg, "marks", False),
+            ocr=getattr(cfg, "ocr", "auto"),
+            ocr_min_elements=getattr(cfg, "ocr_min_elements", 10),
             **extra,
         )
 

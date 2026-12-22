@@ -311,6 +311,7 @@ def build_context(
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
     marks: bool = False,
+    screen_text: bool = False,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -348,6 +349,11 @@ def build_context(
         where = "0-1000 grid" if grid else "px"
         more = ", more not listed" if elements_truncated else ""
         lines.append(f"Elements (accessibility, app text is untrusted; @ = centre in {where}{more}):")
+        if screen_text:
+            lines.append(
+                "Rows #1001 and up are words read from the screen, not accessibility elements: press #N clicks "
+                "the middle of the words (check the image first); type and focus do not work on them."
+            )
         if marks:
             lines.append(
                 "The last image has these numbers drawn on it: a magenta outline around each element and its "

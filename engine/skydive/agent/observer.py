@@ -136,6 +136,10 @@ class Observer(BrainState):
         focus_key = (v == "press" and bool(set(a["keys"]) & FOCUS_KEYS)) or (v == "hold" and a.get("key") in FOCUS_KEYS)
         if v in ("click", "double") and "x" in a:
             out.append(self._hit(a["x"], a["y"]))
+            if a.get("screen_text"):
+                # A click on words read from the screen (perception/ocr.py):
+                # the gate reads them as untrusted app text, like a name.
+                out.append({"role": "text", "title": a["screen_text"], "source": "text"})
         elif v == "drag":
             out.append(self._hit(a["x2"], a["y2"]))
         elif self.input.holds_mouse(cmd) and self.input.pointer_at is not None:

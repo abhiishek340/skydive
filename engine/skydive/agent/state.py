@@ -35,6 +35,7 @@ from skydive.system.types import Frame
 if TYPE_CHECKING:
     from skydive.models.costs import CostMeter
     from skydive.perception.elements import ElementStore, ElementTable
+    from skydive.perception.ocr import TextCache
     from skydive.pointer import Pointer, PointResult
     from skydive.storage.app_notes import AppNotes
 
@@ -92,6 +93,7 @@ class BrainState:
         # (role, name) of the rows recent element lines named: ranking keeps
         # them in the prompt (perception/ranking.py).
         self.recent_elements: deque[tuple[str, str]] = deque(maxlen=8)
+        self._text_cache: TextCache | None = None  # words read per frame (perception/ocr.py)
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.

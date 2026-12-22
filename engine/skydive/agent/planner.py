@@ -20,6 +20,7 @@ from skydive.models.deciders import base as dq
 from skydive.models.providers.base import Message
 from skydive.perception.elements import ElementTable
 from skydive.perception.marks import marked_frame
+from skydive.perception.ocr import TextCache, shared_reader
 from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
@@ -42,6 +43,25 @@ class Planner(BrainState):
             recent=self.recent_elements,
         )
 
+    async def _with_screen_text(self, table: ElementTable, frame: Frame) -> ElementTable:
+        """The table plus words read from this frame (perception/ocr.py), when
+        the app exposes few elements and this host can read text. A failed
+        read leaves the table as it was: it never ends the turn."""
+        reader = shared_reader(self.cfg.ocr)
+        if reader is None or not table.fits(frame.width, frame.height):
+            return table
+        if self._text_cache is None or self._text_cache.reader is not reader:
+            self._text_cache = TextCache(reader)
+        cache = self._text_cache
+        try:
+            rows = await asyncio.to_thread(
+                cache.rows, frame.jpeg, frame.seq, frame.width, frame.height, table.elements, table.table
+            )
+        except Exception as exc:
+            self.print(f"text recognition failed: {error_text(exc)}")
+            return table
+        return table.with_text(rows) if rows else table
+
     # ------------------------------------------------------------------- turn
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
@@ -52,6 +72,8 @@ class Planner(BrainState):
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        if self.table is not None and self.cfg.ocr != "off" and len(self.table) < self.cfg.ocr_min_elements:
+            self.table = await self._with_screen_text(self.table, frame)
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self.input.new_turn(self.gate.held)
@@ -101,13 +123,14 @@ class Planner(BrainState):
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
             marks=marks,
+            screen_text=bool(table and table.text),
         )
         context = build_context(**parts)
         self.feedback = []
         images: list[Frame] = list(frames) + self.extra_images
         if marks and table and ranked:
             # Set-of-mark (T7.2): only the planner's copy of the newest frame.
-            rows = [(n, table.elements[n]) for n in ranked.shown]
+            rows = [(n, table.elements[n]) for n in ranked.shown] + list(table.text.items())
             images[len(frames) - 1] = await asyncio.to_thread(marked_frame, frame, rows)
         self.extra_images = []
         prompt = system_prompt(
@@ -143,6 +166,7 @@ class Planner(BrainState):
             elements=len(table) if table else 0,
             elements_shown=len(ranked.shown) if ranked else 0,
             elements_dropped=ranked.dropped if ranked else 0,
+            text_rows=len(table.text) if table else 0,
         )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)

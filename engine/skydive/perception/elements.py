@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from skydive.control.grammar import element_name, element_role, quote
@@ -78,9 +78,16 @@ class ElementTable:
     elements: dict[int, dict]
     truncated: bool = False
     t: float = field(default_factory=time.monotonic)
+    # Words read from the frame when the app exposes few elements (ocr.py),
+    # numbered from ocr.TEXT_ID_BASE. Not the client's: never sent to it as ids.
+    text: dict[int, dict] = field(default_factory=dict)
 
     def get(self, n: int) -> dict | None:
-        return self.elements.get(n)
+        return self.elements.get(n) or self.text.get(n)
+
+    def with_text(self, rows: dict[int, dict]) -> ElementTable:
+        """A copy carrying `rows` as its text rows; the store's table is untouched."""
+        return replace(self, text=dict(rows))
 
     def __len__(self) -> int:
         return len(self.elements)
@@ -100,8 +107,8 @@ class ElementTable:
             [(n, self.elements[n]) for n in order if n in self.elements]
             if order is not None
             else list(self.elements.items())
-        )
-        for n, el in rows[:limit]:
+        )[:limit] + list(self.text.items())
+        for n, el in rows:
             cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
             if space == "norm1000":
                 cx, cy = round(cx * 1000 / max(1, self.width)), round(cy * 1000 / max(1, self.height))

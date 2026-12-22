@@ -347,6 +347,33 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+def screen_text_line(cmd: Parsed) -> Parsed:
+    """A line on a text row (words read from the screen, perception/ocr.py)
+    in frame pixels: `press #N` clicks the middle of the words and `point #N`
+    points there; anything else is refused. The client never gets the row's
+    number: it cannot re-check words the way it re-checks an element."""
+    el = cmd.args.get("element") if isinstance(cmd, Command) else None
+    if not (isinstance(el, dict) and el.get("source") == "text"):
+        return cmd
+    assert isinstance(cmd, Command)
+    n, text = cmd.args.get("el"), element_name(el)
+    cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
+    if cmd.verb == "el_press":
+        out = Command("click", {"x": cx, "y": cy, "button": "left", "count": 1, "screen_text": text}, "", cmd.index)
+    elif cmd.verb == "el_point":
+        label = cmd.args.get("label") or text[:MAX_LABEL_CHARS]
+        out = Command("point_at", {"x": cx, "y": cy, "label": label, "screen_text": text}, "", cmd.index)
+    else:
+        return Rejected(
+            raw=cmd.as_written,
+            reason=f"#{n} is text read from the screen, not an element: press #{n} clicks it, then type",
+            index=cmd.index,
+        )
+    out.raw = format_command(out)
+    out.source = cmd.as_written
+    return out
+
+
 def parse_line(
     line: str, *, width: int | None = None, height: int | None = None, index: int = 0, elements=None
 ) -> Parsed | None:
@@ -700,6 +727,8 @@ class LineParser:
                 p = grid_to_frame(p, self.width, self.height)
         else:
             p = parse_line(line, width=self.width, height=self.height, index=self.count, elements=self.elements)
+        if p is not None:
+            p = screen_text_line(p)  # after the grid conversion: its point is in frame pixels
         if p is None:
             if stripped:
                 self.prose.append(stripped)
