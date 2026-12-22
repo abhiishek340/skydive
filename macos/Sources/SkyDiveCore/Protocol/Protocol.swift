@@ -406,6 +406,18 @@ public struct InputTextAppend: Codable, Equatable, Sendable {
         self.text = text
         self.replay = replay
     }
+
+    /// A Run button for a saved routine: "run <name>" with routine_only, so
+    /// the brain refuses it when the session has no routine of that name and
+    /// never plans the name as a new request. `scheduled`: the client started
+    /// it on a schedule (T11.3); the brain then decides whether it may run and
+    /// makes the first scheduled run of each routine a dry run.
+    public static func routineRun(_ name: String, scheduled: Bool = false) -> InputTextAppend {
+        var t = InputTextAppend(text: "run " + name)
+        t.routine_only = true
+        t.scheduled = scheduled ? true : nil
+        return t
+    }
 }
 
 /// The user (or the client) changed the model's drawings: cleared, dismissed,
@@ -694,12 +706,25 @@ public struct RoutineStep: Codable, Equatable, Sendable {
     public var role: String?
     public var label: String?
     public var word: Int?
+
+    public init(action: String, role: String? = nil, label: String? = nil, word: Int? = nil) {
+        self.action = action
+        self.role = role
+        self.label = label
+        self.word = word
+    }
 }
 
 public struct RoutinePlan: Codable, Equatable, Sendable {
     public var request: String
     public var target: String
     public var steps: [RoutineStep]
+
+    public init(request: String, target: String, steps: [RoutineStep]) {
+        self.request = request
+        self.target = target
+        self.steps = steps
+    }
 }
 
 public struct NamedRoutine: Codable, Equatable, Sendable {
@@ -709,6 +734,17 @@ public struct NamedRoutine: Codable, Equatable, Sendable {
     public init(name: String, plan: RoutinePlan) {
         self.name = name
         self.plan = plan
+    }
+}
+
+/// routines.set: replaces the session's routines (opt-in: only after
+/// session.created says `routines: true`). An empty list clears them; it
+/// never starts a task. The client owns its saved routines.
+public struct RoutinesSet: Codable, Equatable, Sendable {
+    public var routines: [NamedRoutine]
+
+    public init(routines: [NamedRoutine]) {
+        self.routines = routines
     }
 }
 

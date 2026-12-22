@@ -379,6 +379,26 @@ final class AppState: ObservableObject {
     var confirmStarted: [String: Date] = [:]
     /// The brain session task and command ids belong to (set on connect).
     var brainSession: String?
+    /// Saved routines and their schedules (Settings > Routines). Kept on this
+    /// Mac; sent with routines.set to a brain that accepts them.
+    lazy var routines: RoutinesModel = {
+        let m = RoutinesModel(url: HistoryStore.enabled ? RoutineLibrary.defaultURL : nil)
+        m.sendList = { [weak self] list in
+            guard let self, let s = self.session, self.status == .connected else { return false }
+            s.setRoutines(list.routines)
+            return true
+        }
+        m.startRun = { [weak self] name, scheduled in
+            guard let self, let s = self.session, self.status == .connected, self.disclosureAccepted else { return false }
+            s.runRoutine(name, scheduled: scheduled)
+            return true
+        }
+        m.connect = { [weak self] in
+            guard let self, self.status != .connecting else { return }
+            self.connect()
+        }
+        return m
+    }()
 
     /// `store`: where settings persist (default: `AppState.store`, read once here).
     init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
@@ -791,6 +811,7 @@ final class AppState: ObservableObject {
             self.brainReportsVoiceLocal = created.voice_local
             self.rememberedTaskIDs.removeAll()
             self.sendMemory()  // before any queued request, so its plan gets it
+            self.routines.connected(accepts: created.routines == true)  // before a queued "run <name>"
             let queued = self.pendingText
             self.pendingText.removeAll()
             queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
@@ -809,6 +830,7 @@ final class AppState: ObservableObject {
             // A session we closed on purpose (reconnect, demo) reports late; ignore it.
             guard let self, let s, self.session === s else { return }
             self.status = .unreachable(why)
+            self.routines.disconnected()
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
         }
@@ -1243,6 +1265,7 @@ final class AppState: ObservableObject {
 
     func taskUpdated(_ t: TaskUpdated) {
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
+        routines.offer(t)  // a routine candidate, for the user to save in Settings > Routines
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
            rememberedTaskIDs.insert(t.task_id).inserted {

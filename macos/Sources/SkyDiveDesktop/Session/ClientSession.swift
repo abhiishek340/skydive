@@ -245,7 +245,9 @@ public final class ClientSession {
     var capabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
-        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers"]
+        // routines: this client sends its saved routines (routines.set) and
+        // offers the brain's routine candidates for the user to save.
+        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers", "routines"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -496,6 +498,19 @@ public final class ClientSession {
     /// Planner context from the local memory ("" clears it on the brain).
     public func setMemory(_ text: String) {
         send(EventType.memorySet, ["text": text.prefixScalars(WireLimits.memoryChars)])  // the brain refuses longer
+    }
+
+    /// The user's saved routines for this session (replaces the brain's list;
+    /// empty clears it). Only after session.created said `routines: true`.
+    public func setRoutines(_ routines: [NamedRoutine]) {
+        send(EventType.routinesSet, RoutinesSet(routines: routines))
+    }
+
+    /// Run a saved routine by name (input.text.append with routine_only).
+    /// `scheduled`: started by the app's schedule; the brain applies T11.3.
+    public func runRoutine(_ name: String, scheduled: Bool = false) {
+        resumeInput()
+        send(EventType.inputTextAppend, InputTextAppend.routineRun(name, scheduled: scheduled))
     }
 
     /// Ask the brain to type `text` into the focused field. It runs as a

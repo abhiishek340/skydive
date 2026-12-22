@@ -1,0 +1,181 @@
+import Foundation
+
+/// When the app starts a saved routine on its own (T11.3). Kept on this Mac
+/// only: the protocol has no schedule event, so a schedule is never sent.
+/// At its time the app sends the routine as a scheduled run
+/// (input.text.append with routine_only and scheduled), and the brain decides
+/// whether it runs: refused while the screen is locked or not shared, and the
+/// first scheduled run of each routine is a dry run.
+public struct RoutineSchedule: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    /// The routine's name, as saved.
+    public var routine: String
+    public var hour: Int
+    public var minute: Int
+    /// Calendar weekdays (1 = Sunday ... 7 = Saturday); empty = every day.
+    public var weekdays: [Int]
+
+    public init(id: UUID = UUID(), routine: String, hour: Int, minute: Int, weekdays: [Int] = []) {
+        self.id = id
+        self.routine = routine
+        self.hour = min(max(hour, 0), 23)
+        self.minute = min(max(minute, 0), 59)
+        self.weekdays = Array(Set(weekdays.filter { (1...7).contains($0) })).sorted()
+    }
+
+    /// "Every day at 09:30", "Mon, Fri at 18:05".
+    public func summary(calendar: Calendar = .current) -> String {
+        let time = String(format: "%02d:%02d", hour, minute)
+        guard !weekdays.isEmpty, weekdays.count < 7 else { return "Every day at \(time)" }
+        let names = calendar.shortWeekdaySymbols
+        return weekdays.map { names[$0 - 1] }.joined(separator: ", ") + " at \(time)"
+    }
+
+    /// The first time this schedule fires after `date`, or nil.
+    public func next(after date: Date, calendar: Calendar = .current) -> Date? {
+        var from = date
+        for _ in 0..<8 {  // a week and a day covers every weekday set
+            guard let t = calendar.nextDate(after: from, matching: DateComponents(hour: hour, minute: minute, second: 0),
+                                            matchingPolicy: .nextTime)
+            else { return nil }
+            if weekdays.isEmpty || weekdays.contains(calendar.component(.weekday, from: t)) { return t }
+            from = t
+        }
+        return nil
+    }
+}
+
+/// The user's saved routines and their schedules. The client owns them
+/// (the brain keeps routines for one session only): the app saves a routine
+/// the brain offered on a finished task (task.updated `routine`), sends the
+/// list with routines.set after each connect and on every change, and runs
+/// one by name. The rules below are the brain's (gateway/routine_runner.py),
+/// so a list the app sends is never refused for its names.
+public struct RoutineLibrary: Codable, Equatable, Sendable {
+    public static let maxRoutines = 32
+    public static let maxNameLength = 80
+
+    public private(set) var routines: [NamedRoutine]
+    public private(set) var schedules: [RoutineSchedule]
+
+    public init(routines: [NamedRoutine] = [], schedules: [RoutineSchedule] = []) {
+        self.routines = routines
+        self.schedules = schedules
+    }
+
+    /// The brain's lookup key: words joined by one space, case folded
+    /// (Python's casefold: "Straße" and "STRASSE" are the same name).
+    public static func key(_ name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace).joined(separator: " ").folding(options: .caseInsensitive, locale: nil)
+    }
+
+    /// Why the brain would refuse this name, or nil.
+    public func nameProblem(_ name: String) -> String? {
+        if Self.key(name).isEmpty { return "Give the routine a name." }
+        if name.unicodeScalars.count > Self.maxNameLength { return "Use at most \(Self.maxNameLength) characters." }
+        if !Self.printable(name) { return "Use letters, digits, punctuation and spaces only." }
+        if routine(named: name) != nil { return "A routine with this name is already saved." }
+        return nil
+    }
+
+    /// Python's str.isprintable: no control, format, private-use or
+    /// unassigned characters, and no separator but the ASCII space.
+    static func printable(_ s: String) -> Bool {
+        s.unicodeScalars.allSatisfy { u in
+            if u == " " { return true }
+            switch u.properties.generalCategory {
+            case .control, .format, .surrogate, .privateUse, .unassigned, .spaceSeparator, .lineSeparator, .paragraphSeparator:
+                return false
+            default:
+                return true
+            }
+        }
+    }
+
+    public func routine(named name: String) -> NamedRoutine? {
+        let k = Self.key(name)
+        return routines.first { Self.key($0.name) == k }
+    }
+
+    /// Saves `plan` under `name`; returns why it was not saved, or nil.
+    @discardableResult
+    public mutating func save(name: String, plan: RoutinePlan) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let why = nameProblem(name) { return why }
+        if routines.count >= Self.maxRoutines { return "At most \(Self.maxRoutines) routines can be saved. Delete one first." }
+        routines.append(NamedRoutine(name: name, plan: plan))
+        return nil
+    }
+
+    /// Deletes the routine and every schedule for it.
+    public mutating func delete(name: String) {
+        let k = Self.key(name)
+        routines.removeAll { Self.key($0.name) == k }
+        schedules.removeAll { Self.key($0.routine) == k }
+    }
+
+    /// Adds a schedule for a saved routine; returns why not, or nil.
+    @discardableResult
+    public mutating func addSchedule(_ s: RoutineSchedule) -> String? {
+        guard let r = routine(named: s.routine) else { return "Save the routine first." }
+        var s = s
+        s.routine = r.name
+        if schedules.contains(where: { Self.key($0.routine) == Self.key(r.name) && $0.hour == s.hour && $0.minute == s.minute && $0.weekdays == s.weekdays }) {
+            return "This routine already runs at that time."
+        }
+        schedules.append(s)
+        return nil
+    }
+
+    public mutating func removeSchedule(id: UUID) {
+        schedules.removeAll { $0.id == id }
+    }
+
+    public func schedules(for name: String) -> [RoutineSchedule] {
+        let k = Self.key(name)
+        return schedules.filter { Self.key($0.routine) == k }
+    }
+
+    /// What routines.set carries.
+    public var wire: RoutinesSet { RoutinesSet(routines: routines) }
+
+    /// Routine names due in (`from`, `to`], each once. A time missed by more
+    /// than `grace` (the Mac slept, the app was closed) is skipped, never
+    /// caught up: nobody expects a routine to run hours late.
+    public func due(from: Date, to: Date, grace: TimeInterval = 120, calendar: Calendar = .current) -> [String] {
+        guard to > from else { return [] }
+        var names: [String] = []
+        for s in schedules {
+            guard let t = s.next(after: from, calendar: calendar), t <= to, to.timeIntervalSince(t) <= grace,
+                  let r = routine(named: s.routine), !names.contains(r.name)
+            else { continue }
+            names.append(r.name)
+        }
+        return names
+    }
+
+    // MARK: - Storage
+
+    /// Application Support/SkyDive/routines.json, owner-only.
+    public static var defaultURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SkyDive").appendingPathComponent("routines.json")
+    }
+
+    public static func load(from url: URL) -> RoutineLibrary {
+        guard let d = try? Data(contentsOf: url), let lib = try? JSONDecoder().decode(RoutineLibrary.self, from: d) else {
+            return RoutineLibrary()
+        }
+        return lib
+    }
+
+    public func save(to url: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        try enc.encode(self).write(to: url, options: .atomic)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}
