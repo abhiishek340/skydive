@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from skydive.models.providers._http import sse_json
@@ -61,6 +61,22 @@ def default_thinking(model: str) -> dict | None:
     if major == 3 and minor >= 8:
         return {"thinkingLevel": "low"}
     return {"thinkingLevel": "minimal"}
+
+
+def _count(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def output_tokens(usage: Any) -> int | None:
+    """Billed output tokens of a `usageMetadata`: the reply's
+    candidatesTokenCount plus thoughtsTokenCount (thinking is billed as
+    output). None when it states neither."""
+    if not isinstance(usage, Mapping):
+        return None
+    reply, thoughts = _count(usage.get("candidatesTokenCount")), _count(usage.get("thoughtsTokenCount"))
+    if reply is None and thoughts is None:
+        return None
+    return (reply or 0) + (thoughts or 0)
 
 
 def function_declarations(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
@@ -187,7 +203,7 @@ class GeminiProvider:
                     usage = ev.get("usageMetadata")
                     if usage:
                         self.timing.input_tokens = usage.get("promptTokenCount")
-                        self.timing.output_tokens = usage.get("candidatesTokenCount")
+                        self.timing.output_tokens = output_tokens(usage)
             except ProviderError as exc:
                 # Some models reject a thinking setting with HTTP 400; drop it once and retry.
                 if self.thinking and not yielded and "HTTP 400" in str(exc):

@@ -20,7 +20,7 @@ from skydive.control.grammar import MAX_TYPE_CHARS, MAX_WAIT_MS
 from skydive.control.keys import normalize_key
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
-from skydive.models.providers.gemini import CUTOFF_REASONS, default_thinking
+from skydive.models.providers.gemini import CUTOFF_REASONS, default_thinking, output_tokens
 
 DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -500,8 +500,9 @@ class GeminiComputerUseProvider:
                     if isinstance(usage, Mapping):
                         if usage.get("promptTokenCount") is not None:
                             self.timing.input_tokens = usage.get("promptTokenCount")
-                        if usage.get("candidatesTokenCount") is not None:
-                            self.timing.output_tokens = usage.get("candidatesTokenCount")
+                        billed = output_tokens(usage)  # thinking tokens are billed as output
+                        if billed is not None:
+                            self.timing.output_tokens = billed
 
                     for cand in event.get("candidates", ()):
                         if cand.get("finishReason") in CUTOFF_REASONS:
