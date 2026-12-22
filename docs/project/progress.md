@@ -1448,3 +1448,26 @@ and still read the 1 word outside it.
 
 **Not done:** Live mode still has no external tools (P-29 stays open for that).
 
+### 2026-12-22 — Backlog B-R6: scroll distances on Windows and Linux
+
+**Done:**
+- The Windows and Linux clients took the screenshot-pixel distance of `scroll X Y DX DY` as wheel notches, so an
+  ordinary `scroll 640 400 0 360` was refused on Windows and scrolled 100 notches on Linux. Each encoder now turns
+  pixels into notches with one shared rule in the client core (`plan::scroll_notches`), the macOS client's: 40
+  pixels a notch, rounded half away from zero, at least one. As the backlog asked, the conversion is per platform,
+  not in the shared planner (upstream #322 was closed over a double conversion there).
+- **Direction fixed on Windows (found here):** the encoder sent DY as is. Windows counts a positive vertical wheel
+  delta as up and a positive horizontal one as right, so `DY > 0`, which the prompt defines as down, scrolled up, and
+  `DX > 0` scrolled left. Down is now negative and right positive, in drive and background mode alike. Linux
+  buttons 4 to 7 were already the right way round.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Rust: whole workspace (new notch, Windows direction and Linux button tests) | **149 passed**; clippy (host and the Windows target) and fmt clean |
+| `make check-windows`, `make check-linux` | clean |
+
+**Not measured:** no scroll has been run on a real Windows or Linux desktop. The Windows signs follow Microsoft's
+documentation of `MOUSEINPUT.mouseData`; neither CI end-to-end test scrolls.
+

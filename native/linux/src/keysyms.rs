@@ -6,6 +6,7 @@
 //! the keysym itself.
 
 use skydive_client_core::lines::Button;
+use skydive_client_core::plan::scroll_notches;
 
 const NAMED: &[(&str, u32)] = &[
     // The brain names keys the macOS way: "delete" is backspace.
@@ -92,14 +93,17 @@ pub fn x_button(b: Button) -> u8 {
     }
 }
 
-/// Scroll clicks as X buttons: one press and release per unit.
+/// Scroll clicks as X buttons (4 up, 5 down, 6 left, 7 right): one press and
+/// release per wheel notch, at most 100 per axis.
 pub fn scroll_buttons(dx: i64, dy: i64) -> Vec<(u8, u32)> {
+    // dx, dy are screenshot pixels (B-R6): one button click is one wheel notch.
+    let (nx, ny) = (scroll_notches(dx), scroll_notches(dy));
     let mut out = Vec::new();
-    if dy != 0 {
-        out.push((if dy < 0 { 4 } else { 5 }, dy.unsigned_abs().min(100) as u32));
+    if ny != 0 {
+        out.push((if ny < 0 { 4 } else { 5 }, ny.unsigned_abs().min(100) as u32));
     }
-    if dx != 0 {
-        out.push((if dx < 0 { 6 } else { 7 }, dx.unsigned_abs().min(100) as u32));
+    if nx != 0 {
+        out.push((if nx < 0 { 6 } else { 7 }, nx.unsigned_abs().min(100) as u32));
     }
     out
 }
@@ -131,8 +135,20 @@ mod tests {
         assert_eq!(char_keysym('é'), Some(0xe9));
         assert_eq!(char_keysym('€'), Some(0x0100_20ac));
         assert_eq!(char_keysym('\u{7}'), None);
-        assert_eq!(scroll_buttons(0, -3), vec![(4, 3)]);
-        assert_eq!(scroll_buttons(2, 1), vec![(5, 1), (7, 2)]);
+        // Screenshot pixels, 40 to a notch (B-R6).
+        assert_eq!(scroll_buttons(0, -120), vec![(4, 3)]);
+        assert_eq!(scroll_buttons(80, 40), vec![(5, 1), (7, 2)]);
+        assert_eq!(
+            scroll_buttons(0, 360),
+            vec![(5, 9)],
+            "an ordinary scroll is nine notches, not 360"
+        );
+        assert_eq!(
+            scroll_buttons(-3, 0),
+            vec![(6, 1)],
+            "a small scroll still moves one notch"
+        );
+        assert_eq!(scroll_buttons(0, 1_000_000), vec![(5, 100)]);
         assert_eq!(x_button(Button::Right), 3);
         assert_eq!(evdev_button(Button::Left), 0x110);
         assert!(MODIFIERS.contains(&keysym("ctrl").unwrap()));

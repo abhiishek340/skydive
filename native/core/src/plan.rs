@@ -29,6 +29,23 @@ impl Mapping {
     }
 }
 
+/// Screenshot pixels per wheel notch: the macOS client and the brain's own
+/// executor use the same 40 (`scroll X Y DX DY` moves about DY pixels).
+pub const SCROLL_PX_PER_NOTCH: u64 = 40;
+
+/// Wheel notches for a scroll distance in screenshot pixels, signed like the
+/// distance (positive: down or right). Rounded half away from zero, and at
+/// least one notch for any distance that is not zero.
+pub fn scroll_notches(px: i64) -> i64 {
+    if px == 0 {
+        return 0;
+    }
+    let a = px.unsigned_abs();
+    let n = (a / SCROLL_PX_PER_NOTCH + u64::from(a % SCROLL_PX_PER_NOTCH >= SCROLL_PX_PER_NOTCH / 2)).max(1);
+    let n = n as i64; // at most u64::MAX / 40 + 1, well inside i64
+    if px < 0 { -n } else { n }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlannedEvent {
     MouseMove {
@@ -41,6 +58,8 @@ pub enum PlannedEvent {
     MouseUp {
         button: Button,
     },
+    /// Screenshot pixels, as the line gave them: positive is down or right.
+    /// Each platform's encoder turns them into its wheel units (`scroll_notches`).
     Scroll {
         dx: i64,
         dy: i64,
@@ -227,6 +246,29 @@ mod tests {
         region: [100.0, 50.0, 640.0, 400.0],
         frame: [1280, 800],
     };
+
+    #[test]
+    fn scroll_pixels_become_notches_like_the_macos_client() {
+        // EventPlan.swift: 40 pixels a notch, rounded half away from zero, at least one.
+        for (px, notches) in [
+            (0, 0),
+            (1, 1),
+            (19, 1),
+            (40, 1),
+            (59, 1),
+            (60, 2),
+            (100, 3),
+            (360, 9),
+            (-1, -1),
+            (-60, -2),
+            (-360, -9),
+        ] {
+            assert_eq!(scroll_notches(px), notches, "{px} px");
+        }
+        // No overflow at the ends: 2^63 / 40 leaves 8, so it rounds down.
+        assert_eq!(scroll_notches(i64::MIN), -(((1u64 << 63) / 40) as i64));
+        assert_eq!(scroll_notches(i64::MAX), ((1u64 << 63) / 40) as i64);
+    }
 
     #[test]
     fn maps_frame_pixels_into_the_region() {

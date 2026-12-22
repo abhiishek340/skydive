@@ -93,11 +93,12 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
             PlannedEvent::Scroll { dx, dy } => {
                 let (x, y) = at.ok_or("bad_command: no point for the scroll")?;
                 // Same signs as drive mode's SendInput records (keys::records).
-                for (msg, lines) in [(WM_MOUSEWHEEL, *dy), (WM_MOUSEHWHEEL, -*dx)] {
-                    if lines == 0 {
-                        continue;
-                    }
-                    let delta = lines * keys::WHEEL_DELTA;
+                for (flags, delta) in keys::wheel_deltas(*dx, *dy)? {
+                    let msg = if flags == keys::MOUSEEVENTF_WHEEL {
+                        WM_MOUSEWHEEL
+                    } else {
+                        WM_MOUSEHWHEEL
+                    };
                     let delta = i16::try_from(delta).map_err(|_| "scroll distance exceeds the Windows wheel range")?;
                     out.push(Msg::Wheel { msg, x, y, delta });
                 }
@@ -222,7 +223,7 @@ mod tests {
     fn wheel_deltas_match_drive_mode() {
         let ev = [
             PlannedEvent::MouseMove { x: 1.0, y: 2.0 },
-            PlannedEvent::Scroll { dx: 1, dy: -2 },
+            PlannedEvent::Scroll { dx: 40, dy: -80 },
         ];
         assert_eq!(
             messages(&ev).unwrap(),
@@ -231,13 +232,13 @@ mod tests {
                     msg: WM_MOUSEWHEEL,
                     x: 1.0,
                     y: 2.0,
-                    delta: -240
+                    delta: 240
                 },
                 Msg::Wheel {
                     msg: WM_MOUSEHWHEEL,
                     x: 1.0,
                     y: 2.0,
-                    delta: -120
+                    delta: 120
                 },
             ]
         );
@@ -248,7 +249,7 @@ mod tests {
             keys::Record::Mouse {
                 dx: 0,
                 dy: 0,
-                data: -240,
+                data: 240,
                 flags: keys::MOUSEEVENTF_WHEEL
             }
         );
@@ -257,7 +258,7 @@ mod tests {
             keys::Record::Mouse {
                 dx: 0,
                 dy: 0,
-                data: -120,
+                data: 120,
                 flags: keys::MOUSEEVENTF_HWHEEL
             }
         );

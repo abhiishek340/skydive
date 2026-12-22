@@ -13,7 +13,7 @@
 //! acts through UI Automation patterns on the bound target instead.
 
 use skydive_client_core::lines::Button;
-use skydive_client_core::plan::{Held, PlannedEvent};
+use skydive_client_core::plan::{Held, PlannedEvent, scroll_notches};
 
 pub const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
 pub const KEYEVENTF_KEYUP: u32 = 0x0002;
@@ -24,6 +24,28 @@ pub const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
 pub const MOUSEEVENTF_VIRTUALDESK: u32 = 0x4000;
 pub const MOUSEEVENTF_ABSOLUTE: u32 = 0x8000;
 pub const WHEEL_DELTA: i64 = 120;
+
+/// The vertical and horizontal wheel deltas (`MOUSEEVENTF_WHEEL`,
+/// `MOUSEEVENTF_HWHEEL`) for a scroll of `dx`, `dy` screenshot pixels
+/// (positive: right, down), leaving out an axis that does not move. Windows
+/// counts a positive vertical delta as the wheel turned away from the user
+/// (up) and a positive horizontal one as right, so down is negative. Refused
+/// past the signed 16-bit range of one wheel message (B-R6).
+pub fn wheel_deltas(dx: i64, dy: i64) -> Result<Vec<(u32, i32)>, String> {
+    let (nx, ny) = (scroll_notches(dx), scroll_notches(dy));
+    let mut out = Vec::new();
+    for (flags, notches) in [(MOUSEEVENTF_WHEEL, -ny), (MOUSEEVENTF_HWHEEL, nx)] {
+        if notches == 0 {
+            continue;
+        }
+        let delta = notches
+            .checked_mul(WHEEL_DELTA)
+            .and_then(|d| i16::try_from(d).ok())
+            .ok_or("scroll distance exceeds the Windows wheel range")?;
+        out.push((flags, i32::from(delta)));
+    }
+    Ok(out)
+}
 
 /// Left and right Shift, Ctrl, Alt and Windows keys: input must not start
 /// while the user holds one, or plain input would become a different
@@ -391,24 +413,13 @@ pub fn records_with(
                 flags: buttons(*button).1,
             }),
             PlannedEvent::Scroll { dx, dy } => {
-                // Positive wheel deltas scroll up or right; the value is a signed 16-bit count.
-                // Checked: a huge or i64::MIN distance must be refused, not overflow.
-                let reach = dx
-                    .checked_abs()
-                    .zip(dy.checked_abs())
-                    .and_then(|(a, b)| a.max(b).checked_mul(WHEEL_DELTA));
-                if !matches!(reach, Some(r) if r <= 32767) {
-                    return Err("scroll distance exceeds the Windows wheel range".into());
-                }
-                for (flags, lines) in [(MOUSEEVENTF_WHEEL, *dy), (MOUSEEVENTF_HWHEEL, -*dx)] {
-                    if lines != 0 {
-                        out.push(Record::Mouse {
-                            dx: 0,
-                            dy: 0,
-                            data: (lines * WHEEL_DELTA) as i32,
-                            flags,
-                        });
-                    }
+                for (flags, delta) in wheel_deltas(*dx, *dy)? {
+                    out.push(Record::Mouse {
+                        dx: 0,
+                        dy: 0,
+                        data: delta,
+                        flags,
+                    });
                 }
             }
             PlannedEvent::KeyDown { key } | PlannedEvent::KeyUp { key } => {
@@ -450,6 +461,24 @@ pub fn records_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ordinary_scroll_is_notches_with_down_negative() {
+        // `scroll 640 400 0 360` (down 360 pixels) was refused as 360 notches (B-R6).
+        assert_eq!(wheel_deltas(0, 360).unwrap(), vec![(MOUSEEVENTF_WHEEL, -9 * 120)]);
+        assert_eq!(wheel_deltas(0, -360).unwrap(), vec![(MOUSEEVENTF_WHEEL, 9 * 120)]);
+        assert_eq!(
+            wheel_deltas(120, 0).unwrap(),
+            vec![(MOUSEEVENTF_HWHEEL, 3 * 120)],
+            "right is positive"
+        );
+        assert_eq!(wheel_deltas(-120, 0).unwrap(), vec![(MOUSEEVENTF_HWHEEL, -3 * 120)]);
+        assert_eq!(wheel_deltas(0, 0).unwrap(), vec![]);
+        // 273 notches fit a signed 16-bit delta; 274 do not.
+        assert!(wheel_deltas(0, 273 * 40).is_ok());
+        assert!(wheel_deltas(0, 274 * 40).is_err());
+        assert!(wheel_deltas(i64::MIN, 0).is_err());
+    }
 
     #[test]
     fn named_letters_function_and_layout_keys() {
@@ -519,25 +548,26 @@ mod tests {
         );
         let r = records(&ev(PlannedEvent::Unicode { text: "é😀".into() }), screen).unwrap();
         assert_eq!(r.len(), 6, "one BMP unit plus a surrogate pair, down and up each");
-        let r = records(&ev(PlannedEvent::Scroll { dx: 1, dy: -2 }), screen).unwrap();
+        // 80 pixels up and 40 right: two notches up (positive), one right (positive).
+        let r = records(&ev(PlannedEvent::Scroll { dx: 40, dy: -80 }), screen).unwrap();
         assert_eq!(
             r,
             vec![
                 Record::Mouse {
                     dx: 0,
                     dy: 0,
-                    data: -240,
+                    data: 240,
                     flags: MOUSEEVENTF_WHEEL
                 },
                 Record::Mouse {
                     dx: 0,
                     dy: 0,
-                    data: -120,
+                    data: 120,
                     flags: MOUSEEVENTF_HWHEEL
                 },
             ]
         );
-        assert!(records(&ev(PlannedEvent::Scroll { dx: 0, dy: 300 }), screen).is_err());
+        assert!(records(&ev(PlannedEvent::Scroll { dx: 0, dy: 11_000 }), screen).is_err());
         for (dx, dy) in [(i64::MAX, 0), (0, i64::MIN), (i64::MIN, i64::MIN), (i64::MAX / 100, 1)] {
             assert!(
                 records(&ev(PlannedEvent::Scroll { dx, dy }), screen).is_err(),
