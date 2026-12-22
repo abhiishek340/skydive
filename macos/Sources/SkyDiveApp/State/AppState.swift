@@ -35,6 +35,8 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var steps: [Step] = []
     /// How it ended (T8.2); nil in older records and while it runs.
     var ending: TaskEnding? = nil
+    /// What it did (T10.2), from the brain; nil for instant commands and older records.
+    var receipt: Receipt? = nil
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
 }
@@ -91,6 +93,13 @@ enum TaskBook {
     static func activeIndex(session: String?, in tasks: [TaskRecord]) -> Int? {
         let prefix = run(session: session, task: "")
         return tasks.firstIndex { $0.state == "active" && ($0.run?.hasPrefix(prefix) ?? false) }
+    }
+
+    /// Attaches a finished task's receipt to its record in this session (T10.2).
+    static func attach(_ r: TaskReceipt, session: String?, in tasks: inout [TaskRecord]) {
+        let key = run(session: session, task: r.task_id)
+        guard let i = tasks.firstIndex(where: { $0.run == key }) else { return }
+        tasks[i].receipt = r.receipt
     }
 
     /// Records a finished command as a step of the active task, matching
@@ -792,6 +801,11 @@ final class AppState: ObservableObject {
         }
         s.events.label = { [weak self] l in self?.label = BuddyState(label: l.label) }
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
+        s.events.receipt = { [weak self] r in
+            guard let self else { return }
+            TaskBook.attach(r, session: self.brainSession, in: &self.tasks)
+            HistoryStore.save(self.tasks, session: self.brainSession)
+        }
         s.events.commandDone = { [weak self] c, out in
             if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
             self?.commandDone(c, out)
@@ -1227,6 +1241,7 @@ extension TaskRecord {
             e.reason = TypedText.masked(e.reason)
             r.ending = e
         }
+        r.receipt = receipt?.masked
         return r
     }
 }

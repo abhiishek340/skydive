@@ -35,6 +35,7 @@ public enum EventType {
     public static let handsFreeState = "handsfree.state"
     public static let voiceHeard = "voice.heard"
     public static let voiceTranscript = "voice.transcript"
+    public static let taskReceipt = "task.receipt"
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
@@ -836,4 +837,113 @@ public enum SkyDive {
     public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out"]
     /// Instant commands that need no model or key (engine/skydive/control/quick_commands.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
+}
+
+// MARK: - Receipts (T10.2)
+
+/// One line of a run's receipt: what the policy said and what came of it.
+public struct ReceiptLine: Codable, Equatable, Sendable {
+    public var turn: Int
+    public var line: String
+    public var verdict: String  // allow | confirm | deny | none
+    public var result: String
+    public var asked: Bool?
+    public var approved: Bool?
+    public init(turn: Int, line: String, verdict: String, result: String, asked: Bool? = nil, approved: Bool? = nil) {
+        self.turn = turn
+        self.line = line
+        self.verdict = verdict
+        self.result = result
+        self.asked = asked
+        self.approved = approved
+    }
+}
+
+/// What a finished planned task did (T8.2), as the brain wrote it: every
+/// string scrubbed, typed text masked. History shows it and exports it (T10.2).
+public struct Receipt: Codable, Equatable, Sendable {
+    public struct Confirmations: Codable, Equatable, Sendable {
+        public var asked: Int
+        public var approved: Int
+    }
+    public struct DoneCheck: Codable, Equatable, Sendable {
+        public var p: Double
+        public var threshold: Double?
+        public var expected: String
+    }
+
+    public var request: String
+    public var mode: String
+    public var planner: String
+    public var status: String
+    public var reason: String
+    public var turns: Int
+    public var commands: Int
+    public var lines: [ReceiptLine]
+    public var lines_left_out: Int
+    public var confirmations: Confirmations
+    public var done_check: DoneCheck?
+    public var evidence: [String]
+
+    /// The receipt with typed text masked again, for storage on disk.
+    public var masked: Receipt {
+        var r = self
+        r.request = TypedText.masked(request)
+        r.lines = lines.map { var l = $0; l.line = TypedText.masked(l.line); l.result = TypedText.masked(l.result); return l }
+        return r
+    }
+
+    /// One self-contained Markdown file for a bug report or a record.
+    public func markdown(title: String, started: Date) -> String {
+        var out = ["# Receipt: \(title)", ""]
+        out.append("- When: \(ISO8601DateFormatter().string(from: started))")
+        out.append("- Mode: \(mode); planner: \(planner)")
+        out.append("- Ended: \(status): \(reason)")
+        out.append("- Turns: \(turns); commands: \(commands)")
+        out.append("- Confirmations: \(confirmations.asked) asked, \(confirmations.approved) approved")
+        if let d = done_check {
+            out.append("- Done check: p=\(String(format: "%.2f", d.p))" + (d.threshold.map { " (threshold \($0))" } ?? ""))
+        }
+        out += ["", "| Turn | Line | Policy | Result |", "|---|---|---|---|"]
+        for l in lines {
+            let answer = l.asked == true ? (l.approved == true ? " (you approved)" : " (you declined)") : ""
+            out.append("| \(l.turn) | `\(cell(l.line))` | \(l.verdict) | \(cell(l.result))\(answer) |")
+        }
+        if lines_left_out > 0 { out += ["", "\(lines_left_out) more lines are in the brain's run log."] }
+        if !evidence.isEmpty {
+            out.append("")
+            out.append("Evidence (app text is untrusted):")
+            out += evidence.map { "- \($0)" }
+        }
+        out.append("")
+        out.append("Typed text is masked and secrets are redacted.")
+        return out.joined(separator: "\n") + "\n"
+    }
+
+    private func cell(_ s: String) -> String {
+        s.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "`", with: "'")
+    }
+}
+
+/// task.receipt: the receipt of one finished task.
+public struct TaskReceipt: Codable, Equatable, Sendable {
+    public var task_id: String
+    public var receipt: Receipt
+    public init(taskID: String, receipt: Receipt) {
+        self.task_id = taskID
+        self.receipt = receipt
+    }
+
+    enum CodingKeys: String, CodingKey { case task_id, receipt }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Task ids may arrive as numbers (the Python task store uses ints).
+        if let s = try? c.decode(String.self, forKey: .task_id) {
+            task_id = s
+        } else {
+            task_id = String(try c.decode(Int.self, forKey: .task_id))
+        }
+        receipt = try c.decode(Receipt.self, forKey: .receipt)
+    }
 }

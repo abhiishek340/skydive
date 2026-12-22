@@ -1,4 +1,7 @@
+import AppKit
+import SkyDiveCore
 import SkyDiveDesktop
+import UniformTypeIdentifiers
 import SwiftUI
 
 /// History: tasks by day, each action with its six clocks
@@ -91,6 +94,7 @@ struct HistoryView: View {
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
                 }
+                if let r = t.receipt { receiptSection(r) }
                 legend
                 VStack(spacing: 0) {
                     ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in
@@ -103,6 +107,10 @@ struct HistoryView: View {
                         state.mode = .dryRun
                         state.ask(t.title, replay: true)  // never remembered: the title may be model text
                     }.buttonStyle(SecondaryButton())
+                    if let r = t.receipt {
+                        Button("Export receipt") { Self.export(r, title: t.title, started: t.started) }
+                            .buttonStyle(SecondaryButton())
+                    }
                     Button("Copy log") {
                         let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
                         NSPasteboard.general.clearContents()
@@ -121,6 +129,48 @@ struct HistoryView: View {
         let time = t.started.formatted(date: .omitted, time: .shortened)
         guard let e = t.ending, e.status != "done" else { return time }
         return "\(time) · \(e.headline)"
+    }
+
+    /// The run's receipt (T10.2): each line with the policy's verdict and what came of it.
+    func receiptSection(_ r: Receipt) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Receipt").font(T.label).foregroundStyle(P.ink)
+            Text("\(r.confirmations.asked) asked, \(r.confirmations.approved) approved"
+                 + (r.done_check.map { String(format: " · done check p=%.2f", $0.p) } ?? ""))
+                .font(T.caption).foregroundStyle(P.ink2)
+            ForEach(Array(r.lines.enumerated()), id: \.offset) { _, l in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(l.turn)").font(T.mono).foregroundStyle(P.ink3).frame(width: 18, alignment: .trailing)
+                    Text(l.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(Self.resultWords(l)).font(T.caption)
+                        .foregroundStyle(l.result == "ok" ? P.ink2 : P.danger).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if r.lines_left_out > 0 {
+                Text("\(r.lines_left_out) more lines in the brain's run log").font(T.caption).foregroundStyle(P.ink3)
+            }
+            ForEach(r.evidence, id: \.self) { e in
+                Text(e).font(T.caption).foregroundStyle(P.ink2).lineLimit(2)
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+    }
+
+    static func resultWords(_ l: ReceiptLine) -> String {
+        let answer = l.asked == true ? (l.approved == true ? " · you approved" : " · you declined") : ""
+        return l.result + answer
+    }
+
+    /// One Markdown file, saved where the user picks (nothing is uploaded).
+    static func export(_ r: Receipt, title: String, started: Date) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "SkyDive receipt.md"
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? r.markdown(title: TypedText.masked(title), started: started).write(to: url, atomically: true, encoding: .utf8)
     }
 
     func meta(_ t: TaskRecord, waited: Double) -> String {

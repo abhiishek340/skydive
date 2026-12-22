@@ -983,6 +983,10 @@ class Session:
 
     async def _planned(self, b: SessionBrain, t: Task, result: RunResult) -> Routine | None:
         """Note how a planned task ended; returns the routine it may become."""
+        if result.receipt is not None and "receipts" in self.capabilities:
+            # The run's receipt (T8.2) for the app's History (T10.2): already
+            # scrubbed, typed text masked.
+            await self.emit("task.receipt", task_id=t.id, receipt=result.receipt)
         if b.cfg.guide:
             self.task_service.answered(t.title, "; ".join(b.confirmed))
         else:

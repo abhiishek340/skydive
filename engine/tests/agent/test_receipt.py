@@ -243,3 +243,32 @@ def test_stop_and_dismiss_are_endings_too():
     queued = ts.store.add("later")
     ts.close(queued.id, dismissed=True)
     assert ts.describe(ts.store.get(queued.id))["ending"]["reason"] == "Dismissed by you"
+
+
+def test_a_client_with_the_receipts_capability_gets_each_receipt():
+    """T10.2: the receipt follows the task's ending, only to clients that asked."""
+
+    def run(capable):
+        async def go():
+            session = Session(Config())
+            session.capabilities = {"receipts"} if capable else set()
+            session.emit = AsyncMock()
+            task = session.tasks.add("open my mail", activate=True)
+            session.task_service.current = task.id
+            result = RunResult("done", summary="opened Mail")
+            result.receipt = {"status": "done", "lines": []}
+
+            async def fake_run(_):
+                return result
+
+            try:
+                await session.plan(SimpleNamespace(run=fake_run, cfg=SimpleNamespace(guide=False), said=[]), task)
+                return [c.kwargs for c in session.emit.await_args_list if c.args == ("task.receipt",)], task.id
+            finally:
+                await session.close()
+
+        return asyncio.run(go())
+
+    sent, task_id = run(capable=True)
+    assert sent == [{"task_id": task_id, "receipt": {"status": "done", "lines": []}}]
+    assert run(capable=False)[0] == []

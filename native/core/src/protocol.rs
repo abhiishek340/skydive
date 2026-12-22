@@ -60,6 +60,8 @@ pub mod ev {
     pub const VOICE_HEARD: &str = "voice.heard";
     /// Push-to-talk words as they stream in (T9.9): never sent to this client.
     pub const VOICE_TRANSCRIPT: &str = "voice.transcript";
+    /// A finished task's receipt (T10.2): only to clients with `receipts`.
+    pub const TASK_RECEIPT: &str = "task.receipt";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 21] = [
@@ -85,7 +87,7 @@ pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::HANDSFREE_START,
     ev::HANDSFREE_STOP,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 19] = [
+pub const BRAIN_TO_CLIENT: [&str; 20] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -105,6 +107,7 @@ pub const BRAIN_TO_CLIENT: [&str; 19] = [
     ev::HANDSFREE_STATE,
     ev::VOICE_HEARD,
     ev::VOICE_TRANSCRIPT,
+    ev::TASK_RECEIPT,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

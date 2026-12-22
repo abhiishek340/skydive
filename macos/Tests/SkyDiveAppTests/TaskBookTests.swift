@@ -151,3 +151,31 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(clean[0].steps[2].line == "click 10 10")  // nothing else changes
     #expect(HistoryStore.cleaned(clean).1 == false)  // already clean: the file is not rewritten
 }
+
+// T10.2: a task's receipt reaches its record, stays masked on disk, and exports as Markdown.
+@Test func aReceiptIsAttachedMaskedAndExported() throws {
+    var tasks: [TaskRecord] = []
+    let now = Date(timeIntervalSince1970: 1000)
+    TaskBook.update(TaskUpdated(taskID: "3", state: "done", title: "reply to Anna"), session: "s_a", mode: "background", in: &tasks, now: now)
+    let json = #"""
+    {"task_id": 3, "receipt": {"request": "reply to Anna", "mode": "background", "planner": "fake", "status": "done",
+     "reason": "Done: replied", "turns": 1, "commands": 2,
+     "lines": [{"turn": 1, "line": "click 530 62", "verdict": "confirm", "result": "ok", "asked": true, "approved": true},
+               {"turn": 1, "line": "type \"leaked words\"", "verdict": "allow", "result": "ok"}],
+     "lines_left_out": 0, "confirmations": {"asked": 1, "approved": 1},
+     "done_check": {"p": 0.93, "threshold": 0.5, "expected": "replied"}, "evidence": ["match: To 'Anna Lee'"]}}
+    """#
+    let r = try JSONDecoder().decode(TaskReceipt.self, from: Data(json.utf8))
+    TaskBook.attach(r, session: "s_a", in: &tasks)
+    #expect(tasks[0].receipt?.lines.count == 2)
+    // On disk the typed line is masked, whatever the brain sent.
+    let disk = String(decoding: try JSONEncoder().encode([tasks[0].forDisk]), as: UTF8.self)
+    #expect(!disk.contains("leaked words"))
+    let md = tasks[0].forDisk.receipt!.markdown(title: "reply to Anna", started: now)
+    #expect(md.contains("| 1 | `click 530 62` | confirm | ok (you approved) |"))
+    #expect(md.contains("Done check: p=0.93 (threshold 0.5)"))
+    #expect(md.contains("Evidence (app text is untrusted):") && !md.contains("leaked words"))
+    // Another session's task with the same id is never touched.
+    TaskBook.attach(TaskReceipt(taskID: "3", receipt: r.receipt), session: "s_b", in: &tasks)
+    #expect(tasks.count == 1)
+}

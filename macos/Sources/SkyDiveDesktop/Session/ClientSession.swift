@@ -96,6 +96,7 @@ public struct SessionEvents {
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
     public var handsFree: (HandsFreeState) -> Void = { _ in }
+    public var receipt: (TaskReceipt) -> Void = { _ in }
     /// Esc was pressed (once or twice): hands-free turns off (T9.8).
     public var escape: () -> Void = {}
     public var voiceHeard: (VoiceHeard) -> Void = { _ in }
@@ -238,7 +239,7 @@ public final class ClientSession {
     var capabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
-        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript"]
+        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -812,6 +813,8 @@ public final class ClientSession {
                 if !v.started { events.log("hands-free ignored speech: \(v.reason ?? "unknown")") }
                 events.voiceHeard(v)
             }
+        case EventType.taskReceipt:
+            if let r = try? env.payload(TaskReceipt.self) { events.receipt(r) }
         case EventType.voiceTranscript:
             // The words of this press as they stream in (T9.9): shown, never sent anywhere.
             if let t = try? env.payload(VoiceTranscript.self) { overlay?.model.transcript(t.text) }

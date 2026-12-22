@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free", "voice_transcript"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "never_touch"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -77,7 +77,7 @@
           "handsfree.start", "handsfree.stop",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "confirm.closed", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "handsfree.state", "voice.heard", "voice.transcript"
+          "live.state", "live.transcript", "live.activity", "ax.query", "handsfree.state", "voice.heard", "voice.transcript", "task.receipt"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -111,6 +111,7 @@
         {"if": {"properties": {"type": {"const": "handsfree.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/HandsFreeState"}}}},
         {"if": {"properties": {"type": {"const": "voice.heard"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/VoiceHeard"}}}},
         {"if": {"properties": {"type": {"const": "voice.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/VoiceTranscript"}}}},
+        {"if": {"properties": {"type": {"const": "task.receipt"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskReceipt"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/HandsFreeStart"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
@@ -502,6 +503,40 @@
       "type": "object", "required": ["started"], "additionalProperties": false,
       "properties": {"started": {"type": "boolean"}, "reason": {"type": "string"}},
       "examples": [{"started": true}, {"started": false, "reason": "not addressed to SkyDive"}]
+    },
+    "TaskReceipt": {
+      "x-events": ["task.receipt"], "x-direction": "brain-to-client", "x-swift": "TaskReceipt",
+      "description": "What a finished planned task did (T8.2), for the client's History (T10.2): sent after its task.updated, only to clients with the receipts capability. Every string is scrubbed: typed text masked, secrets redacted; app text in evidence is untrusted.",
+      "type": "object", "required": ["task_id", "receipt"], "additionalProperties": false,
+      "properties": {"task_id": {"type": ["integer", "string"]}, "receipt": {"$ref": "#/$defs/Receipt"}},
+      "examples": [{"task_id": 3, "receipt": {"request": "reply to Anna", "mode": "background", "planner": "anthropic:claude-haiku-5.5", "status": "done", "reason": "Done: replied", "turns": 2, "commands": 3, "lines": [{"turn": 1, "line": "click 530 62", "verdict": "confirm", "result": "ok", "asked": true, "approved": true}, {"turn": 1, "line": "type \"[typed text]\"", "verdict": "allow", "result": "ok"}], "lines_left_out": 0, "confirmations": {"asked": 1, "approved": 1}, "done_check": {"p": 0.93, "threshold": 0.5, "expected": "replied"}, "evidence": ["match: To 'Anna Lee' matches 'Anna' (untrusted app text)"]}}]
+    },
+    "Receipt": {
+      "x-swift": "Receipt", "x-direction": "brain-to-client",
+      "type": "object", "additionalProperties": false,
+      "required": ["request", "mode", "planner", "status", "reason", "turns", "commands", "lines", "lines_left_out", "confirmations", "done_check", "evidence"],
+      "properties": {
+        "request": {"type": "string"}, "mode": {"type": "string"}, "planner": {"type": "string"},
+        "status": {"enum": ["done", "asked", "unverified", "max_turns", "timeout", "stopped", "stuck", "error"]},
+        "reason": {"type": "string"}, "turns": {"type": "integer", "minimum": 0}, "commands": {"type": "integer", "minimum": 0},
+        "lines": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/ReceiptLine"}},
+        "lines_left_out": {"type": "integer", "minimum": 0},
+        "confirmations": {"type": "object", "required": ["asked", "approved"], "additionalProperties": false,
+                          "properties": {"asked": {"type": "integer", "minimum": 0}, "approved": {"type": "integer", "minimum": 0}}},
+        "done_check": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["p", "threshold", "expected"], "additionalProperties": false,
+                       "properties": {"p": {"type": "number"}, "threshold": {"type": ["number", "null"]}, "expected": {"type": "string"}}}]},
+        "evidence": {"type": "array", "items": {"type": "string"}}
+      },
+      "examples": [{"request": "reply to Anna", "mode": "background", "planner": "anthropic:claude-haiku-5.5", "status": "done", "reason": "Done: replied", "turns": 2, "commands": 3, "lines": [{"turn": 1, "line": "click 530 62", "verdict": "confirm", "result": "ok", "asked": true, "approved": true}, {"turn": 1, "line": "type \"[typed text]\"", "verdict": "allow", "result": "ok"}], "lines_left_out": 0, "confirmations": {"asked": 1, "approved": 1}, "done_check": {"p": 0.93, "threshold": 0.5, "expected": "replied"}, "evidence": ["match: To 'Anna Lee' matches 'Anna' (untrusted app text)"]}]
+    },
+    "ReceiptLine": {
+      "x-swift": "ReceiptLine", "x-direction": "brain-to-client",
+      "type": "object", "required": ["turn", "line", "verdict", "result"], "additionalProperties": false,
+      "properties": {
+        "turn": {"type": "integer"}, "line": {"type": "string"}, "verdict": {"enum": ["allow", "confirm", "deny", "none"]},
+        "result": {"type": "string"}, "asked": {"type": "boolean"}, "approved": {"type": "boolean"}
+      },
+      "examples": [{"turn": 1, "line": "press #2", "verdict": "deny", "result": "denied: wrong recipient: ...", "asked": false}]
     },
     "VoiceTranscript": {
       "x-events": ["voice.transcript"], "x-direction": "brain-to-client", "x-swift": "VoiceTranscript",
