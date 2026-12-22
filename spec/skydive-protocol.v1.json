@@ -630,8 +630,16 @@
     },
     "Error": {
       "x-events": ["error"], "x-direction": "brain-to-client", "x-swift": "ErrorEvent",
+      "description": "Something did not start or did not finish. code is one of a closed list (T12.1); message is plain words for the user, keys redacted. A client shows the message and may act on the code: missing_key and budget point to Settings; busy, audio_busy and confirm_voice are passing notices; the run endings (error, max_turns, stuck, unverified, stopped, timeout) mean the task ended without its result.",
       "type": "object", "required": ["code", "message"], "additionalProperties": false,
-      "properties": {"code": {"type": "string"}, "message": {"type": "string"}},
+      "properties": {
+        "code": {"enum": [
+          "audio", "audio_busy", "audio_empty", "bad_event", "budget", "busy", "confirm_click", "confirm_voice",
+          "decider_required", "dictation", "dry_run_only", "error", "insert", "instant", "max_turns", "missing_key",
+          "scheduled_skipped", "stopped", "stuck", "task", "timeout", "unverified"
+        ]},
+        "message": {"type": "string"}
+      },
       "examples": [{"code": "dry_run_only", "message": "a scripted model plans in dry-run only"}]
     },
     "LiveState": {
