@@ -3,6 +3,7 @@
 import asyncio
 import os
 import stat
+import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,8 +21,8 @@ def test_the_run_count_survives_and_is_private(tmp_path):
     assert runs.record("weekly report") == 0
     assert runs.record("weekly report") == 1
     assert ScheduledRuns(tmp_path / "data").count("weekly report") == 2  # a new brain reads it
-    mode = stat.S_IMODE(os.stat(runs.path).st_mode)
-    assert mode == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX file modes
+        assert stat.S_IMODE(os.stat(runs.path).st_mode) == 0o600
     runs.path.write_text("not json")
     assert runs.counts() == {}  # a damaged file counts as no runs: the next one is a dry run again
 
