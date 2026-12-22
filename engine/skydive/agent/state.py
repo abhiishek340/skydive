@@ -33,6 +33,7 @@ from skydive.system.telemetry import Telemetry
 from skydive.system.types import Frame
 
 if TYPE_CHECKING:
+    from skydive.agent.undo import UndoJournal
     from skydive.models.costs import CostMeter
     from skydive.perception.elements import ElementStore, ElementTable
     from skydive.perception.ocr import TextCache
@@ -131,6 +132,7 @@ class BrainState:
         self.receipt_evidence: list[str] = []  # what the target checks saw (T8.3)
         self.sent_to: str | None = None  # the recipient a checked send went to: the done check looks for it
         self.unsure_target: Any = None  # observer.UnsureTarget: a deictic target the decider was unsure of (T8.4)
+        self.journal: UndoJournal | None = None  # the session's undo journal (agent/undo.py, T8.5)
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
         self._user_interrupted = False  # the pending interrupt is the user's (B-P7)

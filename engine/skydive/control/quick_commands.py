@@ -6,10 +6,14 @@
                                -> scroll X Y 0 DY   (a page is 85% of the frame height)
     next tab | previous tab    -> press control+tab | press control+shift+tab
     zoom in | zoom out         -> press cmd+= | press cmd+-   (ctrl on Windows and Linux)
-    find | open the find bar | go back | go forward | reload | new tab | undo
-    (and Spanish: buscar en esta página, atrás, adelante, recargar, nueva pestaña, deshacer)
-                               -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t | cmd+z
-                                  (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t, ctrl+z off macOS)
+    find | open the find bar | go back | go forward | reload | new tab
+    (and Spanish: buscar en esta página, atrás, adelante, recargar, nueva pestaña)
+                               -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t
+                                  (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t off macOS)
+    undo | undo that | take that back (deshacer)
+                               -> the session's undo journal (agent/undo.py): cmd+z (ctrl+z off
+                                  macOS) in the app SkyDive last typed in, or a refusal after a
+                                  send, delete or a step it cannot undo
     press <key chord>          -> press <chord>
     click | double click | right click   -> at the pointer
     type <text>                -> type "<text>"
@@ -84,7 +88,10 @@ _SHORTCUT_PHRASES = {
         r"|(?:recarga|recargar|actualiza|actualizar)(?:\s+(?:la|esta)\s+p[aá]gina)?"
     ),
     "new_tab": r"(?:open\s+)?(?:a\s+)?new\s+tab|(?:abr[ea]\s+)?(?:una\s+)?nueva\s+pesta[nñ]a",
-    "undo": r"undo(?:\s+(?:that|it|this))?|deshac(?:er|e)(?:\s+eso)?",
+    "undo": (
+        r"undo(?:\s+(?:that|it|this|the\s+last\s+(?:step|thing)))?|take\s+(?:that|it)\s+back"
+        r"|deshac(?:er|e)(?:\s+eso)?"
+    ),
 }
 _SHORTCUT = re.compile("^(?:" + "|".join(f"(?P<{name}>{rx})" for name, rx in _SHORTCUT_PHRASES.items()) + ")$", re.I)
 
@@ -109,10 +116,18 @@ _REPEAT = re.compile(
 class InstantError(ValueError):
     """A matched command that cannot run here; the message is for the user."""
 
+    status = "error"  # the task's ending (agent/receipt.ENDINGS)
+
+
+class UndoRefused(InstantError):
+    """ "Undo" after a step SkyDive cannot take back: nothing runs (T8.5)."""
+
+    status = "stopped"
+
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
+    kind: str  # open | scroll | press | click | type | repeat | undo
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -169,7 +184,10 @@ def match(
     if not any(q in s for q in "\"'“”‘«»"):
         m = _SHORTCUT.match(low.lstrip("¡¿").strip())
         if m and m.lastgroup:
-            return Intent("press", keys=_shortcut_keys(m.lastgroup, platform))
+            # Undo is planned by the session from its journal (agent/undo.py);
+            # `keys` is the plain shortcut when SkyDive has not acted yet.
+            kind = "undo" if m.lastgroup == "undo" else "press"
+            return Intent(kind, keys=_shortcut_keys(m.lastgroup, platform))
 
     if verb == "type" and rest:
         q = _quoted(rest)
@@ -303,7 +321,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return [f"scroll {x} {y} {intent.dx} {dy}"]
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
-    if k == "press":
+    if k in ("press", "undo"):
         return ["press " + "+".join(intent.keys)]
     if k == "type":
         return ["type " + quote(intent.text)]

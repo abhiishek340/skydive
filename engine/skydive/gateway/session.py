@@ -27,9 +27,10 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from PIL import Image
 
 from skydive.agent import BrainConfig
-from skydive.agent.config import RunResult
+from skydive.agent.config import RunResult, same_app
 from skydive.agent.prompts import BACKGROUND_HINT
 from skydive.agent.receipt import ending_reason
+from skydive.agent.undo import UndoJournal
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
@@ -284,6 +285,8 @@ class Session:
         self.displays: dict[int, dict[str, Any]] = {}
         # (brain clock, dx, dy) of the last scroll that ran: "again".
         self.last_scroll: tuple[float, Any, Any] | None = None
+        # What SkyDive's lines did in this session, for "undo that" (agent/undo.py, T8.5).
+        self.journal = UndoJournal()
         self.request_pointer: dict[str, float] | None = None  # {x, y} global points sent with the current request
         self.telemetry: Telemetry | None = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
@@ -751,6 +754,7 @@ class Session:
             config=self._brain_config(guide),
             cost_meter=self.meter,
         )
+        b.journal = self.journal
         self._add_hints(b, planning, guide)
         return b
 
@@ -1002,7 +1006,11 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: SkyDive needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                if intent.kind == "undo":
+                    lines = self.undo_lines(lines)
                 b = self.brain(decider=decider, model=NoModel(), instant=True)
+                if intent.kind == "undo":
+                    b.journal = None  # the undo itself is not a step to undo
                 await self.publish_tasks()
                 await b.raw(lines)
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
@@ -1014,7 +1022,7 @@ class Session:
             else:
                 self.task_service.ended(t.id, "done", "Done")
         except instant.InstantError as exc:
-            self.task_service.fail(t.id, redact(str(exc)))
+            self.task_service.fail(t.id, redact(str(exc)), status=exc.status)
             await self.emit("error", code="instant", message=redact(str(exc)))
         except TimeoutError:
             await self._timed_out(t)
@@ -1023,6 +1031,37 @@ class Session:
         self.task_service.end(t.id)
         await self.publish_tasks()
         await self.label("Listening")
+
+    def undo_lines(self, plain: list[str]) -> list[str]:
+        """The lines "undo" runs (T8.5): the journal's decision, or `plain`
+        (the bare shortcut) when SkyDive has not acted in this session.
+        Raises UndoRefused, which runs nothing, after a step it cannot undo
+        or when the edit's app cannot be reached."""
+        decision = self.journal.plan(self.platform)
+        if decision is None:
+            return plain
+        if decision.refused:
+            raise instant.UndoRefused(decision.message)
+        press = "press " + "+".join(decision.keys)
+        app = decision.app
+        if not app:
+            return [press]
+        if self.target_app:
+            if not same_app(app, self.target_app):
+                raise instant.UndoRefused(
+                    f"I can't undo that here: the typing went to {app}, and this session acts only in "
+                    f"{self.target_app}. Nothing was changed."
+                )
+            return [press]
+        front = self.state.get("frontmost_app")
+        if isinstance(front, str) and front and not same_app(app, front):
+            if resolve_platform(self.platform) != "macos":
+                raise instant.UndoRefused(
+                    f"I can't undo that from here: the typing went to {app}. Switch to it, then say undo. "
+                    "Nothing was changed."
+                )
+            return [f"open {quote(app)}", press]  # the undo goes to the app that got the typing
+        return [press]
 
     def _instant_failure(self, b: SessionBrain, lines: list[str]) -> str | None:
         """Why an instant command did not fully run, in the user's words, or None."""

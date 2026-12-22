@@ -403,6 +403,9 @@ class Dispatcher(BrainState):
         if cmd.verb == "open" and res.error is None:
             # A URL names a resource, not the browser or mail app that handles it.
             self._opened = None if SCHEME.match(cmd.args["text"].strip()) else cmd.args["text"]
+        if res.error is None and self.journal is not None and cmd.verb in MUTATING and not self.cfg.dry_run:
+            # The undo journal (T8.5): what ran, in which app.
+            self.journal.record(cmd, verdict.categories, self.gate.app() or self.frontmost_app())
         if res.error:
             timing.extra["error"] = res.error
             self._not_run(cmd)

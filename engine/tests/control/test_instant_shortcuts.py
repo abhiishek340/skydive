@@ -66,8 +66,9 @@ def test_shortcut_phrases_map_to_one_chord_per_platform(text, name):
     if name is None:
         assert mac is None and win is None
         return
-    assert mac is not None and mac.kind == "press" and mac.keys == MAC[name], text
-    assert win is not None and win.kind == "press" and win.keys == OTHER[name], text
+    kind = "undo" if name == "undo" else "press"  # undo is planned from the session's journal (T8.5)
+    assert mac is not None and mac.kind == kind and mac.keys == MAC[name], text
+    assert win is not None and win.kind == kind and win.keys == OTHER[name], text
     assert instant.match(text, platform="linux").keys == OTHER[name]
 
 
