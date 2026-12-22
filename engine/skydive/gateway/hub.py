@@ -29,6 +29,7 @@ from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_tok
 from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
 from skydive.gateway.wire import DryRunOnly, MissingKey
+from skydive.models.costs import BudgetExceeded, CostMeter
 from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired
 from skydive.policy.redaction import redact
@@ -53,8 +54,15 @@ def socket_path(port: int) -> Path:
 
 
 class Hub:
-    def __init__(self, cfg: Config, auth: Authenticator | None = None, audit: AuditLog | None = None):
+    def __init__(
+        self,
+        cfg: Config,
+        auth: Authenticator | None = None,
+        audit: AuditLog | None = None,
+        meter: CostMeter | None = None,
+    ):
         self.cfg = cfg
+        self.meter = meter  # serve() opens the cost ledger; tests and embedded hubs run without
         self.audit = audit  # serve() opens one per brain; tests and embedded hubs run without
         self.sessions: set[Session] = set()
         # None: no token (tests, embedded use); every client is accepted.
@@ -64,7 +72,7 @@ class Hub:
         if ws.request is None or ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, audit=self.audit)
+        s = Session(self.cfg, ws, audit=self.audit, meter=self.meter)
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
             if not isinstance(raw, str):
@@ -88,6 +96,8 @@ class Hub:
                     await s.emit("error", code="missing_key", message=redact(str(exc)))
                 except DeciderRequired as exc:
                     await s.emit("error", code="decider_required", message=str(exc))
+                except BudgetExceeded as exc:
+                    await s.emit("error", code="budget", message=str(exc))
                 except (
                     ValueError,
                     TypeError,
@@ -225,7 +235,8 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     `require_auth`: refuse clients without a valid proof (server/auth.py)."""
     token = token or new_token()
     audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
-    hub = Hub(cfg, Authenticator(token, required=require_auth), audit)
+    meter = CostMeter(cfg, Path(cfg.data_dir) / "costs.jsonl") if cfg.cost_log else None
+    hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter)
     path = socket_path(port)
     write_token(port, token)
     _remove_token_on_sigterm(port, token)

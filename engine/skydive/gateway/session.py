@@ -49,6 +49,8 @@ from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older 
 )
 from skydive.gateway.voice import MAX_TALK_S, VoiceService  # noqa: F401 (MAX_TALK_S re-exported)
 from skydive.gateway.wire import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from skydive.models.costs import CostMeter
+from skydive.models.costs import describe as describe_cost
 from skydive.models.deciders import Question, get_decider
 from skydive.models.deciders.base import Decider
 from skydive.models.providers import get_provider
@@ -205,9 +207,16 @@ class Session:
         "decide": "_op_decide",
     }
 
-    def __init__(self, cfg: Config, ws: ServerConnection | None = None, audit: AuditLog | None = None) -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        ws: ServerConnection | None = None,
+        audit: AuditLog | None = None,
+        meter: CostMeter | None = None,
+    ) -> None:
         self.ws = ws
         self.audit = audit  # the brain's audit log (policy/audit.py), shared by its sessions
+        self.meter = meter  # planner cost and the daily cap (models/costs.py), shared too
         self.local = ws is None
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
@@ -739,6 +748,7 @@ class Session:
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
             config=self._brain_config(guide),
+            cost_meter=self.meter,
         )
         self._add_hints(b, planning, guide)
         return b
@@ -833,6 +843,8 @@ class Session:
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
+        if self.meter is not None and routine is None:
+            self.meter.check_budget(provider or self.cfg.provider)  # BudgetExceeded: the hub says why
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
         if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
@@ -845,6 +857,7 @@ class Session:
             self.mode = previous
             raise
         t = self.task_service.begin(text, key=key, user=user)
+        b.cost_task = f"{self.id}:{t.id}"
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         target = self.target_app if self.private_capture else None  # Private mode always has one
@@ -872,6 +885,7 @@ class Session:
             await self._timed_out(t)
         except Exception as exc:
             await self.task_crashed(t, exc)
+        self._note_cost(t)
         self.task_service.end(t.id)
         await self.publish_tasks(t.id, candidate)
         await self.label("Listening")
@@ -888,7 +902,9 @@ class Session:
                 if self.guard_tripped() or self.stopping:
                     raise ValueError("capture stopped")
                 hint = routines.handoff(b, routine)
+                cost_task = b.cost_task
                 b = self.planning = self.brain(planning=True)
+                b.cost_task = cost_task
                 b.hints.append(hint)
                 b.private_hints.append(hint)
                 return b, await b.run(routine.request)
@@ -921,6 +937,16 @@ class Session:
         log(f"task {t.id} {result.status}: {message}")
         await self.emit("error", code=result.status, message=message)
         return None
+
+    def _note_cost(self, t: Task) -> None:
+        """The task's planner cost, as a note on the task and in the run log."""
+        if self.meter is None:
+            return
+        total, tin, tout = self.meter.task_total(f"{self.id}:{t.id}")
+        if tin or tout:
+            self.tasks.note(describe_cost(total, tin, tout), t.id)
+            if self.telemetry:
+                self.telemetry.event("cost", task_id=t.id, usd=total, input_tokens=tin, output_tokens=tout)
 
     async def _timed_out(self, t: Task) -> None:
         message = "Task exceeded its time limit"

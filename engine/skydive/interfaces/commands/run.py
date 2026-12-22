@@ -60,6 +60,8 @@ async def _run_async(args, cfg: Config) -> int:
     from skydive.agent import Brain, BrainConfig, Printer, timing_table
     from skydive.control.backend import make_input_backend
     from skydive.control.executor import Executor
+    from skydive.models.costs import BudgetExceeded, CostMeter
+    from skydive.models.costs import describe as describe_cost
     from skydive.models.deciders import get_decider
     from skydive.models.providers import get_provider
     from skydive.models.providers._http import aclose_all
@@ -98,6 +100,14 @@ async def _run_async(args, cfg: Config) -> int:
         )
         tele.close()
         return 2
+    meter = CostMeter(cfg, Path(cfg.data_dir) / "costs.jsonl") if cfg.cost_log else None
+    if meter is not None:
+        try:
+            meter.check_budget(cfg.provider)  # before anything is captured
+        except BudgetExceeded as exc:
+            out(f"refusing to start: {exc}")
+            tele.close()
+            return 2
     out(f"provider={provider.name} decider={getattr(decider, 'name', decider_spec)}")
     tele.event(
         "session",
@@ -175,6 +185,7 @@ async def _run_async(args, cfg: Config) -> int:
         killswitch=killswitch,
         printer=out,
         cursor=cursor_position,
+        cost_meter=meter,
         ax_chain=None if sys.platform == "win32" else element_chain,
         config=BrainConfig.for_mode(cfg, "drive" if live else "dry-run", show_events=not args.quiet),
     )
@@ -242,6 +253,7 @@ async def _run_async(args, cfg: Config) -> int:
         # even if a previous command left an unfinished task active.
         request = tasks.add(task_text, activate=True)
         brain.note_task_id = request.id
+        brain.cost_task = f"{tele.session_id}:{request.id}"
         out(f"task: {task_text}")
         result = await brain.run(task_text)
     except KeyboardInterrupt:
@@ -284,6 +296,12 @@ async def _run_async(args, cfg: Config) -> int:
         f"\ncapture: {cs['grabs']} grabs, {cs['kept']} kept by change gate, last grab {cs['grab_ms']} ms, "
         f"encode {cs['encode_ms']} ms" + (f", errors {cs['errors']} ({capturer.last_error})" if cs["errors"] else "")
     )
+    if meter is not None and brain.cost_task is not None:
+        total, tin, tout = meter.task_total(brain.cost_task)
+        if tin or tout:
+            note = describe_cost(total, tin, tout)
+            tasks.note(note, request.id)
+            print(f"\n{note}")
     print(f"log: {tele.path}")
     tele.close()
     tasks.close()

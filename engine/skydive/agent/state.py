@@ -32,6 +32,7 @@ from skydive.system.telemetry import Telemetry
 from skydive.system.types import Frame
 
 if TYPE_CHECKING:
+    from skydive.models.costs import CostMeter
     from skydive.perception.elements import ElementStore, ElementTable
     from skydive.pointer import Pointer, PointResult
     from skydive.storage.app_notes import AppNotes
@@ -72,10 +73,15 @@ class BrainState:
         pointer: Pointer | None = None,
         elements: ElementStore | None = None,
         app_notes: AppNotes | None = None,
+        cost_meter: CostMeter | None = None,
     ) -> None:
         self.provider = provider
         # The user's per-app notes (app_notes.AppNotes); None = none sent.
         self.app_notes = app_notes
+        # Planner tokens per turn go to the cost meter (models/costs.py) under
+        # `cost_task`, a key unique across runs ("<session>:<task id>").
+        self.cost_meter = cost_meter
+        self.cost_task: str | None = None
         # Pointer lane for `point "..."` lines; None = not available here.
         self.pointer = pointer
         # Accessibility element tables from the client (elements.ElementStore);

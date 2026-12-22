@@ -17,6 +17,7 @@ SkyDive".
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import time
@@ -50,6 +51,10 @@ class Model:
     tools: bool
     context: int = 0
     tested: bool = False
+    # USD per million tokens, when the catalog states it (OpenRouter's pricing
+    # fields); None when it does not. The cost meter (costs.py) reads these.
+    input_usd_per_mtok: float | None = None
+    output_usd_per_mtok: float | None = None
 
 
 @dataclass
@@ -75,13 +80,29 @@ def _openrouter(entry: dict[str, Any]) -> Model | None:
     if "text" not in outputs:
         return None
     params = entry.get("supported_parameters") or []
+    raw_pricing = entry.get("pricing")
+    pricing: dict[str, Any] = raw_pricing if isinstance(raw_pricing, dict) else {}
     return Model(
         id=str(entry["id"]),
         name=str(entry.get("name") or entry["id"]),
         vision="image" in inputs,
         tools="tools" in params,
         context=int(entry.get("context_length") or 0),
+        input_usd_per_mtok=_per_mtok(pricing.get("prompt")),
+        output_usd_per_mtok=_per_mtok(pricing.get("completion")),
     )
+
+
+def _per_mtok(per_token: Any) -> float | None:
+    """OpenRouter states USD per token as a string ("0.000003"): per million
+    tokens, or None when it is missing, negative or not a finite number."""
+    if isinstance(per_token, bool):
+        return None
+    try:
+        value = float(per_token)
+    except (TypeError, ValueError):
+        return None
+    return value * 1_000_000 if math.isfinite(value) and value >= 0 else None
 
 
 def _vercel(entry: dict[str, Any]) -> Model | None:
@@ -175,6 +196,13 @@ def _valid_cached_model(row: Any) -> bool:
         and isinstance(row.get("tools"), bool)
         and type(row.get("context")) is int
         and row["context"] >= 0
+        and all(_price_ok(row.get(k)) for k in ("input_usd_per_mtok", "output_usd_per_mtok"))
+    )
+
+
+def _price_ok(value: Any) -> bool:
+    return value is None or (
+        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
     )
 
 
@@ -183,7 +211,14 @@ def _read_cache(path: Path) -> tuple[float, list[Model]] | None:
         data = json.loads(path.read_text())
         if not isinstance(data["models"], list) or not all(_valid_cached_model(row) for row in data["models"]):
             return None
-        models = [Model(**{k: m[k] for k in ("id", "name", "vision", "tools", "context")}) for m in data["models"]]
+        models = [
+            Model(
+                **{k: m[k] for k in ("id", "name", "vision", "tools", "context")},
+                input_usd_per_mtok=m.get("input_usd_per_mtok"),
+                output_usd_per_mtok=m.get("output_usd_per_mtok"),
+            )
+            for m in data["models"]
+        ]
         return float(data["fetched_at"]), models
     except (OSError, ValueError, KeyError, TypeError):
         return None

@@ -13,6 +13,7 @@ works without the key touching disk.
 from __future__ import annotations
 
 import ipaddress
+import math
 import os
 import sys
 import tomllib
@@ -87,6 +88,10 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # A preset or a fallback names where frames and keys go (M6).
         "presets",
         "fallback",
+        # The spend cap and the prices it counts with (M6).
+        "costs",
+        "daily_budget_usd",
+        "cost_log",
         "pointer",
         "dexter_url",
         "dexter_allow_cleartext",
@@ -236,6 +241,12 @@ class Config:
     # in order when the planner fails before its first token with a rate limit,
     # a server error, a timeout or a refused connection.
     fallback: list[str] = field(default_factory=list)
+    # Planner cost (models/costs.py): prices in USD per million tokens per
+    # "vendor:model" ([costs."vendor:model"] input = .., output = ..), a daily
+    # cap (0 = none) and the per-turn ledger in data_dir/costs.jsonl.
+    costs: dict[str, dict[str, float]] = field(default_factory=dict)
+    daily_budget_usd: float = 0.0
+    cost_log: bool = True
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -497,6 +508,10 @@ def _apply(cfg: Config, data: dict[str, Any]) -> None:
             merge_app_policy(cfg.app_policy, _checked_app_policy(value))
         elif key == "presets":
             _apply_presets(cfg, value)
+        elif key == "costs":
+            from skydive.models.costs import checked_costs
+
+            cfg.costs.update(checked_costs(value))
         elif key in names:
             setattr(cfg, key, _checked(key, getattr(cfg, key), value))
 
@@ -583,6 +598,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check SKYDIVE_FRAMES_PER_TURN or the config file)")
+    if cfg.daily_budget_usd < 0 or not math.isfinite(cfg.daily_budget_usd):
+        raise ConfigError(
+            "daily_budget_usd must be 0 (no cap) or more (check SKYDIVE_DAILY_BUDGET_USD or the config file)"
+        )
     return cfg
 
 

@@ -256,6 +256,10 @@ class Planner(BrainState):
             input_tokens=getattr(pt, "input_tokens", None),
             output_tokens=getattr(pt, "output_tokens", None),
         )
+        if self.cost_meter is not None and pt is not None:
+            # Charged to the provider that answered (a fallback, router.py).
+            answered = getattr(self.provider, "active", self.provider)
+            self.cost_meter.turn(self.cost_task, answered.name, pt.input_tokens, pt.output_tokens)
         if n_cmds == 0 and not getattr(pt, "truncated", False):
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:
