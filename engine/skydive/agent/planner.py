@@ -19,9 +19,11 @@ from skydive.control.grammar import (
 from skydive.models.deciders import base as dq
 from skydive.models.providers.base import Message
 from skydive.perception.elements import ElementTable
+from skydive.perception.marks import marked_frame
 from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
+from skydive.system.types import Frame
 
 
 class Planner(BrainState):
@@ -78,6 +80,7 @@ class Planner(BrainState):
         notes = self.tasks.notes(a.id) if a and a.status != "done" else []  # notes(None) includes every task
         # Over the row budget, the rows that match the request (T7.1).
         ranked = self._rank(table, notes) if table else None
+        marks = bool(self.cfg.marks and table and ranked and ranked.shown)
         parts = dict(
             task=self.task,
             frame=frame,
@@ -97,10 +100,15 @@ class Planner(BrainState):
             elements_truncated=bool(table and (table.truncated or (ranked and ranked.dropped))),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            marks=marks,
         )
         context = build_context(**parts)
         self.feedback = []
-        images = list(frames) + self.extra_images
+        images: list[Frame] = list(frames) + self.extra_images
+        if marks and table and ranked:
+            # Set-of-mark (T7.2): only the planner's copy of the newest frame.
+            rows = [(n, table.elements[n]) for n in ranked.shown]
+            images[len(frames) - 1] = await asyncio.to_thread(marked_frame, frame, rows)
         self.extra_images = []
         prompt = system_prompt(
             self.space,

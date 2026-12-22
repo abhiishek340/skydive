@@ -254,6 +254,9 @@ class Config:
     # carries; over it, rows are ranked by the request (perception/ranking.py)
     # and the rest hidden (0 = every row the client sent).
     element_budget: int = 80
+    # Set-of-mark overlay (perception/marks.py): number the listed rows on the
+    # planner's copy of the frame. Helps small and local vision models.
+    marks: bool = False
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and

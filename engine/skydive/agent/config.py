@@ -77,6 +77,8 @@ class BrainConfig:
     tool_calls: bool = False
     # The most element rows a prompt carries (perception/ranking.py); 0 = all.
     element_budget: int = 80
+    # Draw the listed rows' numbers on the planner's copy of the newest frame.
+    marks: bool = False
 
     @classmethod
     def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:
@@ -94,6 +96,7 @@ class BrainConfig:
             language=cfg.stt_language,
             tool_calls=getattr(cfg, "tool_calls", False),
             element_budget=getattr(cfg, "element_budget", 80),
+            marks=getattr(cfg, "marks", False),
             **extra,
         )
 
