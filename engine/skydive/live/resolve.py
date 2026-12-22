@@ -17,11 +17,16 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from skydive.control.grammar import POINTER, Command, parse_line
 from skydive.models.providers.base import Message
 from skydive.perception.elements import ElementStore, ElementTable
 from skydive.system.types import Frame
+
+if TYPE_CHECKING:
+    from skydive.models.deciders.base import Decider
+    from skydive.system.config import Config
 
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
 BUTTON_ROLES = {
@@ -176,15 +181,15 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     for _, c in group:
         counts[c.get("role", "")] = counts.get(c.get("role", ""), 0) + 1
     role = max(counts, key=lambda r: (counts[r], r in INTERACTIVE and r != "AXStaticText"))
-    group = sorted(
+    rows = sorted(
         (c for _, c in group if c.get("role", "") == role), key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0))
     )
-    if not group:
+    if not rows:
         return None
-    i = len(group) - 1 if ordinal == -1 else ordinal - 1
-    if i >= len(group):
+    i = len(rows) - 1 if ordinal == -1 else ordinal - 1
+    if i >= len(rows):
         return None
-    return group[i], best
+    return rows[i], best
 
 
 class ProviderGrounder:
@@ -196,7 +201,7 @@ class ProviderGrounder:
     Studio) through `openai-compatible:` / `lmstudio:` specs.
     """
 
-    def __init__(self, spec: str, config):
+    def __init__(self, spec: str, config: Config) -> None:
         from skydive.models.providers import get_provider
 
         self.spec = spec
@@ -254,11 +259,11 @@ class Resolver:
         ax_query: AxQuery | None,
         grounder: ProviderGrounder | None,
         frame: Callable[[], Frame | None],
-        chooser=None,
+        chooser: Decider | None = None,
         max_choices: int = 40,
         *,
         elements: ElementStore | None = None,
-    ):
+    ) -> None:
         self.ax_query = ax_query
         self.elements = elements
         self.grounder = grounder
@@ -281,8 +286,9 @@ class Resolver:
     async def _choose(self, target: str, cands: list[dict]) -> dict | None:
         from skydive.models.deciders.base import Question
 
+        chooser = self.chooser
         usable = [c for c in cands if c.get("w", 0) > 0 and c.get("h", 0) > 0][: self.max_choices]
-        if not usable:
+        if chooser is None or not usable:
             return None
         # Reading order, numbered, so "second" and "below X" are answerable.
         usable.sort(key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0)))
@@ -299,7 +305,7 @@ class Resolver:
             options=options,
         )
         try:
-            answers = await asyncio.wait_for(self.chooser.decide([q]), 6)
+            answers = await asyncio.wait_for(chooser.decide([q]), 6)
         except Exception:
             return None
         a = answers[0] if answers else None
@@ -348,10 +354,10 @@ class Resolver:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining))
         if cands and self.chooser is not None:
-            c = await self._choose(target, cands)
-            if c is not None:
+            chosen = await self._choose(target, cands)
+            if chosen is not None:
                 self.stats["ax_choice"] += 1
-                return self._found(c, "ax+choice", t0, 0.8)
+                return self._found(chosen, "ax+choice", t0, 0.8)
         frame = self.frame()
         if self.grounder is not None and frame is not None:
             try:

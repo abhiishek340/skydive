@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sys
+from types import ModuleType
 
 from skydive.system.types import DisplayGeometry
 
 
-def _quartz():
+def _quartz() -> ModuleType:
     import Quartz
 
     return Quartz

@@ -11,18 +11,31 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Protocol
 
 from PIL import Image
 
 from skydive.perception.change_gate import downscale, fit_size
 from skydive.system.types import DisplayGeometry
 
+if TYPE_CHECKING:
+    from skydive.policy.never_touch import NeverTouch
+
 
 class CaptureError(RuntimeError):
     pass
 
 
-def _cgimage_to_pil(cgimage) -> Image.Image:
+class CaptureBackend(Protocol):
+    """What the capturer needs from a screen grabber."""
+
+    name: str
+
+    def grab(self, display: DisplayGeometry, max_edge: int) -> Image.Image: ...
+
+
+def _cgimage_to_pil(cgimage: Any) -> Image.Image:
     import Quartz as Q
 
     w = Q.CGImageGetWidth(cgimage)
@@ -33,12 +46,12 @@ def _cgimage_to_pil(cgimage) -> Image.Image:
     return img.convert("RGB")
 
 
-def _wait(fn, timeout: float = 5.0):
+def _wait(fn: Callable[[Callable[..., None]], object], timeout: float = 5.0) -> tuple[Any, ...]:
     """Call an ObjC API that takes a completion handler; block for its result."""
     done = threading.Event()
-    box: dict = {}
+    box: dict[str, tuple[Any, ...]] = {}
 
-    def handler(*args):
+    def handler(*args: Any) -> None:
         box["args"] = args
         done.set()
 
@@ -68,7 +81,7 @@ class SCKBackend:
         self._filter_display: int | None = None
         self._filter_at = 0.0
 
-    def _content(self):
+    def _content(self) -> Any:
         import ScreenCaptureKit as SCK
 
         content, error = _wait(
@@ -82,7 +95,7 @@ class SCKBackend:
             raise CaptureError(f"no shareable content (Screen Recording permission?): {error}")
         return content
 
-    def _get_filter(self, display: DisplayGeometry):
+    def _get_filter(self, display: DisplayGeometry) -> Any:
         import ScreenCaptureKit as SCK
 
         now = time.monotonic()
@@ -129,7 +142,7 @@ class SCKBackend:
         return img
 
 
-def never_touch_windows(nt) -> list[tuple[float, float, float, float]]:
+def never_touch_windows(nt: NeverTouch) -> list[tuple[float, float, float, float]]:
     """On-screen windows (Quartz global points x, y, w, h) of apps on the
     never-touch list, matched by owner name and bundle id."""
     import Quartz as Q
@@ -189,7 +202,7 @@ class MSSBackend:
 
 def make_backend(
     prefer: str = "auto", exclude_bundle_ids: list[str] | None = None, never_touch: list[str] | None = None
-):
+) -> CaptureBackend:
     """The screen grabber. With never-touch apps, only ScreenCaptureKit, which
     can leave them out and black them out; any other backend is refused."""
     errors = []

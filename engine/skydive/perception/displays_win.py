@@ -10,10 +10,16 @@ from __future__ import annotations
 
 import ctypes
 import re
-from ctypes import wintypes
+import sys
+from typing import Any
 
 from skydive.system.types import DisplayGeometry
 from skydive.system.win32 import ensure_dpi_aware
+
+if sys.platform != "win32":  # also tells the type checker the rest is Windows-only
+    raise ImportError("skydive.perception.displays_win is Windows-only")
+
+from ctypes import wintypes
 
 MONITORINFOF_PRIMARY = 1
 
@@ -55,7 +61,7 @@ def list_displays() -> list[DisplayGeometry]:
     ensure_dpi_aware()
     found: list[DisplayGeometry] = []
 
-    def collect(hmonitor, _hdc, _rect, _lparam):
+    def collect(hmonitor: Any, _hdc: Any, _rect: Any, _lparam: Any) -> bool:
         info = _MONITORINFOEXW()
         info.cbSize = ctypes.sizeof(_MONITORINFOEXW)
         if not user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):

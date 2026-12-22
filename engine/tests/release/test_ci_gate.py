@@ -185,6 +185,8 @@ GATED = [
     "skydive.system.*",
     "skydive.voice.*",
     "skydive.pointer.*",
+    "skydive.perception.*",
+    "skydive.live.*",
 ]
 
 
@@ -202,6 +204,8 @@ def test_the_gate_reads_the_strict_override(gate):
         ("engine/skydive/models/deciders/local.py", True),
         ("engine/skydive/modelsx/deciders.py", False),
         ("engine/skydive/interfaces/live_bench.py", False),
+        ("engine/skydive/live/agent.py", True),
+        ("engine/skydive/perception/elements.py", True),
         ("engine/skydive/gatewayx/hub.py", False),
     ],
 )

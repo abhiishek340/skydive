@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import AsyncIterator, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from skydive.live.base import LiveEvent, Usage, resample_pcm16
 from skydive.models.providers.gemini_live import (
@@ -21,6 +21,9 @@ from skydive.models.providers.gemini_live import (
     ProviderError,
 )
 from skydive.system.types import Frame, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
 def usage_from(meta: dict[str, Any]) -> Usage:
@@ -104,24 +107,29 @@ class GeminiLiveBackend:
             return 0.0
         return s._clock() - s.last_send_at
 
+    def _live(self) -> GeminiLiveSession:
+        if self.session is None:
+            raise ProviderError("Gemini Live session is not connected")
+        return self.session
+
     async def send_audio(self, pcm: bytes, rate: int) -> None:
         chunk = resample_pcm16(pcm, rate, self.audio_rate)
-        await self.session.send_audio(chunk, sample_rate=self.audio_rate)
+        await self._live().send_audio(chunk, sample_rate=self.audio_rate)
 
     async def send_frame(self, frame: Frame, note: str = "") -> bool:
-        ok = await self.session.send_frame(frame, wait=False)
+        ok = await self._live().send_frame(frame, wait=False)
         if ok:
             self.frames_sent += 1
         return ok
 
     async def send_text(self, text: str) -> None:
-        await self.session.send_text(text)
+        await self._live().send_text(text)
 
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
-        await self.session.send_tool_response([{"id": call_id, "name": name, "response": result}])
+        await self._live().send_tool_response([{"id": call_id, "name": name, "response": result}])
 
     async def events(self) -> AsyncIterator[LiveEvent]:
-        s = self.session
+        s = self._live()
         while True:
             try:
                 msg = await s.recv_message()
@@ -178,7 +186,7 @@ class GeminiLiveBackend:
             await self.session.close()
 
 
-def create(model: str, config, **kw) -> GeminiLiveBackend:
+def create(model: str, config: Config, **kw: Any) -> GeminiLiveBackend:
     return GeminiLiveBackend(
         model or "gemini-4-live",
         api_key=config.api_key("gemini"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from PIL import Image
 
@@ -13,6 +14,9 @@ from skydive.perception.frame_ring import FrameRing
 from skydive.system.clock import SessionClock
 from skydive.system.types import DisplayGeometry, Frame
 
+if TYPE_CHECKING:
+    from skydive.perception.backends import CaptureBackend
+
 
 class Capturer:
     """Grabs the chosen display at up to `fps`, keeps changed (or heartbeat)
@@ -20,7 +24,7 @@ class Capturer:
 
     def __init__(
         self,
-        backend,
+        backend: CaptureBackend,
         display: DisplayGeometry,
         clock: SessionClock,
         ring: FrameRing | None = None,

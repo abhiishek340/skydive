@@ -14,17 +14,20 @@ import base64
 import json
 import ssl
 from collections.abc import AsyncIterator, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 import certifi
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
 from skydive.live.base import LiveEvent, Usage
 from skydive.models.providers.base import ProviderError
 from skydive.system.config import ws_proxy
 from skydive.system.types import Frame, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 
 def usage_from(u: dict[str, Any]) -> Usage:
@@ -70,8 +73,8 @@ class OpenAIRealtimeBackend:
         self.silence_ms = silence_ms
         self.speak = speak
         self.transcribe = transcribe
-        self._ws = None
-        self._cm = None
+        self._ws: ClientConnection | None = None
+        self._cm: connect | None = None
         self._lock = asyncio.Lock()
         self._images: list[str] = []
         self._crops_since_full = 0
@@ -110,14 +113,14 @@ class OpenAIRealtimeBackend:
 
     async def connect(self, system: str, tools: Sequence[ToolSpec]) -> None:
         url = self.url()
-        self._cm = connect(
+        self._cm = cm = connect(
             url,
             ssl=ssl.create_default_context(cafile=certifi.where()),
             additional_headers={"Authorization": f"Bearer {self._key}"},
             max_size=16 << 20,
             proxy=ws_proxy(url),
         )
-        self._ws = await self._cm.__aenter__()
+        self._ws = await cm.__aenter__()
         await self._send(self.session_update(system, tools))
         self._images.clear()
         self._crops_since_full = 0
@@ -186,9 +189,12 @@ class OpenAIRealtimeBackend:
         await self._send({"type": "response.create"})
 
     async def events(self) -> AsyncIterator[LiveEvent]:
+        ws = self._ws
+        if ws is None:
+            raise ProviderError("Realtime WebSocket is not connected")
         while True:
             try:
-                ev = json.loads(await self._ws.recv())
+                ev = json.loads(await ws.recv())
             except ConnectionClosed as exc:
                 yield LiveEvent("error", text=f"closed ({exc.code})")
                 yield LiveEvent("closed")
@@ -232,7 +238,7 @@ class OpenAIRealtimeBackend:
                 pass
 
 
-def create(model: str, config, **kw) -> OpenAIRealtimeBackend:
+def create(model: str, config: Config, **kw: Any) -> OpenAIRealtimeBackend:
     return OpenAIRealtimeBackend(
         model or "gpt-realtime-2.1",
         api_key=config.api_key("openai"),

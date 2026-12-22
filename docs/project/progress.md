@@ -1600,3 +1600,33 @@ the same check, at the executor's ten AX write and press calls.
 | Type gate (`make ci-types`) | ok: 8 packages gated, 101 errors elsewhere |
 | Python: whole suite | **4058 passed**, 24 skipped (gate test updated; one gated-path case added) |
 | ruff check, ruff format, leak scan | clean |
+
+### 2026-12-22 — Backlog T-01: `perception` and `live` under the type gate
+
+**Done:**
+- `skydive.perception` and `skydive.live` are in the strict mypy override. Errors elsewhere: 101 → 72.
+- Most of the 49 errors were missing annotations. The Live adapters' `create` and `make_backend` take a `Config`; the
+  Live agent takes the gateway `Session` and a `Decider`; the capturer takes a new `CaptureBackend` protocol (`name`
+  and `grab`), which `make_backend` returns. Code changed beyond annotations, with the same behaviour on every path
+  that worked before:
+  - `perception/displays_win.py` raises ImportError when imported on another platform (it raised AttributeError on
+    `ctypes.WinDLL`). The check also tells mypy that the rest of the module is Windows-only, so the Linux type gate
+    does not check it.
+  - `perception/elements.py`: a table's `frame_seq` and each element's box are validated into their own variables
+    before use; `marks.py` names the badge size `badge` instead of reusing the `size` parameter.
+  - `live/resolve.py`: the ordinal match names its second list `rows` instead of reusing `group`; the choice tier
+    returns None when it has no decider (its only caller already checked).
+  - `live/agent.py`: the frame loop skips a turn if the ring is empty after the wait (it raised AttributeError
+    there); `act` reports "could not resolve the line" if a line resolves to nothing without an error (every such
+    path already returns one); the frame-wait predicate is a named function.
+  - `live/openai.py` and `live/gemini.py`: reading events or sending before `connect` raises ProviderError ("not
+    connected"), as `_send` already did, instead of AttributeError on None.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Type gate (`make ci-types`) | ok: 10 packages gated, 72 errors elsewhere |
+| Python: whole suite | **4060 passed**, 24 skipped (gate test updated; two gated-path cases added) |
+| Rust: workspace tests against this brain | 150 passed |
+| ruff check, ruff format | clean |

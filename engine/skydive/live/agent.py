@@ -19,9 +19,10 @@ import json
 import re
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageChops
 
@@ -32,6 +33,10 @@ from skydive.live.resolve import Found, Resolver
 from skydive.models.costs import metering, report
 from skydive.models.deciders.base import Question
 from skydive.system.types import Frame, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.gateway.session import Session
+    from skydive.models.deciders.base import Decider
 
 LIVE_PROMPT = f"""You are SkyDive, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
@@ -228,17 +233,17 @@ def act_failed(status: str) -> bool:
 class LiveAgent:
     def __init__(
         self,
-        session,
+        session: Session,
         backend: LiveBackend,
         resolver: Resolver,
-        decider,
+        decider: Decider,
         *,
         crop_below: float = 0.3,
         keepalive_s: float = 60.0,
         idle_gap_s: float = 3.0,
         busy_hold_s: float = 4.0,
         speak: bool = False,
-    ):
+    ) -> None:
         self.s = session
         self.backend = backend
         self.resolver = resolver
@@ -354,7 +359,11 @@ class LiveAgent:
         ring = self.s.ring
         last_seq, last_sent, prev = 0, -1e9, None
         while True:
-            f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
+
+            def newer(fr: Frame, after: int = last_seq) -> bool:
+                return fr.seq > after
+
+            f = await ring.wait_for(newer, timeout=5)
             if f is None:
                 f = ring.newest()
                 idle = getattr(self.backend, "idle_s", 0.0)
@@ -365,6 +374,8 @@ class LiveAgent:
             while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
+            if f is None:  # the ring was cleared while we waited
+                continue
             last_seq = f.seq
             # Decoding, comparing and cropping a frame take milliseconds of
             # CPU: off the event loop, which serves voice and tools (T4.6).
@@ -394,7 +405,7 @@ class LiveAgent:
             send, note = self._crop(f, img, box)
         return img, box, send, note
 
-    def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
+    def _crop(self, f: Frame, img: Image.Image, box: tuple[int, int, int, int]) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
         pad = 24
         x0, y0 = max(0, x0 - pad), max(0, y0 - pad)
@@ -551,7 +562,7 @@ class LiveAgent:
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
         resolved = line
-        if verb in REF_VERBS and REF.search(resolved):
+        if m_verb is not None and verb in REF_VERBS and REF.search(resolved):
             parts: list[str] = []
             pos = 0
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
@@ -593,7 +604,7 @@ class LiveAgent:
                     return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
         return resolved, None
 
-    async def tool_act(self, lines: list[str] | str = ()) -> dict:
+    async def tool_act(self, lines: Sequence[str] | str = ()) -> dict:
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
@@ -602,8 +613,8 @@ class LiveAgent:
         async with self.act_lock:
             for line in lines[:12]:
                 resolved, err = await self._resolve_line(line.strip())
-                if err:
-                    return {"ok": False, "done": done, "error": err}
+                if err or resolved is None:
+                    return {"ok": False, "done": done, "error": err or "could not resolve the line"}
                 out = await self.s.live_act([resolved])
                 status = out[-1] if out else "no result"
                 done.append(status)
@@ -612,7 +623,7 @@ class LiveAgent:
                     return {"ok": False, "done": done, "error": status}
         return {"ok": True, "done": done}
 
-    async def tool_draw(self, lines: list[str] | str = ()) -> dict:
+    async def tool_draw(self, lines: Sequence[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
         draw limits, the client's checks. @"target" becomes its centre."""
         if isinstance(lines, str):
@@ -641,9 +652,10 @@ class LiveAgent:
         return {"ok": not any("denied" in o or "error" in o or "not drawn" in o for o in out), "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
-        if self.last_act_t is not None:
+        acted = self.last_act_t
+        if acted is not None:
             # look at a frame taken after the last action
-            await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
+            await self.s.ring.wait_for(lambda f: f.t > acted + 0.15, timeout=1.2)
         frame = self.s.ring.newest()
         if frame is None:
             return {"ok": False, "error": "no screen frame"}
@@ -680,9 +692,9 @@ class LiveAgent:
                 "note": "the planner is working; you will get a note when it ends",
             }
         if op == "add":
-            t = s.tasks.add(text)
+            task = s.tasks.add(text)
             await s.publish_tasks()
-            return {"ok": True, "task_id": t.id}
+            return {"ok": True, "task_id": task.id}
         if op == "stop":
             await s.stop()
             return {"ok": True}

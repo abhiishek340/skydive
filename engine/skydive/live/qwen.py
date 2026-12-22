@@ -23,9 +23,14 @@ See the Live mode section of the README.
 from __future__ import annotations
 
 import base64
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 from skydive.live.openai import OpenAIRealtimeBackend
-from skydive.system.types import Frame
+from skydive.system.types import Frame, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/api-ws/v1"
 
@@ -39,8 +44,8 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
     def url(self) -> str:
         return self.base_url.replace("https://", "wss://", 1) + f"/realtime?model={self.model}"
 
-    def session_update(self, system: str, tools) -> dict:
-        session = {
+    def session_update(self, system: str, tools: Sequence[ToolSpec]) -> dict:
+        session: dict[str, Any] = {
             "modalities": ["text", "audio"] if self.speak else ["text"],
             "instructions": system,
             "input_audio_format": "pcm16",
@@ -67,7 +72,7 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
         return True
 
 
-def create(model: str, config, **kw) -> QwenOmniBackend:
+def create(model: str, config: Config, **kw: Any) -> QwenOmniBackend:
     return QwenOmniBackend(
         model or "qwen3.8-omni-flash-realtime",
         api_key=config.api_key("dashscope"),

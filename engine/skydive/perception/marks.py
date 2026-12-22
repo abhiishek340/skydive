@@ -83,8 +83,8 @@ def draw_marks(
         draw.rectangle((x0, y0, x1, y1), outline=MARK, width=2)
         label = str(n)
         l, t, r, b = (round(v) for v in draw.textbbox((0, 0), label, font=font))
-        size = (r - l + 2 * pad, b - t + 2 * pad)
-        box = place((x0, y0, x1 + 1, y1 + 1), size, im.size, taken)
+        badge = (r - l + 2 * pad, b - t + 2 * pad)
+        box = place((x0, y0, x1 + 1, y1 + 1), badge, im.size, taken)
         taken.append(box)
         if placed is not None:
             placed.append((n, box))

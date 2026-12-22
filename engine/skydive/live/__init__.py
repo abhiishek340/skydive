@@ -4,11 +4,15 @@ through SkyDive line commands. See the Live mode section of the README."""
 from __future__ import annotations
 
 import importlib
+from typing import TYPE_CHECKING, Any
 
 from skydive.live.agent import LIVE_PROMPT, TOOLS, LiveAgent
 from skydive.live.base import PRICES, LiveBackend, LiveEvent, Usage
 from skydive.live.resolve import Found, ProviderGrounder, Resolver, match_ax
 from skydive.system.config import split_spec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 __all__ = [
     "LIVE_PROMPT",
@@ -40,7 +44,7 @@ LIVE_VENDORS = {
 }
 
 
-def make_backend(spec: str | None, config, **kw) -> LiveBackend:
+def make_backend(spec: str | None, config: Config, **kw: Any) -> LiveBackend:
     vendor, model = split_spec(spec or DEFAULT_LIVE)
     mod = LIVE_VENDORS.get(vendor)
     if mod is None:

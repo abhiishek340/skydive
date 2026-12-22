@@ -15,10 +15,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
+from typing import TYPE_CHECKING, Any
 
 from skydive.live.agent import voiced
 from skydive.live.base import LiveEvent, Usage
 from skydive.system.types import Frame, ToolSpec
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 FIXTURE_SCRIPT: list[list[tuple[str, dict]]] = [
     [("act", {"lines": ['click @"search field"', 'type "Jev"', "press enter"]})],
@@ -31,7 +35,14 @@ class FakeLiveBackend:
     audio_rate = 24_000
     prefers_crops = False
 
-    def __init__(self, model: str = "fixture", *, script=None, silence_ms: int = 300, think_s: float = 0.0):
+    def __init__(
+        self,
+        model: str = "fixture",
+        *,
+        script: Sequence[Sequence[tuple[str, dict]]] | None = None,
+        silence_ms: int = 300,
+        think_s: float = 0.0,
+    ) -> None:
         self.model = model or "fixture"
         self.name = f"fake:{self.model}"
         self.script = list(script if script is not None else FIXTURE_SCRIPT)
@@ -71,7 +82,7 @@ class FakeLiveBackend:
                 asyncio.get_running_loop().create_task(self._respond(self.script[self._utterance]))
             self._utterance += 1
 
-    async def _respond(self, calls) -> None:
+    async def _respond(self, calls: Sequence[tuple[str, dict]]) -> None:
         if self.think_s:
             await asyncio.sleep(self.think_s)
         for name, args in calls:
@@ -102,5 +113,5 @@ class FakeLiveBackend:
         await self.q.put(LiveEvent("closed"))
 
 
-def create(model: str, config, silence_ms: int = 300, **kw) -> FakeLiveBackend:
+def create(model: str, config: Config, silence_ms: int = 300, **kw: Any) -> FakeLiveBackend:
     return FakeLiveBackend(model or "fixture", silence_ms=silence_ms, **kw)
