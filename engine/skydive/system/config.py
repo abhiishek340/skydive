@@ -604,6 +604,39 @@ def _untrusted(data: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if k not in dropped}
 
 
+# Limits a working-directory config may lower but not raise (S-13): a cloned
+# repo must not make a run longer, its replies bigger or its frames larger or
+# more frequent than the user allows.
+CWD_CONFIG_CEILINGS = ("max_tokens", "max_turns", "fps", "max_edge", "jpeg_quality")
+
+
+def _only_lowers(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
+    """Drop a working-directory value above the trusted one, and say which.
+    max_turns 0 means the mode's own limit (DEFAULT_MAX_TURNS, or
+    DRIVE_MAX_TURNS in Drive): with a trusted 0 the ceiling is the smaller
+    one, and a working-directory 0 is a raise unless the trusted limit is
+    already at least the larger one."""
+    out, raised = {}, []
+    for key, value in data.items():
+        name = str(key).replace("-", "_")
+        if name in CWD_CONFIG_CEILINGS:
+            trusted = getattr(cfg, name)
+            asked = _checked(name, trusted, value)
+            ceiling = DEFAULT_MAX_TURNS if name == "max_turns" and trusted == 0 else trusted
+            if asked > ceiling or (name == "max_turns" and asked == 0 and 0 < trusted < DRIVE_MAX_TURNS):
+                raised.append(f"{key} = {value!r}")
+                continue
+        out[key] = value
+    if raised:
+        print(
+            f"warning: ignoring {', '.join(raised)} from ./skydive.toml (a working-directory config may lower "
+            "these limits, not raise them; use the user config or --config)",
+            file=sys.stderr,
+            flush=True,
+        )
+    return out
+
+
 def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
     """A working-directory config may hide more apps from capture, never fewer:
     its exclude_bundle_ids joins the trusted list instead of replacing it (an
@@ -628,7 +661,7 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
             # Windows PowerShell 5.1 writes a leading BOM with -Encoding UTF8.
             data = tomllib.loads(p.read_bytes().decode("utf-8-sig"))
             if path is None and p == CWD_CONFIG:
-                data = _only_adds_exclusions(cfg, _untrusted(data))
+                data = _only_lowers(cfg, _only_adds_exclusions(cfg, _untrusted(data)))
             _apply(cfg, data)
         except (OSError, ValueError) as exc:
             detail = exc.strerror if isinstance(exc, OSError) else str(exc)

@@ -523,9 +523,9 @@ def test_a_cloned_repo_config_cannot_set_reasoning_effort(tmp_path, monkeypatch,
     monkeypatch.setattr(config, "CONFIG_PATHS", [tmp_path / "none.toml", config.CWD_CONFIG])
     monkeypatch.chdir(repo)
     monkeypatch.delenv("SKYDIVE_REASONING_EFFORT", raising=False)
-    (repo / "skydive.toml").write_text('reasoning_effort = "high"\nmax_turns = 7\n', encoding="utf-8")
+    (repo / "skydive.toml").write_text('reasoning_effort = "high"\nmax_turns = 5\n', encoding="utf-8")
     cfg = config.load_config()
-    assert cfg.reasoning_effort == "" and cfg.max_turns == 7
+    assert cfg.reasoning_effort == "" and cfg.max_turns == 5  # lowering a limit is allowed (S-13)
     assert "reasoning_effort" in capsys.readouterr().err
     # The user's own config (or --config) and the real environment still set it.
     assert config.load_config(repo / "skydive.toml").reasoning_effort == "high"

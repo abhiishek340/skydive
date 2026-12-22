@@ -1693,3 +1693,25 @@ the same check, at the executor's ten AX write and press calls.
 | MCP tool list (input and output schemas) | identical before and after |
 | Rust: workspace tests against this brain | 150 passed |
 | ruff check, ruff format | clean |
+
+### 2026-12-22 — Backlog S-13: a working-folder config cannot raise the run limits
+
+**Done:**
+- A `./skydive.toml` in the working folder may lower `max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality`,
+  never raise them above the trusted value (the defaults, then the user config). A higher value is dropped with a
+  warning that names it; the value is still validated, so a wrong type is still an error. `max_turns = 0` means
+  the mode's own limit (6, or 10 in Drive): with a trusted 0 the ceiling is 6, and a working-folder 0 counts as a
+  raise when the user set a limit below 10. The environment, command-line flags and an explicit `--config` keep
+  full trust.
+- README updated.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `test_config_ceilings.py` | 6 passed: raises refused and named, lowers applied, the user's value as ceiling, `max_turns` against the mode limits, environment and `--config` trusted, bad values still errors |
+| Python: whole suite | **4068 passed**, 24 skipped (one test that used a working-folder `max_turns = 7` as a harmless setting now uses 5) |
+
+**Also:** two intermittent test failures are now backlog items: B-M10 (a Swift flight timing test that failed once
+on a loaded CI runner on main, `99d83d8`; it passed on rerun) and B-R8 (the real-brain Rust test that timed out twice
+in 16 local runs).

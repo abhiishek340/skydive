@@ -14,7 +14,6 @@ Open security, correctness and maintainability items, with the code they concern
 | S-09 | `ax.query` honours an engine-supplied app name in whole-screen mode. | `SkyDiveDesktop/Session/LiveSupport.swift` | T2.9 |
 | S-10 | API keys reach the engine as process environment, readable by same-user processes. | `SkyDiveCore/Brain/BrainLaunch.swift` | M2 follow-up: pass over the stdin pipe already used for the session token |
 | S-11 | Update rollback copies an unverified path. The DMG is not re-hashed before mount. The test feed is honoured in production builds. | `SkyDiveCore/Updates/UpdateInstall.swift`, `system/updates.py` | M14 |
-| S-13 | A working-folder `skydive.toml` can raise `max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality`. | `system/config.py` | M2 follow-up |
 | S-16 | The Linux client reads terminal text. The macOS client will type into password fields through Accessibility. | `native/linux/src/atspi.rs`, `SkyDiveDesktop/Input/Executor.swift` | M13, M5 |
 | S-17 | `pillow==13.0.0` has CVE-2026-137940 (ImageMath divide crash on a crafted TIFF); no fixed release yet. The audit ignores this one id (D-019). | `pyproject.toml`, `tools/release/brain-lock.txt`, `Makefile` (`AUDIT_IGNORE`) | Bump pillow and drop the ignore when a fix ships |
 
@@ -29,6 +28,8 @@ Open security, correctness and maintainability items, with the code they concern
 | B-M6 | The stale-frame check passes an unknown frame number. | `SkyDiveCore/Safety/Safety.swift` | M3 |
 | B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines show nothing. The brain now tells the planner so after the first one (observed via `noop`), but the user still gets words, not a pointer. | `native/core/src/lines.rs`, `native/windows/src/`, `native/linux/src/` | Draw them in each client (M13) |
 | B-R7 | The Windows end-to-end capture test crashed once with `STATUS_ACCESS_VIOLATION` after grabbing its frame (CI on `main`, 2026-12-21, commit `919aff9`). It passed on rerun and on the same commit on its temporary branch. Most likely the capture backend's cleanup; not reproduced yet. | `native/windows/tests/e2e_windows.rs` (`full_screen_capture_sends_the_primary_display`), `native/windows/src/frame.rs` | M13 |
+| B-M10 | `FlightDispatchTests.clickRunsWhileTheCompanionIsStillFlying` compares wall-clock times: it failed once on a loaded CI runner (main, `99d83d8`, 2026-12-22: the click came 0.94 s after the flight's landing time, the test took 1.95 s), and passed on rerun and on the same commit on its temporary branch. | `macos/Tests/SkyDiveDesktopTests/FlightDispatchTests.swift` | Assert that the click does not wait for the landing without a wall-clock bound (a model clock the test controls) |
+| B-R8 | `private_background_demo_with_the_real_brain_stays_on_the_target` (real brain) timed out twice in 16 local runs, both the first run after Python files changed. Likely the brain's cold start; not confirmed. | `native/core/tests/brain_e2e.rs` | Measure the brain's start time in the test; give the first frame a start-up allowance if that is the cause |
 
 ## Maintainability
 

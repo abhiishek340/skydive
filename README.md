@@ -112,7 +112,8 @@ uv pip install --python .venv/bin/python -e '.[dev]'      # add ,voice for the m
 Settings are read in this order, later sources winning: built-in defaults → `~/.config/skydive/config.toml` →
 `./skydive.toml` → `SKYDIVE_*` environment variables → command-line flags. A `./skydive.toml` in the working folder
 can never change keys, endpoints, the model, fallbacks, presets, prices, the budget, the safety settings or logging;
-it can only add per-app rules (`app_policy`) and never-touch apps (`never_touch`), never remove one.
+it can only add per-app rules (`app_policy`) and never-touch apps (`never_touch`), never remove one. It can lower
+`max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality` but not raise them above the user's values.
 
 ```toml
 # ~/.config/skydive/config.toml
