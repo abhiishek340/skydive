@@ -290,8 +290,12 @@ public final class BuddyModel: ObservableObject {
     /// Async variant for the executor: returns once the companion has landed.
     public func flyAndLand(to target: CGPoint) async {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            DispatchQueue.main.async { self.fly(to: target) { c.resume() } }
+            flyOnMain(to: target) { c.resume() }
         }
+    }
+
+    private func flyOnMain(to target: CGPoint, then: @escaping @Sendable () -> Void) {
+        DispatchQueue.main.async { self.fly(to: target, then: then) }
     }
 
     public func clickRipple(at p: CGPoint) { ripple = (p, Self.now) }

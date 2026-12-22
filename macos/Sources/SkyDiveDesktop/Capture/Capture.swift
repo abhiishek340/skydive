@@ -216,10 +216,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             var o = options
             o.allDisplays = false
             o.displayID = d.id
-            let c = ScreenCapturer(options: o, clock: clock) { [weak self] f in
-                guard let self else { return }
-                self.composeQueue.async { self.part(f) }
-            }
+            let c = ScreenCapturer(options: o, clock: clock) { [weak self] f in self?.compose(f) }
             c.onError = onError
             c.onLog = onLog
             // One display's stream ending ends the composed capture.
@@ -238,6 +235,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             throw error
         }
         if stopped { made.forEach { $0.stop() } }
+    }
+
+    /// Hands a display's frame to `composeQueue`.
+    func compose(_ f: CapturedFrame) {
+        composeQueue.async { self.part(f) }
     }
 
     /// A display's frame arrived (composeQueue): once every display has one,

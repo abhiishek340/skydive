@@ -167,19 +167,20 @@ public enum CLIProbe {
             return nil
         }
         onStart(pid)
+        let child = pid
 
         // Read until EOF (every holder of the pipe gone), and wait for the exit, on their own threads.
-        let lock = NSLock()
-        var buffer = Data()
+        let shared = ProbeState(), lock = shared.lock
         let eof = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
-        var status: Int32 = 0
         Thread.detachNewThread {
             var chunk = [UInt8](repeating: 0, count: 4096)
             while true {
                 let n = read(readEnd, &chunk, chunk.count)
                 if n > 0 {
                     lock.lock()
-                    if buffer.count < limit { buffer.append(contentsOf: chunk[0..<min(n, limit - buffer.count)]) }
+                    if shared.buffer.count < limit {
+                        shared.buffer.append(contentsOf: chunk[0..<min(n, limit - shared.buffer.count)])
+                    }
                     lock.unlock()
                 } else if n < 0 && errno == EINTR {
                     continue
@@ -192,29 +193,37 @@ public enum CLIProbe {
         }
         Thread.detachNewThread {
             var s: Int32 = 0
-            while waitpid(pid, &s, 0) == -1 && errno == EINTR {}
+            while waitpid(child, &s, 0) == -1 && errno == EINTR {}
             lock.lock()
-            status = s
+            shared.status = s
             lock.unlock()
             ended.signal()
         }
 
         if ended.wait(timeout: .now() + timeout) == .timedOut {
-            stopGroup(pid, waitingFor: ended)
+            stopGroup(child, waitingFor: ended)
             _ = eof.wait(timeout: .now() + 1)
             return nil
         }
         // Exited. A child it left behind may still hold the pipe: give it a
         // moment, then stop the group so nothing stays running.
         if eof.wait(timeout: .now() + 0.3) == .timedOut {
-            killpg(pid, SIGKILL)
+            killpg(child, SIGKILL)
             _ = eof.wait(timeout: .now() + 1)
         }
         lock.lock()
         defer { lock.unlock() }
+        let status = shared.status, buffer = shared.buffer
         let exited = status & 0x7f == 0
         return Result(exitCode: exited ? (status >> 8) & 0xff : 128 + (status & 0x7f),
                       output: String(decoding: buffer, as: UTF8.self))
+    }
+
+    /// What the reader and waiter threads share, guarded by `lock` (Swift 6).
+    final class ProbeState: @unchecked Sendable {
+        let lock = NSLock()
+        var buffer = Data()
+        var status: Int32 = 0
     }
 
     /// SIGKILL to the whole group while its leader is not reaped yet (so the
@@ -271,22 +280,29 @@ public enum AgentAccounts {
                               nvmBins: [String] = [], timeout: TimeInterval = timeout,
                               isTrusted: @escaping @Sendable (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) })
         -> [AgentCLI: AgentAccount] {
-        let lock = NSLock()
+        let found = Found()
         let group = DispatchGroup()
-        var out: [AgentCLI: AgentAccount] = [:]
         // One thread each, so a busy queue never runs them one after another.
         for cli in clis {
             group.enter()
             Thread.detachNewThread {
                 let r = check(cli, env: env, home: home, nvmBins: nvmBins, timeout: timeout, isTrusted: isTrusted)
-                lock.lock()
-                out[cli] = r
-                lock.unlock()
+                found.lock.lock()
+                found.out[cli] = r
+                found.lock.unlock()
                 group.leave()
             }
         }
         group.wait()
-        return out
+        found.lock.lock()
+        defer { found.lock.unlock() }
+        return found.out
+    }
+
+    /// The detect threads' results, guarded by `lock` (Swift 6).
+    final class Found: @unchecked Sendable {
+        let lock = NSLock()
+        var out: [AgentCLI: AgentAccount] = [:]
     }
 
     /// The cards under "Signed in on this Mac", in a fixed order.

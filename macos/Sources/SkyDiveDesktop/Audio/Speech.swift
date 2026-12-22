@@ -213,6 +213,15 @@ public final class OpenAISpeech: SpeechEngine {
         return gen == generation && !Task.isCancelled
     }
 
+    /// The on-device voice starts on the main thread, where `stop` runs, and
+    /// not at all once a stop came first (B-M4).
+    func speakOnDevice(_ text: String, with fallback: SpeechEngine, _ gen: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isGeneration(gen) else { return }
+            fallback.speak(text)
+        }
+    }
+
     /// Plays a chunk on the main thread, where `stop` runs, and only if no
     /// stop came since this line started: the check and the play hold the
     /// `playLock`, which `stop` takes to move on, so nothing plays after Esc, even a chunk
@@ -250,14 +259,7 @@ public final class OpenAISpeech: SpeechEngine {
             } catch {
                 guard current(gen) else { return }
                 onError?("cloud voice failed: \(Self.describe(error)); using the on-device voice")
-                // The on-device voice starts on the main thread, where `stop`
-                // runs, and not at all once a stop came first (B-M4).
-                if !played, let fallback {
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.isGeneration(gen) else { return }
-                        fallback.speak(text)
-                    }
-                }
+                if !played, let fallback { speakOnDevice(text, with: fallback, gen) }
             }
         }
     }
