@@ -265,8 +265,8 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | windows-time | 0.101.0 | MIT OR Apache-2.0 |
 | winnow | 0.7.15 | MIT |
 | winnow | 1.0.5 | MIT |
-| x11rb | 0.13.2 | MIT OR Apache-2.0 |
-| x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 |
+| x11rb | 0.14.0 | MIT OR Apache-2.0 |
+| x11rb-protocol | 0.14.0 | MIT OR Apache-2.0 |
 | zbus | 5.13.2 | MIT |
 | zbus_macros | 5.13.2 | MIT |
 | zbus_names | 4.3.1 | MIT |
