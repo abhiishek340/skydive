@@ -22,7 +22,7 @@ It runs on macOS 14 or later. Windows and Linux clients are in preview.
 | **Any model** | OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan through the Codex CLI. A separate fast "decider" answers quick yes/no questions. |
 | **Quick commands** | "Scroll down", "next tab", "open Safari", "type hello" and similar run instantly with no model call. "Undo that" takes back what SkyDive last typed, in the app it typed in, and says so when the last step was a send or anything else it cannot undo. |
 | **Live mode** (preview) | One realtime model hears you and watches the screen continuously, acting through tools while you speak. |
-| **Automation hooks** | An MCP server so other agents (Claude Code, Codex, Cursor) can observe the screen and run tasks through the same safety checks; saved routines that replay without the model. |
+| **Automation hooks** | An MCP server so other agents (Claude Code, Codex, Cursor) can observe the screen and run tasks through the same safety checks; your own MCP servers as tools for the planner, each call through the same checks; saved routines that replay without the model, with scheduled runs whose first run is always a dry run; a queue for requests made while a task runs; "tell me when …" watches that notify and never act; `skydive://ask?text=…` links that fill the request box. |
 
 ## How it is built
 
@@ -141,6 +141,12 @@ compact_at = 0.7                          # past this share of the window, the p
 custom_words = ["Kubernetes", "Jev"]      # names and terms speech-to-text should get right (at most 100)
 voice_confirm = true                      # a spoken yes or no answers a confirmation (never payments or passwords)
 handsfree_quiet_s = 600                   # hands-free turns itself off after this long without speech
+watch_minutes = 30                        # "tell me when ..." watches end after this long
+
+[mcp_servers.notes]                       # an MCP server as tools; a working-folder config cannot add one
+command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "~/Notes"]
+allow = ["read_file", "list_directory"]   # only these tools are offered; each call asks first
+trusted = ["list_directory"]              # these run without asking (never one named for sending or deleting)
 
 [costs."anthropic:claude-haiku-5.5"]      # USD per million tokens; OpenRouter's catalog supplies its own
 input = 1.0

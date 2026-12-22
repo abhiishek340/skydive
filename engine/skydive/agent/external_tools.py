@@ -4,7 +4,7 @@ The user names stdio MCP servers in the config and allows their tools one
 by one:
 
     [mcp_servers.files]
-    command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Notes"]
+    command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "~/Notes"]
     allow = ["read_file", "list_directory"]
     trusted = ["list_directory"]          # these run without asking
 

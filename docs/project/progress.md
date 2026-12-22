@@ -28,7 +28,7 @@ is labeled **not run**.
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
 | M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
-| M11 Automation layer | In progress | Plan: T11.1–T11.7 |
+| M11 Automation layer | Done in part | T11.1–T11.4, T11.6; T11.5 deferred (P-26); T11.7 blocked (P-27) |
 | M12–M15 | Not started | |
 
 ## Log
@@ -1240,4 +1240,38 @@ and still read the 1 word outside it.
   screenshot.
 - P-23 (translation review and coverage), P-24 (Swift 6 for the other modules, AppState split), P-25 (receipt
   pictures).
+
+### 2026-12-22 — M11 Automation layer (T11.1–T11.7)
+
+**Done:**
+- **T11.1 Request queue** (#142): a request made while a task runs waits (at most five) and starts after the one
+  before ends; the planner sees it as waiting; a stop cancels the queue; a failure pauses it; the popover lists it.
+- **T11.2 `skydive://ask?text=…` links** (#156): they fill the request box and never run anything.
+- **T11.3 Scheduled routine runs** (#140): the brain makes each routine's first scheduled run a dry run (counted on
+  disk) and skips scheduled runs while the screen is locked or no frame arrived for 30 s; the app reports the lock.
+  The app has no schedules screen yet (P-28).
+- **T11.4 Watchers** (#141): "tell me when …" asks the decider about changed frames, at most six times a minute,
+  tells once, never acts; at most three; they expire, can be cancelled, and need a model that sees the screen.
+- **T11.6 External MCP tools** (#158; D-026): allowed tools of the user's stdio MCP servers, called with a brain-only
+  `use` line; every call is a gate decision (`tool` category, asks unless trusted, never for irreversible names);
+  results reach the planner as untrusted data. Tested against a real stdio MCP server in the test suite.
+- **Deferred or blocked:** recording by demonstration (P-26) and Shortcuts actions (P-27), with reasons.
+- **M10 CI fix:** none needed; CI runs on `main` (b389186) and for M10 waited on macOS runners and were rerun.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3958 passed**, 24 skipped; ruff clean |
+| Swift (`macos/scripts/test.sh`) | **524 passed** (200 + 282 + 42) |
+| Protocol spec: brain, Swift, Rust | passed |
+| Rust: spec, `brain_e2e` (7); clippy, fmt | passed; clean |
+| mypy gate | 0 errors in the gated packages; 119 elsewhere (unchanged) |
+| Leak scan, gitleaks (M11 commits) | clean (an example path in T11.6 was flagged by the leak scan and fixed) |
+| No test writes into the real home | `~/.skydive` holds only the older `tasks.sqlite` |
+
+**Not done or not measured:**
+- No real MCP server from the ecosystem was run (the test server is a minimal FastMCP one); watches and schedules were
+  tested with fakes and stubs, not with a real model or a real schedule.
+- P-26 to P-30.
 

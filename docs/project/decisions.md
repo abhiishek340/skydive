@@ -327,3 +327,14 @@ the first SkyDive commit on top of `736c837`.
 - **Trade-off.** No Xcode tooling for translators; moving to a String Catalog later means copying the table. No
   packaging risk now.
 
+## D-026 — External tools ask by default; trust never covers what cannot be undone (Accepted 2026-12-22)
+
+- **Context.** #158 asks for MCP servers as tools. A tool can read files, send mail or reach the network; the planner
+  that calls it reads untrusted screen text.
+- **Decision.** Only tools the user lists in `allow` are offered. Every call is a gate decision in a new `tool`
+  category that always asks, unless the user listed the tool in `trusted`; a trusted tool whose name says send,
+  delete, pay or credentials still asks. Arguments go through the deny and egress checks; results reach the planner as
+  untrusted data. Servers get no API keys or tokens, and a working-folder config cannot add one.
+- **Trade-off.** More questions than an allow-all design; the `trusted` list is the user's explicit way out for
+  read-only tools.
+

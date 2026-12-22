@@ -64,8 +64,8 @@ flowchart LR
 
 | Package | Responsibility |
 |---|---|
-| `agent` | The planner loop (`runtime.py`) and the per-turn prompt (`prompts.py`); how a run ended and its receipt (`receipt.py`), compaction (`compaction.py`), the session's undo journal (`undo.py`) (M8) |
-| `gateway` | WebSocket hub and owner-only control channel (`hub.py`), per-connection transport, handshake and event dispatch (`session.py`) with its task list (`tasks.py`), push to talk (`voice.py`), hands-free listening (`handsfree.py`) and Live mode (`live_service.py`), wire dispatch and the gate wiring for clients (`wire.py`), session auth (`auth.py`), saved-routine replay (`routine_runner.py`) |
+| `agent` | The planner loop (`runtime.py`) and the per-turn prompt (`prompts.py`); how a run ended and its receipt (`receipt.py`), compaction (`compaction.py`), the session's undo journal (`undo.py`) (M8); external MCP tools (`external_tools.py`) (M11) |
+| `gateway` | WebSocket hub and owner-only control channel (`hub.py`), per-connection transport, handshake and event dispatch (`session.py`) with its task list (`tasks.py`), push to talk (`voice.py`), hands-free listening (`handsfree.py`), watches (`watchers.py`), scheduled-run rules (`schedules.py`) and Live mode (`live_service.py`), wire dispatch and the gate wiring for clients (`wire.py`), session auth (`auth.py`), saved-routine replay (`routine_runner.py`) |
 | `policy` | The safety policy: the gate's rule pipeline (`gate.py`), action normalisation (`action.py`) and categories (`categories.py`), the audit log (`audit.py`), never-touch apps (`never_touch.py`), the pre-send recipient check (`recipient.py`); kill switch, secret redaction, privacy rules |
 | `control` | Command grammar, quick commands, drawing lines, `open` link rules, and the CLI's own input backends |
 | `perception` | Capture backends, change gate, frame ring, element tables; element ranking, set-of-mark overlay, on-device text recognition, all-displays layout (M7) |

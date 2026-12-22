@@ -278,13 +278,13 @@ Routines that replay without the model, offered for review after a successful ta
 
 | Task | Description | Acceptance criteria |
 |---|---|---|
-| T11.1 | Request queue (#142): requests made while a task runs wait in order (at most 5) instead of being refused; each runs after the one before ends; a stop clears the queue; the task list shows them as queued | Order kept; stop clears; queue capped; a failed task does not run the rest unless the user asks |
-| T11.2 | `skydive://ask?text=...` links (#156): open the popover with the request filled in; never run it by themselves | A link fills the box and runs nothing; long or malformed links refused |
-| T11.3 | Schedules (#140; the app slice of #749 reviewed): a saved routine on a schedule; the brain enforces that a schedule's first run is a dry run, and refuses a scheduled run while the session is locked or asleep | First run dry-run enforced by the brain; locked session refused; schedules listed and removable |
-| T11.4 | Watchers (#141): "tell me when X appears": a watcher checks frames with the decider at a bounded rate and notifies (never acts) when the condition holds | Bounded checks; notifies once; stops on demand and after a timeout |
-| T11.5 | Recording by demonstration (#139; the brain slice of #745 reviewed): the user's own clicks and keys in the target app become a routine candidate, reviewed before save | Recorded steps become portable routine steps; typed text masked; review before save |
-| T11.6 | External MCP servers as tools (#158; #471 and #474 reviewed): stdio MCP servers named in the config, each tool allowed one by one; every call goes through the safety gate | Only allowed tools offered; each call gated and audited; a server that fails is dropped |
-| T11.7 | macOS Shortcuts actions (#155, #678): only if App Intents register in a SwiftPM-built app; otherwise recorded as blocked | Works from Shortcuts, or a recorded reason why not |
+| T11.1 ✅ | Request queue (#142): requests made while a task runs wait in order (at most 5) instead of being refused; each runs after the one before ends; a stop clears the queue; the task list shows them as queued | Order kept; stop clears; queue capped; a failed task does not run the rest unless the user asks |
+| T11.2 ✅ | `skydive://ask?text=...` links (#156): open the popover with the request filled in; never run it by themselves | A link fills the box and runs nothing; long or malformed links refused |
+| T11.3 ✅ | Schedules (#140; the app slice of #749 reviewed): a saved routine on a schedule; the brain enforces that a schedule's first run is a dry run, and refuses a scheduled run while the session is locked or asleep | First run dry-run enforced by the brain; locked session refused; schedules listed and removable |
+| T11.4 ✅ | Watchers (#141): "tell me when X appears": a watcher checks frames with the decider at a bounded rate and notifies (never acts) when the condition holds | Bounded checks; notifies once; stops on demand and after a timeout |
+| T11.5 ⏸ (P-26) | Recording by demonstration (#139; the brain slice of #745 reviewed): the user's own clicks and keys in the target app become a routine candidate, reviewed before save | Recorded steps become portable routine steps; typed text masked; review before save |
+| T11.6 ✅ | External MCP servers as tools (#158; #471 and #474 reviewed): stdio MCP servers named in the config, each tool allowed one by one; every call goes through the safety gate | Only allowed tools offered; each call gated and audited; a server that fails is dropped |
+| T11.7 ⛔ blocked (P-27) | macOS Shortcuts actions (#155, #678): only if App Intents register in a SwiftPM-built app; otherwise recorded as blocked | Works from Shortcuts, or a recorded reason why not |
 
 ## M12 — Protocol v2 (P2)
 
