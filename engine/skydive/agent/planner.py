@@ -9,6 +9,7 @@ from skydive.agent.config import (
 )
 from skydive.agent.prompts import build_context, system_prompt
 from skydive.agent.state import BrainState
+from skydive.agent.tools import COMMAND_TOOLS, TOOL_HINT
 from skydive.control.grammar import (
     MUTATING,
     LineParser,
@@ -94,6 +95,11 @@ class Planner(BrainState):
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )
+        # Native tool calls (T6.7): only when asked for, offered by the planner, and
+        # outside Guide (which never acts).
+        tools = COMMAND_TOOLS if self.cfg.tool_calls and self.caps.tools and not self.cfg.guide else ()
+        if tools:
+            prompt += "\n\n" + TOOL_HINT
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
@@ -146,7 +152,7 @@ class Planner(BrainState):
         replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
         if replan and not self.cfg.guide:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
-        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
+        stream = self.provider.stream(messages, images=images, tools=tools, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None
         stopped = False
         text_parts: list[str] = []

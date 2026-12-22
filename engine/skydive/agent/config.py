@@ -72,6 +72,9 @@ class BrainConfig:
     # refused here with feedback, and the rest of that turn is skipped: its
     # typing would land in the target app instead.
     background: bool = False
+    # Offer the command grammar as native tools to a planner that takes them
+    # (agent/tools.py, M6 T6.7). Lines still work; calls become lines.
+    tool_calls: bool = False
 
     @classmethod
     def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:
@@ -87,6 +90,7 @@ class BrainConfig:
             app_response_timeout_s=cfg.app_response_timeout_s,
             coordinate_space=cfg.coordinate_space,
             language=cfg.stt_language,
+            tool_calls=getattr(cfg, "tool_calls", False),
             **extra,
         )
 

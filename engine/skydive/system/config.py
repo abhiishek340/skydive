@@ -247,6 +247,9 @@ class Config:
     costs: dict[str, dict[str, float]] = field(default_factory=dict)
     daily_budget_usd: float = 0.0
     cost_log: bool = True
+    # Native tool calls (agent/tools.py): offer the commands as function tools
+    # to planners that take them; their calls run like lines.
+    tool_calls: bool = False
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and

@@ -11,6 +11,7 @@ table in the user's config, with no code:
     coordinate_space = "auto"         # auto (by model id), pixels or norm1000
     headers = { x-title = "SkyDive" } # optional
     payload = { top_p = 0.9 }          # optional, merged into each request
+    tools = false                     # true: it takes OpenAI function tools (native tool calls)
 
 then `--provider mygateway:<model>`. A user preset registers its base URL and
 key env with the config, so the usual checks apply (no credentials in the
@@ -51,6 +52,7 @@ class Preset:
     headers: Mapping[str, str] = field(default_factory=lambda: _frozen(None))
     payload: Mapping[str, Any] = field(default_factory=lambda: _frozen(None))
     coordinate_space: str | None = None  # None: by model id (grammar.model_space)
+    tools: bool = False  # the gateway takes OpenAI function tools (native tool calls, T6.7)
 
 
 BUILTIN: dict[str, Preset] = {
@@ -61,6 +63,7 @@ BUILTIN: dict[str, Preset] = {
         "OpenRouter",
         headers=_frozen({"x-title": "SkyDive"}),
         payload=_frozen({"reasoning": {"enabled": False}, "usage": {"include": True}}),
+        tools=True,  # function tools on models that list "tools" (skydive models --tools)
     ),
     # Thinking is on by default at high effort: it would delay the first
     # command and can use up max_tokens before any command is written.
@@ -80,6 +83,7 @@ class PresetProvider(OpenAICompatibleProvider):
         super().__init__(model, api_key, base_url, vendor=preset.vendor)
         self.preset = preset
         self.key_env = key_env
+        self.native_tools = preset.tools
         if preset.coordinate_space:
             self.coordinate_space = preset.coordinate_space
 
@@ -99,7 +103,7 @@ class PresetProvider(OpenAICompatibleProvider):
 def user_preset(vendor: str, table: Mapping[str, Any]) -> Preset:
     """A `[presets.<vendor>]` table as a Preset; ValueError for anything it
     cannot honour (unknown keys, a reserved request field, a bad space)."""
-    allowed = {"base_url", "key_env", "key_required", "coordinate_space", "headers", "payload", "label"}
+    allowed = {"base_url", "key_env", "key_required", "coordinate_space", "headers", "payload", "label", "tools"}
     unknown = sorted(set(table) - allowed)
     if unknown:
         raise ValueError(f"config 'presets.{vendor}' has unknown keys: {', '.join(unknown)}")
@@ -121,6 +125,9 @@ def user_preset(vendor: str, table: Mapping[str, Any]) -> Preset:
     key_required = table.get("key_required", True)
     if not isinstance(key_required, bool):
         raise ValueError(f"config 'presets.{vendor}.key_required' must be true or false")
+    tools = table.get("tools", False)
+    if not isinstance(tools, bool):
+        raise ValueError(f"config 'presets.{vendor}.tools' must be true or false")
     label = table.get("label", vendor)
     return Preset(
         vendor,
@@ -129,6 +136,7 @@ def user_preset(vendor: str, table: Mapping[str, Any]) -> Preset:
         headers=_frozen(headers),
         payload=_frozen(payload),
         coordinate_space=None if space == "auto" else space,
+        tools=tools,
     )
 
 

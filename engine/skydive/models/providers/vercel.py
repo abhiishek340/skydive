@@ -14,153 +14,30 @@ and safety gate as text.
 
 from __future__ import annotations
 
-import json
-from collections.abc import AsyncIterator, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from skydive.control.grammar import quote
-from skydive.models.providers._http import sse_json
-from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
-from skydive.models.providers.openai_compatible import OpenAICompatibleProvider
-from skydive.policy.redaction import redact
+from skydive.models.providers.base import ProviderError
+from skydive.models.providers.openai_compatible import (  # noqa: F401 (tool helpers, imported from here before)
+    OpenAICompatibleProvider,
+    complete_calls,
+    tool_call_line,
+)
 
 if TYPE_CHECKING:
     from skydive.system.config import Config
 
 BASE_URL = "https://ai-gateway.vercel.sh/v1"
 KEY_ENV = "AI_GATEWAY_API_KEY"
-# Tool arguments that already hold a whole command line.
-_LINE_ARGS = ("line", "command")
-
-
-def _arg(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    if isinstance(value, (int, float)):
-        return str(value)
-    return quote(str(value))
-
-
-def tool_call_line(name: str, arguments: str, tools: Sequence[ToolSpec] = ()) -> str:
-    """One command line for a function call: the verb, then its arguments in
-    the order the tool declares them (numbers bare, text quoted)."""
-    name = name.strip()
-    try:
-        args = json.loads(arguments) if arguments.strip() else {}
-    except json.JSONDecodeError:
-        args = {}
-    if not isinstance(args, dict):
-        args = {}
-    for key in _LINE_ARGS:
-        if isinstance(args.get(key), str) and len(args) == 1:
-            return args[key].strip()
-    spec = next((t for t in tools if t.name == name), None)
-    order = list((spec.parameters.get("properties") or {}) if spec else ())
-    order += [k for k in args if k not in order]
-    parts = [name] + [_arg(args[k]) for k in order if k in args and args[k] is not None]
-    return " ".join(parts)
-
-
-def complete_calls(calls: dict[int, dict[str, str]], tools: Sequence[ToolSpec]) -> list[str] | None:
-    """Command lines for buffered calls, in order; None when any named call's
-    arguments are not a whole JSON object (a cut-off call)."""
-    lines = []
-    for _, call in sorted(calls.items()):
-        if not call["name"]:
-            continue
-        raw = call["arguments"]
-        if raw.strip():
-            try:
-                if not isinstance(json.loads(raw), dict):
-                    return None
-            except json.JSONDecodeError:
-                return None
-        lines.append(tool_call_line(call["name"], raw, tools))
-    return lines
 
 
 class VercelProvider(OpenAICompatibleProvider):
     vendor = "vercel"
-    native_tools = True  # streamed tool calls come back as command lines (capabilities.py)
+    native_tools = True  # streamed tool calls come back as command lines (openai_compatible.py)
 
     def headers(self) -> dict[str, str]:
         if not self._key:
             raise ProviderError(f"no Vercel AI Gateway key (set {KEY_ENV})")
         return super().headers()
-
-    def request(
-        self, messages: list[Message], images: Sequence[Frame], tools: Sequence[ToolSpec], max_tokens: int
-    ) -> dict:
-        p = self.payload(messages, images, max_tokens)
-        if tools:
-            p["tools"] = [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": t.name,
-                        "description": t.description,
-                        "parameters": t.parameters or {"type": "object", "properties": {}},
-                    },
-                }
-                for t in tools
-            ]
-            p["tool_choice"] = "auto"
-        return p
-
-    async def stream(
-        self,
-        messages: list[Message],
-        *,
-        images: Sequence[Frame] = (),
-        tools: Sequence[ToolSpec] = (),
-        max_tokens: int = 800,
-    ) -> AsyncIterator[str]:
-        if not self.base_url:
-            raise ProviderError("no base URL for vercel")
-        self.timing = StreamTiming()
-        calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
-        async for ev in sse_json(
-            f"{self.base_url}/chat/completions",
-            headers=self.headers(),
-            payload=self.request(messages, images, tools, max_tokens),
-            timing=self.timing,
-            base_url=self.base_url,
-        ):
-            if "error" in ev:
-                err = ev["error"]
-                msg = err.get("message", "") if isinstance(err, dict) else str(err)
-                raise ProviderError(f"vercel error: {redact(msg)[:200]}")
-            for choice in ev.get("choices") or []:
-                delta = self.choice_delta(choice)
-                text = delta.get("content")
-                if text:
-                    self.timing.mark_token()
-                    yield text
-                for tc in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(int(tc.get("index", len(calls))), {"name": "", "arguments": ""})
-                    fn = tc.get("function") or {}
-                    slot["name"] += fn.get("name") or ""
-                    slot["arguments"] += fn.get("arguments") or ""
-            usage = ev.get("usage")
-            if usage:
-                self.timing.input_tokens = usage.get("prompt_tokens")
-                self.timing.output_tokens = usage.get("completion_tokens")
-        lines = [] if self.timing.truncated else complete_calls(calls, tools)
-        if lines is None:
-            # A call whose arguments do not parse was cut off: read loosely,
-            # `click {"x": 40, "y": 5` would still become a command.
-            self.timing.mark_truncated("incomplete_tool_call")
-            lines = []
-        # Calls are sent only after the whole reply is in: the brain acts on
-        # each line at once, and a cut-off reply would otherwise run calls
-        # the model never finished. Each call's leading newline would also
-        # complete any unfinished text before it, so none follow a cut-off.
-        for line in lines:
-            self.timing.mark_token()
-            yield "\n" + line + "\n"
-        self.timing.mark_done()
 
 
 def create(model: str, config: Config) -> VercelProvider:

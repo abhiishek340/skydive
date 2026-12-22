@@ -1,13 +1,22 @@
 """OpenAI-compatible Chat Completions streaming: Ollama, LM Studio, vLLM, any
-server that speaks /v1/chat/completions. OpenRouter subclasses this."""
+server that speaks /v1/chat/completions; presets (OpenRouter, DeepSeek, user
+gateways) and Vercel build on it.
+
+Native tool calls (M6, T6.7): when the brain passes tools, they go out as
+OpenAI function tools, and each streamed call comes back as one command line
+(`click 120 340`) after the whole reply is in, so it goes through the same
+parser and safety gate as text. Adapters say they take tools with
+`native_tools` (capabilities.py)."""
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import AsyncIterator, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from skydive.control.grammar import model_space
+from skydive.control.grammar import model_space, quote
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from skydive.policy.redaction import redact
@@ -24,6 +33,85 @@ OLLAMA_PORT = 11434
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
 # Finish reasons that end a reply before the model finished it.
 CUTOFF_REASONS = ("length",)
+# Tool arguments that already hold a whole command line.
+_LINE_ARGS = ("line", "command")
+# A bare argument (a key chord, an element number) is one plain token; anything
+# else is quoted, so the parser refuses it instead of reading it loosely.
+_BARE = re.compile(r"[A-Za-z0-9+_.\-]{1,40}")
+
+
+def _arg(value: Any, schema: dict[str, Any] | None = None) -> str:
+    schema = schema or {}
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (int, float)):
+        return schema.get("x-prefix", "") + str(value)
+    text = str(value)
+    if schema.get("x-bare") and _BARE.fullmatch(text):
+        return schema.get("x-prefix", "") + text
+    return quote(text)
+
+
+def tool_call_line(name: str, arguments: str, tools: Sequence[ToolSpec] = ()) -> str:
+    """One command line for a function call: the verb (the tool's `x-verb`, or
+    its name), then its arguments in the order the tool declares them (numbers
+    bare, text quoted; `x-bare` tokens and `x-prefix` as the grammar writes
+    them: `press cmd+c`, `press #3`)."""
+    name = name.strip()
+    try:
+        args = json.loads(arguments) if arguments.strip() else {}
+    except json.JSONDecodeError:
+        args = {}
+    if not isinstance(args, dict):
+        args = {}
+    for key in _LINE_ARGS:
+        if isinstance(args.get(key), str) and len(args) == 1:
+            return args[key].strip()
+    spec = next((t for t in tools if t.name == name), None)
+    props: dict[str, Any] = (spec.parameters.get("properties") or {}) if spec else {}
+    order = list(props) + [k for k in args if k not in props]
+    verb = (spec.parameters.get("x-verb") if spec else None) or name
+    parts = [verb] + [_arg(args[k], props.get(k)) for k in order if k in args and args[k] is not None]
+    return " ".join(parts)
+
+
+def complete_calls(calls: dict[int, dict[str, str]], tools: Sequence[ToolSpec]) -> list[str] | None:
+    """Command lines for buffered calls, in order; None when any named call's
+    arguments are not a whole JSON object (a cut-off call)."""
+    lines = []
+    for _, call in sorted(calls.items()):
+        if not call["name"]:
+            continue
+        raw = call["arguments"]
+        if raw.strip():
+            try:
+                if not isinstance(json.loads(raw), dict):
+                    return None
+            except json.JSONDecodeError:
+                return None
+        lines.append(tool_call_line(call["name"], raw, tools))
+    return lines
+
+
+def function_tools(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
+    """ToolSpecs as OpenAI function tools; the x- hints stay on this side."""
+    out = []
+    for t in tools:
+        params = {
+            k: v for k, v in (t.parameters or {"type": "object", "properties": {}}).items() if not k.startswith("x-")
+        }
+        props = params.get("properties")
+        if isinstance(props, dict):
+            params["properties"] = {
+                k: {kk: vv for kk, vv in v.items() if not kk.startswith("x-")} if isinstance(v, dict) else v
+                for k, v in props.items()
+            }
+        out.append(
+            {"type": "function", "function": {"name": t.name, "description": t.description, "parameters": params}}
+        )
+    return out
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -50,6 +138,9 @@ class OpenAICompatibleProvider:
     supports_images = True
     supports_audio_in = False
     vendor = "openai-compatible"
+    # Function tools differ by server and model: off unless an adapter or a
+    # preset says the endpoint takes them (capabilities.py, presets.py).
+    native_tools = False
 
     def __init__(
         self,
@@ -100,6 +191,15 @@ class OpenAICompatibleProvider:
             self.timing.mark_truncated(reason)
         return choice.get("delta") or {}
 
+    def request(
+        self, messages: list[Message], images: Sequence[Frame], tools: Sequence[ToolSpec], max_tokens: int
+    ) -> dict:
+        p = self.payload(messages, images, max_tokens)
+        if tools:
+            p["tools"] = function_tools(tools)
+            p["tool_choice"] = "auto"
+        return p
+
     async def stream(
         self,
         messages: list[Message],
@@ -111,10 +211,11 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
+        calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
-            payload=self.payload(messages, images, max_tokens),
+            payload=self.request(messages, images, tools, max_tokens),
             timing=self.timing,
             base_url=self.base_url,
         ):
@@ -123,14 +224,34 @@ class OpenAICompatibleProvider:
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {redact(msg)[:200]}")
             for choice in ev.get("choices") or []:
-                text = self.choice_delta(choice).get("content")
+                delta = self.choice_delta(choice)
+                text = delta.get("content")
                 if text:
                     self.timing.mark_token()
                     yield text
+                for tc in delta.get("tool_calls") or []:
+                    slot = calls.setdefault(int(tc.get("index", len(calls))), {"name": "", "arguments": ""})
+                    fn = tc.get("function") or {}
+                    slot["name"] += fn.get("name") or ""
+                    slot["arguments"] += fn.get("arguments") or ""
             usage = ev.get("usage")
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
+        if calls:
+            lines = [] if self.timing.truncated else complete_calls(calls, tools)
+            if lines is None:
+                # A call whose arguments do not parse was cut off: read loosely,
+                # `click {"x": 40, "y": 5` would still become a command.
+                self.timing.mark_truncated("incomplete_tool_call")
+                lines = []
+            # Calls are sent only after the whole reply is in: the brain acts on
+            # each line at once, and a cut-off reply would otherwise run calls
+            # the model never finished. Each call's leading newline would also
+            # complete any unfinished text before it, so none follow a cut-off.
+            for line in lines:
+                self.timing.mark_token()
+                yield "\n" + line + "\n"
         self.timing.mark_done()
 
 
