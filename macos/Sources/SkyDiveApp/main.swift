@@ -254,6 +254,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    @objc func saveDiagnostics() { MainActor.assumeIsolated { Diagnostics.save() } }
+
     @objc func togglePopover() {
         guard let b = statusItem?.button else { return }
         if let e = NSApp.currentEvent, e.type == .rightMouseUp || e.modifierFlags.contains(.control) {
@@ -284,6 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
+        let diagnostics = NSMenuItem(title: "Save Diagnostics…", action: #selector(saveDiagnostics), keyEquivalent: "")
+        diagnostics.target = self
+        m.addItem(diagnostics)
         m.addItem(withTitle: "Quit SkyDive", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }

@@ -104,6 +104,14 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--ping-spec", action="append", help="provider spec to ping (repeatable)")
     d.add_argument("--stt", help="check this speech-to-text spec instead of the configured one (e.g. whisper-local)")
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
+    d.add_argument(
+        "--bundle",
+        nargs="?",
+        const="",
+        metavar="PATH",
+        help="save a redacted diagnostics zip for a bug report (default: a dated file here); nothing is uploaded",
+    )
+    d.add_argument("--brain-log", metavar="PATH", help="the brain log to include (default: the app's brain.log)")
     d.set_defaults(func=cmd_doctor)
 
     m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")

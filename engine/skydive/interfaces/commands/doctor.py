@@ -484,6 +484,41 @@ def _port_open(host: str, port: int) -> bool:
 
 
 def cmd_doctor(args) -> int:
+    if getattr(args, "bundle", None) is not None:
+        return save_bundle(args)
+    return _doctor(args)
+
+
+def save_bundle(args) -> int:
+    """doctor --bundle (T10.3): the report, permissions, the brain log tail and
+    the last run's timings in one redacted zip. No pings: nothing leaves."""
+    import contextlib
+    import io
+    import time
+    from pathlib import Path
+
+    from skydive.system.diagnostics import build_bundle, default_brain_log
+
+    cfg = config_from_args(args)
+    args.ping = False
+    report = io.StringIO()
+    with contextlib.redirect_stdout(report):
+        _doctor(args)
+    path = Path(args.bundle or f"skydive-diagnostics-{time.strftime('%Y%m%d-%H%M%S')}.zip").expanduser()
+    entries = build_bundle(
+        path,
+        doctor_text=report.getvalue(),
+        permission_checks=_perm_checks(),
+        brain_log=Path(args.brain_log).expanduser() if getattr(args, "brain_log", None) else default_brain_log(),
+        runs_dir=cfg.runs_path,
+    )
+    print(f"Saved {path}")
+    print("Inside (keys redacted, typed text masked): " + ", ".join(entries))
+    print("Nothing was uploaded. Attach the file to a bug report if you want to.")
+    return 0
+
+
+def _doctor(args) -> int:
     cfg = config_from_args(args)
     print(f"skydive {__version__} doctor\n")
     print("Permissions (granted to the app that runs this terminal):")
