@@ -29,7 +29,7 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "popover", "popover-demo":
+        case "popover", "popover-demo", "popover-idle":
             if name == "popover-demo" {  // the Demo model with a Codex CLI signed in
                 state.provider = "Demo"
                 state.model = "demo"
@@ -37,11 +37,14 @@ enum Shots {
                 state.tasks = []
                 state.chatgptSignIn = .chatgpt
                 state.keyIsSaved = { _ in false }
+            } else if name == "popover-idle" {  // nothing running: the field, Recent and the bar
+                state.label = .idle
+                state.tasks.removeAll { $0.state == "active" }
             }
             let host = NSHostingView(rootView: PopoverView(state: state)
-                .background(P.surface)
+                .background(P.windowBackground)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.popover))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.hairline, lineWidth: 0.5)))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.separator, lineWidth: 0.5)))
             let size = host.fittingSize
             w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             w.isOpaque = false
@@ -91,7 +94,7 @@ enum Shots {
             x.waitedMs = waited
             return x
         }
-        // The running task belongs to this session, so the popover shows it under Now.
+        // The running task belongs to this session, so the popover shows it.
         s.brainSession = "shots"
         var current = TaskRecord(id: "9", run: "shots/9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6),
                                  mode: "background")

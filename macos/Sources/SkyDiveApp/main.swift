@@ -9,7 +9,7 @@ import SwiftUI
 // utility around it (popover, onboarding, settings, history).
 //
 //   SkyDive.app                      normal launch
-//   SkyDiveApp --shot popover|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
+//   SkyDiveApp --shot popover|popover-idle|popover-demo|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
 //                                     render one window with sample data for screenshots
 //                                     (no brain connection, no microphone, no prompts)
 //   SkyDive --self-test DIR          onboarding to the Demo model and a dry run with the
@@ -42,6 +42,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        let about = NSMenuItem(title: "About SkyDive", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        appMenu.addItem(about)
+        appMenu.addItem(.separator())
+        // ⌘, opens Settings while the popover or any SkyDive window is key.
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
         updateItem.target = updates
         updateItem.action = #selector(UpdateController.menuAction)
         appMenu.addItem(updateItem)
@@ -85,8 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: PopoverView(
-            state: state, openSettings: { [weak self] in self?.show("settings") }, openHistory: { [weak self] in self?.show("history") }))
+        popover.contentViewController = NSHostingController(rootView: commandBox())
 
         state.overlay.model.visible = state.showBuddy
         state.overlay.model.followPointer = state.followCursor
@@ -172,9 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             p.makeKeyAndOrderFront(nil)
             return
         }
-        let host = NSHostingController(rootView: PopoverView(
-            state: state, openSettings: { [weak self] in self?.show("settings") },
-            openHistory: { [weak self] in self?.show("history") }).background(P.surface))
+        let host = NSHostingController(rootView: commandBox().background(P.windowBackground))
         let p = NSPanel(contentViewController: host)
         p.styleMask = [.titled, .closable, .fullSizeContentView]
         p.title = "SkyDive"
@@ -245,8 +250,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.brain.stop()  // only stops a brain this app started
     }
 
-    /// "Screen → OpenAI" next to the icon while frames stream, with the full
-    /// sentence as tooltip and accessibility label; the bare icon otherwise.
+    /// "Screen → OpenAI" next to the icon only while SkyDive is active (a
+    /// task, push to talk, Live, hands-free: anything with the mic open), so
+    /// the hands-free indicator stays the whole time (D-024). Idle shows the
+    /// bare icon; the full sentence is always the tooltip and accessibility label.
     func refreshIndicator() {
         guard let item = statusItem, let b = item.button else { return }
         let activity = state.menuBarActivity
@@ -254,9 +261,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let label = activity.displayLabel
         let word = label == .idle ? "" : ", \(label.word)"
         if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
+            let title = MenuBarTitle.text(connected: true, active: activity.isActive, title: state.menuBarTitle)
+            item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+            b.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+            b.title = title
             b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
             b.setAccessibilityLabel("SkyDive\(word). \(state.sendingText)")
         } else {
@@ -284,6 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func statusMenu() -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
+        let about = NSMenuItem(title: "About SkyDive", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        m.addItem(about)
+        m.addItem(.separator())
         if let u = updates {
             let check = NSMenuItem(title: u.menuTitle, action: #selector(UpdateController.menuAction), keyEquivalent: "")
             check.target = u
@@ -308,6 +320,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc func openSettingsWindow() { show("settings") }
+
+    /// The standard About panel (name, version, copyright from Info.plist).
+    @objc func showAbout() {
+        popover.performClose(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    /// The popover's content (also the floating command box).
+    func commandBox() -> PopoverView {
+        PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
+                    openHistory: { [weak self] id in self?.showHistory(selecting: id) })
+    }
+
+    /// History, with `id` selected when given. The selection is the
+    /// window's starting state, so an open History window is rebuilt in place.
+    func showHistory(selecting id: String?) {
+        guard let id, let old = windows["history"] else {
+            if let id { windows["history"] = historyWindow(selecting: id) }
+            show("history")
+            return
+        }
+        let w = historyWindow(selecting: id)
+        w.setFrame(old.frame, display: false)
+        old.close()
+        windows["history"] = w
+        show("history")
+    }
+
+    private func historyWindow(selecting id: String) -> NSWindow {
+        let w = AppWindows.make("history", state: state, historySelection: id)
+        w.isReleasedWhenClosed = false
+        w.center()
+        return w
+    }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).
     func refreshUpdateItem() {
@@ -336,7 +383,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 }
 
 enum AppWindows {
-    static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
+    static func make(_ name: String, state: AppState, historySelection: String? = nil,
+                     onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         var title = "SkyDive"
@@ -355,14 +403,14 @@ enum AppWindows {
             title = "Settings"
             style.insert(.fullSizeContentView)
         case "history":
-            view = AnyView(HistoryView(state: state))
+            view = AnyView(HistoryView(state: state, selection: historySelection))
             title = "History"
             style.insert(.fullSizeContentView)
         case "disclosure":
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
             title = "What SkyDive sends"
         default:
-            view = AnyView(PopoverView(state: state).background(.regularMaterial))
+            view = AnyView(PopoverView(state: state).background(P.windowBackground))
         }
         let host = NSHostingController(rootView: view)
         let w = NSWindow(contentViewController: host)
@@ -378,6 +426,14 @@ enum AppWindows {
             w.titlebarAppearsTransparent = true
         }
         return w
+    }
+}
+
+/// The text next to the menu-bar icon: the short recipient line only while
+/// SkyDive is active; nothing while idle or not connected.
+enum MenuBarTitle {
+    static func text(connected: Bool, active: Bool, title: String) -> String {
+        connected && active && !title.isEmpty ? " " + title : ""
     }
 }
 

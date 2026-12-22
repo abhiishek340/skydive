@@ -154,6 +154,23 @@ final class SnapshotHarness {
                 s.chatgptSignIn = .chatgpt
                 s.keyIsSaved = { _ in false }
             }),
+            ("popover-problem", { s in  // two notices: the slot shows one, with "+1"
+                s.label = .idle
+                s.tasks.removeAll { $0.state == "active" }
+                s.lastProblem = "Mail did not answer in time. The Send button was not clicked."
+                s.updateNote = "SkyDive 1.4 is available."
+            }),
+            ("popover-takeover", { s in  // the safety warning stays pinned above the slot
+                s.session = ClientSession(config: SessionConfig())  // never started
+                s.takeoverNote = "Moving the mouse will not stop Background tasks: allow Input Monitoring."
+                s.lastProblem = "The brain stopped answering."
+            }),
+            ("popover-queue", { s in  // a queued request, a watch and Live listening
+                s.tasks.insert(TaskRecord(id: "10", run: "shots/10", title: "Book the hotel in Lisbon", state: "queued",
+                                          started: Date(), mode: "background"), at: 0)
+                s.watches = [WatchUpdated(watchID: "w1", condition: "when the build finishes", state: "watching")]
+                s.live = true
+            }),
         ]
         for (name, setup) in shapes {
             let s = state(setup)

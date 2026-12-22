@@ -13,7 +13,9 @@ import Testing
         #expect(ClientSession.takeoverOffNote(mode: .drive) == nil)  // Drive refuses to start instead
     }
 
-    @Test func theAllowButtonIsTranslated() {
-        #expect(Strings.keys.contains("Allow"))
+    /// The popover's button on the warning (it opens Input Monitoring).
+    @Test func theOpenSettingsButtonIsTranslated() {
+        #expect(Strings.keys.contains("Open Settings…"))
+        for lang in Strings.languages { #expect(Strings.text("Open Settings…", language: lang) != "Open Settings…") }
     }
 }

@@ -156,6 +156,9 @@ struct NoticeAction: Identifiable {
 
 /// One notice: a 12 pt symbol in `tint`, one line of text (wraps to 3), and
 /// borderless actions. No card, no border: it sits in the flow of the surface.
+/// When the text and its actions do not fit on one line, the text actions
+/// move under the text (icon actions stay at the trailing edge), so a long
+/// note is never squeezed into a narrow column.
 struct NoticeRow: View {
     let icon: String
     let tint: Color
@@ -175,32 +178,61 @@ struct NoticeRow: View {
         busy = tone == .progress
     }
 
+    private var textActions: [NoticeAction] { actions.filter { if case .text = $0.look { return true } else { return false } } }
+    private var iconActions: [NoticeAction] { actions.filter { if case .icon = $0.look { return true } else { return false } } }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-            Group {
-                if busy {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: icon).font(.system(size: Theme.Metric.icon, weight: .semibold)).foregroundStyle(tint)
-                }
+        ViewThatFits(in: .horizontal) {
+            // Everything on one line.
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                glyph
+                message.lineLimit(1)
+                buttons(actions)
             }
-            .frame(width: Theme.Metric.icon + Theme.Space.xs)
-            .accessibilityHidden(true)
-            Text(text).font(T.secondary).foregroundStyle(P.text)
-                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(actions) { a in
-                switch a.look {
-                case .text(let title):
-                    Button(title, action: a.perform).buttonStyle(.borderless).font(T.secondary).foregroundStyle(P.accentText)
-                        .fixedSize()
-                case .icon(let symbol, let help):
-                    IconButton(symbol, help: help, action: a.perform).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            // Text first (up to 3 lines), its text actions under it.
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                glyph
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    message.lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    if !textActions.isEmpty {
+                        HStack(spacing: Theme.Space.m) { buttons(textActions) }
+                    }
                 }
+                buttons(iconActions)
             }
         }
         .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .contain)
+    }
+
+    private var glyph: some View {
+        Group {
+            if busy {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: icon).font(.system(size: Theme.Metric.icon, weight: .semibold)).foregroundStyle(tint)
+            }
+        }
+        .frame(width: Theme.Metric.icon + Theme.Space.xs)
+        .accessibilityHidden(true)
+    }
+
+    private var message: some View {
+        Text(text).font(T.secondary).foregroundStyle(P.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(text)
+    }
+
+    private func buttons(_ list: [NoticeAction]) -> some View {
+        ForEach(list) { a in
+            switch a.look {
+            case .text(let title):
+                Button(title, action: a.perform).buttonStyle(.borderless).font(T.secondary).foregroundStyle(P.accentText)
+                    .fixedSize()
+            case .icon(let symbol, let help):
+                IconButton(symbol, help: help, action: a.perform).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
+        }
     }
 }
 
