@@ -1876,3 +1876,11 @@ the click, and now checks that nothing was queued for the landing when the click
 |---|---|
 | `FlightDispatchTests` | passed 3 times in a row, and once with 20 busy loops on 10 cores |
 | Swift: whole suite | **546 passed** (216 + 288 + 42) |
+
+### 2026-12-22 — Backlog B-R8: tried to reproduce the real-brain timeout
+
+**Done:** ran `private_background_demo_with_the_real_brain_stays_on_the_target` 40 times on `e91378a`: 30 in a row,
+10 with twice as many busy loops as cores, and once right after deleting every `__pycache__` under the engine (the
+earlier failures were the first run after Python changes). All passed in 2.0-2.6 s, against the 20 s limit. The
+brain prints its port only when it listens, so its start is not inside the limit. Not fixed: the cause is unknown;
+B-R8 now says what to keep if it fails again.
