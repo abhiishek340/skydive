@@ -14,9 +14,12 @@ import json
 import logging
 import os
 import secrets
+import stat
 import struct
 import sys
 import tempfile
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -216,9 +219,29 @@ def ws_logger() -> logging.Logger:
     return log
 
 
-def _remove_token_on_sigterm(port: int, token: str) -> None:
+def socket_identity(path: Path) -> tuple[int, int] | None:
+    """(device, inode) of the control socket at `path`, or None when it is not one."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if stat.S_ISSOCK(st.st_mode) else None
+
+
+def remove_socket(path: Path, owned: tuple[int, int] | None) -> None:
+    """Remove the control socket if it is still the one this run created (a
+    newer brain on the same port may own the path by now). asyncio leaves the
+    file behind on Python 3.12, and a stopped brain used to leave one per run
+    in ~/.skydive."""
+    if owned is not None and socket_identity(path) == owned:
+        with suppress(OSError):
+            path.unlink()
+
+
+def _remove_token_on_sigterm(port: int, token: str, cleanup: Callable[[], None] | None = None) -> None:
     """The app stops its brain with SIGTERM (and exit-with-app sends one), which
-    skips `finally`: remove this run's token file first, then die as before."""
+    skips `finally`: remove this run's token file (and `cleanup`: its control
+    socket) first, then die as before."""
     import signal
     import threading
 
@@ -227,6 +250,8 @@ def _remove_token_on_sigterm(port: int, token: str) -> None:
 
     def handler(signum: int, frame: FrameType | None) -> None:
         remove_token(port, token)
+        if cleanup is not None:
+            cleanup()
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGTERM)
 
@@ -242,17 +267,20 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     meter = CostMeter(cfg, Path(cfg.data_dir) / "costs.jsonl") if cfg.cost_log else None
     hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter)
     path = socket_path(port)
+    owned: list[tuple[int, int] | None] = [None]  # the control socket this run created
     write_token(port, token)
-    _remove_token_on_sigterm(port, token)
+    _remove_token_on_sigterm(port, token, lambda: remove_socket(path, owned[0]))
     try:
         async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
             if sys.platform == "win32":
                 control = await _start_windows_control(hub, path)
             else:
                 control: _WindowsControl | asyncio.Server = await asyncio.start_unix_server(hub.control, path)
+                owned[0] = socket_identity(path)
             async with control:
                 await asyncio.Future()
     finally:
+        remove_socket(path, owned[0])
         remove_token(port, token)
         if audit is not None:
             audit.close()
