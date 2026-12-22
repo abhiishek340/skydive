@@ -134,3 +134,20 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(Set(headlines).count == statuses.count)
     #expect(!headlines.contains("Ended"))
 }
+
+// T10.1: no typed text at rest, in steps, notes or the ending, and older files are cleaned.
+@Test func historyOnDiskNeverKeepsTypedText() {
+    let canary = "canary-secret-4471"
+    var r = TaskRecord(id: "1", title: "write it", state: "stopped", started: Date(timeIntervalSince1970: 0), mode: "drive",
+                       notes: ["instant: type \"\(canary)\" (ok)"],
+                       ending: TaskEnding(status: "error", reason: "type \"\(canary)\" failed"))
+    r.steps = [Step(id: "c1", line: "type \"\(canary)\"", text: "Typed \"\(canary)\"", status: .done),
+               Step(id: "c2", line: "type #3 \"\(canary)\"", text: "Typed \"\(canary)\"", status: .done),
+               Step(id: "c3", line: "click 10 10", text: "Clicked", status: .done)]
+    let (clean, changed) = HistoryStore.cleaned([r])
+    #expect(changed)
+    let json = String(decoding: (try? JSONEncoder().encode(clean)) ?? Data(), as: UTF8.self)
+    #expect(!json.contains(canary))
+    #expect(clean[0].steps[2].line == "click 10 10")  // nothing else changes
+    #expect(HistoryStore.cleaned(clean).1 == false)  // already clean: the file is not rewritten
+}

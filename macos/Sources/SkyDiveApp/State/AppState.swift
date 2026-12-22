@@ -1216,10 +1216,17 @@ extension Step {
 }
 
 extension TaskRecord {
-    /// This record as history.json keeps it (see Step.forDisk).
+    /// This record as history.json keeps it (see Step.forDisk). Notes and the
+    /// ending's reason are masked too: an older brain's instant notes quoted
+    /// the typed line (T10.1).
     var forDisk: TaskRecord {
         var r = self
         r.steps = steps.map(\.forDisk)
+        r.notes = notes.map(TypedText.masked)
+        if var e = ending {
+            e.reason = TypedText.masked(e.reason)
+            r.ending = e
+        }
         return r
     }
 }
@@ -1234,7 +1241,16 @@ enum HistoryStore {
     }
     static func load() -> [TaskRecord] {
         guard enabled, let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? []
+        let (records, changed) = cleaned((try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? [])
+        // A file written before typed text was masked is cleaned at once (T10.1).
+        if changed, let out = try? JSONEncoder().encode(records) { try? out.write(to: url, options: .atomic) }
+        return records
+    }
+
+    /// `records` with typed text masked, and whether anything changed.
+    static func cleaned(_ records: [TaskRecord]) -> ([TaskRecord], Bool) {
+        let out = records.map(\.forDisk)
+        return (out, out != records)
     }
     static func save(_ t: [TaskRecord], session: String?) {
         guard enabled else { return }
