@@ -76,9 +76,9 @@ enum Shots {
         app.run()
     }
 
-    /// Sample tasks shaped like the design mock. Never saved to disk.
-    static func sample() -> AppState {
-        let s = AppState.shared
+    /// Sample tasks shaped like the design mock, on `s` (the UI snapshot
+    /// tests pass their own isolated state). Never saved to disk.
+    static func sample(_ s: AppState = AppState.shared) -> AppState {
         s.keyIsSaved = { _ in true }  // the sample has a working model: no Keychain read, no offer
         s.chatgptSignIn = .missing  // and the Codex CLI is never run for a shot
         s.status = .connected
@@ -91,7 +91,10 @@ enum Shots {
             x.waitedMs = waited
             return x
         }
-        var current = TaskRecord(id: "9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6), mode: "background")
+        // The running task belongs to this session, so the popover shows it under Now.
+        s.brainSession = "shots"
+        var current = TaskRecord(id: "9", run: "shots/9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6),
+                                 mode: "background")
         current.steps = [
             step("c1", "say \"search for Jev\"", "Heard \"search for Jev\"", .done, [120, 60, 520, 40, 80, 80]),
             step("c2", "click 712 116", "Clicked the search field", .done, [90, 40, 610, 60, 210, 130]),
@@ -112,6 +115,17 @@ enum Shots {
         let t4 = TaskRecord(id: "5", title: "Book Thursday 3 pm with Sam", state: "stopped", started: now.addingTimeInterval(-90000), ended: now.addingTimeInterval(-89991), mode: "background")
         s.tasks = [current, t1, t2, t3, t4]
         return s
+    }
+}
+
+private struct UISnapshotKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True while a view is rendered to PNG by the UI snapshot tests: views
+    /// skip work that starts a process or lists the user's running apps.
+    var uiSnapshot: Bool {
+        get { self[UISnapshotKey.self] }
+        set { self[UISnapshotKey.self] = newValue }
     }
 }
 

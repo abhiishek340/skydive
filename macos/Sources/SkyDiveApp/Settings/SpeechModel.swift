@@ -117,6 +117,7 @@ final class SpeechModels: ObservableObject {
 struct SpeechRecognitionSection: View {
     @ObservedObject var state: AppState
     @StateObject private var models = SpeechModels()
+    @Environment(\.uiSnapshot) private var snapshot
 
     var body: some View {
         Section(header: FormHeader("Speech recognition")) {
@@ -128,7 +129,7 @@ struct SpeechRecognitionSection: View {
             }
             Text(note).font(T.callout).foregroundStyle(P.ink2)
         }
-        .onAppear { models.refresh() }
+        .onAppear { if !snapshot { models.refresh() } }
         Section(header: FormHeader("Models on this Mac")) {
             if models.available {
                 if models.needsRuntime {

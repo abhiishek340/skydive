@@ -29,6 +29,12 @@ struct SettingsView: View {
     @ViewState var noteText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
+    @Environment(\.uiSnapshot) var snapshot
+
+    init(state: AppState, pane: Pane = .general) {
+        _state = ObservedObject(wrappedValue: state)
+        _pane = ViewState(initialValue: pane)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -579,6 +585,7 @@ struct SettingsView: View {
             Text("Every note for this app is deleted. This cannot be undone.")
         }
         .onAppear {
+            guard !snapshot else { return }  // no brain process, no running-app list in a snapshot
             appNotes.refreshChoices()
             appNotes.refresh()
         }

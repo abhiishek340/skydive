@@ -30,6 +30,11 @@ public final class BuddyModel: ObservableObject {
         public var text: String
         public var style: Style
         public var start: Double
+        public init(text: String, style: Style, start: Double) {
+            self.text = text
+            self.style = style
+            self.start = start
+        }
         /// Characters visible at `time` (type-on 22 ms per char, capped 0.9 s).
         public func visible(at time: Double) -> Int {
             guard style == .say else { return text.count }

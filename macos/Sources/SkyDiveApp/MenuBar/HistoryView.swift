@@ -11,6 +11,11 @@ struct HistoryView: View {
     @ViewState var query = ""
     @ViewState var receiptFor: TaskRecord?
 
+    init(state: AppState, selection: String? = nil) {
+        _state = ObservedObject(wrappedValue: state)
+        _selection = ViewState(initialValue: selection)
+    }
+
     var filtered: [TaskRecord] {
         Self.filter(state.tasks, matching: query)
     }

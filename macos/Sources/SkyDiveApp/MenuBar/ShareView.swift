@@ -8,6 +8,7 @@ struct ShareConsent: View {
     @ObservedObject var state: AppState
     var accepted: () -> Void
     @ViewState var apps: [String] = []
+    @Environment(\.uiSnapshot) var snapshot
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -47,7 +48,7 @@ struct ShareConsent: View {
                 .buttonStyle(LinkButton())
             }
         }
-        .onAppear { apps = SettingsView.appChoices(state.privateApp) }
+        .onAppear { apps = snapshot ? [state.privateApp].filter { !$0.isEmpty } : SettingsView.appChoices(state.privateApp) }
     }
 }
 

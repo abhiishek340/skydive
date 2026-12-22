@@ -283,6 +283,12 @@ public struct SpeechBubble: View {
     public let time: Double
     public let tailOnLeft: Bool
 
+    public init(bubble: BuddyModel.Bubble, time: Double, tailOnLeft: Bool) {
+        self.bubble = bubble
+        self.time = time
+        self.tailOnLeft = tailOnLeft
+    }
+
     public var body: some View {
         let shown = String(bubble.text.prefix(bubble.visible(at: time)))
         HStack(spacing: 1) {
