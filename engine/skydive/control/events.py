@@ -4,6 +4,7 @@ what live mode would post."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from skydive.control.grammar import Command
 from skydive.control.keys import KEY_CODES, MODIFIERS, flags_for
@@ -45,6 +46,12 @@ class OSEvent:
         return self.kind
 
 
+class InputBackend(Protocol):
+    """Where planned events go: the OS (Quartz, SendInput) or a dry-run list."""
+
+    def post(self, e: OSEvent) -> None: ...
+
+
 @dataclass
 class HeldState:
     keys: list[str] = field(default_factory=list)  # in press order
@@ -75,17 +82,23 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
     a = cmd.args
     f = held.flags
     v = cmd.verb
+
+    def to_global(x: float, y: float) -> tuple[float, float]:
+        if mapping is None:
+            raise ValueError("pointer command without a frame mapping")
+        return mapping.to_global(x, y)
+
     if v in {"move", "click", "double", "scroll", "drag"} and mapping is None:
         raise ValueError("pointer command without a frame mapping")
 
     if v == "move":
-        x, y = mapping.to_global(a["x"], a["y"])
+        x, y = to_global(a["x"], a["y"])
         if held.button:  # moving with a held button is a drag
             return [OSEvent("mouse_drag", x, y, button=held.button, flags=f)]
         return [OSEvent("mouse_move", x, y, flags=f)]
 
     if v in {"click", "double"}:
-        x, y = mapping.to_global(a["x"], a["y"])
+        x, y = to_global(a["x"], a["y"])
         button = a.get("button", "left")
         count = 2 if v == "double" else a.get("count", 1)
         evs = [OSEvent("mouse_move", x, y, flags=f)]
@@ -95,8 +108,8 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
         return evs
 
     if v == "drag":
-        x1, y1 = mapping.to_global(a["x1"], a["y1"])
-        x2, y2 = mapping.to_global(a["x2"], a["y2"])
+        x1, y1 = to_global(a["x1"], a["y1"])
+        x2, y2 = to_global(a["x2"], a["y2"])
         evs = [OSEvent("mouse_move", x1, y1, flags=f), OSEvent("mouse_down", x1, y1, flags=f), OSEvent("sleep", ms=50)]
         steps = 8
         for i in range(1, steps + 1):
@@ -106,7 +119,7 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState) -> list[
         return evs
 
     if v == "scroll":
-        x, y = mapping.to_global(a["x"], a["y"])
+        x, y = to_global(a["x"], a["y"])
         # Model gives pixel deltas in screenshot space (positive dy = content moves
         # down the page, i.e. scroll down). CGEvent line units: negative = down.
         lines_y = -round(a["dy"] / SCROLL_PX_PER_LINE) if a["dy"] else 0

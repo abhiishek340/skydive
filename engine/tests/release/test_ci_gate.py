@@ -187,6 +187,7 @@ GATED = [
     "skydive.pointer.*",
     "skydive.perception.*",
     "skydive.live.*",
+    "skydive.control.*",
 ]
 
 
@@ -205,6 +206,7 @@ def test_the_gate_reads_the_strict_override(gate):
         ("engine/skydive/modelsx/deciders.py", False),
         ("engine/skydive/interfaces/live_bench.py", False),
         ("engine/skydive/live/agent.py", True),
+        ("engine/skydive/control/grammar.py", True),
         ("engine/skydive/perception/elements.py", True),
         ("engine/skydive/gatewayx/hub.py", False),
     ],
@@ -217,7 +219,7 @@ def test_type_problems(gate):
     out = (
         "engine/skydive/gateway/hub.py:12: error: Missing return  [return]\n"
         "engine/skydive/gateway/hub.py:12: note: a note is not an error\n"
-        "engine/skydive/control/grammar.py:3:5: error: Incompatible types  [assignment]\n"
+        "engine/skydive/interfaces/live_bench.py:3:5: error: Incompatible types  [assignment]\n"
         "Found 2 errors in 2 files (checked 120 source files)\n"
     )
     problems, elsewhere = gate.type_problems(out, 1, GATED)

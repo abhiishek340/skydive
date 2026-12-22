@@ -7,7 +7,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from skydive.control.events import HeldState, OSEvent, plan_events, release_all
+from skydive.control.events import HeldState, InputBackend, OSEvent, plan_events, release_all
 from skydive.control.grammar import ELEMENT_VERBS, Command
 from skydive.control.mapping import Mapping
 from skydive.policy.killswitch import KillSwitch
@@ -30,7 +30,9 @@ class ExecResult:
 
 
 class Executor:
-    def __init__(self, backend, clock: SessionClock, killswitch: KillSwitch | None = None, live: bool = False):
+    def __init__(
+        self, backend: InputBackend, clock: SessionClock, killswitch: KillSwitch | None = None, live: bool = False
+    ) -> None:
         self.backend = backend
         self.clock = clock
         self.killswitch = killswitch or KillSwitch()
@@ -110,7 +112,7 @@ class Executor:
                 if count is not None and count() != before:
                     res.error = "typing interrupted by user input"
                     break
-            if ev.kind == "key_down" and ev.key not in self.held.keys:
+            if ev.kind == "key_down" and ev.key is not None and ev.key not in self.held.keys:
                 self.held.keys.append(ev.key)
             elif ev.kind == "key_up" and ev.key in self.held.keys:
                 self.held.keys.remove(ev.key)

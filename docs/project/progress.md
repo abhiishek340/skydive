@@ -1630,3 +1630,33 @@ the same check, at the executor's ten AX write and press calls.
 | Python: whole suite | **4060 passed**, 24 skipped (gate test updated; two gated-path cases added) |
 | Rust: workspace tests against this brain | 150 passed |
 | ruff check, ruff format | clean |
+
+### 2026-12-22 — Backlog T-01: `control` under the type gate
+
+**Done:**
+- `skydive.control` (the command grammar, drawing lines, event planning and the input backends) is in the strict
+  mypy override. Errors elsewhere: 72 → 31, all in `interfaces`.
+- Most of the ~70 errors were missing annotations. A new `InputBackend` protocol (`post(OSEvent)`) types the
+  executor's backend and `make_input_backend`. Code changed beyond annotations, with the same behaviour on every
+  path that worked before:
+  - `grammar.py`: the `extra` helper returns `Literal[False]` for "nothing extra"; the `ink` and `point X Y` branches
+    check their match objects directly (each was already refused through a derived value); the `task` branch names
+    its sub-command `op`; the norm1000 conversion asserts the frame size `LineParser` already requires.
+  - `drawing.py`: the token separator's match is checked (the pattern matches the empty string, so it never fails).
+  - `events.py`: pointer commands convert through one helper that checks the mapping (`plan_events` already refused
+    a pointer command without one).
+  - `quartz.py`: a key event without a key, or a key with no key code, raises ValueError; a unicode event without
+    text raises ValueError. Each raised TypeError or AttributeError before; the planner never makes such events.
+  - `executor.py`: only a named key is recorded as held.
+  - `windows.py`: `WindowsBackend()` raises OSError on another platform (AttributeError on `ctypes.WinDLL` before);
+    `interrupt_win.py` raises ImportError on another platform, as `displays_win.py` does.
+- One gate test used `control/grammar.py` as its example of an ungated file; it now uses `interfaces/live_bench.py`.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Type gate (`make ci-types`) | ok: 11 packages gated, 31 errors elsewhere |
+| Python: whole suite | **4061 passed**, 24 skipped |
+| Rust: workspace tests against this brain | 150 passed |
+| ruff check, ruff format | clean |

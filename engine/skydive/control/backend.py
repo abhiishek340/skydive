@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import sys
 
+from skydive.control.events import InputBackend
 from skydive.control.quartz import DryRunBackend
 
 
-def live_backend():
+def live_backend() -> InputBackend:
     if sys.platform == "win32":
         from skydive.control.windows import WindowsBackend
 
@@ -17,5 +18,5 @@ def live_backend():
     return QuartzBackend()
 
 
-def make_input_backend(live: bool):
+def make_input_backend(live: bool) -> InputBackend:
     return live_backend() if live else DryRunBackend()

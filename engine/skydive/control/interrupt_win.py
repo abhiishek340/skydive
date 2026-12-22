@@ -8,10 +8,16 @@ by the shared UserInputMonitor.handle logic.
 from __future__ import annotations
 
 import ctypes
+import sys
 import threading
-from ctypes import wintypes
+from typing import Any
 
 from skydive.system.win32 import OUR_TAG
+
+if sys.platform != "win32":  # also tells the type checker the rest is Windows-only
+    raise ImportError("skydive.control.interrupt_win is Windows-only")
+
+from ctypes import wintypes
 
 WH_KEYBOARD_LL = 13
 WH_MOUSE_LL = 14
@@ -83,7 +89,7 @@ def mouse_event(wparam: int, info: MSLLHOOKSTRUCT) -> tuple[str, bool] | None:
     return kind, int(info.dwExtraInfo) == OUR_TAG
 
 
-def _api():
+def _api() -> tuple[Any, Any]:
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
@@ -111,14 +117,14 @@ def _api():
     return user32, kernel32
 
 
-def run_hook(monitor) -> None:
+def run_hook(monitor: Any) -> None:
     """Install both hooks on the calling thread and pump messages until stopped."""
     user32, kernel32 = _api()
     msg = wintypes.MSG()
     # Create this thread's message queue before another thread can post WM_QUIT.
     user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
 
-    def keyboard_proc(n_code, wparam, lparam):
+    def keyboard_proc(n_code: int, wparam: int, lparam: int) -> int:
         if n_code >= 0:
             try:
                 parsed = key_event(int(wparam), KBDLLHOOKSTRUCT.from_address(int(lparam)))
@@ -129,7 +135,7 @@ def run_hook(monitor) -> None:
                 pass
         return user32.CallNextHookEx(None, n_code, wparam, lparam)
 
-    def mouse_proc(n_code, wparam, lparam):
+    def mouse_proc(n_code: int, wparam: int, lparam: int) -> int:
         if n_code >= 0:
             try:
                 parsed = mouse_event(int(wparam), MSLLHOOKSTRUCT.from_address(int(lparam)))
@@ -171,7 +177,7 @@ def run_hook(monitor) -> None:
         monitor._hook_thread_id = None
 
 
-def stop_hook(monitor) -> None:
+def stop_hook(monitor: Any) -> None:
     thread_id = getattr(monitor, "_hook_thread_id", None)
     if not thread_id:
         return

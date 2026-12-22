@@ -176,6 +176,7 @@ module = [
     "skydive.pointer.*",
     "skydive.perception.*",
     "skydive.live.*",
+    "skydive.control.*",
 ]
 check_untyped_defs = true
 disallow_untyped_defs = true

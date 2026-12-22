@@ -40,6 +40,7 @@ from skydive.control.grammar import MAX_TYPE_CHARS, quote
 from skydive.control.keys import parse_combo
 from skydive.control.links import instant_link, link_error
 from skydive.system.platforms import resolve_platform
+from skydive.system.types import Frame
 
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
@@ -271,10 +272,10 @@ def match(
         words = chord.replace("+", " ").split()
         if not words or len(words) > 5:
             return None
-        keys = parse_combo("+".join(words))
-        if keys is None:
+        combo = parse_combo("+".join(words))
+        if combo is None:
             return None
-        return Intent("press", keys=tuple(keys))
+        return Intent("press", keys=tuple(combo))
 
     m = _CLICK.match(low)
     if m:
@@ -343,7 +344,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     raise InstantError(f"unknown instant command {k!r}")
 
 
-def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, int] | None:
+def pointer_in_frame(gx: float, gy: float, frame: Frame, displays: dict) -> tuple[int, int] | None:
     """Global Quartz point -> pixels of `frame`, or None when outside it.
 
     A cropped frame (target-app capture) carries `region` [x, y, w, h] in

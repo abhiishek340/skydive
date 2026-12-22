@@ -35,8 +35,12 @@ element's frame, read again when it draws, and the drawing follows it.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from skydive.control.grammar import Command, Parsed, Rejected
 
 # Verbs the model writes. `highlight` stays its own verb (an older client
 # draws it); `box` is the same shape.
@@ -192,7 +196,8 @@ def tokens(rest: str) -> list[str] | Bad:
     out: list[str] = []
     i = 0
     while True:
-        i = _SEP.match(rest, i).end()
+        sep = _SEP.match(rest, i)  # matches the empty string too, so never None
+        i = sep.end() if sep else i
         if i >= len(rest):
             return out
         m = _TOKEN.match(rest, i)
@@ -284,7 +289,17 @@ def _options(verb: str, opts: list[str]) -> dict[str, Any] | Bad:
     return out
 
 
-def parse(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds, size, elements, command_cls):
+def parse(
+    verb: str,
+    verb_word: str,
+    rest: str,
+    raw: str,
+    index: int,
+    in_bounds: Callable[[int, int], bool],
+    size: tuple[int | None, int | None],
+    elements: Any,
+    command_cls: type[Command],
+) -> Parsed | None:
     """One draw line, or None for prose ("Label the field", "Step 1: open it").
 
     `in_bounds(x, y)`: the point is inside the screenshot. `size`: (width,
@@ -294,7 +309,7 @@ def parse(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds,
 
     prose_ok = verb_word[:1].isupper()
 
-    def bad(reason: str):
+    def bad(reason: str) -> Rejected | None:
         return None if prose_ok else Rejected(raw=raw, reason=reason, index=index)
 
     if verb == "clear":
@@ -449,7 +464,7 @@ def base_verb(verb: str) -> str:
     return verb[3:] if verb in ELEMENT_DRAW_VERBS else verb
 
 
-def format_line(cmd) -> str:
+def format_line(cmd: Command) -> str:
     """Canonical text of a draw line (what the client parses)."""
     from skydive.control.grammar import quote
 
@@ -492,7 +507,7 @@ def format_line(cmd) -> str:
     return " ".join(parts)
 
 
-def to_frame(cmd, width: int, height: int):
+def to_frame(cmd: Command, width: int, height: int) -> Parsed:
     """A draw line written on the 0-1000 grid, in frame pixels. Places are
     scaled like clicks, sizes like inspect and a radius by the mean side.
     Reject lines whose endpoints, or ink whose whole path, collapse to a
@@ -535,7 +550,7 @@ def to_frame(cmd, width: int, height: int):
     return out
 
 
-def is_legacy(cmd) -> bool:
+def is_legacy(cmd: Command) -> bool:
     """True for the four v1 ink lines with nothing new on them: every client draws these."""
     keys = LEGACY_KEYS.get(cmd.verb)
     return keys is not None and set(cmd.args) <= keys
@@ -568,7 +583,7 @@ class DrawBudget:
         self.turn_count = 0
         self.turn_answers = 0
 
-    def check(self, cmd, now: float) -> str | None:
+    def check(self, cmd: Command, now: float) -> str | None:
         """None when the line may go out (and it is counted), else why not."""
         verb = base_verb(cmd.verb)
         if verb == "clear":
@@ -606,7 +621,7 @@ class DrawBudget:
         self.kept.clear()
         self.kept_anonymous = 0
 
-    def release(self, cmd) -> None:
+    def release(self, cmd: Command) -> None:
         """A kept line counted by `check` never stayed on screen (the gate or
         the client refused it): its kept slot is free again."""
         if not cmd.args.get("keep") or base_verb(cmd.verb) in ("clear", "erase"):

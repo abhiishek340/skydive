@@ -7,6 +7,7 @@ so the agent keeps working from pixels when AX is unavailable.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass
@@ -27,7 +28,7 @@ class AXElement:
         return f"{self.role.removeprefix('AX') or 'element'} {name!r}".strip()
 
 
-def _attr(AS, elem, name):
+def _attr(AS: Any, elem: Any, name: str) -> Any:
     try:
         err, val = AS.AXUIElementCopyAttributeValue(elem, name, None)
     except Exception:
@@ -35,7 +36,7 @@ def _attr(AS, elem, name):
     return val if err == 0 else None
 
 
-def _describe(AS, elem) -> AXElement:
+def _describe(AS: Any, elem: Any) -> AXElement:
     out = AXElement(ref=elem)
     for field, attr in (
         ("role", "AXRole"),

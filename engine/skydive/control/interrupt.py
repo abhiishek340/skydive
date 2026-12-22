@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
 from skydive.control.quartz import OUR_TAG
 from skydive.policy.killswitch import KillSwitch
@@ -90,7 +91,7 @@ class UserInputMonitor:
             mask |= Q.CGEventMaskBit(t)
         holder: dict = {}
 
-        def callback(proxy, etype, event, refcon):
+        def callback(proxy: Any, etype: int, event: Any, refcon: Any) -> Any:
             if etype in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
                 if holder.get("tap") is not None:
                     Q.CGEventTapEnable(holder["tap"], True)
