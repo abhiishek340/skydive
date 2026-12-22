@@ -1553,3 +1553,28 @@ is already gone now shows up as a failed start, which the existing wait explains
 **Not covered by a test:** the accessibility-action half: an AX write or press needs a real app's element. It is
 the same check, at the executor's ten AX write and press calls.
 
+### 2026-12-22 — Backlog T-01: four more packages under the type gate
+
+**Done:**
+- `skydive.storage`, `skydive.system`, `skydive.voice` and `skydive.pointer` are in the strict mypy override (every
+  function annotated, every body checked); CI fails on any mypy error in them. Errors elsewhere: 119 → 105.
+- Most of the 41 errors were missing annotations. Code changed beyond annotations, with the same behaviour:
+  - `storage/app_notes.py`: the optional `fcntl` and `msvcrt` modules are imported through a helper typed
+    `ModuleType | None`, and the Windows lock is handed the module it uses.
+  - `storage/tasks.py`: a task's row id is checked after the INSERT (sqlite always sets it); `storage/routines.py`:
+    `_public_line` is a `TypeGuard`.
+  - `system/updates.py`: the update host is checked to be present before connecting (`check_url` already refused
+    one without it).
+  - `voice/stt.py`: the Gemini adapter binds its key before use (it already raised `MissingSTTKey` without one).
+  - `pointer/wire.py`: an action row is unpacked into its five values; `pointer/dexter.py`: the lane's cursor falls
+    back to the capture's centre, the value it is built with.
+- Typing the gated code surfaced two annotations elsewhere: the planner's context keywords are `dict[str, Any]`, and
+  the pointer takes the brain's `FrameSource`, not only a `FrameRing`.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Type gate (`make ci-types`) | ok: 8 packages gated, 105 errors elsewhere |
+| Python: whole suite | **4057 passed**, 24 skipped (one gate test updated to the new list) |
+

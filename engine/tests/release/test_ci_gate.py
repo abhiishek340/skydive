@@ -176,7 +176,16 @@ def test_a_job_key_written_plainly_still_needs_a_timeout(gate, tmp_path, key):
 
 
 # ------------------------------------------------------------ mypy gate (T4.5)
-GATED = ["skydive.agent.*", "skydive.policy.*", "skydive.models.providers.*", "skydive.gateway.*"]
+GATED = [
+    "skydive.agent.*",
+    "skydive.policy.*",
+    "skydive.models.providers.*",
+    "skydive.gateway.*",
+    "skydive.storage.*",
+    "skydive.system.*",
+    "skydive.voice.*",
+    "skydive.pointer.*",
+]
 
 
 def test_the_gate_reads_the_strict_override(gate):

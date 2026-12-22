@@ -26,10 +26,11 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Final
 
 import httpx
 
-RATE = 16_000
+RATE: Final = 16_000
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
 
@@ -244,7 +245,9 @@ def install(
             target = folder / name
 
             # The helper runs within this iteration with these file values.
-            def save(chunks: Iterable[bytes], target=target, size=size, sha=sha, done=done) -> bool:
+            def save(
+                chunks: Iterable[bytes], target: Path = target, size: int = size, sha: str = sha, done: int = done
+            ) -> bool:
                 digest, got = hashlib.sha256(), 0
                 fd, temp_path = tempfile.mkstemp(prefix=f"{target.name}.", suffix=".part", dir=folder)
                 part = Path(temp_path)
@@ -346,7 +349,9 @@ class Model:
         if len(wave) < RATE // 10:
             return ""
         # The loaded model is shared. Override its default only for this utterance.
-        options = {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
+        options: dict[str, Any] = (
+            {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
+        )
         return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
 
 

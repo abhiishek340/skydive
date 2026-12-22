@@ -24,6 +24,7 @@ Shared by the Mac app and later the Windows and Linux clients.
 
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import hashlib
@@ -38,6 +39,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 # The GitHub repository releases come from: owner/name, from SKYDIVE_RELEASE_REPO.
@@ -158,15 +160,21 @@ def _tls_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-def _open(feed: Feed, url: str, accept: str, timeout: float):
+def _open(
+    feed: Feed, url: str, accept: str, timeout: float
+) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
     """GET `url`, following redirects only to allowed hosts. Returns (conn, response)."""
     for _ in range(MAX_REDIRECTS + 1):
         feed.check_url(url)
         parts = urlsplit(url)
+        host = parts.hostname
+        if not host:  # check_url refused it already; this keeps the type exact
+            raise UpdateError("Refused a download with no host.")
+        conn: http.client.HTTPConnection
         if parts.scheme == "https":
-            conn = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=timeout, context=_tls_context())
+            conn = http.client.HTTPSConnection(host, parts.port, timeout=timeout, context=_tls_context())
         else:
-            conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=timeout)
+            conn = http.client.HTTPConnection(host, parts.port, timeout=timeout)
         path = parts.path or "/"
         if parts.query:
             path += "?" + parts.query
@@ -398,7 +406,8 @@ def pick_release(releases: list, current: tuple[int, int, int]) -> dict | None:
     for r in releases if isinstance(releases, list) else []:
         if not isinstance(r, dict) or r.get("draft") is not False or r.get("prerelease") is not False:
             continue
-        v = tag_version(r.get("tag_name") if isinstance(r.get("tag_name"), str) else "")
+        tag_name = r.get("tag_name")
+        v = tag_version(tag_name if isinstance(tag_name, str) else "")
         if v is None or v <= best_v:
             continue
         names = {a.get("name") for a in r.get("assets") or [] if isinstance(a, dict)}
@@ -433,7 +442,9 @@ def check(
     return found.as_json(current_version, feed)
 
 
-def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[bytes], timeout: float):
+def _find(
+    feed: Feed, current: tuple[int, int, int], platform: str, keys: list[bytes], timeout: float
+) -> dict[str, Any] | Found:
     raw = fetch(feed, feed.releases_api, MAX_API_BYTES, accept="application/vnd.github+json", timeout=timeout)
     try:
         releases = json.loads(raw)
@@ -533,7 +544,7 @@ def download(
 
 
 # --------------------------------------------------------------------- CLI
-def cmd_update(args) -> int:
+def cmd_update(args: argparse.Namespace) -> int:
     """`skydive update check|download --json`: one JSON object on stdout. Exit 0
     for an answer (any status), 1 for a refusal or failure (status error)."""
     as_json = getattr(args, "json", False)
@@ -581,7 +592,7 @@ def _own_version() -> str:
     return __version__
 
 
-def add_parser(sub) -> None:
+def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     u = sub.add_parser("update", help="check GitHub for a signed newer release, or download and verify it")
     usub = u.add_subparsers(dest="update_cmd", required=True)
     for name, text in (

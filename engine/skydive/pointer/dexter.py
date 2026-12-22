@@ -23,9 +23,10 @@ import ipaddress
 import time
 import uuid
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageDraw
@@ -33,6 +34,13 @@ from PIL import Image, ImageDraw
 from skydive.pointer import wire
 from skydive.pointer.gestures import Lane, classify, presses_twice, to_px
 from skydive.pointer.wire import Rect
+
+if TYPE_CHECKING:
+    from skydive.agent.config import FrameSource
+    from skydive.system.types import Frame
+
+# The socket is websockets' client connection, or what a test's `connect` returns.
+Socket = Any
 
 JPEG_QUALITY = 50  # what Dexter's own client sends
 LIT = 24
@@ -196,7 +204,7 @@ class DexterPointer:
         self._connect = connect
 
     # ------------------------------------------------------------ frames
-    def _source(self, frame) -> Image.Image:
+    def _source(self, frame: Frame) -> Image.Image:
         """Decode one ring frame after the guard passed it."""
         if self.guard is not None:
             self.guard(frame.jpeg)
@@ -215,7 +223,7 @@ class DexterPointer:
         return buf.getvalue()
 
     # ------------------------------------------------------------ socket
-    async def _open(self):
+    async def _open(self) -> Socket:
         if self._connect is not None:
             return await self._connect(self.url)
         from websockets.asyncio.client import connect
@@ -231,7 +239,7 @@ class DexterPointer:
         )
 
     @staticmethod
-    async def _expect(ws, kinds: set[str], timeout: float):
+    async def _expect(ws: Socket, kinds: set[str], timeout: float) -> tuple[str, Any]:
         deadline = time.monotonic() + timeout
         while True:
             left = deadline - time.monotonic()
@@ -248,7 +256,7 @@ class DexterPointer:
         self,
         instruction: str,
         *,
-        frames,
+        frames: FrameSource,
         dispatch: Callable[[str], Awaitable[bool]],
         should_stop: Callable[[], bool] = lambda: False,
         stop_after_press: bool = False,
@@ -288,7 +296,17 @@ class DexterPointer:
             except Exception:
                 pass
 
-    async def _session(self, ws, instruction, frames, frame, img, dispatch, should_stop, t_start) -> PointResult:
+    async def _session(
+        self,
+        ws: Socket,
+        instruction: str,
+        frames: FrameSource,
+        frame: Frame,
+        img: Image.Image,
+        dispatch: Callable[[str], Awaitable[bool]],
+        should_stop: Callable[[], bool],
+        t_start: float,
+    ) -> PointResult:
         await ws.send(wire.config(self.package_version))
         _, cfg = await self._expect(ws, {"server_config"}, OPEN_TIMEOUT_S)
         if not cfg.image_on_every_capture or cfg.combine != "play_steps":
@@ -326,14 +344,27 @@ class DexterPointer:
                 pass
         return result
 
-    async def _play(self, ws, sid, cfg, instruction, frames, frame, img, lane, dispatch, should_stop, result):
+    async def _play(
+        self,
+        ws: Socket,
+        sid: str,
+        cfg: wire.ServerConfig,
+        instruction: str,
+        frames: FrameSource,
+        frame: Frame,
+        img: Image.Image,
+        lane: Lane,
+        dispatch: Callable[[str], Awaitable[bool]],
+        should_stop: Callable[[], bool],
+        result: PointResult,
+    ) -> None:
         hz = cfg.control_hz
         steps = _Steps(cfg.request_stride)
         queue: asyncio.Queue = asyncio.Queue()
         failed: list[str] = []
         requested_at: dict[int, float] = {}
         state = [0.5, 0.5, 0.0, 0.0, 0.0]
-        cx, cy = lane.cursor
+        cx, cy = lane.cursor or (lane.capture.x + lane.capture.w // 2, lane.capture.y + lane.capture.h // 2)
         state[0], state[1] = (cx - lane.capture.x) / lane.capture.w, (cy - lane.capture.y) / lane.capture.h
         t0 = time.perf_counter()
         ending: list[str] = []
@@ -475,5 +506,5 @@ class DexterPointer:
                 result.status, result.detail = "stopped", f"command not run: {failed[0]}"
 
 
-def _cursor_px(state, capture: Rect) -> tuple[int, int]:
+def _cursor_px(state: Sequence[float], capture: Rect) -> tuple[int, int]:
     return to_px(state[0], state[1], capture)

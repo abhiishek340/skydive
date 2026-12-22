@@ -10,21 +10,29 @@ says so, and the gate, confirmations and modes do not read them at all.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import tempfile
 import time
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import ModuleType
+from typing import TypeVar
 
-try:
-    import fcntl
-except ImportError:  # Windows: msvcrt.locking below instead
-    fcntl = None
-try:
-    import msvcrt
-except ImportError:  # macOS and Linux: fcntl.flock above
-    msvcrt = None
+T = TypeVar("T")
+
+
+def _optional_module(name: str) -> ModuleType | None:
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        return None
+
+
+fcntl = _optional_module("fcntl")  # macOS and Linux: flock; Windows has msvcrt.locking instead
+msvcrt = _optional_module("msvcrt")  # Windows only
 
 LOCK_WAIT_S = 10.0  # how long a writer waits for another one on Windows
 # Windows: another program can hold the notes file open for a moment (a
@@ -38,7 +46,7 @@ MAX_CHARS = 200  # per line
 MAX_APP_NAME = 256
 
 
-def _lock_windows(fd: int) -> None:
+def _lock_windows(fd: int, msvcrt: ModuleType) -> None:
     """The Windows equivalent of flock here: lock the first byte of the lock
     file. LK_NBLCK fails at once while another writer (a process, or another
     handle in this one) holds it, so wait with short sleeps, up to
@@ -55,7 +63,7 @@ def _lock_windows(fd: int) -> None:
             time.sleep(0.01)
 
 
-def _while_shared(op):
+def _while_shared(op: Callable[[], T]) -> T:
     """Run `op`, retrying when Windows says another program has the file open
     (winerror 5 or 32); any other error is raised at once."""
     for delay in SHARING_RETRY_S:
@@ -82,7 +90,7 @@ def app_key(name: str) -> str:
     return key.strip()
 
 
-def shown_name_hint(app: str, running) -> str | None:
+def shown_name_hint(app: str, running: Iterable[tuple[str, str]]) -> str | None:
     """The name macOS shows for a running app that `app` names only by its
     bundle ("Mail" typed, "Mail.app" running, shown as "Courrier" on a
     French Mac), or None. Notes match the name the client reports, which is
@@ -177,7 +185,7 @@ class AppNotes:
 
     # ----------------------------------------------------------------- write
     @contextmanager
-    def _locked(self):
+    def _locked(self) -> Iterator[None]:
         """One writer at a time (the app and a terminal can both change notes):
         an exclusive lock on a lock file next to the notes for the whole
         read-modify-write, flock on macOS and Linux and msvcrt.locking on
@@ -191,7 +199,7 @@ class AppNotes:
                 fcntl.flock(fd, fcntl.LOCK_EX)
                 yield
             elif msvcrt is not None:
-                _lock_windows(fd)
+                _lock_windows(fd, msvcrt)
                 try:
                     yield
                 finally:

@@ -13,10 +13,13 @@ scroll). Each line goes through the safety gate and the client like any other.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from skydive.pointer.dexter import DexterPointer, PointerError, PointResult, check_url, cleartext_remote
 from skydive.system.config import Config, split_spec
+
+if TYPE_CHECKING:
+    from skydive.agent.config import FrameSource
 
 __all__ = ["Pointer", "PointResult", "PointerError", "get_pointer", "pointer_url", "guard_for"]
 
@@ -28,7 +31,7 @@ class Pointer(Protocol):
         self,
         instruction: str,
         *,
-        frames,
+        frames: FrameSource,
         dispatch: Callable[[str], Awaitable[bool]],
         should_stop: Callable[[], bool] = ...,
         stop_after_press: bool = False,

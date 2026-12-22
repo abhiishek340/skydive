@@ -131,7 +131,7 @@ class VoicePipeline:
             return None, ms
         return min(p for p in probs if p is not None), ms
 
-    async def _emit(self, cb, text: str) -> None:
+    async def _emit(self, cb: Callable[[str], object] | None, text: str) -> None:
         if cb is None:
             return
         r = cb(text)

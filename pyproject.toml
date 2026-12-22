@@ -165,7 +165,16 @@ warn_unused_configs = true
 # The gated packages (T4.5): every function annotated and every body checked.
 # CI fails on any mypy error in them (`make ci-types`); elsewhere mypy reports only.
 [[tool.mypy.overrides]]
-module = ["skydive.agent.*", "skydive.policy.*", "skydive.models.providers.*", "skydive.gateway.*"]
+module = [
+    "skydive.agent.*",
+    "skydive.policy.*",
+    "skydive.models.providers.*",
+    "skydive.gateway.*",
+    "skydive.storage.*",
+    "skydive.system.*",
+    "skydive.voice.*",
+    "skydive.pointer.*",
+]
 check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

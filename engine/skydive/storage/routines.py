@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeGuard
 
 from skydive.control.grammar import MUTATING, Command, command_element, element_dialog, element_name, parse_line, quote
 from skydive.models.deciders.local import readings
@@ -14,7 +14,7 @@ from skydive.policy.redaction import redact
 MAX_STEPS = 40
 
 
-def _public_line(value: Any, limit: int) -> bool:
+def _public_line(value: Any, limit: int) -> TypeGuard[str]:
     return (
         isinstance(value, str)
         and 0 < len(value) <= limit

@@ -15,6 +15,7 @@ a run that stops mid-hold leaves no button down in the target app.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from skydive.pointer.wire import Rect
@@ -33,7 +34,11 @@ class Gesture:
 
 
 def classify(
-    rows, held: bool, button_threshold: float = 0.5, scroll_threshold: float = 0.5, scroll_gain: float = 1.0
+    rows: Sequence[Sequence[float]],
+    held: bool,
+    button_threshold: float = 0.5,
+    scroll_threshold: float = 0.5,
+    scroll_gain: float = 1.0,
 ) -> Gesture:
     """The gesture one step's rows perform, given whether left was held before."""
     x, y = rows[-1][0], rows[-1][1]
@@ -114,7 +119,7 @@ class Lane:
         return out
 
 
-def presses_twice(rows, threshold: float = 0.5) -> bool:
+def presses_twice(rows: Sequence[Sequence[float]], threshold: float = 0.5) -> bool:
     """A double click: wait for the whole step before asking again."""
     for column in (2, 3):
         down = [r[column] >= threshold for r in rows]

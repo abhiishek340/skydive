@@ -9,6 +9,7 @@ import os
 import wave
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 CHUNK_MS = 30
 
@@ -93,7 +94,7 @@ async def mic_chunks(rate: int = 16000, chunk_ms: int = CHUNK_MS) -> AsyncIterat
     loop = asyncio.get_running_loop()
     q: asyncio.Queue[bytes] = asyncio.Queue()
 
-    def cb(indata, frames, t, status):  # pragma: no cover - needs hardware
+    def cb(indata: Any, frames: int, t: Any, status: Any) -> None:  # pragma: no cover - needs hardware
         loop.call_soon_threadsafe(q.put_nowait, bytes(indata))
 
     blocksize = rate * chunk_ms // 1000

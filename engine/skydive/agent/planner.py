@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from skydive.agent.compaction import Budget, estimate_tokens
 from skydive.agent.config import (
@@ -146,7 +147,7 @@ class Planner(BrainState):
             # Over the row budget, the rows that match the request (T7.1).
             ranked = self._rank(table, notes, budget.element_budget) if table else None
             marks = bool(self.cfg.marks and table and ranked and ranked.shown)
-            parts = dict(
+            parts: dict[str, Any] = dict(
                 task=self.task,
                 frame=frame,
                 turn=turn,
