@@ -152,7 +152,16 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
             out("never_touch needs macOS for skydive run --live: input could reach those apps")
             tele.close()
             return 2
-        executor.refuse = lambda evs: nt_mod.local_refusal(evs, barred, nt_mod.mac_app_at, nt_mod.mac_frontmost)
+        # A press, release or scroll without a point (`hold mouse`) acts where
+        # the pointer is: the OS cursor (where Quartz posts it), else the last
+        # point SkyDive posted. Neither known: refused.
+        executor.refuse = lambda evs: nt_mod.local_refusal(
+            evs,
+            barred,
+            nt_mod.mac_app_at,
+            nt_mod.mac_frontmost,
+            pointer=lambda: nt_mod.mac_pointer() or executor.pointer,
+        )
     call_soon = asyncio.get_running_loop().call_soon_threadsafe
 
     def capture_lost() -> None:

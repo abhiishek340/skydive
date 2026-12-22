@@ -185,7 +185,8 @@ def test_the_cli_never_posts_input_that_reaches_a_listed_app():
     click = [OSEvent("mouse_move", 100, 100), OSEvent("mouse_down", 100, 100), OSEvent("mouse_up", 100, 100)]
     assert local_refusal(click, nt, app_at, front) == REFUSAL
     assert local_refusal([OSEvent("mouse_move", 100, 100)], nt, app_at, front) == ""  # hover only
-    assert local_refusal([OSEvent("mouse_up")], nt, app_at, front) == ""  # a held button can be let go
+    # A held button can be let go where the pointer is, away from a listed app.
+    assert local_refusal([OSEvent("mouse_up")], nt, app_at, front, pointer=lambda: (900, 100)) == ""
     assert local_refusal([OSEvent("unicode", text="hi")], nt, app_at, lambda: ["1Password"]) == REFUSAL
     assert local_refusal(click, NeverTouch([]), app_at, front) == ""
 

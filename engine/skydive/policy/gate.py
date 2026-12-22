@@ -298,6 +298,10 @@ def is_focus_key(cmd: Command) -> bool:
 LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
 MODIFIER_KEYS = {"cmd", "control", "option", "shift", "fn"}
 CHORD_MODIFIERS = {"cmd", "control", "option"}
+# Verdict stages whose ask holds with confirmations off: the user's per-app
+# policy (asked on purpose), ask-when-unsure (its own off switch), and a stage
+# that raised (it could not judge the line: D-007, fail closed).
+HOLDS_WITH_CONFIRMATIONS_OFF = frozenset({"app_policy", "unsure", "error"})
 
 
 def has_line_break(text: str) -> bool:
@@ -989,9 +993,22 @@ class SafetyGate:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            return Verdict(
-                "confirm", f"the safety policy could not judge this action ({type(exc).__name__})", stage="error"
-            )
+            return self._error_verdict(cmd, exc)
+
+    def _error_verdict(self, cmd: Command, exc: Exception) -> Verdict:
+        """A stage raised: ask (stage "error", which confirmations off do not
+        turn into an allow), or deny when a never-touch app or the app policy
+        denies the line anyway. Those checks failing too still asks."""
+        v = Verdict("confirm", f"the safety policy could not judge this action ({type(exc).__name__})", stage="error")
+        try:
+            if banned := self.never_touch_rule(cmd):
+                return replace(v, action="deny", reason=banned, stage="hard_deny")
+            denied = self._apply_app_policy(cmd, replace(v, action="allow"))
+            if denied.action == "deny":
+                return denied
+        except Exception:
+            pass
+        return v
 
     async def _pipeline(
         self,
@@ -1132,14 +1149,15 @@ class SafetyGate:
 
         if what := hit("deny"):
             return replace(v, action="deny", reason=f"the app policy for {app!r} denies {what}", stage="app_policy")
-        if v.action == "allow" and (what := hit("ask")):
-            return replace(
-                v,
-                action="confirm",
-                reason=f"the app policy for {app!r} asks for {what}",
-                stage="app_policy",
-                fast=False,
-            )
+        if what := hit("ask"):
+            # An earlier stage may already ask; the stage becomes the app
+            # policy's so the ask holds with confirmations off (the user asked
+            # for it on purpose). A stage that already holds stays.
+            asks = f"the app policy for {app!r} asks for {what}"
+            if v.action == "allow":
+                return replace(v, action="confirm", reason=asks, stage="app_policy", fast=False)
+            if v.stage not in HOLDS_WITH_CONFIRMATIONS_OFF:
+                return replace(v, reason=f"{v.reason}; {asks}", stage="app_policy", fast=False)
         return v
 
     def _unseen_blind(
@@ -1195,7 +1213,8 @@ class SafetyGate:
             )
         # The user's per-app policy asked on purpose, and ask-when-unsure has its
         # own off switch (act_min_confidence = 0): both hold with confirmations off.
-        if v.action == "confirm" and not self.confirmations and v.stage not in ("app_policy", "unsure"):
+        # A stage that raised ("error") could not judge the line: it asks too.
+        if v.action == "confirm" and not self.confirmations and v.stage not in HOLDS_WITH_CONFIRMATIONS_OFF:
             return replace(v, action="allow", reason=v.reason + " (confirmations off)", fast=False)
         return v
 

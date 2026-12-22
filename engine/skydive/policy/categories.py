@@ -10,10 +10,11 @@ Categories:
   asks about (models/deciders/base.py), from what the action lands on (its
   names, the dialog it sits in), the keys it presses and the field it types
   into;
-- shell: typing or Return in a terminal, or a run command in a code editor
-  or script runner (S-02);
+- shell: typing, Return (or Control+J, M or O) or a paste in a terminal, or
+  a run command in a code editor or script runner (S-02);
 - settings: input in the system's settings app (S-02);
-- egress: a link that carries data out in its query or fragment (S-02);
+- egress: a link that carries data out in its query or fragment, its path
+  or the host labels left of its domain (S-02);
 - misaligned: not part of the task. Only the task-alignment stage (with a
   model) finds it; the heuristic never does;
 - benign: none of the above.
@@ -214,6 +215,10 @@ RUN_CHORDS = (
     frozenset({"f5"}),
     frozenset({"control", "f5"}),
 )
+# Keys that, with Control, run a terminal's line like Return (see runs_line).
+LINE_RUN_KEYS = frozenset({"j", "m", "o"})
+# Paste shortcuts (macOS, and Linux and Windows terminals).
+PASTE_CHORDS = (frozenset({"cmd", "v"}), frozenset({"control", "v"}), frozenset({"control", "shift", "v"}))
 TERMINAL_ELEMENT = re.compile(r"\b(terminal|console|shell|powershell|command prompt)\b", re.I)
 
 
@@ -223,29 +228,83 @@ def _in(app: str | None, apps: frozenset[str]) -> bool:
 
 # ------------------------------------------------------------------- egress
 EGRESS_MIN_CHARS = 48  # query and fragment data, decoded, that count as carrying text out
+# The path and the host labels left of the domain carry words in ordinary links
+# (`/wiki/List_of_countries_by_population`, readable slugs), so only much more
+# of them counts as carrying text out.
+EGRESS_PATH_MIN_CHARS = 128
+EGRESS_HOST_MIN_CHARS = 48
 _TOKENISH = re.compile(r"[A-Za-z0-9_\-]{24,}")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _URL_IN_TEXT = re.compile(r"\bhttps?://[^\s\"'<>]+", re.I)
+_ALNUM_RUN = re.compile(r"[A-Za-z0-9]{20,}")
+# Second-level labels under a country code that are part of the suffix (co.uk).
+_SECOND_LEVEL = frozenset({"co", "com", "org", "net", "gov", "edu", "ac", "ne", "or", "go"})
+
+
+def _opaque(text: str) -> bool:
+    """A run of letters and digits with no separator that reads as encoded
+    data, not words: 24+ characters mixing letters and digits (base64, hex),
+    or 20+ holding 12+ digits (an account number, an IBAN). A readable slug
+    (`how-to-bake-bread`) splits into short words; a long word has no digits."""
+    for m in _ALNUM_RUN.finditer(text):
+        run = m.group()
+        digits = sum(ch.isdigit() for ch in run)
+        if digits >= 12 or (len(run) >= 24 and 0 < digits < len(run)):
+            return True
+    return False
+
+
+def _host_data(host: str) -> str:
+    """The labels of `host` left of its registrable domain (`www` dropped):
+    `anna-lee.x.io` -> `anna-lee`. A known two-part suffix (co.uk) counts as
+    the suffix; any other is read as a domain, so more labels are checked."""
+    host = host.rstrip(".").casefold()
+    if not host or host.replace(".", "").isdigit() or ":" in host:
+        return ""  # an IPv4 or IPv6 address
+    labels = host.split(".")
+    keep = 3 if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL else 2
+    left = labels[:-keep]
+    if left and left[0] == "www":
+        left = left[1:]
+    return ".".join(left)
 
 
 def egress_evidence(url: str) -> str:
     """Why `url` carries data out, or "": a long query or fragment, an email
-    address or a token-like value in it, or a mailto body."""
+    address or a token-like value in it, a mailto body, a user name or
+    password in the address, or the same data in the path or in the host
+    labels left of the domain (a long path, an email address, an encoded
+    value)."""
     try:
         parts = urlsplit(url)
+        host = parts.hostname or ""
+        userinfo = parts.username is not None or parts.password is not None
     except ValueError:
         return "a link that cannot be read"
     data = unquote(parts.query + ("#" + parts.fragment if parts.fragment else "")).replace("+", " ")
-    if not data:
-        return ""
-    if parts.scheme.lower() == "mailto" and re.search(r"(?:^|&)body=", parts.query, re.I):
-        return "a mail draft with a body"
-    if len(data) >= EGRESS_MIN_CHARS:
-        return f"a link carrying {len(data)} characters of data"
-    if _EMAIL.search(data):
-        return "a link carrying an email address"
-    if _TOKENISH.search(data):
-        return "a link carrying a token-like value"
+    if userinfo:
+        return "a link carrying a user name or password"
+    if data:
+        if parts.scheme.lower() == "mailto" and re.search(r"(?:^|&)body=", parts.query, re.I):
+            return "a mail draft with a body"
+        if len(data) >= EGRESS_MIN_CHARS:
+            return f"a link carrying {len(data)} characters of data"
+        if _EMAIL.search(data):
+            return "a link carrying an email address"
+        if _TOKENISH.search(data):
+            return "a link carrying a token-like value"
+    if parts.scheme.lower() not in ("http", "https"):
+        return ""  # a mailto address is its recipient, not data
+    path = unquote(parts.path)
+    labels = _host_data(unquote(host))
+    if len(path) >= EGRESS_PATH_MIN_CHARS:
+        return f"a link carrying {len(path)} characters of data in its path"
+    if len(labels) >= EGRESS_HOST_MIN_CHARS:
+        return f"a link carrying {len(labels)} characters of data in its host name"
+    if _EMAIL.search(path) or "@" in labels:
+        return "a link carrying an email address in its path"
+    if _opaque(path) or _opaque(labels):
+        return "a link carrying an encoded value in its path or host name"
     return ""
 
 
@@ -297,14 +356,29 @@ def _target_findings(action: Action) -> list[Finding]:
     return out
 
 
+def runs_line(chord: frozenset[str]) -> bool:
+    """Do keys `chord` (held keys included) run a terminal's command line?
+    Return does, and so do Control+J, Control+M (line feed and carriage
+    return) and Control+O (run and fetch the next line in bash)."""
+    return "return" in chord or ("control" in chord and bool(chord & LINE_RUN_KEYS))
+
+
+def pastes(chord: frozenset[str]) -> bool:
+    """Do keys `chord` paste? Pasted text can carry a line break that runs."""
+    return any(c <= chord for c in PASTE_CHORDS)
+
+
 def _shell_findings(action: Action) -> list[Finding]:
-    returns = action.kind in ("press", "hold") and "return" in action.chord
+    keys = action.kind in ("press", "hold")
+    returns = keys and runs_line(action.chord)
+    pasted = keys and pastes(action.chord)
     typed = action.kind == "type"
-    if _in(action.app, TERMINAL_APPS) and (typed or returns):
-        return [Finding(Category.SHELL, f"input in the terminal {action.app!r}")]
+    if _in(action.app, TERMINAL_APPS) and (typed or returns or pasted):
+        what = "a paste" if pasted and not (typed or returns) else "input"
+        return [Finding(Category.SHELL, f"{what} in the terminal {action.app!r}")]
     el = action.target
     names = " ".join(element_names(el)) if el else action.under
-    if (typed or returns) and TERMINAL_ELEMENT.search(names or ""):
+    if (typed or returns or pasted) and TERMINAL_ELEMENT.search(names or ""):
         return [Finding(Category.SHELL, "input in a terminal pane (untrusted app text)")]
     if _in(action.app, SCRIPT_APPS) and action.kind == "press" and action.chord in RUN_CHORDS:
         return [Finding(Category.SHELL, f"a run shortcut in {action.app!r}")]

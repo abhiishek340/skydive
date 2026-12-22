@@ -50,12 +50,18 @@ def digest(record: dict[str, Any]) -> str:
 
 def _capped(value: Any) -> Any:
     if isinstance(value, str):
-        return value[:MAX_TEXT]
+        return _encodable(value[:MAX_TEXT])
     if isinstance(value, (list, tuple)):
         return [_capped(v) for v in value]
     if isinstance(value, dict):
-        return {k: _capped(v) for k, v in value.items()}
+        return {_encodable(str(k)): _capped(v) for k, v in value.items()}
     return value
+
+
+def _encodable(text: str) -> str:
+    """`text` with what UTF-8 cannot encode (a lone surrogate from app text)
+    written as a backslash escape, so the record hashes and writes."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 class AuditLog:
@@ -94,18 +100,28 @@ class AuditLog:
         with self._lock:
             if self._fh is None:
                 return
-            rec = {"seq": self._seq, "t": round(time.time(), 3), "kind": kind, **_capped(scrub(fields))}
-            rec["prev"] = self._prev
-            rec["hash"] = digest(rec)
             try:
-                self._fh.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+                line, rec = self._line(kind, fields)
+            except Exception as exc:
+                # Fields that cannot be scrubbed or serialized: a record that
+                # says so still goes on the chain, without them.
+                line, rec = self._line(kind, {"unrecorded": f"fields could not be serialized ({type(exc).__name__})"})
+            try:
+                self._fh.write(line)
                 self._fh.flush()
-            except OSError as exc:
+            except Exception as exc:
                 import sys
 
-                print(f"audit log write failed: {exc.strerror}", file=sys.stderr, flush=True)
+                why = exc.strerror if isinstance(exc, OSError) else type(exc).__name__
+                print(f"audit log write failed: {why}", file=sys.stderr, flush=True)
                 return
             self._prev, self._seq = rec["hash"], self._seq + 1
+
+    def _line(self, kind: str, fields: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        rec = {"seq": self._seq, "t": round(time.time(), 3), "kind": _encodable(kind), **_capped(scrub(fields))}
+        rec["prev"] = self._prev
+        rec["hash"] = digest(rec)
+        return json.dumps(rec, ensure_ascii=True, separators=(",", ":")) + "\n", rec
 
     def close(self) -> None:
         if self._fh is None:

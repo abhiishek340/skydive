@@ -79,8 +79,11 @@ def check_session(entries: Iterable[str], *, target_app: str | None, capture: st
 
 
 REFUSAL = "never_touch: that would reach an app the user marked never touch"
-POINTER_KINDS = {"mouse_down", "mouse_up", "scroll"}
+# Pointer events that act where they land: a press, a release, a scroll and a
+# drag with a held button (a drag's release fires where it ends).
+POINTER_KINDS = {"mouse_down", "mouse_up", "scroll", "mouse_drag"}
 KEY_KINDS = {"key_down", "unicode"}
+Point = tuple[float, float]
 
 
 def local_refusal(
@@ -88,21 +91,57 @@ def local_refusal(
     nt: NeverTouch,
     app_at: Callable[[float, float], Sequence[str]],
     frontmost: Callable[[], Sequence[str]],
+    pointer: Callable[[], Point | None] | None = None,
 ) -> str:
     """For `skydive run`, which posts input itself: REFUSAL when `events`
-    would press, release or scroll at a point over a never-touch app's window
-    (`app_at` gives the names and bundle id of the app on top there), or send
-    keys while one is in front; "" otherwise. A release without a point always
-    runs, and a plain move only hovers."""
+    would press, release, drag or scroll at a point over a never-touch app's
+    window (`app_at` gives the names and bundle id of the app on top there),
+    or send keys while one is in front; "" otherwise. A plain move only
+    hovers. A pointer event without a point (`hold mouse`, `release mouse`)
+    acts where the pointer is: the last point the events moved to, else
+    `pointer()` (where the pointer is now). When neither is known it is
+    refused: it could land anywhere."""
     if not nt:
         return ""
+    at: Point | None = None
+    known = False
     for ev in events:
-        if ev.kind in POINTER_KINDS and ev.x is not None and ev.y is not None:
-            if any(nt.matches(n) for n in app_at(ev.x, ev.y)):
-                return REFUSAL
+        if ev.x is not None and ev.y is not None:
+            at, known = (ev.x, ev.y), True
+        if ev.kind not in POINTER_KINDS:
+            continue
+        if not known:
+            try:
+                at = pointer() if pointer is not None else None
+            except Exception:
+                at = None
+            known = True
+        if at is None:
+            return REFUSAL
+        try:
+            names = app_at(at[0], at[1])
+        except Exception:
+            return REFUSAL
+        if any(nt.matches(n) for n in names):
+            return REFUSAL
     if any(ev.kind in KEY_KINDS for ev in events) and any(nt.matches(n) for n in frontmost()):
         return REFUSAL
     return ""
+
+
+def mac_pointer() -> Point | None:
+    """Where the pointer is now, in global top-left points (the window
+    list's space), or None when it cannot be read. macOS only."""
+    try:
+        import Quartz as Q
+
+        event = Q.CGEventCreate(None)
+        if event is None:
+            return None
+        loc = Q.CGEventGetLocation(event)
+        return (float(loc.x), float(loc.y))
+    except Exception:
+        return None
 
 
 def mac_app_at(x: float, y: float) -> list[str]:

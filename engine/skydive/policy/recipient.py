@@ -59,6 +59,8 @@ _ADDRESS = re.compile(
 # Recipient and header fields, by their own label: "To:", "Cc", "Recipient", Spanish "Para".
 _FIELD_LABEL = re.compile(r"^\s*(?:to|cc|bcc|recipients?|para|for)\s*:?\s*$", re.IGNORECASE)
 _LABELLED = re.compile(r"^\s*(?:to|cc|bcc|recipients?|para)\s*:\s*(?P<who>.+)$", re.IGNORECASE)
+# An address in field text, whole: "Anna Lee <anna@example.com>", "anna@example.com, bob@...".
+_EMAIL_IN_FIELD = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _CHAT_HEADER = re.compile(r"^\s*(?:chat|conversation|messages?)\s+with\s+(?P<who>.+)$", re.IGNORECASE)
 
 
@@ -126,7 +128,9 @@ def names_recipient(who: str, recipient: str) -> bool:
     block a send to the right person, and a match never skips a confirmation."""
     w, r = fold(who), fold(recipient).lstrip("@")
     if "@" in r:
-        return r in w
+        # Whole addresses only: anna@example.com is not joanna@example.com
+        # or anna@example.com.attacker.io.
+        return r in {m.group().rstrip(".") for m in _EMAIL_IN_FIELD.finditer(w)}
     first = next((x for x in re.split(r"[\s'’-]+", r) if x), "")
     return bool(first) and re.search(rf"(?<!\w){re.escape(first)}(?!\w)", w) is not None
 
