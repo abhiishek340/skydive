@@ -354,7 +354,14 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         out(f"voice final: {text!r}")
         brain.add_utterance(text)
 
-    pipe = VoicePipeline(stt, decider, partial_every_s=cfg.partial_every_s, on_intent=on_intent, on_final=on_final)
+    pipe = VoicePipeline(
+        stt,
+        decider,
+        partial_every_s=cfg.partial_every_s,
+        on_intent=on_intent,
+        on_final=on_final,
+        words=getattr(cfg, "custom_words", ()),
+    )
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
     out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
 

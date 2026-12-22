@@ -12,6 +12,7 @@ from skydive.policy.redaction import redact
 from skydive.voice.local_speech import LocalSpeechError, is_local
 from skydive.voice.stt import AudioTooLong, MissingSTTKey, make_stt
 from skydive.voice.utterance import clean_transcript, heard_speech, is_stop
+from skydive.voice.words import correct
 
 if TYPE_CHECKING:
     from skydive.gateway.session import Session
@@ -123,7 +124,7 @@ class VoiceService:
             text = await make_stt(s.cfg.stt, s.cfg).transcribe(pcm, RATE) if heard_speech(pcm, RATE) else ""
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
-            text = clean_transcript(text)
+            text = correct(clean_transcript(text), s.cfg.custom_words)  # T9.4
             if not text:
                 await s.emit("error", code="audio", message="No speech heard")
                 return

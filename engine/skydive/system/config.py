@@ -275,6 +275,10 @@ class Config:
     # of it past which the prompt sheds history frames and rows.
     context_tokens: int = 0
     compact_at: float = 0.7
+    # Custom words for speech-to-text (M9, T9.4; voice/words.py): names and
+    # terms sent as the transcription prompt where the backend takes one, and
+    # used to correct near mishearings. At most 100.
+    custom_words: list[str] = field(default_factory=list)
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -634,6 +638,12 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         raise ConfigError(
             "element_budget must be 0 (every row) or more (check SKYDIVE_ELEMENT_BUDGET or the config file)"
         )
+    from skydive.voice.words import checked_words  # here: the voice package imports this module
+
+    try:
+        cfg.custom_words = checked_words(cfg.custom_words)
+    except ValueError as exc:
+        raise ConfigError(f"{exc} (check the config file)") from exc
     if cfg.context_tokens < 0:
         raise ConfigError(
             "context_tokens must be 0 (unknown) or more (check SKYDIVE_CONTEXT_TOKENS or the config file)"

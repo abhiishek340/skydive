@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 
 from skydive.models.deciders import base as dq
@@ -22,6 +22,7 @@ from skydive.models.deciders.structured import number
 from skydive.voice.stt import STT
 from skydive.voice.utterance import clean_transcript
 from skydive.voice.vad import EnergyVAD
+from skydive.voice.words import correct
 
 INTENT_COMPLETE = dq.Question(
     name="intent_complete",
@@ -99,6 +100,7 @@ class VoicePipeline:
     had_final_decision_failure: bool = field(default=False, init=False)
     on_intent: Callable[[str], Awaitable[None] | None] | None = None
     on_final: Callable[[str], Awaitable[None] | None] | None = None
+    words: Sequence[str] = ()  # custom words (voice/words.py): near mishearings corrected
 
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
         """P(addressed to agent). For partials, batch `intent_complete` in the
@@ -147,7 +149,7 @@ class VoicePipeline:
             nonlocal pending_fired
             t0 = time.perf_counter()
             try:
-                text = clean_transcript(await self.stt.transcribe(pcm, rate))
+                text = correct(clean_transcript(await self.stt.transcribe(pcm, rate)), self.words)
             except Exception:
                 return
             if not accept_partials:
@@ -215,7 +217,7 @@ class VoicePipeline:
     async def _final(self, pcm: bytes, rate: int, start: float) -> None:
         t0 = time.perf_counter()
         try:
-            text = clean_transcript(await self.stt.transcribe(pcm, rate))
+            text = correct(clean_transcript(await self.stt.transcribe(pcm, rate)), self.words)
         except Exception as exc:
             reason = stt_failure_reason(exc)
             self.stt_failures.append(reason)

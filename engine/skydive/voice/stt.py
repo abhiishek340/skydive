@@ -33,6 +33,7 @@ import httpx
 from skydive.models.providers._http import _safe_error_text, client
 from skydive.system.config import Config, split_spec
 from skydive.voice.local_speech import LocalTranscription, is_local
+from skydive.voice.words import prompt_text
 
 LOCAL_VENDOR = "whisper-local"
 LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server simple
@@ -130,11 +131,14 @@ class OpenAITranscription:
         self.language = normalize_language(language)
         self.last_ms = 0.0
         self.last_request: dict[str, str] = {}  # form fields of the last call (tests, logs); never the key
+        self.words: list[str] = []  # custom words (voice/words.py): sent as the prompt
 
     def form(self) -> dict[str, str]:
         data = {"model": self.model, "response_format": "json"}
         if self.language:
             data["language"] = self.language
+        if self.words:
+            data["prompt"] = prompt_text(self.words)
         return data
 
     @property
@@ -170,12 +174,16 @@ class GeminiTranscription:
         self.base_url = base_url
         self.language = normalize_language(language)
         self.last_ms = 0.0
+        self.words: list[str] = []  # custom words (voice/words.py): named in the prompt
 
     @property
     def prompt(self) -> str:
+        text = self._PROMPT
+        if self.words:
+            text += " These names and terms may occur; spell them exactly so: " + prompt_text(self.words) + "."
         if not self.language:
-            return self._PROMPT
-        return f"The speaker uses {language_name(self.language)}. " + self._PROMPT
+            return text
+        return f"The speaker uses {language_name(self.language)}. " + text
 
     @property
     def key_missing(self) -> bool:
@@ -384,6 +392,14 @@ def voice_stays_local(config: Config) -> bool:
 
 
 def make_stt(spec: str, config: Config) -> STT:
+    stt = _make_stt(spec, config)
+    words = list(getattr(config, "custom_words", []) or [])
+    if words and hasattr(stt, "words"):
+        stt.words = words  # the backends that take a prompt; others only get the correction
+    return stt
+
+
+def _make_stt(spec: str, config: Config) -> STT:
     vendor, model = split_spec(spec)
     language = getattr(config, "stt_language", "")
     if vendor == "fake":
