@@ -54,7 +54,7 @@ struct ReceiptExport: Codable, Equatable {
     var policy: [PolicyLine]
     var evidence: [String]
 
-    static let footer = "Typed text is masked and keys are redacted. No screenshots are included."
+    static let footer = "Typed text masked. Keys redacted. No screenshots."
 
     init(_ task: TaskRecord) {
         let t = task.forDisk
@@ -177,23 +177,17 @@ enum ReceiptFormat: String, CaseIterable {
     }
 }
 
-/// Export: save as a file where the user picks, or copy. Nothing is uploaded.
-struct ReceiptExportMenu: View {
+
+/// Receipt exports for a menu: copy as text, or save as a file where the
+/// user picks. Nothing is uploaded. Used by History's Share menu and the
+/// receipt sheet's Export menu.
+struct ReceiptMenuItems: View {
     let task: TaskRecord
 
     var body: some View {
-        Menu("Export receipt") {
-            ForEach(ReceiptFormat.allCases, id: \.self) { f in
-                Button("Save as \(f.label)…") { Self.save(task, as: f) }
-            }
-            Divider()
-            ForEach(ReceiptFormat.allCases, id: \.self) { f in
-                Button("Copy as \(f.label)") { Self.copy(task, as: f) }
-            }
-        }
-        .menuStyle(.button)
-        .fixedSize()
-        .help("Steps, ending and evidence, with typed text masked and no screenshots")
+        Button("Copy Receipt") { Self.copy(task, as: .text) }
+        Button("Save Receipt as Text…") { Self.save(task, as: .text) }
+        Button("Save Receipt as JSON…") { Self.save(task, as: .json) }
     }
 
     @MainActor static func save(_ t: TaskRecord, as f: ReceiptFormat) {
@@ -220,102 +214,123 @@ struct ReceiptView: View {
         let r = ReceiptExport(task)
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
                     header(r)
-                    section("Steps") {
+                    DetailSection("Steps") {
                         if r.steps.isEmpty {
-                            Text("No actions were recorded.").font(T.caption).foregroundStyle(P.ink3)
+                            Text("No steps recorded.").font(T.secondary).foregroundStyle(P.secondaryText)
+                                .frame(minHeight: Theme.Metric.row)
                         }
-                        ForEach(r.steps, id: \.n) { s in stepRow(s) }
+                        ForEach(Array(r.steps.enumerated()), id: \.1.n) { i, s in
+                            stepRow(s)
+                            if i < r.steps.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
+                        }
                     }
                     if let m = r.summary {
-                        section("Policy") {
-                            Text(Self.summaryWords(m)).font(T.caption).foregroundStyle(P.ink2)
-                            ForEach(Array(r.policy.enumerated()), id: \.offset) { _, l in policyRow(l) }
+                        DetailSection("Policy") {
+                            Text(Self.summaryWords(m)).font(T.caption).foregroundStyle(P.secondaryText)
+                                .padding(.bottom, Theme.Space.xs)
+                            ForEach(Array(r.policy.enumerated()), id: \.offset) { i, l in
+                                policyRow(l)
+                                if i < r.policy.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
+                            }
                             if m.lines_left_out > 0 {
-                                Text("\(m.lines_left_out) more lines in the brain's run log").font(T.caption).foregroundStyle(P.ink3)
+                                Text("+\(m.lines_left_out) lines in the brain log").font(T.caption).foregroundStyle(P.secondaryText)
+                                    .padding(.top, Theme.Space.xs)
                             }
                         }
                     }
                     if !r.evidence.isEmpty {
-                        section("Evidence (app text is untrusted)") {
+                        DetailSection("Evidence (unverified app text)") {
                             ForEach(Array(r.evidence.enumerated()), id: \.offset) { _, e in
-                                Text(e).font(T.caption).foregroundStyle(P.ink2).textSelection(.enabled)
+                                Text(e).font(T.secondary).foregroundStyle(P.text).textSelection(.enabled)
+                                    .frame(minHeight: Theme.Metric.row, alignment: .leading)
                             }
                         }
                     }
-                    Text(ReceiptExport.footer).font(T.caption).foregroundStyle(P.ink3)
+                    Label(ReceiptExport.footer, systemImage: "lock")
+                        .font(T.caption).foregroundStyle(P.secondaryText)
                 }
-                .padding(20)
+                .padding(Theme.Space.xl)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider().overlay(P.hairline)
-            HStack(spacing: 8) {
-                ReceiptExportMenu(task: task)
+            Divider()
+            HStack(spacing: Theme.Space.s) {
+                Menu("Export") { ReceiptMenuItems(task: task) }
+                    .menuStyle(.button)
+                    .buttonStyle(.secondaryAction)
+                    .fixedSize()
+                    .help("Typed text masked, keys redacted, no screenshots")
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(.primaryAction).keyboardShortcut(.defaultAction)
             }
-            .padding(12)
+            .padding(Theme.Space.l)
         }
-        .frame(width: 600, height: 460)
-        .background(P.surface)
+        .frame(width: 560, height: 460)
+        .background(P.windowBackground)
     }
 
     func header(_ r: ReceiptExport) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Receipt").font(T.caption).foregroundStyle(P.ink3)
-            Text(r.title).font(T.title).foregroundStyle(P.ink).lineLimit(2)
-            if let e = r.ending {
-                HStack(spacing: 6) {
-                    StepGlyph(status: e.status == "done" ? .done : .failed)
-                    Text(e.headline).font(T.headline).foregroundStyle(e.status == "done" ? P.ink : P.danger)
-                }
-                Text(e.reason).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Text(r.title).font(T.title).foregroundStyle(P.text).lineLimit(2).textSelection(.enabled)
+            if let e = r.ending, e.status != "done" {
+                NoticeRow(Self.tone(e.status), e.reason.isEmpty ? "\(e.headline)." : "\(e.headline): \(e.reason)")
+            } else if let e = r.ending {
+                Label(e.reason.isEmpty ? e.headline : "\(e.headline): \(e.reason)", systemImage: "checkmark.circle.fill")
+                    .font(T.secondary).foregroundStyle(P.text)
             } else {
-                Text("Ended \(r.state); no reason was recorded.").font(T.callout).foregroundStyle(P.ink2)
+                Text("Ended (\(r.state)).").font(T.secondary).foregroundStyle(P.secondaryText)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(T.headline).foregroundStyle(P.ink)
-            content()
-        }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+    static func tone(_ status: String) -> NoticeTone {
+        ["asked", "unverified", "stopped"].contains(status) ? .warning : .critical
     }
 
     func stepRow(_ s: ReceiptExport.StepLine) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(s.n)").font(T.mono).foregroundStyle(P.ink3).frame(width: 18, alignment: .trailing)
-            StepGlyph(status: s.outcome == "ok" ? .done : s.outcome == "failed" ? .failed : .todo)
+        HStack(spacing: Theme.Space.s) {
+            Text("\(s.n)").font(T.caption.monospacedDigit()).foregroundStyle(P.tertiaryText)
+                .frame(minWidth: 16, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
-                Text(s.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
-                if s.words != s.line { Text(s.words).font(T.caption).foregroundStyle(P.ink3).lineLimit(1) }
+                Text(s.words.isEmpty ? s.line : s.words).font(T.body).lineLimit(1)
+                if !s.words.isEmpty && s.words != s.line {
+                    Text(s.line).font(T.mono).foregroundStyle(P.secondaryText).lineLimit(1).truncationMode(.middle)
+                }
             }
-            Spacer()
-            Text(s.outcome).font(T.caption).foregroundStyle(s.outcome == "ok" ? P.ink2 : P.danger)
-            Text(String(format: "%.2f s", s.seconds)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+            Spacer(minLength: Theme.Space.s)
+            if s.outcome != "ok" && s.outcome != "failed" {
+                Text(s.outcome).font(T.caption).foregroundStyle(P.secondaryText)
+            }
+            Image(systemName: s.outcome == "ok" ? "checkmark" : s.outcome == "failed" ? "xmark" : "circle")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(s.outcome == "ok" ? P.accent : s.outcome == "failed" ? P.danger : P.tertiaryText)
+            Text(String(format: "%.1f s", s.seconds)).font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
+                .frame(minWidth: 40, alignment: .trailing)
         }
+        .padding(.vertical, Theme.Space.xs)
+        .frame(minHeight: Theme.Metric.row)
         .accessibilityElement(children: .combine)
     }
 
     func policyRow(_ l: ReceiptExport.PolicyLine) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(l.turn)").font(T.mono).foregroundStyle(P.ink3).frame(width: 18, alignment: .trailing)
-            Text(l.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
-            Spacer()
+        HStack(spacing: Theme.Space.s) {
+            Text("\(l.turn)").font(T.caption.monospacedDigit()).foregroundStyle(P.tertiaryText)
+                .frame(minWidth: 16, alignment: .trailing)
+            Text(l.line).font(T.mono).foregroundStyle(P.text).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: Theme.Space.s)
             Text("\(l.policy) · \(ReceiptExport.resultWords(l))").font(T.caption)
-                .foregroundStyle(l.result == "ok" ? P.ink2 : P.danger).lineLimit(1)
+                .foregroundStyle(l.result == "ok" ? P.secondaryText : P.dangerText).lineLimit(1)
         }
+        .frame(minHeight: Theme.Metric.row)
         .accessibilityElement(children: .combine)
     }
 
+    /// "3 turns, 3 commands · 0 asked, 0 approved · done check 8%".
     static func summaryWords(_ m: ReceiptExport.Summary) -> String {
         var s = "\(m.turns) turns, \(m.commands) commands · \(m.asked) asked, \(m.approved) approved"
-        if let p = m.done_check_p { s += String(format: " · done check p=%.2f", p) }
+        if let p = m.done_check_p { s += " · done check \(Int((p * 100).rounded()))%" }
         return s
     }
 }

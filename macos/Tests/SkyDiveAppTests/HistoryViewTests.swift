@@ -1,4 +1,5 @@
 import Foundation
+import SkyDiveCore
 import Testing
 @testable import SkyDiveApp
 
@@ -21,4 +22,29 @@ import Testing
     #expect(HistoryView.filter(tasks, matching: "  draft notes\n") == [matching])
     #expect(HistoryView.detailTask(from: tasks, matching: "\t \n", selection: unrelated.id)?.id == unrelated.id)
     #expect(HistoryView.filter(tasks, matching: "draft  notes").isEmpty)
+}
+
+@Test func historyDetailLeadsWithPlainWords() {
+    let start = Date()
+    var t = TaskRecord(id: "1", title: "Search", state: "done", started: start, ended: start.addingTimeInterval(12.3), mode: "dry-run")
+    t.steps = [Step(id: "a", line: "click 712 116", text: "Clicked the search field", status: .done),
+               Step(id: "b", line: "scroll 0 -5", text: "", status: .done)]
+    #expect(HistoryView.meta(t).hasPrefix("Today "))
+    #expect(HistoryView.meta(t).hasSuffix(" · Dry Run · 2 steps · 12 s"))
+    #expect(HistoryView.words(t.steps[0]) == "Clicked the search field")
+    #expect(HistoryView.words(t.steps[1]) == "scroll 0 -5")  // no words recorded: the line is all there is
+    t.steps.removeLast()
+    #expect(HistoryView.meta(t).contains(" · 1 step · "))
+}
+
+@MainActor @Test func historyEndingNoticeOnlyWhenNotPlainDone() {
+    var t = TaskRecord(id: "1", title: "Send", state: "stopped", started: Date(), mode: "background")
+    #expect(HistoryView.endingNotice(t)?.text == "Stopped.")
+    t.ending = TaskEnding(status: "stuck", reason: "No Attach button.")
+    #expect(HistoryView.endingNotice(t)?.text == "Stuck: No Attach button.")
+    t.ending = TaskEnding(status: "timeout", reason: "  ")
+    #expect(HistoryView.endingNotice(t)?.text == "Timed out.")
+    t.state = "done"
+    t.ending = TaskEnding(status: "done", reason: "Sent.")
+    #expect(HistoryView.endingNotice(t) == nil)
 }

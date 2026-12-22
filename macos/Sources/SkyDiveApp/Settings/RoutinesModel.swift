@@ -1,7 +1,7 @@
 import Foundation
 import SkyDiveCore
 
-/// Settings > Routines: the user's saved routines and their schedules.
+/// History > Routines: the user's saved routines and their schedules.
 ///
 /// The client owns routines; the brain keeps them for one session only and
 /// has no event that lists them. So this model keeps the library on this Mac
@@ -37,7 +37,7 @@ final class RoutinesModel: ObservableObject {
     var sendList: (RoutinesSet) -> Bool = { _ in false }
     /// Sends a routine run (name, scheduled); false when no session is connected.
     var startRun: (String, Bool) -> Bool = { _, _ in false }
-    /// Opens a session to the brain (Settings' Connect button).
+    /// Opens a session to the brain (the Routines tab's Connect button).
     var connect: () -> Void = {}
 
     private let url: URL?

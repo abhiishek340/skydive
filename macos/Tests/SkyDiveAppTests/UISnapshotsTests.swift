@@ -193,9 +193,44 @@ final class SnapshotHarness {
     func history(_ dark: Bool) {
         let s = state()
         render(HistoryView(state: s, selection: "8"), "history", dark, .window())
+        render(HistoryView(state: s, selection: "8", timingOpen: true), "history-timing", dark, .window())
         render(HistoryView(state: s, selection: "f1"), "history-failed", dark, .window())
         render(HistoryView(state: state { $0.tasks = [] }), "history-empty", dark, .window())
+        render(HistoryView(state: routinesState(), tab: .routines), "history-routines", dark, .window())
+        let r = routinesState()
+        render(HistoryView(state: r, tab: .routines, routine: r.routines.candidates.first.map { .suggested($0.id) }),
+               "history-routines-suggested", dark, .window())
+        render(HistoryView(state: state(), tab: .routines), "history-routines-empty", dark, .window())
         render(ReceiptView(task: Self.failedTask()), "receipt-failed", dark)  // a sheet over History
+    }
+
+    /// Two saved routines (one scheduled) and a suggestion; the brain has them.
+    func routinesState() -> AppState {
+        let s = state()
+        let m = s.routines
+        func offer(_ title: String, _ plan: RoutinePlan) {
+            var t = TaskUpdated(taskID: UUID().uuidString, state: "done", title: title)
+            t.routine = plan
+            m.offer(t)
+        }
+        offer("Archive read newsletters", RoutinePlan(request: "archive read newsletters", target: "Mail", steps: [
+            RoutineStep(action: "press", role: "AXButton", label: "Newsletters"),
+            RoutineStep(action: "press", role: "AXButton", label: "Archive"),
+        ]))
+        offer("Export this week's timesheet", RoutinePlan(request: "export this week's timesheet", target: "Numbers", steps: [
+            RoutineStep(action: "press", role: "AXMenuItem", label: "File"),
+            RoutineStep(action: "press", role: "AXMenuItem", label: "Export To"),
+            RoutineStep(action: "press", role: "AXButton", label: "PDF…"),
+            RoutineStep(action: "press", role: "AXButton", label: "Save"),
+        ]))
+        for c in m.candidates { m.save(c, name: RoutinesModel.suggestedName(c)) }
+        m.addSchedule(routine: "Export this week's timesheet", hour: 17, minute: 30, weekdays: [6])
+        offer("Rename screenshots by date", RoutinePlan(request: "rename screenshots by date", target: "Finder", steps: [
+            RoutineStep(action: "press", role: "AXMenuItem", label: "Rename…"),
+            RoutineStep(action: "type", role: "AXTextField"),
+        ]))
+        m.connected(accepts: true)
+        return s
     }
 
     func onboarding(_ dark: Bool) {

@@ -3,18 +3,40 @@ import SkyDiveCore
 import SkyDiveDesktop
 import SwiftUI
 
-/// History: tasks by day, each action with its six clocks
-/// (See, Send, Think, Act, App, Check). 780 x 520.
+/// History: tasks by day and saved routines, in one window (760 x 500).
+/// A task shows its steps in plain words; the raw command lines and the six
+/// clocks (See, Send, Think, Act, App, Check) sit in a collapsed Timing
+/// section. Two actions: Replay as Dry Run, and Share (receipt and log).
 struct HistoryView: View {
+    enum Tab: String, CaseIterable {
+        case tasks = "Tasks", routines = "Routines"
+    }
+
+    static let size = CGSize(width: 760, height: 500)
+    /// The sidebar's own row and search-field inset, so the picker lines up with them.
+    static let sidebarInset: CGFloat = 10
+
     @ObservedObject var state: AppState
+    @ObservedObject var routines: RoutinesModel
+    @ViewState var tab: Tab
     @ViewState var selection: String?
+    @ViewState var routineSelection: RoutineSelection?
     @ViewState var query = ""
     @ViewState var receiptFor: TaskRecord?
+    @ViewState var timingOpen: Bool
+    /// The routine Delete is about to remove (asks first).
+    @ViewState var deleteRoutine: String?
 
-    init(state: AppState, selection: String? = nil) {
+    init(state: AppState, selection: String? = nil, tab: Tab = .tasks, timingOpen: Bool = false, routine: RoutineSelection? = nil) {
         _state = ObservedObject(wrappedValue: state)
+        _routines = ObservedObject(wrappedValue: state.routines)
         _selection = ViewState(initialValue: selection)
+        _tab = ViewState(initialValue: tab)
+        _timingOpen = ViewState(initialValue: timingOpen)
+        _routineSelection = ViewState(initialValue: routine)
     }
+
+    // MARK: - Tasks
 
     var filtered: [TaskRecord] {
         Self.filter(state.tasks, matching: query)
@@ -43,92 +65,325 @@ struct HistoryView: View {
         return visible.first { $0.id == selection } ?? visible.first { $0.state != "active" } ?? visible.first
     }
 
+    // MARK: - Layout
+
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
-                ForEach(groups, id: \.0) { g in
-                    Section(g.0) {
-                        ForEach(g.1) { t in row(t).tag(t.id) }
-                    }
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
+        } detail: {
+            Group {
+                switch tab {
+                case .tasks: tasksDetail
+                case .routines: routinesDetail
                 }
             }
-            .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
-            .navigationSplitViewColumnWidth(230)
-        } detail: {
-            if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
-                detail(t)
-            } else {
-                Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(P.windowBackground)
         }
         .tint(P.accent)
-        .frame(width: 780, height: 520)
+        .frame(width: Self.size.width, height: Self.size.height)
         .sheet(item: $receiptFor) { ReceiptView(task: $0) }
+        .confirmationDialog(
+            "Delete “\(deleteRoutine ?? "this routine")”?",
+            isPresented: Binding(get: { deleteRoutine != nil }, set: { if !$0 { deleteRoutine = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete Routine", role: .destructive) {
+                if let name = deleteRoutine { routines.delete(name: name) }
+                deleteRoutine = nil
+            }
+            Button("Cancel", role: .cancel) { deleteRoutine = nil }
+        } message: {
+            Text("Its schedules are deleted too.")
+        }
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
+            if routineSelection == nil { routineSelection = Routines.shown(routines, query, selection: nil) }
+        }
+    }
+
+    var sidebar: some View {
+        Group {
+            switch tab {
+            case .tasks:
+                List(selection: $selection) {
+                    ForEach(groups, id: \.0) { g in
+                        Section(g.0) {
+                            ForEach(g.1) { t in row(t).tag(t.id) }
+                        }
+                    }
+                }
+            case .routines:
+                RoutinesList(model: routines, query: query, selection: $routineSelection) { deleteRoutine = $0 }
+            }
+        }
+        .searchable(text: $query, placement: .sidebar, prompt: "Search")
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Show", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Self.sidebarInset)
+            .padding(.bottom, Theme.Space.s)
         }
     }
 
     func row(_ t: TaskRecord) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.s) {
             StepGlyph(status: t.state == "active" ? .active : t.landed ? .done : .failed)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(T.body).lineLimit(1)
-                Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(P.ink3)
+                Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
             }
-            Spacer()
-            Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
         }
-        .frame(height: 34)
+        .frame(minHeight: 32)
         .accessibilityElement(children: .combine)
     }
 
-    func detail(_ t: TaskRecord) -> some View {
-        let scale = max(1, t.steps.map(\.totalMs).max() ?? 1)
-        let waited = t.steps.compactMap(\.waitedMs).reduce(0, +)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(t.title).font(T.title).foregroundStyle(P.ink)
-                    Text(meta(t, waited: waited)).font(T.caption).foregroundStyle(P.ink2)
-                    if let e = t.ending, e.status != "done" {
-                        Text("\(e.headline). \(e.reason)").font(T.callout).foregroundStyle(P.ink2)
-                    }
-                }
-                if !t.notes.isEmpty {
-                    Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-                }
-                if let r = t.receipt { receiptSection(r) }
-                legend
-                VStack(spacing: 0) {
-                    ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in
-                        actionRow(i + 1, s, scale: scale)
-                        if i < t.steps.count - 1 { Divider().overlay(P.hairline) }
-                    }
-                }
-                HStack(spacing: 8) {
-                    Button("Replay in Dry-run") {
-                        state.mode = .dryRun
-                        state.ask(t.title, replay: true)  // never remembered: the title may be model text
-                    }.buttonStyle(.secondaryAction)
-                    if Self.finished(t) {
-                        Button("Receipt") { receiptFor = t }.buttonStyle(.secondaryAction)
-                        ReceiptExportMenu(task: t)
-                    }
-                    Button("Copy log") {
-                        let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(log, forType: .string)
-                    }.buttonStyle(.secondaryAction)
-                }
+    @ViewBuilder var tasksDetail: some View {
+        if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
+            detail(t)
+        } else if Self.searchTerm(query).isEmpty {
+            ContentUnavailableView {
+                Label("No Tasks", systemImage: "clock")
+            } description: {
+                Text("Tasks you ask for show up here.")
             }
-            .padding(20)
+        } else {
+            ContentUnavailableView.search(text: Self.searchTerm(query))
+        }
+    }
+
+    func detail(_ t: TaskRecord) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                header(t)
+                if let notice = Self.endingNotice(t) { notice }
+                if !t.notes.isEmpty {
+                    Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                steps(t)
+                if t.steps.contains(where: { $0.totalMs > 0 }) { timing(t) }
+            }
+            .padding(.horizontal, Theme.Space.xl)
+            .padding(.vertical, Theme.Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(P.surface)
+        .id(t.id)
     }
+
+    func header(_ t: TaskRecord) -> some View {
+        HStack(alignment: .top, spacing: Theme.Space.m) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(t.title).font(T.title).lineLimit(2).textSelection(.enabled)
+                Text(Self.meta(t)).font(T.caption).foregroundStyle(P.secondaryText)
+            }
+            Spacer(minLength: Theme.Space.m)
+            HStack(spacing: Theme.Space.xs) {
+                IconButton("arrow.counterclockwise", help: "Replay as Dry Run") {
+                    state.mode = .dryRun
+                    state.ask(t.title, replay: true)  // never remembered: the title may be model text
+                }
+                shareMenu(t)
+            }
+        }
+    }
+
+    /// Receipt and log: show, copy or save. Nothing is uploaded.
+    func shareMenu(_ t: TaskRecord) -> some View {
+        let finished = Self.finished(t)
+        return Menu {
+            Button("Show Receipt") { receiptFor = t }.disabled(!finished)
+            ReceiptMenuItems(task: t).disabled(!finished)
+            Divider()
+            Button("Copy Log") { Self.copyLog(t) }.disabled(t.steps.isEmpty)
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: Theme.Metric.icon, weight: .medium))
+                .foregroundStyle(P.secondaryText)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .tint(P.secondaryText)
+        .fixedSize()
+        .frame(width: Theme.Metric.iconHit, height: Theme.Metric.iconHit)
+        .help("Share")
+        .accessibilityLabel("Share")
+    }
+
+    static func copyLog(_ t: TaskRecord) {
+        let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(log, forType: .string)
+    }
+
+    /// Each step in plain words, with how it went and how long it took. The
+    /// command line is the row's tooltip (and in Timing).
+    func steps(_ t: TaskRecord) -> some View {
+        DetailSection("Steps") {
+            if t.steps.isEmpty {
+                Text("No steps recorded.").font(T.secondary).foregroundStyle(P.secondaryText)
+                    .frame(minHeight: Theme.Metric.row)
+            }
+            ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in
+                stepRow(i + 1, s)
+                if i < t.steps.count - 1 { Divider().padding(.leading, Self.rowTextInset) }
+            }
+        }
+    }
+
+    func stepRow(_ n: Int, _ s: Step) -> some View {
+        HStack(spacing: Theme.Space.s) {
+            Text("\(n)").font(T.caption.monospacedDigit()).foregroundStyle(P.tertiaryText)
+                .frame(minWidth: 16, alignment: .trailing)
+            Text(Self.words(s)).font(T.body).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: Theme.Space.s)
+            Self.outcome(s)
+            Text(s.totalMs > 0 ? String(format: "%.1f s", s.totalMs / 1000) : "")
+                .font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
+                .frame(minWidth: 40, alignment: .trailing)
+        }
+        .frame(minHeight: Theme.Metric.row)
+        .contentShape(Rectangle())
+        .help(s.line)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(n), \(Self.words(s)), \(Self.outcomeWords(s))"
+                            + (s.totalMs > 0 ? String(format: ", %.1f seconds", s.totalMs / 1000) : ""))
+    }
+
+    /// Where a numbered row's text starts: dividers start there too.
+    static let rowTextInset: CGFloat = 16 + Theme.Space.s
+
+    static func words(_ s: Step) -> String { s.text.isEmpty ? s.line : s.text }
+
+    static func outcomeWords(_ s: Step) -> String {
+        switch s.status {
+        case .done: return s.ok ? "done" : "failed"
+        case .failed: return "failed"
+        case .active: return "running"
+        case .waiting: return "waiting"
+        case .todo: return "not started"
+        }
+    }
+
+    @ViewBuilder static func outcome(_ s: Step) -> some View {
+        let size = Font.system(size: 10, weight: .bold)
+        switch s.status {
+        case .done where s.ok: Image(systemName: "checkmark").font(size).foregroundStyle(P.accent)
+        case .done, .failed: Image(systemName: "xmark").font(size).foregroundStyle(P.danger)
+        case .active: ProgressView().controlSize(.mini)
+        case .waiting: Image(systemName: "hourglass").font(size).foregroundStyle(P.hold)
+        case .todo: Image(systemName: "circle").font(.system(size: 8)).foregroundStyle(P.tertiaryText)
+        }
+    }
+
+    // MARK: - Timing
+
+    func timing(_ t: TaskRecord) -> some View {
+        let scale = max(1, t.steps.map(\.totalMs).max() ?? 1)
+        return DisclosureGroup(isExpanded: $timingOpen) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                legend
+                ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in timingRow(i + 1, s, scale: scale) }
+            }
+            .padding(.top, Theme.Space.s)
+            .padding(.leading, Theme.Space.xs)
+        } label: {
+            Text("Timing").font(T.caption.weight(.semibold)).foregroundStyle(P.secondaryText)
+        }
+    }
+
+    static let clockNames = ["See", "Send", "Think", "Act", "App", "Check"]
+    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.5), P.accent, P.accentBright.opacity(0.6), P.info, P.info.opacity(0.45)]
+
+    var legend: some View {
+        HStack(spacing: Theme.Space.m) {
+            ForEach(0..<6) { i in
+                HStack(spacing: Theme.Space.xs) {
+                    RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[i]).frame(width: 8, height: 8)
+                    Text(Self.clockNames[i]).font(T.caption).foregroundStyle(P.secondaryText)
+                }
+            }
+            HStack(spacing: Theme.Space.xs) {
+                Hatch().frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2))
+                Text("Waiting on you").font(T.caption).foregroundStyle(P.secondaryText)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    func timingRow(_ n: Int, _ s: Step, scale: Double) -> some View {
+        let values = [s.see, s.send, s.think, s.act, s.app, s.check].map { $0 ?? 0 }
+        return VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            HStack(spacing: Theme.Space.s) {
+                Text("\(n)").font(T.caption.monospacedDigit()).foregroundStyle(P.tertiaryText)
+                    .frame(minWidth: 16, alignment: .trailing)
+                Text(s.line).font(T.mono).foregroundStyle(P.text).lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                Spacer(minLength: Theme.Space.s)
+                if let waited = s.waitedMs, waited > 0 {
+                    Text(String(format: "you: %.1f s", waited / 1000)).font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
+                }
+            }
+            TimingBar(values: values, waited: s.waitedMs ?? 0, scale: scale)
+                .frame(height: 8)
+                .padding(.leading, 16 + Theme.Space.s)
+                .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(n), \(s.line): " + zip(Self.clockNames, values).map { "\($0) \(Int($1)) milliseconds" }.joined(separator: ", "))
+    }
+
+    // MARK: - Routines
+
+    @ViewBuilder var routinesDetail: some View {
+        let shown = Routines.shown(routines, query, selection: routineSelection)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                if RoutinesNotices.shows(routines) { RoutinesNotices(model: routines) }
+                switch shown {
+                case .saved(let name)?:
+                    if let r = routines.library.routine(named: name) { RoutineDetail(model: routines, routine: r).id(r.name) }
+                case .suggested(let id)?:
+                    if let c = routines.candidates.first(where: { $0.id == id }) { SuggestedRoutineDetail(model: routines, candidate: c).id(c.id) }
+                case nil:
+                    EmptyView()
+                }
+            }
+            .padding(.horizontal, Theme.Space.xl)
+            .padding(.vertical, Theme.Space.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let note = routines.note, routines.problem == nil {
+                Label(note, systemImage: "checkmark.circle")
+                    .font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.xl)
+                    .padding(.vertical, Theme.Space.s)
+            }
+        }
+        .overlay {
+            if shown == nil {
+                if Self.searchTerm(query).isEmpty {
+                    ContentUnavailableView {
+                        Label("No Routines", systemImage: "arrow.triangle.2.circlepath")
+                    } description: {
+                        Text("When a task goes well, SkyDive can suggest it as a routine.")
+                    }
+                } else {
+                    ContentUnavailableView.search(text: Self.searchTerm(query))
+                }
+            }
+        }
+    }
+
+    // MARK: - Words
 
     /// The start time, and how it ended when that was not plain done (T8.2).
     static func rowCaption(_ t: TaskRecord) -> String {
@@ -137,111 +392,60 @@ struct HistoryView: View {
         return "\(time) · \(e.headline)"
     }
 
-    /// The run's receipt (T10.2): each line with the policy's verdict and what came of it.
-    func receiptSection(_ r: Receipt) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Receipt").font(T.headline).foregroundStyle(P.ink)
-            Text("\(r.confirmations.asked) asked, \(r.confirmations.approved) approved"
-                 + (r.done_check.map { String(format: " · done check p=%.2f", $0.p) } ?? ""))
-                .font(T.caption).foregroundStyle(P.ink2)
-            ForEach(Array(r.lines.enumerated()), id: \.offset) { _, l in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(l.turn)").font(T.mono).foregroundStyle(P.ink3).frame(width: 18, alignment: .trailing)
-                    Text(l.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Text(Self.resultWords(l)).font(T.caption)
-                        .foregroundStyle(l.result == "ok" ? P.ink2 : P.danger).lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if r.lines_left_out > 0 {
-                Text("\(r.lines_left_out) more lines in the brain's run log").font(T.caption).foregroundStyle(P.ink3)
-            }
-            ForEach(r.evidence, id: \.self) { e in
-                Text(e).font(T.caption).foregroundStyle(P.ink2).lineLimit(2)
-            }
-        }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+    /// "Today 14:05 · Background · 6 steps · 12 s".
+    static func meta(_ t: TaskRecord) -> String {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
+            : t.started.formatted(.dateTime.day().month(.abbreviated))
+        let mode = InputMode(rawValue: t.mode)?.title ?? t.mode.capitalized
+        let steps = "\(t.steps.count) step\(t.steps.count == 1 ? "" : "s")"
+        return [day + " " + t.started.formatted(date: .omitted, time: .shortened), mode, steps, formatDuration(t.duration)]
+            .joined(separator: " · ")
     }
 
-    static func resultWords(_ l: ReceiptLine) -> String {
-        let answer = l.asked == true ? (l.approved == true ? " · you approved" : " · you declined") : ""
-        return l.result + answer
+    /// How a task that did not simply finish ended, as one notice.
+    static func endingNotice(_ t: TaskRecord) -> NoticeRow? {
+        if let e = t.ending, e.status != "done" {
+            let soft = ["asked", "unverified", "stopped"].contains(e.status)
+            let reason = e.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+            return NoticeRow(soft ? .warning : .critical, reason.isEmpty ? "\(e.headline)." : "\(e.headline): \(reason)")
+        }
+        if t.ending == nil, t.state == "stopped" { return NoticeRow(.warning, "Stopped.") }
+        return nil
     }
 
     /// A task with a receipt to show and export (P-15): not running or waiting.
     static func finished(_ t: TaskRecord) -> Bool { t.state != "active" && t.state != "queued" }
+}
 
-    func meta(_ t: TaskRecord, waited: Double) -> String {
-        let cal = Calendar.current
-        let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
-            : t.started.formatted(.dateTime.day().month(.abbreviated))
-        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
-        if waited > 0 { s += String(format: ", %.1f s of it waiting for you", waited / 1000) }
-        return s
-    }
+/// One step's six clocks as a stacked bar, scaled to the slowest step. The
+/// confirmation wait inside Act is hatched amber.
+struct TimingBar: View {
+    let values: [Double]
+    let waited: Double
+    let scale: Double
 
-    static let clockNames = ["See", "Send", "Think", "Act", "App", "Check"]
-    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.5), P.accent, P.accentBright.opacity(0.6), P.info, P.info.opacity(0.45)]
-
-    var legend: some View {
-        HStack(spacing: 12) {
-            ForEach(0..<6) { i in
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[i]).frame(width: 8, height: 8)
-                    Text(Self.clockNames[i]).font(T.caption).foregroundStyle(P.ink2)
-                }
-            }
-            HStack(spacing: 4) {
-                Hatch().frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2))
-                Text("Waited for you").font(T.caption).foregroundStyle(P.ink2)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    func actionRow(_ n: Int, _ s: Step, scale: Double) -> some View {
-        let values = [s.see, s.send, s.think, s.act, s.app, s.check].map { $0 ?? 0 }
-        let width: Double = 230
-        return HStack(spacing: 10) {
-            Text("\(n)").font(T.mono).foregroundStyle(P.ink3).frame(width: 16, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(s.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1)
-                Text(s.text).font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
-            }
-            .frame(width: 170, alignment: .leading)
-            Image(systemName: s.ok ? "checkmark" : "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(s.ok ? P.accent : P.danger)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 1) {
-                    ForEach(0..<6) { i in
-                        let w = max(0, values[i] / scale * width)
-                        if w > 0 {
-                            if i == 3, let waited = s.waitedMs, waited > 0 {
-                                let ww = min(w, waited / scale * width)
-                                HStack(spacing: 0) {
-                                    RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[3]).frame(width: max(1, w - ww))
-                                    Hatch().frame(width: ww).clipShape(RoundedRectangle(cornerRadius: 2))
-                                }
-                            } else {
-                                RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[i]).frame(width: max(1.5, w))
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            HStack(spacing: 1) {
+                ForEach(0..<values.count, id: \.self) { i in
+                    let w = max(0, values[i] / scale * width)
+                    if w > 0 {
+                        if i == 3, waited > 0 {
+                            let ww = min(w, waited / scale * width)
+                            HStack(spacing: 0) {
+                                RoundedRectangle(cornerRadius: 2).fill(HistoryView.clockColors[3]).frame(width: max(1, w - ww))
+                                Hatch().frame(width: ww).clipShape(RoundedRectangle(cornerRadius: 2))
                             }
+                        } else {
+                            RoundedRectangle(cornerRadius: 2).fill(HistoryView.clockColors[i]).frame(width: max(1.5, w))
                         }
                     }
                 }
-                .frame(width: width, height: 10, alignment: .leading)
-                if let waited = s.waitedMs, waited > 0 {
-                    Text(String(format: "waited %.1f s for you", waited / 1000)).font(.system(size: 9.5)).foregroundStyle(P.hold)
-                }
             }
-            .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))
-            Spacer()
-            Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.mono.weight(.semibold).monospacedDigit()).foregroundStyle(P.ink)
-                .fixedSize().frame(width: 58, alignment: .trailing)
+            .frame(width: width, alignment: .leading)
         }
-        .padding(.vertical, 9)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Action \(n), \(s.text), \(String(format: "%.1f", s.totalMs / 1000)) seconds: think \(Int(s.think ?? 0)) milliseconds, act \(Int(s.act ?? 0))")
     }
 }
 

@@ -3,7 +3,7 @@ import SkyDiveCore
 import Testing
 @testable import SkyDiveApp
 
-/// Settings > Routines' model: what it sends, when, and what it keeps. No
+/// History > Routines' model: what it sends, when, and what it keeps. No
 /// file is touched (url nil) and no session exists: the send closures record.
 @Suite struct RoutinesModelTests {
     static let plan = RoutinePlan(request: "Export this week", target: "FixtureApp",
@@ -137,11 +137,36 @@ import Testing
     }
 
     @Test func repeatChoicesMapToWeekdays() {
-        let all = RoutinesPane.Repeat.all()
+        let all = RoutineRepeat.all()
         #expect(all.count == 10 && Set(all.map(\.id)).count == 10)
-        #expect(RoutinesPane.Repeat.everyDay.weekdays.isEmpty)
-        #expect(RoutinesPane.Repeat.weekdays.weekdays == [2, 3, 4, 5, 6])
-        #expect(RoutinesPane.Repeat.weekends.weekdays == [1, 7])
+        #expect(RoutineRepeat.everyDay.weekdays.isEmpty)
+        #expect(RoutineRepeat.weekdays.weekdays == [2, 3, 4, 5, 6])
+        #expect(RoutineRepeat.weekends.weekdays == [1, 7])
         #expect(Set(all.flatMap(\.weekdays)) == Set(1...7))
+    }
+}
+
+/// History > Routines: recorded steps in plain words, and search.
+@MainActor @Suite struct RoutinesViewTests {
+    @Test func stepsReadAsPlainWords() {
+        #expect(Routines.words(RoutineStep(action: "press", role: "AXButton", label: "Export")) == "Press “Export”")
+        #expect(Routines.words(RoutineStep(action: "type", role: "AXTextField")) == "Type in text field")
+        #expect(Routines.words(RoutineStep(action: "press", role: "AXMenuItem")) == "Press menu item")
+        #expect(Routines.words(RoutineStep(action: "scroll")) == "Scroll")
+        #expect(Routines.roleWords("AXMenuItem") == "Menu item")
+    }
+
+    @Test func searchAndSelectionFallBackToWhatIsShown() {
+        let (m, _) = RoutinesModelTests.model()
+        m.offer(RoutinesModelTests.done("Export week", RoutinesModelTests.plan))
+        let c = m.candidates[0]
+        m.save(c, name: "Export week")
+        let other = RoutinePlan(request: "archive", target: "Mail", steps: [])
+        m.offer(RoutinesModelTests.done("Archive mail", other))
+        #expect(Routines.filter(m, "  export ").saved.map(\.name) == ["Export week"])
+        #expect(Routines.filter(m, "export").suggested.isEmpty)
+        #expect(Routines.shown(m, "", selection: .saved("Gone")) == .saved("Export week"))
+        #expect(Routines.shown(m, "archive", selection: .saved("Export week")) == .suggested(m.candidates[0].id))
+        #expect(Routines.shown(m, "nothing", selection: nil) == nil)
     }
 }
