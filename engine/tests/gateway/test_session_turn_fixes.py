@@ -27,6 +27,16 @@ async def settle(n=30):
         await asyncio.sleep(0)
 
 
+async def until(cond, timeout=5.0):
+    """Wait for `cond()` in real time: background stops and restarts await timers,
+    which a slow runner (Windows CI) does not finish within a few loop turns."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    while not cond() and loop.time() < end:
+        await asyncio.sleep(0.01)
+    return cond()
+
+
 def fake_brain(*_a, **_k):
     async def raw(lines):
         return [f"{line} (ok)" for line in lines]
@@ -246,6 +256,11 @@ def test_a_mode_given_for_one_task_does_not_become_the_sessions():
         s.consent = True
         s.require_key = lambda spec: None
         s.scripted_ok = lambda mode: True
+
+        async def no_local_capture(op, args):  # no real screen capture in tests (and none off macOS)
+            return None
+
+        s._local_prepare = no_local_capture
         try:
             await s.call("run_task", text="send the report", mode="drive")
             await settle()
@@ -393,12 +408,11 @@ def test_a_stop_from_the_receive_loop_does_not_wait_there(trigger):
             await settle(100)
             if trigger == "activate":
                 s.ring.push(Frame(b"\xff\xd8jpeg", 640, 400, s.clock.now()))  # the fresh frame a restart waits for
-                await settle()
-                assert script.started == ["running task"]
+                assert await until(lambda: script.started == ["running task"]), script.started
                 script.finish("running task")
                 await settle()
             else:
-                assert not s.turn_busy()
+                assert await until(lambda: not s.turn_busy())
         finally:
             await s.close()
 

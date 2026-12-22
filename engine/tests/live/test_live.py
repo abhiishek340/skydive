@@ -537,11 +537,19 @@ def test_live_protocol_events_route_audio_and_stop():
         await s.receive(
             json.dumps({"type": "computer.input.nack", "data": {"scope": "escape", "cmd_ids": [], "released": []}})
         )
-        for _ in range(200):  # the stop, then Live's end, run in the background (never blocking acks)
-            if s.live is None and not s.turn_busy():
-                break
-            await asyncio.sleep(0.005)
-        types = [json.loads(m)["type"] for m in s.ws.sent if isinstance(m, str)]
+
+        def types_sent():
+            return [json.loads(m)["type"] for m in s.ws.sent if isinstance(m, str)]
+
+        # The stop, then Live's end, run in the background (never blocking acks):
+        # wait in real time for Live's closing state, as a slow runner needs.
+        loop = asyncio.get_running_loop()
+        end = loop.time() + 5.0
+        while loop.time() < end and not (
+            s.live is None and not s.turn_busy() and types_sent().count("live.state") >= 2
+        ):
+            await asyncio.sleep(0.01)
+        types = types_sent()
         return heard, s.live, types, len(s.voice.buffer)
 
     heard, live, types, buffered = asyncio.run(run())
