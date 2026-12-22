@@ -291,6 +291,17 @@ Routines that replay without the model, offered for review after a successful ta
 Typed actions with policy annotations, an auth handshake, a closed error enum and generated types for Swift and
 Rust, as sketched in SYSTEM_ARCHITECTURE §2.3. The v1 adapter is kept for one release.
 
+The additive parts come first; the breaking ones (typed actions replacing command lines, dropping v1) need their own
+design review before they start.
+
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T12.1 | Closed error enum: every `error` event code the brain can send is listed in the spec, with what a client should do; the brain's events are validated against it | A test finds every code the brain emits and fails on one the spec does not list |
+| T12.2 | Generated wire types: Swift and Rust types for the brain-to-client events generated from the spec, checked in CI against the hand-written ones until they replace them | Generator in `tools/`; CI fails when generated and spec disagree |
+| T12.3 | Typed actions with policy annotations: each `computer.commands` line also carries its action kind, target and the gate's categories, so clients and receipts need not re-parse lines (additive in v1) | Spec, brain, Swift and Rust agree; v1 clients ignore the fields |
+| T12.4 | v2 design review: typed actions as the only form, the auth handshake as the first frame, the v1 adapter for one release | A written decision; no code before it |
+
+
 ## M13 — Windows and Linux parity (P3)
 
 **Deliverables:**
