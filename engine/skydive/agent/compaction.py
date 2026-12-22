@@ -73,9 +73,9 @@ def progress_line(older: Sequence[str]) -> str:
         line += "; opened " + ", ".join(f'"{a}"' for a in opened[-5:])
     if problem:
         # Imported here: telemetry imports the policy package, which the prompts must not need.
-        from skydive.system.telemetry import mask_typed
+        from skydive.system.telemetry import mask_inputs
 
-        line += f"; last problem: {mask_typed(problem)[:160]}"
+        line += f"; last problem: {mask_inputs(problem)[:160]}"
     return line
 
 

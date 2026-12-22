@@ -1432,3 +1432,19 @@ and still read the 1 word outside it.
   session was declined. It asks the window server on each call, like `mac_app_at`.
 - The frontmost window can belong to a non-activating panel of another app; then the policy sees that app's name.
 
+### 2026-12-22 — Backlog P-29 (second half): tool arguments masked
+
+**Done:**
+- The JSON arguments of a `use "server.tool" {...}` line are masked (`[tool arguments]`) wherever typed text is: run
+  logs, the audit log, the undo journal, compaction notes and instant-command task notes. The object is found by
+  matching braces outside strings; one that never closes is masked to the end of the text.
+- The run log already kept only a tool result's length, not its text.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/policy/test_tool_args_masking.py` (new), secret hygiene, audit and agent tests | **423 passed** |
+
+**Not done:** Live mode still has no external tools (P-29 stays open for that).
+

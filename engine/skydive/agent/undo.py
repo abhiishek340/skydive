@@ -41,7 +41,7 @@ _EDIT_CHORDS = {"v", "x"}  # paste and cut with the platform's modifier
 @dataclass(frozen=True)
 class Entry:
     kind: str  # edit | gone | other
-    line: str  # the line as written, typed text masked
+    line: str  # the line as written, typed text and tool arguments masked
     app: str | None  # the app it went to (untrusted), when known
     why: str = ""  # gone or other: what it did, in words
 

@@ -77,7 +77,7 @@ from skydive.system.clock import SessionClock
 from skydive.system.config import Config, split_spec
 from skydive.system.keys import key_vendor
 from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
-from skydive.system.telemetry import mask_typed
+from skydive.system.telemetry import mask_inputs
 from skydive.system.types import Frame
 from skydive.voice.dictation import tidy
 from skydive.voice.stt import voice_stays_local
@@ -1214,7 +1214,7 @@ class Session:
                 await self.publish_tasks()
                 await b.raw(lines)
             # Typed text is masked: History never keeps what was typed (dictation included).
-            self.tasks.note("instant: " + mask_typed("; ".join(b.confirmed)), t.id)
+            self.tasks.note("instant: " + mask_inputs("; ".join(b.confirmed)), t.id)
             if why := self._instant_failure(b, lines):
                 self.task_service.stopped.add(t.id)
                 message = f"“{t.title[:80]}” did not run: {why}"[:300]

@@ -41,10 +41,57 @@ def mask_typed(text: str) -> str:
     return _TYPED.sub(lambda m: m.group(1) + TYPED_PLACEHOLDER, text)
 
 
+TOOL_ARGS_PLACEHOLDER = "[tool arguments]"
+# The JSON arguments of a `use "server.tool" {...}` line (T11.6, P-29): what the
+# planner hands the user's MCP tool can be as private as typed text.
+_USED = re.compile(r"""\buse\s*:?[ \t]+"[A-Za-z0-9_.-]{1,130}"[ \t]*(?=\{)""", re.I)
+
+
+def _json_end(text: str, start: int) -> int:
+    """The index after the object that opens at `text[start]` ("{"), or the
+    end of `text` when it never closes (a cut-off reply: mask all of it)."""
+    depth, quoted, escaped = 0, False, False
+    for i in range(start, len(text)):
+        c = text[i]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return len(text)
+
+
+def mask_tool_args(text: str) -> str:
+    """`text` with the JSON arguments of every `use` line replaced by a placeholder."""
+    out, pos = [], 0
+    for m in _USED.finditer(text):
+        if m.start() < pos:
+            continue  # inside arguments already masked
+        out.append(text[pos : m.end()] + TOOL_ARGS_PLACEHOLDER)
+        pos = _json_end(text, m.end())
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def mask_inputs(text: str) -> str:
+    """`text` with typed text and tool arguments masked."""
+    return mask_tool_args(mask_typed(text))
+
+
 def scrub(value: Any) -> Any:
-    """`value` with secrets redacted and typed text masked in every string inside it."""
+    """`value` with secrets redacted, and typed text and tool arguments masked, in every string inside it."""
     if isinstance(value, str):
-        return mask_typed(redact(value))
+        return mask_inputs(redact(value))
     if isinstance(value, dict):
         return {k: scrub(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
