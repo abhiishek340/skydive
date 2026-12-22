@@ -3,8 +3,10 @@
 //!
 //! X11: XInput2 raw events on the root window (every key, button and motion,
 //! whatever window has focus). Events from an XTest device are the agent's
-//! own (drive mode posts through XTest), so they carry `EVENT_TAG` and the
-//! arbiter ignores them.
+//! own only when this session injects through XTest (drive mode's
+//! `XTestInput`): then they carry `EVENT_TAG` and the arbiter ignores them.
+//! Otherwise XTest input is the user's (x11vnc, Barrier, xdotool), so Esc
+//! twice and takeover from those tools still count.
 //!
 //! Wayland: a client can not see global keys. The GlobalShortcuts portal
 //! binds a stop shortcut the user confirms in the compositor; any activation
@@ -46,6 +48,22 @@ pub fn from_raw(evtype: u16, detail: u32, sourceid: u16, escape: &[u32], xtest: 
 /// XTest devices are named "Virtual core XTEST pointer" / "... keyboard".
 pub fn is_xtest_device(name: &str) -> bool {
     name.contains("XTEST")
+}
+
+/// The device ids whose events are the agent's own (`xtest` for
+/// [`from_raw`]): the XTest devices, but only when this session's input
+/// backend injects through XTest. A session that posts no XTest input
+/// (background, dry-run, Guide) owns none of them, so input from other
+/// XTest users (remote desktop, input sharing, scripts) is the user's.
+pub fn own_devices(devices: &[(u16, String)], injects_via_xtest: bool) -> Vec<u16> {
+    if !injects_via_xtest {
+        return Vec::new();
+    }
+    devices
+        .iter()
+        .filter(|(_, name)| is_xtest_device(name))
+        .map(|(id, _)| *id)
+        .collect()
 }
 
 /// Shortcut id bound through the GlobalShortcuts portal.
@@ -181,6 +199,35 @@ mod tests {
         assert_eq!(from_raw(2, 0, 3, &esc, &[], 1.0), None);
         assert!(is_xtest_device("Virtual core XTEST keyboard"));
         assert!(!is_xtest_device("AT Translated Set 2 keyboard"));
+    }
+
+    #[test]
+    fn xtest_is_the_agents_own_only_when_the_session_injects_through_it() {
+        let devices = vec![
+            (2, "Virtual core pointer".to_string()),
+            (4, "Virtual core XTEST pointer".to_string()),
+            (5, "Virtual core XTEST keyboard".to_string()),
+            (9, "AT Translated Set 2 keyboard".to_string()),
+        ];
+        assert_eq!(own_devices(&devices, true), vec![4, 5]);
+        assert!(own_devices(&devices, false).is_empty());
+
+        // Background mode: Esc twice from x11vnc / xdotool (an XTest device) stops.
+        let own = own_devices(&devices, false);
+        let esc = |t| from_raw(XI_RAW_KEY_PRESS, 9, 5, &[9], &own, t).unwrap();
+        assert_eq!(esc(1.0).tag, 0);
+        assert!(kills(&[esc(1.0), esc(1.2)], &mut InputArbiter::new()));
+        // And a click from it is a takeover while the agent is busy.
+        let click = from_raw(XI_RAW_BUTTON_PRESS, 1, 4, &[9], &own, 1.0).unwrap();
+        assert_eq!(InputArbiter::new().observe(click, true), Decision::Interrupt);
+
+        // Drive mode with XTestInput: the agent's own XTest input is ignored.
+        let own = own_devices(&devices, true);
+        let esc = |t| from_raw(XI_RAW_KEY_PRESS, 9, 5, &[9], &own, t).unwrap();
+        assert!(!kills(&[esc(1.0), esc(1.2)], &mut InputArbiter::new()));
+        // A real keyboard still counts.
+        let real = |t| from_raw(XI_RAW_KEY_PRESS, 9, 9, &[9], &own, t).unwrap();
+        assert!(kills(&[real(1.0), real(1.2)], &mut InputArbiter::new()));
     }
 
     fn kills(events: &[UserEvent], arbiter: &mut InputArbiter) -> bool {

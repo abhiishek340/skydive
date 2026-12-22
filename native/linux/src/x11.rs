@@ -455,7 +455,7 @@ impl X11Capture {
         let size = [plan.region[2].round() as u32, plan.region[3].round() as u32];
         let mut canvas = Canvas::black(size[0], size[1]);
         let mut reads = Vec::new();
-        for w in &sources {
+        for windows::Source { win: w, keep: own } in &sources {
             // Not yet repainted since its pixmap was (re)made: its pixels may
             // be another window's. Leave it black.
             if !self.paint.borrow().painted(w.frame) {
@@ -485,14 +485,8 @@ impl X11Capture {
                 .image(pixmap, visual, w.offset[0] as i16, w.offset[1] as i16, cw, ch);
             let _ = self.x.conn.free_pixmap(pixmap);
             let rgb = rgb?;
-            let clip = keep
-                .iter()
-                .map(|k| pixels::to_canvas(*k, plan.region, size))
-                .find(|c| {
-                    let r = pixels::to_canvas(w.rect.map(|v| v as f64), plan.region, size);
-                    c[0] >= r[0] && c[1] >= r[1] && c[0] + c[2] <= r[0] + r[2] && c[1] + c[3] <= r[1] + r[3]
-                })
-                .ok_or("window outside the plan")?;
+            // This window's own planned rect (its rect clipped to the display).
+            let clip = pixels::to_canvas(*own, plan.region, size);
             let dx = (w.rect[0] as f64 - plan.region[0]).round() as i64;
             let dy = (w.rect[1] as f64 - plan.region[1]).round() as i64;
             reads.push((w.frame, (rgb, cw, ch, dx, dy, clip)));
@@ -723,7 +717,9 @@ impl Input for XTestInput {
 // ------------------------------------------------------------------ monitor
 
 /// Start the XInput2 raw-event monitor on its own connection and thread.
-pub fn start_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
+/// `injects_via_xtest`: this session's input backend posts through XTest
+/// (drive mode's [`XTestInput`]); only then are XTest events the agent's own.
+pub fn start_monitor(tx: Sender<monitor::Signal>, injects_via_xtest: bool) -> Result<(), String> {
     let x = X11::connect()?;
     let v = x.conn.xinput_xi_query_version(2, 2).map_err(e)?.reply().map_err(e)?;
     if (v.major_version, v.minor_version) < (2, 0) {
@@ -741,11 +737,11 @@ pub fn start_monitor(tx: Sender<monitor::Signal>) -> Result<(), String> {
         .reply()
         .map_err(e)?
         .infos;
-    let xtest: Vec<u16> = devices
+    let devices: Vec<(u16, String)> = devices
         .iter()
-        .filter(|d| monitor::is_xtest_device(&String::from_utf8_lossy(&d.name)))
-        .map(|d| d.deviceid)
+        .map(|d| (d.deviceid, String::from_utf8_lossy(&d.name).into_owned()))
         .collect();
+    let xtest = monitor::own_devices(&devices, injects_via_xtest);
     let mask = xinput::XIEventMask::RAW_KEY_PRESS
         | xinput::XIEventMask::RAW_KEY_RELEASE
         | xinput::XIEventMask::RAW_BUTTON_PRESS

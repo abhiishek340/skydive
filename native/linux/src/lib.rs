@@ -7,7 +7,8 @@
 //!   mode pastes only the bound process's own window pixmaps (Composite,
 //!   `_NET_WM_PID` plus the /proc start time) onto a black frame, and fails
 //!   closed: a window shows only after the Damage extension reports the app
-//!   drew into it. Drive-mode input with XTest. Esc twice from XInput2 raw events.
+//!   drew into it. Drive-mode input with XTest. Esc twice from XInput2 raw events
+//!   (XTest devices count as the agent's own only in drive mode).
 //! - Wayland ([`portal_dbus`]): the ScreenCast portal (monitor source for full
 //!   screen, window source for Private mode) with frames from PipeWire
 //!   (`pipewire` feature); drive-mode input through the RemoteDesktop portal;
@@ -197,12 +198,14 @@ mod linux {
                     _ => None,
                 };
                 let capture = x11::X11Capture::new(x, target)?;
-                let input: Box<dyn Input> = if mode == Mode::Drive {
+                let xtest = mode == Mode::Drive;
+                let input: Box<dyn Input> = if xtest {
                     Box::new(x11::XTestInput::new(x11::X11::connect()?)?)
                 } else {
                     Box::new(input::ElementsOnly)
                 };
-                let monitor = x11::start_monitor(tx).ok().map(|_| monitor);
+                // XTest events are the agent's own only when it posts through XTest.
+                let monitor = x11::start_monitor(tx, xtest).ok().map(|_| monitor);
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),

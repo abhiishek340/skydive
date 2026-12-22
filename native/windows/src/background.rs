@@ -150,6 +150,78 @@ pub fn key_lparam(msg: u32, scan: u32, extended: bool) -> isize {
     l as i32 as isize
 }
 
+/// The button-up message and MK_ flag for a button-down message.
+pub fn up_for(down: u32) -> Option<(u32, usize)> {
+    match down {
+        WM_LBUTTONDOWN => Some((WM_LBUTTONUP, MK_LBUTTON)),
+        WM_RBUTTONDOWN => Some((WM_RBUTTONUP, MK_RBUTTON)),
+        WM_MBUTTONDOWN => Some((WM_MBUTTONUP, MK_MBUTTON)),
+        _ => None,
+    }
+}
+
+/// The window every mouse and wheel message goes to, found and checked
+/// before anything is posted: `window_at` returns the target's window under
+/// a global point, or None when it is not the target's. One such point
+/// refuses the whole batch (`off_target_window`), so a click is never cut
+/// in half by a refusal between its down and its up. Key and char messages
+/// get None (they go to the target's focused window).
+pub fn resolve_windows<W: Copy>(
+    msgs: &[Msg],
+    mut window_at: impl FnMut(f64, f64) -> Option<W>,
+) -> Result<Vec<Option<W>>, String> {
+    msgs.iter()
+        .map(|m| match m {
+            Msg::Mouse { x, y, .. } | Msg::Wheel { x, y, .. } => window_at(*x, *y)
+                .map(Some)
+                .ok_or_else(|| "off_target_window".to_string()),
+            _ => Ok(None),
+        })
+        .collect()
+}
+
+/// Post `msgs` in order (each with its window from [`resolve_windows`]).
+/// When a post fails, every button still down is released first: the
+/// matching up goes to the window that got the down, at the same point.
+/// Then the first error is returned.
+pub fn deliver<W: Copy>(
+    msgs: &[Msg],
+    windows: &[Option<W>],
+    mut post: impl FnMut(&Msg, Option<W>) -> Result<(), String>,
+) -> Result<(), String> {
+    // (up message, MK_ flag, window, point) for every button down posted.
+    let mut down: Vec<(u32, usize, W, f64, f64)> = Vec::new();
+    for (i, m) in msgs.iter().enumerate() {
+        let w = windows.get(i).copied().flatten();
+        if let Err(e) = post(m, w) {
+            let mut buttons = down.iter().fold(0, |b, d| b | d.1);
+            for (up, mk, w, x, y) in down.into_iter().rev() {
+                buttons &= !mk;
+                let _ = post(
+                    &Msg::Mouse {
+                        msg: up,
+                        x,
+                        y,
+                        wparam: buttons,
+                    },
+                    Some(w),
+                );
+            }
+            return Err(e);
+        }
+        if let (Msg::Mouse { msg, x, y, .. }, Some(w)) = (m, w) {
+            match up_for(*msg) {
+                Some((up, mk)) => {
+                    down.retain(|d| d.1 != mk);
+                    down.push((up, mk, w, *x, *y));
+                }
+                None => down.retain(|d| d.0 != *msg),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// lParam with a point: x in the low word, y in the high word, both signed.
 pub fn point_lparam(x: i32, y: i32) -> isize {
     (((y as u16 as u32) << 16) | (x as u16 as u32)) as i32 as isize
@@ -262,6 +334,97 @@ mod tests {
                 flags: keys::MOUSEEVENTF_HWHEEL
             }
         );
+    }
+
+    fn click_at(x: f64, y: f64) -> Vec<PlannedEvent> {
+        vec![
+            PlannedEvent::MouseMove { x, y },
+            PlannedEvent::MouseDown { button: Button::Left },
+            PlannedEvent::MouseUp { button: Button::Left },
+        ]
+    }
+
+    #[test]
+    fn every_mouse_window_is_checked_before_anything_is_posted() {
+        let mut events = click_at(10.0, 10.0);
+        events.extend(click_at(500.0, 10.0));
+        let msgs = messages(&events).unwrap();
+        // Only x < 100 is the target's (window 7).
+        let at = |x: f64, _y: f64| (x < 100.0).then_some(7u32);
+        assert_eq!(resolve_windows(&msgs, at), Err("off_target_window".into()));
+        let msgs = messages(&click_at(10.0, 10.0)).unwrap();
+        assert_eq!(resolve_windows(&msgs, at).unwrap(), vec![Some(7), Some(7)]);
+        let keys = messages(&[PlannedEvent::Unicode { text: "a".into() }]).unwrap();
+        assert_eq!(resolve_windows(&keys, |_, _| None::<u32>).unwrap(), vec![None]);
+    }
+
+    #[test]
+    fn a_failed_post_after_a_down_releases_it_on_the_same_window() {
+        let mut events = vec![
+            PlannedEvent::MouseMove { x: 10.0, y: 20.0 },
+            PlannedEvent::MouseDown { button: Button::Left },
+        ];
+        events.push(PlannedEvent::Unicode { text: "x".into() });
+        events.push(PlannedEvent::MouseUp { button: Button::Left });
+        let msgs = messages(&events).unwrap();
+        let windows = resolve_windows(&msgs, |_, _| Some(7u32)).unwrap();
+        let mut posted = Vec::new();
+        // The char post fails (no focus window, a full queue).
+        let r = deliver(&msgs, &windows, |m, w| {
+            if matches!(m, Msg::Char { .. }) {
+                return Err("off_target_window".into());
+            }
+            posted.push((m.clone(), w));
+            Ok(())
+        });
+        assert_eq!(r, Err("off_target_window".into()));
+        assert_eq!(
+            posted,
+            vec![
+                (
+                    Msg::Mouse {
+                        msg: WM_LBUTTONDOWN,
+                        x: 10.0,
+                        y: 20.0,
+                        wparam: MK_LBUTTON
+                    },
+                    Some(7)
+                ),
+                (
+                    Msg::Mouse {
+                        msg: WM_LBUTTONUP,
+                        x: 10.0,
+                        y: 20.0,
+                        wparam: 0
+                    },
+                    Some(7)
+                ),
+            ]
+        );
+
+        // A complete click releases nothing extra; a failure after it neither.
+        let mut msgs = messages(&click_at(1.0, 2.0)).unwrap();
+        msgs.push(Msg::Char { unit: 0x61 });
+        let windows = resolve_windows(&msgs, |_, _| Some(3u32)).unwrap();
+        let mut ups = 0;
+        let r = deliver(&msgs, &windows, |m, _| match m {
+            Msg::Char { .. } => Err("post".into()),
+            Msg::Mouse { msg: WM_LBUTTONUP, .. } => {
+                ups += 1;
+                Ok(())
+            }
+            _ => Ok(()),
+        });
+        assert!(r.is_err());
+        assert_eq!(ups, 1, "the click's own up only");
+    }
+
+    #[test]
+    fn up_for_pairs_every_button() {
+        assert_eq!(up_for(WM_LBUTTONDOWN), Some((WM_LBUTTONUP, MK_LBUTTON)));
+        assert_eq!(up_for(WM_RBUTTONDOWN), Some((WM_RBUTTONUP, MK_RBUTTON)));
+        assert_eq!(up_for(WM_MBUTTONDOWN), Some((WM_MBUTTONUP, MK_MBUTTON)));
+        assert_eq!(up_for(WM_LBUTTONUP), None);
     }
 
     #[test]

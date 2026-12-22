@@ -80,6 +80,15 @@ fn clip(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     (x2 > x1 && y2 > y1).then_some([x1, y1, x2 - x1, y2 - y1])
 }
 
+/// A window a Private-mode frame is built from, with the rect of `keep` it
+/// matched (its own rect clipped to the display): its pixels are pasted only
+/// inside that rect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Source {
+    pub win: X11Window,
+    pub keep: [f64; 4],
+}
+
 /// The target's windows a Private-mode frame is built from, bottom to top.
 /// Every rect in `keep` must be one of them (clipped to the display), and
 /// only windows owned by `target` are ever returned. Anything else is an
@@ -89,26 +98,29 @@ pub fn private_sources(
     target: TargetBinding,
     keep: &[[f64; 4]],
     display: [f64; 4],
-) -> Result<Vec<X11Window>, String> {
+) -> Result<Vec<Source>, String> {
     let mine: Vec<&Owned> = owned
         .iter()
         .filter(|o| o.owner == target && o.win.viewable && !o.win.hidden)
         .collect();
-    let mut out: Vec<X11Window> = Vec::new();
+    let mut out: Vec<Source> = Vec::new();
     for k in keep {
         let found = mine
             .iter()
             .find(|o| clip(o.win.rect.map(|v| v as f64), display).is_some_and(|r| r == *k))
             .ok_or("a planned window is no longer the target's")?;
-        if !out.iter().any(|w| w.id == found.win.id) {
-            out.push(found.win.clone());
+        if !out.iter().any(|s| s.win.id == found.win.id) {
+            out.push(Source {
+                win: found.win.clone(),
+                keep: *k,
+            });
         }
     }
     if out.is_empty() {
         return Err("no target window".into());
     }
     // Keep the stacking order of the listing (bottom first).
-    out.sort_by_key(|w| owned.iter().position(|o| o.win.id == w.id));
+    out.sort_by_key(|s| owned.iter().position(|o| o.win.id == s.win.id));
     Ok(out)
 }
 
@@ -120,6 +132,11 @@ pub fn private_sources(
 /// after the Damage extension has reported drawing, made after that moment,
 /// that covers the whole client area. Until then the window counts as not
 /// on screen, so Private mode sends no frame of it.
+///
+/// Coverage is the union of the reported boxes, not their bounding box: a
+/// title-bar repaint plus a strip at the bottom does not cover the middle.
+/// Damage outside the client area (the window manager's decorations) never
+/// counts.
 #[derive(Debug, Default)]
 pub struct PaintTracker {
     frames: HashMap<u32, Paint>,
@@ -131,24 +148,57 @@ struct Paint {
     client: [i32; 4],
     /// Frame size when tracking started, then from the last ConfigureNotify.
     size: [i32; 2],
-    /// Bounding box of the damage reported since the last reset.
-    covered: Option<[i32; 4]>,
+    /// The parts of the client area no damage has covered since the last
+    /// reset, as disjoint rects. Empty: the whole client area was drawn.
+    uncovered: Vec<[i32; 4]>,
     painted: bool,
 }
 
-fn union(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
-    let x1 = a[0].min(b[0]);
-    let y1 = a[1].min(b[1]);
-    let x2 = (a[0] + a[2]).max(b[0] + b[2]);
-    let y2 = (a[1] + a[3]).max(b[1] + b[3]);
-    [x1, y1, x2 - x1, y2 - y1]
+/// Beyond this many pieces the uncovered area is replaced by its bounding
+/// box: that only grows what still needs drawing (fails closed).
+const MAX_UNCOVERED: usize = 256;
+
+fn bbox(rects: &[[i32; 4]]) -> Option<[i32; 4]> {
+    let x1 = rects.iter().map(|r| r[0]).min()?;
+    let y1 = rects.iter().map(|r| r[1]).min()?;
+    let x2 = rects.iter().map(|r| r[0] + r[2]).max()?;
+    let y2 = rects.iter().map(|r| r[1] + r[3]).max()?;
+    Some([x1, y1, x2 - x1, y2 - y1])
 }
 
-fn contains(outer: [i32; 4], inner: [i32; 4]) -> bool {
-    outer[0] <= inner[0]
-        && outer[1] <= inner[1]
-        && outer[0] + outer[2] >= inner[0] + inner[2]
-        && outer[1] + outer[3] >= inner[1] + inner[3]
+/// `r` minus `d`: up to four disjoint rects (above, below, left, right).
+fn subtract(r: [i32; 4], d: [i32; 4]) -> Vec<[i32; 4]> {
+    let (rx2, ry2) = (r[0] + r[2], r[1] + r[3]);
+    let (dx2, dy2) = (d[0] + d[2], d[1] + d[3]);
+    let x1 = r[0].max(d[0]);
+    let y1 = r[1].max(d[1]);
+    let x2 = rx2.min(dx2);
+    let y2 = ry2.min(dy2);
+    if x2 <= x1 || y2 <= y1 {
+        return vec![r];
+    }
+    let mut out = Vec::new();
+    if y1 > r[1] {
+        out.push([r[0], r[1], r[2], y1 - r[1]]);
+    }
+    if ry2 > y2 {
+        out.push([r[0], y2, r[2], ry2 - y2]);
+    }
+    if x1 > r[0] {
+        out.push([r[0], y1, x1 - r[0], y2 - y1]);
+    }
+    if rx2 > x2 {
+        out.push([x2, y1, rx2 - x2, y2 - y1]);
+    }
+    out
+}
+
+fn whole(client: [i32; 4]) -> Vec<[i32; 4]> {
+    if client[2] > 0 && client[3] > 0 {
+        vec![client]
+    } else {
+        Vec::new()
+    }
 }
 
 impl PaintTracker {
@@ -165,7 +215,7 @@ impl PaintTracker {
             Paint {
                 client,
                 size,
-                covered: None,
+                uncovered: whole(client),
                 painted: false,
             },
         );
@@ -176,7 +226,7 @@ impl PaintTracker {
     }
 
     fn reset(p: &mut Paint) {
-        p.covered = None;
+        p.uncovered = whole(p.client);
         p.painted = false;
     }
 
@@ -191,12 +241,18 @@ impl PaintTracker {
         }
     }
 
-    /// DamageNotify with `area` relative to the frame.
+    /// DamageNotify with `area` relative to the frame. Only the part inside
+    /// the client area counts.
     pub fn on_damage(&mut self, frame: u32, area: [i32; 4]) {
         if let Some(p) = self.frames.get_mut(&frame) {
-            let covered = p.covered.map_or(area, |c| union(c, area));
-            p.covered = Some(covered);
-            if contains(covered, p.client) {
+            if p.painted || area[2] <= 0 || area[3] <= 0 {
+                return;
+            }
+            p.uncovered = p.uncovered.iter().flat_map(|r| subtract(*r, area)).collect();
+            if p.uncovered.len() > MAX_UNCOVERED {
+                p.uncovered = bbox(&p.uncovered).into_iter().collect();
+            }
+            if p.uncovered.is_empty() {
                 p.painted = true;
             }
         }
@@ -268,6 +324,57 @@ mod tests {
         assert!(!t.painted(7), "client area changed");
         t.forget(7);
         assert!(!t.tracked(7));
+    }
+
+    #[test]
+    fn title_bar_damage_never_counts_and_gaps_stay_unpainted() {
+        let mut t = PaintTracker::default();
+        // Client area below a 20 px title bar.
+        t.track(7, [0, 20, 400, 300], [400, 320]);
+        t.on_damage(7, [0, 0, 400, 20]);
+        t.on_damage(7, [0, 300, 400, 20]);
+        assert!(
+            !t.painted(7),
+            "title bar plus a bottom strip: their bounding box covers the client, the drawing does not"
+        );
+        t.on_damage(7, [0, 0, 400, 1000]);
+        assert!(t.painted(7), "drawing over the client area counts");
+
+        let mut t = PaintTracker::default();
+        t.track(8, [0, 20, 400, 300], [400, 320]);
+        t.on_damage(8, [0, 20, 400, 100]);
+        t.on_damage(8, [0, 220, 400, 100]);
+        assert!(!t.painted(8), "a gap in the middle");
+        t.on_damage(8, [0, 120, 200, 100]);
+        assert!(!t.painted(8), "half the gap");
+        t.on_damage(8, [-50, 100, 500, 0]);
+        assert!(!t.painted(8), "an empty box");
+        t.on_damage(8, [200, 120, 200, 100]);
+        assert!(t.painted(8), "every part drawn");
+
+        // Many small boxes: still exact (or more to draw), never painted early.
+        let mut t = PaintTracker::default();
+        t.track(9, [0, 0, 100, 100], [100, 100]);
+        for y in 0..100 {
+            for x in 0..100 {
+                if (x, y) != (50, 50) {
+                    t.on_damage(9, [x, y, 1, 1]);
+                }
+            }
+        }
+        assert!(!t.painted(9), "one pixel never drawn");
+        t.on_damage(9, [0, 0, 100, 100]);
+        assert!(t.painted(9));
+    }
+
+    #[test]
+    fn subtract_splits_into_disjoint_parts() {
+        assert_eq!(subtract([0, 0, 10, 10], [20, 20, 5, 5]), vec![[0, 0, 10, 10]]);
+        assert!(subtract([0, 0, 10, 10], [-1, -1, 12, 12]).is_empty());
+        let parts = subtract([0, 0, 10, 10], [3, 3, 4, 4]);
+        assert_eq!(parts, vec![[0, 0, 10, 3], [0, 7, 10, 3], [0, 3, 3, 4], [7, 3, 3, 4]]);
+        let area: i32 = parts.iter().map(|r| r[2] * r[3]).sum();
+        assert_eq!(area, 100 - 16);
     }
 
     #[test]
@@ -376,7 +483,8 @@ mod tests {
         let display = [0.0, 0.0, 1920.0, 1080.0];
         let keep = [[100.0, 100.0, 400.0, 300.0], [1800.0, 0.0, 120.0, 300.0]];
         let src = private_sources(&owned, target, &keep, display).unwrap();
-        assert_eq!(src.iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 6]);
+        assert_eq!(src.iter().map(|s| s.win.id).collect::<Vec<_>>(), vec![1, 6]);
+        assert_eq!(src[1].keep, [1800.0, 0.0, 120.0, 300.0], "clipped to the display");
         // A rect that is no longer the target's: no frame.
         assert!(private_sources(&owned, target, &[[0.0, 0.0, 50.0, 50.0]], display).is_err());
         // A reused pid is another app instance.
@@ -386,5 +494,28 @@ mod tests {
         };
         assert!(private_sources(&owned, reused, &keep[..1], display).is_err());
         assert!(private_sources(&owned, target, &[], display).is_err());
+    }
+
+    #[test]
+    fn each_source_is_clipped_to_its_own_rect_not_another_windows() {
+        let probe = Probe(HashMap::from([(10, 100)]));
+        // A dialog inside the main window, listed first in `keep`.
+        let list = vec![
+            win(1, Some(10), [100, 100, 800, 600]),
+            win(2, Some(10), [300, 300, 200, 100]),
+        ];
+        let owned = owned(&list, &probe);
+        let target = TargetBinding {
+            pid: 10,
+            start_time: 100,
+        };
+        let keep = [[300.0, 300.0, 200.0, 100.0], [100.0, 100.0, 800.0, 600.0]];
+        let src = private_sources(&owned, target, &keep, [0.0, 0.0, 1920.0, 1080.0]).unwrap();
+        let clips: Vec<_> = src.iter().map(|s| (s.win.id, s.keep)).collect();
+        assert_eq!(
+            clips,
+            vec![(1, [100.0, 100.0, 800.0, 600.0]), (2, [300.0, 300.0, 200.0, 100.0])],
+            "the main window pastes inside its whole rect, not the dialog's"
+        );
     }
 }

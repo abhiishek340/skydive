@@ -9,6 +9,9 @@
 //!   trees are never read: for them only the pid of the connection is asked.
 //! - Password text is never read: no Text call is made on it, and nothing
 //!   under it is walked or listed.
+//! - Terminal text is never read either (Text.GetText from offset 0 is the
+//!   oldest scrollback, which can hold tokens or passwords): the terminal is
+//!   listed by role and name, with no value.
 //! - Hidden subtrees (no SHOWING state) are skipped, and the walk is capped.
 
 use std::collections::HashMap;
@@ -42,6 +45,8 @@ pub fn role(name: &str) -> (&'static str, bool) {
 /// ATSPI_ROLE_PASSWORD_TEXT in AtspiRole (the numeric role, checked as well
 /// as the name so a translated role name can not hide a password field).
 pub const ROLE_PASSWORD_TEXT: u32 = 40;
+/// ATSPI_ROLE_TERMINAL in AtspiRole, checked like the password role.
+pub const ROLE_TERMINAL: u32 = 60;
 
 /// AtspiStateType bits used here.
 pub mod state {
@@ -126,6 +131,10 @@ impl NodeInfo {
     pub fn secure(&self) -> bool {
         self.role == ROLE_PASSWORD_TEXT || role(&self.role_name).1
     }
+    /// A terminal: listed, but its text (scrollback) is never read.
+    pub fn terminal(&self) -> bool {
+        self.role == ROLE_TERMINAL || role(&self.role_name).0 == "terminal"
+    }
     pub fn has(&self, iface: &str) -> bool {
         self.interfaces
             .iter()
@@ -133,8 +142,8 @@ impl NodeInfo {
     }
 }
 
-/// The D-Bus side of AT-SPI. The walk calls `text` only for nodes that are
-/// not password text.
+/// The D-Bus side of AT-SPI. The walk calls `text` only for text fields
+/// (never password text, never a terminal).
 pub trait Source {
     /// Applications registered with the AT-SPI registry (their root objects).
     fn apps(&mut self) -> Result<Vec<ObjRef>, String>;
@@ -244,12 +253,15 @@ impl Walk<'_> {
             .unwrap_or([0, 0, 0, 0]);
         let role_name = if secure {
             "password text".to_string()
+        } else if info.terminal() {
+            "terminal".to_string()
         } else {
             info.role_name.clone()
         };
         let (norm, _) = role(&role_name);
-        // Password text: no Text call, no children, never listed.
-        let text = if !secure && matches!(norm, "field" | "terminal") && info.has("Text") {
+        // Password text: no Text call, no children, never listed. A terminal:
+        // no Text call (its text starts at the oldest scrollback).
+        let text = if !secure && norm == "field" && info.has("Text") {
             self.src.text(obj, MAX_TEXT)
         } else {
             None
@@ -462,8 +474,29 @@ pub mod tests {
                     obj(":1.5", "/hidden"),
                     obj(":1.9", "/b"),
                     obj(":1.7", "/plug"),
+                    obj(":1.5", "/term"),
+                    obj(":1.5", "/term2"),
                 ],
                 None,
+            );
+            b.add(
+                obj(":1.5", "/term"),
+                "terminal",
+                ROLE_TERMINAL,
+                "Terminal",
+                [110, 250, 200, 30],
+                vec![],
+                Some("export API_TOKEN=sk-secret"),
+            );
+            // A terminal whose role name is translated: the numeric role still counts.
+            b.add(
+                obj(":1.5", "/term2"),
+                "Terminal (de)",
+                ROLE_TERMINAL,
+                "Konsole",
+                [110, 290, 200, 30],
+                vec![],
+                Some("old scrollback"),
             );
             b.add(
                 obj(":1.7", "/plug"),
@@ -616,7 +649,7 @@ pub mod tests {
         assert_eq!(
             bus.text_reads,
             vec![obj(":1.5", "/name")],
-            "password text is never read"
+            "password text and terminal scrollback are never read"
         );
         assert!(
             !bus.info_reads.contains(&obj(":1.5", "/pw/inner")),
@@ -644,6 +677,8 @@ pub mod tests {
                 ("field", "Name".to_string(), Some("Ada".to_string()), [20, 20, 400, 48]),
                 ("button", "Go".to_string(), None, [20, 140, 160, 60]),
                 ("button", "Plug".to_string(), None, [20, 220, 160, 60]),
+                ("terminal", "Terminal".to_string(), None, [20, 300, 400, 60]),
+                ("terminal", "Konsole".to_string(), None, [20, 380, 400, 60]),
             ]
         );
         let go = find(&listed, "button", Some(&"Go".to_string()), None, [20, 140, 160, 60]).unwrap();
@@ -676,5 +711,11 @@ pub mod tests {
             ..Default::default()
         };
         assert!(info.secure(), "the numeric role wins over a translated name");
+        let term = NodeInfo {
+            role: ROLE_TERMINAL,
+            role_name: "Terminal (de)".into(),
+            ..Default::default()
+        };
+        assert!(term.terminal() && !term.secure());
     }
 }

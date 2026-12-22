@@ -170,10 +170,14 @@ fn xvfb_end_to_end() {
     );
     assert_eq!(x.pointer().unwrap(), pointer_before, "the pointer did not move");
 
-    // 6. Esc twice monitor: XInput2 raw events arrive, and XTest (agent)
-    //    input is tagged so it never counts as the user's.
+    // 6. Esc twice monitor: XInput2 raw events arrive. In a drive session
+    //    (it injects through XTest) XTest input is tagged as the agent's so
+    //    it never counts as the user's; in any other session XTest input is
+    //    another tool's (x11vnc, xdotool) and counts as the user's.
     let (mut monitor, tx) = ChannelMonitor::new();
-    start_monitor(tx).unwrap();
+    start_monitor(tx, true).unwrap();
+    let (mut background, tx) = ChannelMonitor::new();
+    start_monitor(tx, false).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let mut xtest = XTestInput::new(X11::connect().unwrap()).unwrap();
     let esc = [
@@ -189,6 +193,15 @@ fn xvfb_end_to_end() {
     assert!(
         seen.iter().all(|u| u.tag == EVENT_TAG),
         "XTest input is tagged as the agent's: {seen:?}"
+    );
+    let mut seen = Vec::new();
+    wait_for("the raw Escape (background session)", || {
+        seen.extend(background.drain());
+        seen.iter().any(|u| u.kind == UserEventKind::KeyDown { escape: true })
+    });
+    assert!(
+        seen.iter().all(|u| u.tag == 0),
+        "without XTest injection, XTest input is the user's: {seen:?}"
     );
 
     // 7. The whole client against the real brain (fake model), Private mode.
