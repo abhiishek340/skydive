@@ -33,7 +33,9 @@ def rms_dbfs(pcm: bytes) -> float:
 @dataclass
 class VADEvent:
     kind: str  # start | speech | end
-    pcm: bytes = b""  # whole utterance so far (speech) or final (end)
+    # Whole utterance so far (speech; b"" when feed was asked for no snapshot)
+    # or final (end).
+    pcm: bytes = b""
     t: float = 0.0  # seconds since stream start
 
 
@@ -59,12 +61,26 @@ class EnergyVAD:
     _buf: bytearray = field(default_factory=bytearray)
     _pre: list[bytes] = field(default_factory=list)
     _total_samples: int = 0
+    # Copies of the utterance handed out, and their bytes (T9.2).
+    snapshots: int = 0
+    copied: int = 0
+
+    def _snapshot(self) -> bytes:
+        self.snapshots += 1
+        self.copied += len(self._buf)
+        return bytes(self._buf)
 
     @property
     def _t(self) -> float:
         return self._total_samples / self.rate
 
-    def feed(self, pcm: bytes) -> list[VADEvent]:
+    def feed(self, pcm: bytes, snapshot: bool = True) -> list[VADEvent]:
+        """Events for one chunk. `snapshot=False`: a speech event carries no
+        copy of the utterance (b""), for a caller that will not transcribe a
+        partial now; copying the whole utterance on every chunk cost
+        hundreds of megabytes over 20 s of speech (T9.2, based on upstream
+        PR #674 by @Theskr142). An end event always carries the utterance;
+        when one chunk gives both, they share one copy."""
         # Count PCM16 samples so fractional milliseconds survive across chunks.
         if not pcm:
             return []
@@ -91,18 +107,22 @@ class EnergyVAD:
             self._peak_db = max(self._peak_db, db)
         self._silent_samples = 0 if voiced else self._silent_samples + samples
         self._steady(db, voiced, samples)
-        out.append(VADEvent("speech", bytes(self._buf), self._t))
+        speech = VADEvent("speech", t=self._t)
+        out.append(speech)
         escaped = self.noise_escape_ms > 0 and self._steady_samples * 1000 >= self.noise_escape_ms * self.rate
         if escaped:
             # That steady sound is the room now: the next request has to rise
             # above it, and the noise alone opens nothing.
             self.noise_db = max(self.noise_db, self._steady_hi)
-        if (
+        ends = (
             self._silent_samples * 1000 >= self.hangover_ms * self.rate
             or escaped
             or len(self._buf) / 2 / self.rate >= self.max_utterance_s
-        ):
-            out.append(VADEvent("end", bytes(self._buf), self._t))
+        )
+        if snapshot or ends:
+            speech.pcm = self._snapshot()
+        if ends:
+            out.append(VADEvent("end", speech.pcm, self._t))
             self._active = False
             self._voiced_samples = 0
             self._peak_db = -120.0
@@ -129,6 +149,7 @@ class EnergyVAD:
     def flush(self) -> list[VADEvent]:
         if self._active and self._buf:
             self._active = False
-            pcm, self._buf = bytes(self._buf), bytearray()
+            pcm = self._snapshot()
+            self._buf = bytearray()
             return [VADEvent("end", pcm, self._t)]
         return []

@@ -184,7 +184,9 @@ class VoicePipeline:
             async for pcm, rate in chunks:
                 if vad is None:
                     vad = EnergyVAD(rate=rate)
-                for ev in vad.feed(pcm):
+                # A copy of the utterance only when a partial will be transcribed (T9.2).
+                due = time.monotonic() - last_partial >= self.partial_every_s and (pending is None or pending.done())
+                for ev in vad.feed(pcm, snapshot=due):
                     if ev.kind == "start":
                         accept_partials = True
                         last_partial = time.monotonic()
