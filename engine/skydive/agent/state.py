@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -88,6 +89,9 @@ class BrainState:
         # None = no tables here, coordinates only.
         self.elements = elements
         self.table: ElementTable | None = None  # the table shown to the model this turn
+        # (role, name) of the rows recent element lines named: ranking keeps
+        # them in the prompt (perception/ranking.py).
+        self.recent_elements: deque[tuple[str, str]] = deque(maxlen=8)
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.

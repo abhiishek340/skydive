@@ -250,6 +250,10 @@ class Config:
     # Native tool calls (agent/tools.py): offer the commands as function tools
     # to planners that take them; their calls run like lines.
     tool_calls: bool = False
+    # Perception (M7). element_budget: the most accessibility rows a prompt
+    # carries; over it, rows are ranked by the request (perception/ranking.py)
+    # and the rest hidden (0 = every row the client sent).
+    element_budget: int = 80
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -601,6 +605,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         )
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check SKYDIVE_FRAMES_PER_TURN or the config file)")
+    if cfg.element_budget < 0:
+        raise ConfigError(
+            "element_budget must be 0 (every row) or more (check SKYDIVE_ELEMENT_BUDGET or the config file)"
+        )
     if cfg.daily_budget_usd < 0 or not math.isfinite(cfg.daily_budget_usd):
         raise ConfigError(
             "daily_budget_usd must be 0 (no cap) or more (check SKYDIVE_DAILY_BUDGET_USD or the config file)"

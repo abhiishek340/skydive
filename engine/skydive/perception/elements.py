@@ -88,14 +88,20 @@ class ElementTable:
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 
-    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS) -> list[str]:
+    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS, order: list[int] | None = None) -> list[str]:
         """Compact prompt lines: `#2 button "Search" @734,144`.
 
         The point is the element's centre in the coordinate space the model
         writes (pixels or the 0-1000 grid), so it can match ids to the image.
+        `order`: the rows to show, in this order (ranking.rank); default all.
         """
         out = []
-        for n, el in list(self.elements.items())[:limit]:
+        rows = (
+            [(n, self.elements[n]) for n in order if n in self.elements]
+            if order is not None
+            else list(self.elements.items())
+        )
+        for n, el in rows[:limit]:
             cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
             if space == "norm1000":
                 cx, cy = round(cx * 1000 / max(1, self.width)), round(cy * 1000 / max(1, self.height))

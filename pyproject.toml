@@ -127,6 +127,7 @@ pythonpath = [
   "engine/tests/interfaces",
   "engine/tests/live",
   "engine/tests/models",
+  "engine/tests/perception",
   "engine/tests/policy",
   "engine/tests/release",
   "engine/tests/system",

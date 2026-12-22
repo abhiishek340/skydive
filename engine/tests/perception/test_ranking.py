@@ -1,0 +1,138 @@
+"""T7.1: element tables ranked and trimmed by the request (#127)."""
+
+from __future__ import annotations
+
+import asyncio
+
+from test_elements import client, payload
+from test_server import send, until
+
+from skydive.perception.elements import parse_table
+from skydive.perception.ranking import Request, rank, rank_texts, score
+
+
+def row(n, role="AXButton", y=None, **names):
+    return dict(n=n, role=role, x=10 + (n % 7) * 60, y=y if y is not None else 10 + n * 6, w=50, h=20, **names)
+
+
+def big_table(n=120, extra=()):
+    """A mail-client-like table: many similar rows, the useful one deep in it."""
+    rows = [row(i, title=f"Message {i}") for i in range(1, n + 1)]
+    for e in extra:
+        rows = [r for r in rows if r["n"] != e["n"]] + [e]
+    return parse_table(dict(table="t", frame_seq=1, frame=[1280, 1000], elements=rows)).elements
+
+
+def test_under_the_budget_nothing_changes():
+    els = {1: row(1, title="B"), 2: row(2, title="A")}
+    r = rank(els, Request.of("press A"), budget=5)
+    assert r.shown == [1, 2] and r.dropped == 0
+
+
+def test_over_the_budget_the_matching_row_is_kept_with_its_number():
+    els = big_table(extra=[row(97, title="Archive")])
+    r = rank(els, rank_texts("archive this email"), budget=40)
+    assert len(r.shown) == 40 and r.dropped == len(els) - 40
+    assert r.shown[0] == 97  # best score first, number unchanged
+
+
+def test_near_words_and_accents_match():
+    assert score(row(1, title="Archived"), Request.of("archive it")) > 0
+    assert score(row(1, title="Archivér"), Request.of("archiver")) > 0
+    assert score(row(1, title="Arhive"), Request.of("archive")) > 0  # a typo in the app's label
+    assert score(row(1, title="Inbox"), Request.of("archive")) == 0
+
+
+def test_stop_words_score_nothing():
+    assert score(row(1, title="The"), Request.of("open the mail")) == 0
+
+
+def test_focused_dialog_quoted_and_recent_rows_always_stay():
+    focus = row(110, role="AXTextField", title="To")
+    dialog = row(111, title="OK", dialog="Discard draft?")
+    quoted = row(112, title="Weekly report")
+    recent = row(113, title="Flag")
+    els = big_table(extra=[focus, dialog, quoted, recent])
+    r = rank(
+        els,
+        rank_texts('open "weekly report"'),
+        budget=10,
+        focus={"role": "AXTextField", "title": "To"},
+        recent=[("AXButton", "Flag")],
+    )
+    assert {110, 111, 112, 113} <= set(r.shown) and len(r.shown) == 10
+
+
+def test_the_newest_note_counts_too():
+    els = big_table(extra=[row(90, title="Reply")])
+    r = rank(els, rank_texts("deal with this mail", ["opened the mail", "now reply"]), budget=5)
+    assert 90 in r.shown
+
+
+def test_disabled_rows_score_less():
+    req = Request.of("send")
+    assert score(row(1, title="Send", enabled=False), req) < score(row(2, title="Send"), req)
+
+
+def test_ties_keep_reading_order():
+    els = {n: row(n, title=f"Item {n}", y=500 - n * 10) for n in range(1, 11)}
+    r = rank(els, Request.of("nothing matches"), budget=3)
+    assert r.shown == [10, 9, 8]  # top of the screen first
+
+
+def test_zero_budget_shows_every_row():
+    els = big_table()
+    assert rank(els, Request.of("x"), budget=0).dropped == 0
+
+
+def test_prompt_lines_follow_the_ranked_order_and_parser_keeps_every_row():
+    t = parse_table(
+        dict(
+            table="t",
+            frame_seq=1,
+            frame=[1280, 1000],
+            elements=[row(i, title=f"Message {i}") for i in range(1, 60)] + [row(60, title="Archive")],
+        )
+    )
+    r = rank(t.elements, rank_texts("archive"), budget=5)
+    lines = t.lines(order=r.shown)
+    assert len(lines) == 5 and lines[0].startswith('#60 button "Archive"')
+    assert t.get(3) is not None  # hidden from the prompt, still in the table
+
+
+def test_planner_prompt_carries_the_budget_and_logs_what_it_dropped(monkeypatch):
+    from skydive.models.providers.fake import FakeProvider
+
+    planner = FakeProvider(script=['done "seen"\n'])
+    monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
+    from test_elements import H, W
+
+    els = [dict(n=i, role="AXButton", title=f"Row {i}", x=2, y=i, w=10, h=1) for i in range(1, 90)]
+    els.append(dict(n=90, role="AXButton", title="Archive", x=40, y=50, w=20, h=10))
+
+    async def run():
+        async with client(decider="fake") as (ws, s):
+            s.cfg.element_budget = 12
+            await send(ws, "ax.elements", **payload(*els, size=(W, H)))
+            await asyncio.sleep(0.05)
+            await send(ws, "input.text.append", text="archive this")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            await until(ws, "task.updated", state="done")
+            ctx = planner.calls[0]["messages"][1].content
+            listed = [ln for ln in ctx.splitlines() if ln.startswith("#") and " @" in ln]
+            assert len(listed) == 12 and listed[0].startswith('#90 button "Archive"')
+            assert "more not listed" in ctx
+
+    asyncio.run(run())
+
+
+def test_a_negative_budget_is_refused(tmp_path):
+    import pytest
+
+    from skydive.system.config import load_config
+
+    p = tmp_path / "c.toml"
+    p.write_text("element_budget = -1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="element_budget"):
+        load_config(p)

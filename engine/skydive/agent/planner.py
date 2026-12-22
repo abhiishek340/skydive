@@ -14,9 +14,12 @@ from skydive.control.grammar import (
     MUTATING,
     LineParser,
     Rejected,
+    command_element,
 )
 from skydive.models.deciders import base as dq
 from skydive.models.providers.base import Message
+from skydive.perception.elements import ElementTable
+from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
 
@@ -24,6 +27,18 @@ from skydive.system.clock import ActionTiming
 class Planner(BrainState):
     """One planner turn: the prompt, the streamed reply and its lines, a
     cut-off reply, a turn that only asks, and the stale-plan watch."""
+
+    def _rank(self, table: ElementTable, notes: list[str]) -> Ranked:
+        """The rows this turn's prompt shows (perception/ranking.py): all of
+        them under the budget, else the best matches for the task and the
+        newest note, keeping the focused element and recent rows."""
+        return rank(
+            table.elements,
+            rank_texts(self.task, notes),
+            budget=self.cfg.element_budget,
+            focus=self.client_focus(),
+            recent=self.recent_elements,
+        )
 
     # ------------------------------------------------------------------- turn
     async def _turn(self, turn: int) -> tuple[int, bool]:
@@ -60,6 +75,9 @@ class Planner(BrainState):
             )
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
+        notes = self.tasks.notes(a.id) if a and a.status != "done" else []  # notes(None) includes every task
+        # Over the row budget, the rows that match the request (T7.1).
+        ranked = self._rank(table, notes) if table else None
         parts = dict(
             task=self.task,
             frame=frame,
@@ -69,14 +87,14 @@ class Planner(BrainState):
             confirmed=self.confirmed,
             feedback=self.feedback,
             tasks_summary=self.tasks.summary(),
-            notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
+            notes=notes,
             transcript=self.transcript,
             cursor_px=cursor_px,
             hints=self.hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
-            elements=table.lines(self.space) if table else None,
-            elements_truncated=bool(table and table.truncated),
+            elements=table.lines(self.space, order=ranked.shown) if table and ranked else None,
+            elements_truncated=bool(table and (table.truncated or (ranked and ranked.dropped))),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
         )
@@ -115,6 +133,8 @@ class Planner(BrainState):
             # the run log keeps only its size.
             context_chars=len(context),
             elements=len(table) if table else 0,
+            elements_shown=len(ranked.shown) if ranked else 0,
+            elements_dropped=ranked.dropped if ranked else 0,
         )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
@@ -131,6 +151,8 @@ class Planner(BrainState):
                 if self._hold is not None:
                     await self._hold.wait()  # an overlapped step_done may still end the task
                 await self._dispatch(cmd, timing, frame, assessment)
+                if el := command_element(cmd):
+                    self.recent_elements.append(element_key(el))
                 if self.killswitch.stopped:
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
