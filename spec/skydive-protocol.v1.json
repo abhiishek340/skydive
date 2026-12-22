@@ -305,9 +305,21 @@
         "changed_rect": {"type": "array", "items": {"type": "integer"}, "maxItems": 4},
         "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
         "windows": {"type": "integer", "minimum": 0},
-        "captured": {"type": "number", "description": "When the frame's pixels were captured, on the same client clock as the frame's ts and a command result's at (never later than ts). The brain counts a frame captured after an input's at as showing that input, even when it arrives before the acknowledgement, and never one captured before. Without it the brain counts frames that arrive after the acknowledgement."}
+        "captured": {"type": "number", "description": "When the frame's pixels were captured, on the same client clock as the frame's ts and a command result's at (never later than ts). The brain counts a frame captured after an input's at as showing that input, even when it arrives before the acknowledgement, and never one captured before. Without it the brain counts frames that arrive after the acknowledgement."},
+        "displays": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/FrameDisplay"}, "description": "All displays in one frame (opt-in on the client): each display's place in the frame, as the displays are arranged. region is then their bounding box in global points, and display the pointer's display."}
       },
-      "examples": [{"seq": 17, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": []}, {"seq": 18, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": [], "captured": 12.483}]
+      "examples": [{"seq": 17, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": []}, {"seq": 18, "width": 1280, "height": 800, "display": 1, "scale": 2, "changed_rect": [], "captured": 12.483}, {"seq": 19, "width": 2560, "height": 807, "display": 1, "scale": 0.746, "changed_rect": [1128, 0, 40, 30], "region": [0, -100, 3432, 1082], "displays": [{"id": 1, "rect": [0, 75, 1128, 732], "pointer": true}, {"id": 2, "rect": [1128, 0, 1432, 806]}]}]
+    },
+    "FrameDisplay": {
+      "x-swift": "FrameDisplay", "x-direction": "client-to-brain",
+      "description": "One display inside an all-displays frame: its id, its [x, y, w, h] in the frame's pixels, and whether the pointer is on it.",
+      "type": "object", "required": ["id", "rect"], "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/DisplayId"},
+        "rect": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4},
+        "pointer": {"type": "boolean"}
+      },
+      "examples": [{"id": 2, "rect": [1128, 0, 1432, 806], "pointer": false}]
     },
     "LiveStart": {
       "x-events": ["live.start"], "x-direction": "client-to-brain", "x-swift": "LiveStart",

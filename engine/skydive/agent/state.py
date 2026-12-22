@@ -94,6 +94,10 @@ class BrainState:
         # them in the prompt (perception/ranking.py).
         self.recent_elements: deque[tuple[str, str]] = deque(maxlen=8)
         self._text_cache: TextCache | None = None  # words read per frame (perception/ocr.py)
+        # This turn's line points, and whether a line lands wherever focus is
+        # (the per-display stale check, perception/layout.py).
+        self._turn_points: list[tuple[float, float]] = []
+        self._turn_anywhere = False
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.

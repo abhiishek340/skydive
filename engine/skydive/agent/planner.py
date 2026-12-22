@@ -12,6 +12,7 @@ from skydive.agent.state import BrainState
 from skydive.agent.tools import COMMAND_TOOLS, TOOL_HINT
 from skydive.control.grammar import (
     MUTATING,
+    Command,
     LineParser,
     Rejected,
     command_element,
@@ -19,6 +20,7 @@ from skydive.control.grammar import (
 from skydive.models.deciders import base as dq
 from skydive.models.providers.base import Message
 from skydive.perception.elements import ElementTable
+from skydive.perception.layout import elsewhere
 from skydive.perception.marks import marked_frame
 from skydive.perception.ocr import TextCache, shared_reader
 from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
@@ -42,6 +44,18 @@ class Planner(BrainState):
             focus=self.client_focus(),
             recent=self.recent_elements,
         )
+
+    def _aim(self, cmd: Command) -> None:
+        """Where this turn's lines land, for the per-display stale check:
+        the points of pointer lines; keys and element lines land wherever
+        focus is, so any change may matter to them."""
+        a = cmd.args
+        if cmd.verb in ("click", "double", "move", "scroll", "point_at") and "x" in a:
+            self._turn_points.append((a["x"], a["y"]))
+        elif cmd.verb == "drag":
+            self._turn_points += [(a["x1"], a["y1"]), (a["x2"], a["y2"])]
+        elif cmd.verb in MUTATING:
+            self._turn_anywhere = True
 
     async def _with_screen_text(self, table: ElementTable, frame: Frame) -> ElementTable:
         """The table plus words read from this frame (perception/ocr.py), when
@@ -68,6 +82,7 @@ class Planner(BrainState):
         frames = self.ring.latest(self.cfg.frames_per_turn)
         frame = frames[-1]
         self.draw_budget.new_turn()
+        self._turn_points, self._turn_anywhere = [], False
         # The element table read for this frame (the client sends it just
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
@@ -243,6 +258,7 @@ class Planner(BrainState):
                         done_queued = True  # not run, but still the end of the turn
                     continue
                 n_cmds += 1
+                self._aim(p)
                 t = ActionTiming(
                     turn=turn,
                     index=n_cmds,
@@ -392,6 +408,10 @@ class Planner(BrainState):
             checked_seq = f.seq
             if self._small_change(f, base):
                 continue  # a caret, a counter, the pointer: not a stale plan
+            if not self._turn_anywhere and elsewhere(
+                f.meta.get("displays"), f.meta.get("changed_rect"), self._turn_points
+            ):
+                continue  # another display changed (T7.5): this turn's lines are not aimed there
             plan = "; ".join(self.confirmed[-6:]) or self.task
             answers = await self._decide(
                 [dq.needs_replan()], text=f"Task: {self.task}\nPlan so far: {plan}", images=[f]

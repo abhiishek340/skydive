@@ -57,6 +57,7 @@ from skydive.models.providers import get_provider
 from skydive.models.providers.router import get_planner
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
+from skydive.perception.layout import checked_displays
 from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired, decider_sees_screen
 from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
@@ -560,6 +561,8 @@ class Session:
         for f in self.ring.latest(self.cfg.ring_size):
             if f.seq == d["seq"]:
                 f.meta.update({k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d})
+                if "displays" in d:  # every display in this frame (perception/layout.py)
+                    f.meta["displays"] = checked_displays(d["displays"], f.width, f.height)
                 # When the pixels were captured (client clock).
                 if _valid_capture(cap := d.get("captured"), f.meta.get("client_ts")):
                     f.meta["captured"] = float(cap)

@@ -24,12 +24,14 @@ public struct CapturedFrame: Sendable {
     /// When ScreenCaptureKit captured the pixels (session clock, at most `ts`);
     /// nil when unknown, e.g. the gray placeholder frame.
     public var captured: Double?
+    /// All displays in one frame (T7.5): where each display sits in it.
+    public var displays: [FrameDisplay]?
 
     public var mapping: Mapping { Mapping(shotW: width, shotH: height, display: display) }
     public var meta: FrameMeta {
         FrameMeta(seq: seq, width: width, height: height, display: display.id, scale: display.scale, changedRect: changedRect,
                   region: cropped ? [display.x, display.y, display.widthPt, display.heightPt] : nil, windows: windows,
-                  captured: captured.map { min($0, ts) })
+                  captured: captured.map { min($0, ts) }, displays: displays)
     }
 }
 
@@ -60,6 +62,11 @@ public struct CaptureOptions: Sendable {
     /// Apps the user marked never touch (T7.4): left out of the capture
     /// filter and their windows painted black in every whole-screen frame.
     public var neverTouch = NeverTouchList()
+    /// Screen mode with two or more displays: every display in one frame,
+    /// as they are arranged (T7.5). Off: the display the pointer is on.
+    public var allDisplays = false
+    /// The long-edge cap of an all-displays frame.
+    public var allDisplaysMaxEdge = 2560
     public init() {}
 }
 
@@ -119,7 +126,18 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return content.applications.first { $0.processID == pid }
     }
 
+    /// All displays in one frame: a child capture per display (screen mode,
+    /// whole display each, change-gated on its own), composed on `composeQueue`.
+    var children: [ScreenCapturer] = []
+    var parts: [UInt32: CapturedFrame] = [:]  // composeQueue only
+    var composedOnce = false  // composeQueue only: the first frame waits for every display
+    let composeQueue = DispatchQueue(label: "skydive.perception.compose")
+
     public func start() async throws {
+        if options.allDisplays, options.mode == .screen {
+            let displays = Displays.all()
+            if displays.count > 1 { return try await startAllDisplays(displays) }
+        }
         var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         // A just-launched app can take a moment to appear in the shareable
         // content. Wait for it; never fall back to the whole display, or the
@@ -191,6 +209,88 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     static let stoppedError = NSError(domain: "SkyDive", code: 3, userInfo: [NSLocalizedDescriptionKey: "capture stopped"])
+
+    func startAllDisplays(_ displays: [DisplayGeometry]) async throws {
+        var made: [ScreenCapturer] = []
+        for d in displays {
+            var o = options
+            o.allDisplays = false
+            o.displayID = d.id
+            let c = ScreenCapturer(options: o, clock: clock) { [weak self] f in
+                guard let self else { return }
+                self.composeQueue.async { self.part(f) }
+            }
+            c.onError = onError
+            c.onLog = onLog
+            made.append(c)
+        }
+        stopLock.withLock { children = made }
+        onLog?("capture: all \(displays.count) displays in one frame")
+        do {
+            for c in made {
+                if stopped { throw Self.stoppedError }
+                try await c.start()
+            }
+        } catch {
+            made.forEach { $0.stop() }
+            throw error
+        }
+        if stopped { made.forEach { $0.stop() } }
+    }
+
+    /// A display's frame arrived (composeQueue): once every display has one,
+    /// send them as one frame. Unchanged heartbeats go out only as often as a
+    /// single display's would.
+    func part(_ f: CapturedFrame) {
+        guard !stopped else { return }
+        parts[f.display.id] = f
+        let kids = stopLock.withLock { children }
+        var all = kids.compactMap { parts[$0.options.displayID] }
+        if !composedOnce {
+            guard all.count == kids.count, !all.isEmpty else { return }
+            composedOnce = true
+        }
+        // A display whose capture went quiet (unplugged, asleep) drops out
+        // instead of freezing its last picture into every frame.
+        let newest = all.map(\.ts).max() ?? 0
+        all = all.filter { newest - $0.ts < 3 * max(options.heartbeat, 0.5) }
+        guard !all.isEmpty else { return }
+        if f.changedRect == [], clock.now() - lastSent < options.heartbeat { return }
+        let pointer = Displays.containing(Displays.pointer)?.id
+        let pxPerPt = all.map { Double($0.width) / max(1, $0.display.widthPt) }.min() ?? 1
+        guard let layout = DisplayLayout.of(all.map(\.display), pxPerPt: pxPerPt,
+                                            maxEdge: min(options.allDisplaysMaxEdge, options.maxEdge * all.count),
+                                            id: pointer ?? all[0].display.id),
+              let jpeg = Self.compose(all.map { p in (p.jpeg, layout.rects.first { $0.id == p.display.id }?.rect ?? []) },
+                                      width: layout.width, height: layout.height, quality: options.jpegQuality)
+        else { return }
+        let changed = layout.changed(f.changedRect, display: f.display.id, frameWidth: f.width, frameHeight: f.height)
+        // Conservative: the oldest display's capture time (nil if any is unknown).
+        let captured = all.allSatisfy { $0.captured != nil } ? all.compactMap(\.captured).min() : nil
+        guard !stopped else { return }
+        send(jpeg, width: layout.width, height: layout.height, changed: changed, area: layout.area, windows: nil,
+             captured: captured, displays: layout.frameDisplays(pointer: pointer))
+    }
+
+    /// One frame from display JPEGs placed at their rects (frame pixels,
+    /// top-left origin), black elsewhere.
+    static func compose(_ parts: [(jpeg: Data, rect: [Int])], width: Int, height: Int, quality: Double) -> Data? {
+        guard width > 0, height > 0,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.interpolationQuality = .high
+        for p in parts where p.rect.count == 4 {
+            guard let src = CGImageSourceCreateWithData(p.jpeg as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil)
+            else { continue }
+            let r = p.rect
+            ctx.draw(img, in: CGRect(x: r[0], y: height - r[1] - r[3], width: r[2], height: r[3]))  // CG is bottom-left
+        }
+        guard let cg = ctx.makeImage() else { return nil }
+        return jpeg(cg, quality: quality)
+    }
 
     /// Set once by stop() (or when the bound process goes away); no frame is
     /// emitted afterwards.
@@ -356,15 +456,16 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Main thread, or the capture queue when the bound app exits.
     public func stop() {
-        let (observer, s): (NSObjectProtocol?, SCStream?) = stopLock.withLock {
+        let (observer, s, kids): (NSObjectProtocol?, SCStream?, [ScreenCapturer]) = stopLock.withLock {
             _stopped = true
             defer {
                 drawObserver = nil
                 _stream = nil
             }
-            return (drawObserver, _stream)
+            return (drawObserver, _stream, children)
         }
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        kids.forEach { $0.stop() }
         Task { try? await s?.stopCapture() }
     }
 
@@ -528,13 +629,16 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         return out
     }
 
-    func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, windows: Int?, captured: Double? = nil) {
+    func send(_ jpeg: Data, width: Int, height: Int, changed: [Int]?, area: DisplayGeometry, windows: Int?, captured: Double? = nil,
+              displays: [FrameDisplay]? = nil) {
         seq &+= 1
         let ts = clock.now()
         lastSent = ts
         framesSent += 1
-        onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
-                              cropped: area != fullDisplay, windows: windows, captured: captured))
+        var f = CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
+                              cropped: area != fullDisplay, windows: windows, captured: captured)
+        f.displays = displays
+        onFrame(f)
     }
 
     static func jpeg(_ pb: CVPixelBuffer, quality: Double, context: CIContext) -> Data? {

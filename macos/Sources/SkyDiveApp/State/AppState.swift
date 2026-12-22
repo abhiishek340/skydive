@@ -172,6 +172,14 @@ final class AppState: ObservableObject {
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeSkyDive: Bool { didSet { defaults.set(letModelSeeSkyDive, forKey: "seeSkyDive") } }
+    /// Settings > Privacy: every display in each frame (T7.5), off by default.
+    /// Whole-screen sharing only; Private mode shares one app.
+    @Published var shareAllDisplays: Bool {
+        didSet {
+            defaults.set(shareAllDisplays, forKey: "shareAllDisplays")
+            captureChanged(oldValue != shareAllDisplays)
+        }
+    }
     /// Drawings (Settings > General): the model may draw on screen, sees its
     /// own drawings in the frames (on by default, so it can check them), and
     /// the companion glides at this speed.
@@ -390,6 +398,7 @@ final class AppState: ObservableObject {
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeSkyDive = d.bool(forKey: "seeSkyDive")
+        shareAllDisplays = d.bool(forKey: "shareAllDisplays")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
         cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal
@@ -713,6 +722,7 @@ final class AppState: ObservableObject {
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
         cfg.capture.includeOwnWindows = letModelSeeSkyDive
+        cfg.capture.allDisplays = shareAllDisplays && captureMode == .screen
         overlay.setVisibleToCapture(letModelSeeSkyDive)
         cfg.drawingsVisible = drawingsVisible
         overlay.drawing.setVisibleToModel(drawingsVisible)

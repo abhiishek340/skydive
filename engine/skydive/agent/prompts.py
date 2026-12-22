@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from skydive.perception.layout import displays_line
 from skydive.system.platforms import PLATFORM_NAMES, local_platform, resolve_platform
 from skydive.system.types import Frame
 
@@ -315,6 +316,7 @@ def build_context(
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
+    shown = frame.meta.get("displays")
     lines = [f"{'User asks' if guide else 'Task'}: {task}"]
     if transcript:
         lines.append("User said (latest last): " + " | ".join(transcript[-5:]))
@@ -340,6 +342,8 @@ def build_context(
     if grid:
         screen += "; write every X Y on the 0-1000 grid"
     lines.append(screen)
+    if isinstance(shown, list) and len(shown) >= 2:
+        lines.append(displays_line(shown, grid=grid, width=frame.width, height=frame.height))
     if cursor_px is not None:
         cx, cy = cursor_px
         if grid:

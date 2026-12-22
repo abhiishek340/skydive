@@ -253,7 +253,7 @@ struct SettingsView: View {
                 }
                 Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
                 Text(state.captureMode == .screen
-                     ? "Every window on the display you are using streams to the model while SkyDive runs, plus your voice and the text of the app you are using."
+                     ? "Every window on \(state.shareAllDisplays ? "every display" : "the display you are using") streams to the model while SkyDive runs, plus your voice and the text of the app you are using."
                      : "Only that app's windows are sent; everything else is blacked out, and SkyDive reads and acts in that app only.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.memoryEnabled {
@@ -268,6 +268,11 @@ struct SettingsView: View {
             Section(header: FormHeader("What the model sees")) {
                 Toggle("Let the model see SkyDive", isOn: $state.letModelSeeSkyDive)
                 Text("Off: the buddy, pills and popover are hidden from screen capture.").font(T.callout).foregroundStyle(P.ink2)
+                Toggle("Share all displays", isOn: $state.shareAllDisplays)
+                    .disabled(state.captureMode != .screen)
+                Text("On: each screenshot shows every display side by side, as they are arranged, so SkyDive can work across them. "
+                     + "Off: only the display you are using. Private mode always shares one app.")
+                    .font(T.callout).foregroundStyle(P.ink2)
             }
             memorySection
             appNotesSection
