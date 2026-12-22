@@ -1513,3 +1513,24 @@ sent, because only its result tells the brain.
   times the first run after Python files changed, and passed 14 times, also on main's Rust code with the new brain.
   It sets its capture scope itself, so B-R3 is not involved. The cause is not found (likely the brain's cold start).
 
+### 2026-12-22 — macOS: a brain that exits at once no longer ends the app (found in CI)
+
+**Found:** main's `swift` job on `5e686d1` died with signal 13 (SIGPIPE) while every test that had finished had
+passed. The last test to start was `brainThatExitsIsExplained`, whose brain is `/usr/bin/false`. `BrainProcess`
+writes the session token into the brain's stdin right after launch; when the brain has already exited, that write to
+a pipe nobody reads raises SIGPIPE, and nothing ignores it. In the test that ends the test runner. In the app it
+would end the app whenever the brain dies before reading its token (a broken interpreter, an import error), instead
+of showing why.
+
+**Done:** the write end is marked `F_SETNOSIGPIPE` and written with the throwing `write(contentsOf:)`. A brain that
+is already gone now shows up as a failed start, which the existing wait explains from the log.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Swift: whole suite | **528 passed** (201 + 285 + 42) |
+| New test with the fix removed | the test process dies at that test; with the fix it passes |
+
+**Not measured:** how often the race hit before. The same commit passed `swift` on its CI branch.
+

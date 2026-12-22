@@ -157,7 +157,9 @@ public final class BrainProcess {
         } catch {
             return .failed("Could not start the brain (\(cmd.executable)): \(error.localizedDescription)")
         }
-        pipe.fileHandleForWriting.write(Data((token + "\n").utf8))
+        // A brain that already exited (a bad interpreter, an import error) is
+        // reported by the wait below; the write must not end this app.
+        Self.sendToken(token, to: pipe.fileHandleForWriting)
         setToken(token)
         process = p
         spec = providerSpec
@@ -173,6 +175,21 @@ public final class BrainProcess {
         let tail = BrainLaunch.redact(logTail(), secrets: Array(keys.values))
         stopNow()
         return .failed(BrainLaunch.explain(logTail: tail, port: port, bundled: cmd.bundled))
+    }
+
+    /// Write the session token line to the brain's stdin. Returns false when
+    /// the brain is gone already. Without F_SETNOSIGPIPE a write to a pipe
+    /// nobody reads raises SIGPIPE, which ends this whole process (it ended
+    /// the test runner when `/usr/bin/false` exited before the write).
+    @discardableResult
+    static func sendToken(_ token: String, to handle: FileHandle) -> Bool {
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        do {
+            try handle.write(contentsOf: Data((token + "\n").utf8))
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// The app went away without quitting cleanly (tests only): close the

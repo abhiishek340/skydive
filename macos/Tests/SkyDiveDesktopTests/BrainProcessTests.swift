@@ -112,6 +112,17 @@ import Testing
         #expect(!b.running)
     }
 
+    @Test func aTokenForABrainThatAlreadyExitedDoesNotEndTheApp() throws {
+        // The reader is gone, as when the brain exits before reading stdin.
+        // Before the fix this write raised SIGPIPE and killed the test runner.
+        let pipe = Pipe()
+        try pipe.fileHandleForReading.close()
+        #expect(!BrainProcess.sendToken("t0k3n", to: pipe.fileHandleForWriting))
+        let open = Pipe()
+        #expect(BrainProcess.sendToken("t0k3n", to: open.fileHandleForWriting))
+        #expect(open.fileHandleForReading.availableData == Data("t0k3n\n".utf8))
+    }
+
     @Test func userRunBrainGetsNoKeys() {
         let b = BrainProcess()
         b.logURL = scratchLog("foreign")
