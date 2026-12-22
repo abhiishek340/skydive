@@ -19,3 +19,17 @@ import Testing
     #expect(record.forDisk.steps.map(\.text) == ["Typed text", "Typed text", "Clicked"])
     #expect(record.forDisk.steps[2] == click)  // other steps are untouched
 }
+
+/// Copy Log puts the steps on the clipboard: typed text is masked there too.
+@Test func copyLogHidesTypedText() {
+    let secret = "hunter2-Zq9Zq9"
+    var record = TaskRecord(id: "1", title: "log in", state: "done", started: Date(timeIntervalSince1970: 0), mode: "background")
+    record.steps = [
+        Step(id: "c1", line: #"type "\#(secret)""#, text: Step.words(for: #"type "\#(secret)""#), status: .done),
+        Step(id: "c2", line: #"write "\#(secret)""#, text: "Typed", status: .done),
+        Step(id: "c3", line: "click 10 20", text: "Clicked", status: .done),
+    ]
+    let log = HistoryView.logText(record)
+    #expect(!log.contains(secret))
+    #expect(log.contains("click 10 20"))
+}

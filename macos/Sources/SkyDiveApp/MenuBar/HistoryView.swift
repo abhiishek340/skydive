@@ -216,10 +216,15 @@ struct HistoryView: View {
         .accessibilityLabel("Share")
     }
 
+    /// The steps as text for the clipboard, masked like history.json
+    /// (`TaskRecord.forDisk`): typed text never leaves through Copy Log.
+    static func logText(_ t: TaskRecord) -> String {
+        t.forDisk.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
+    }
+
     static func copyLog(_ t: TaskRecord) {
-        let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(log, forType: .string)
+        NSPasteboard.general.setString(logText(t), forType: .string)
     }
 
     /// Each step in plain words, with how it went and how long it took. The
