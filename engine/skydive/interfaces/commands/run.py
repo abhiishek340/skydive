@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections.abc import Callable
 from contextlib import aclosing
 from pathlib import Path
 
@@ -167,6 +168,16 @@ async def _run_async(args, cfg: Config) -> int:
     )
     capturer.start()
 
+    # P-04: the per-app policy needs the app in front; no client reports it here.
+    host_app: Callable[[], str | None] | None = None
+    if sys.platform == "darwin":
+        from skydive.policy.never_touch import mac_frontmost_app
+
+        host_app = mac_frontmost_app
+    elif cfg.app_policy:
+        out(
+            "warning: app_policy needs macOS for skydive run: the app in front cannot be read here, so it does not apply"
+        )
     audit = (
         AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
         if cfg.audit_log
@@ -184,9 +195,10 @@ async def _run_async(args, cfg: Config) -> int:
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
         fast_path=cfg.risk_fast_path,
         blind_check=live,  # D-012: a blind action the decider did not see (it failed) asks
-        app_policy=cfg.app_policy,  # applies once the gate knows the app (app sessions report it)
+        app_policy=cfg.app_policy,  # the app: host_app on macOS (P-04); app sessions report theirs
         never_touch=cfg.never_touch,
         trusted_tools=external.trusted if external is not None else (),
+        app_name=host_app,
         audit=audit,
         audit_context={"session": tele.session_id, "mode": "drive" if live else "dry-run"},
     )

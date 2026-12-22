@@ -127,8 +127,46 @@ def mac_app_at(x: float, y: float) -> list[str]:
     return []
 
 
+def mac_front_window_app() -> list[str]:
+    """Owner name, app name and bundle id of the frontmost ordinary window
+    (layer 0), asked of the window server on every call. macOS only."""
+    import Quartz as Q
+    from AppKit import NSRunningApplication
+
+    info = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, 0)
+    for w in info or []:
+        if int(w.get("kCGWindowLayer", 1)) != 0 or float(w.get("kCGWindowAlpha", 1.0)) <= 0:
+            continue
+        pid = w.get("kCGWindowOwnerPID")
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if pid else None
+        names = [str(app.localizedName() or ""), str(app.bundleIdentifier() or "")] if app is not None else []
+        names.append(str(w.get("kCGWindowOwnerName") or ""))
+        return _unique(names)
+    return []
+
+
 def mac_frontmost() -> list[str]:
+    """Names of the app in front: the frontmost window's owner, and
+    NSWorkspace's frontmost app. A process without a run loop (`skydive run`)
+    sees the latter go stale: it keeps the app that was in front when it
+    first asked. Both count, so a never-touch key check matches either."""
     from AppKit import NSWorkspace
 
     app = NSWorkspace.sharedWorkspace().frontmostApplication()
-    return [n for n in (str(app.localizedName() or ""), str(app.bundleIdentifier() or "")) if n] if app else []
+    stale = [str(app.localizedName() or ""), str(app.bundleIdentifier() or "")] if app else []
+    return _unique([*mac_front_window_app(), *stale])
+
+
+def mac_frontmost_app() -> str | None:
+    """The app in front by name, for the per-app policy of `skydive run` (P-04):
+    the frontmost window's app, read fresh on every call."""
+    names = mac_front_window_app()
+    return names[0] if names else None
+
+
+def _unique(names: Iterable[str]) -> list[str]:
+    seen: list[str] = []
+    for n in names:
+        if n and n not in seen:
+            seen.append(n)
+    return seen

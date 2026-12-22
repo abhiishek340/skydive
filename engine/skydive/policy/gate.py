@@ -651,7 +651,11 @@ class SafetyGate:
         audit_context: Mapping[str, Any] | None = None,
         never_touch: Sequence[str] = (),
         trusted_tools: Iterable[str] = (),
+        app_name: Callable[[], str | None] | None = None,
     ):
+        # P-04: where `skydive run` reads the app in front on its own host
+        # (no client reports it there). WireGate reads the client's report.
+        self._app_name = app_name
         # T5.8: every decision and confirmation answer goes to the audit log,
         # with `audit_context` (the session and mode) on each record.
         self.audit = audit
@@ -693,8 +697,15 @@ class SafetyGate:
 
     def app(self) -> str | None:
         """The app the input goes to, when the gate knows it (WireGate: the
-        session's target app or the client's frontmost app). Untrusted."""
-        return None
+        session's target app or the client's frontmost app; `skydive run`: the
+        host's frontmost app, P-04). Untrusted. A reader that fails gives None."""
+        if self._app_name is None:
+            return None
+        try:
+            name = self._app_name()
+        except Exception:
+            return None
+        return name if isinstance(name, str) and name.strip() else None
 
     def findings(
         self, cmd: Command, under: str = "", targets: Sequence[dict] = (), held: Iterable[str] = ()

@@ -1409,3 +1409,26 @@ and still read the 1 word outside it.
 - Live prices are flat input and output rates from the config; the built-in per-modality table in `live/base.py`
   (inherited, unverified here) is not used for the cap.
 
+### 2026-12-22 — Backlog P-04: the per-app policy in `skydive run` on macOS, and a stale frontmost app
+
+**Done:**
+- `skydive run` on macOS gives the safety gate the app in front, read on every decision, so `[app_policy]` rules
+  apply there as they do in app sessions. On Windows and Linux it warns at start that they do not apply.
+- **Bug fixed (found here):** in a process with no run loop, such as `skydive run`, NSWorkspace's frontmost app goes
+  stale. Seen here: after switching to Finder and then System Settings, it still answered Code; a fresh process
+  answered Finder. The never-touch key check of `skydive run --live` relied on it, so keys could reach a
+  never-touch app the user switched to after the brain started. It now also asks the window server for the app
+  that owns the frontmost window, on every call, and refuses if either name matches.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/policy/test_host_frontmost.py` (new), app policy and never-touch tests | **56 passed** |
+| The new readers on this Mac, front app unchanged | both named the app in front (Finder) |
+
+**Not done or not measured:**
+- That the window-server reader follows a switch was not run end to end: switching apps on the desktop during the
+  session was declined. It asks the window server on each call, like `mac_app_at`.
+- The frontmost window can belong to a non-activating panel of another app; then the policy sees that app's name.
+
