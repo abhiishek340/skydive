@@ -162,7 +162,7 @@ fn runner_distinguishes_a_connection_check_from_an_unfinished_request() {
     args.seconds = 5;
     let err = request(&args).unwrap_err();
     assert!(err.starts_with("task stopped: "), "{err}");
-    assert!(err.contains("did not run"), "{err}");
+    assert!(err.contains("Point at what to click"), "{err}");
 }
 
 #[test]
