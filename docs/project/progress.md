@@ -1951,3 +1951,43 @@ click", ...). A failed `type` says "Could not type" and never shows the text, in
 |---|---|
 | New `StepWordsTests` (2) | passed |
 | Swift: whole suite | **548 passed** (216 + 288 + 44) |
+
+### 2026-12-22 — Parallel agents: native tool calls, receipts, routines, ranking, ask once
+
+Built by separate agents, each in its own worktree from `origin/main`, then cherry-picked onto this branch and
+tested together here. Each agent read the vendor's official documentation for wire formats; none could make a live
+API call (no keys here).
+
+- **P-07 native tool calls** on the Anthropic (`anthropic.py`), Gemini generateContent (`gemini.py`) and OpenAI
+  Responses (`openai_responses.py`) adapters, with `tool_calls = true`. Tools go out in each vendor's format
+  (`x-` hints stripped through the shared `function_tools`); calls come back after the whole reply as the command
+  lines they stand for (shared `complete_calls` / `tool_call_line`), through the same parser and safety gate as
+  text. A cut-off reply, unfinished arguments or a stop reason other than a tool call sends none and marks the
+  reply truncated. The Responses adapter no longer leaks the `x-` hints it sent before. Offline tests with faked
+  streams (Anthropic 16, Gemini 7, Responses 7).
+- **P-15 receipts** (macOS): History shows a receipt sheet for a finished task and exports it as text or JSON
+  (save panel or pasteboard). Everything comes from the copy history.json keeps, so typed text is masked, key-shaped
+  tokens are blanked, and there is no field for keys or screenshots. This replaces the earlier Markdown export,
+  which did not mask typed text in its lines. 6 tests.
+- **P-28 routines** (macOS): Settings > Routines. The brain has no event that lists routines or schedules and keeps
+  routines per session, so the app keeps saved routines and schedules on the Mac (`routines.json`, owner-only),
+  advertises the `routines` capability, sends them with `routines.set`, offers the brain's suggested routines to
+  save, runs one with `input.text.append` `routine_only`, and fires schedules as `scheduled` runs (the brain makes
+  each routine's first scheduled run a dry run). A missed time is skipped. 22 tests.
+- **P-13 ranking**: a table of related control words (about 60 groups: "remove" for Delete, "bin" for Trash, ...)
+  scores 1 against 3 for the same word; a request naming a kind of control ("field", "tab") matches the role.
+  Grounding benchmark (seed 1, 400 cases): budget 20 went 0.953 → 1.000 in both layouts (other-word requests
+  0.816 → 1.000); 40 and 80 stay 1.000. The table covers the benchmark's synonyms, so the gain shows what the table
+  covers; words outside it still rely on reading order.
+- **P-17 (part)**: lines of one streamed batch ask at most once for the same unsure "this"/"that" target
+  (`Verdict.before_unsure`, logged `unsure_settled`); a "no" still stops the batch. The pointer lane still reports
+  no confidence (its protocol has no score field).
+
+**Results (this branch, after the cherry-picks):**
+
+| Check | Result |
+|---|---|
+| Python: models, agent, policy, perception suites | 2662 passed (models, agent, policy) and the perception tests in the P-13 run |
+| Swift: whole suite | 554 passed (216 + 288 + 50) before P-28; P-28's own full run passed in its worktree |
+| ruff, type gate | clean, ok |
+| Not verified | live API calls for the three adapters; the receipt sheet and Routines pane on screen; a routine run against a live brain |
