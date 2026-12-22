@@ -17,7 +17,8 @@ pub const FIXTURE_SIZE: [u32; 2] = [1280, 800];
 
 pub struct FakeCapture {
     pub display: DisplayInfo,
-    pub windows: Vec<WindowInfo>,
+    /// Shared so a test can move the target's windows mid-session.
+    pub windows: Rc<RefCell<Vec<WindowInfo>>>,
     /// The owner the next frames report (Private mode). None = full screen.
     pub owner: Option<TargetBinding>,
     pub grabs: Rc<RefCell<u32>>,
@@ -35,7 +36,7 @@ impl FakeCapture {
                 scale: 1.0,
                 origin: [0.0, 0.0],
             },
-            windows: Vec::new(),
+            windows: Rc::new(RefCell::new(Vec::new())),
             owner: None,
             grabs: Rc::new(RefCell::new(0)),
             fail_grabs: Rc::new(RefCell::new(0)),
@@ -62,7 +63,7 @@ impl Capture for FakeCapture {
         ])
     }
     fn windows(&self) -> Vec<WindowInfo> {
-        self.windows.clone()
+        self.windows.borrow().clone()
     }
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         *self.grabs.borrow_mut() += 1;
@@ -201,6 +202,7 @@ impl ProcessProbe for FakeProbe {
 
 /// Handles to inspect the fakes after they are boxed into `Backends`.
 pub struct FakeHandles {
+    pub windows: Rc<RefCell<Vec<WindowInfo>>>,
     pub grabs: Rc<RefCell<u32>>,
     pub fail_grabs: Rc<RefCell<u32>>,
     pub fail_reads: Rc<RefCell<u32>>,
@@ -223,7 +225,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let probe = FakeProbe::default();
     if let Some(t) = target {
         capture.owner = Some(t);
-        capture.windows.push(WindowInfo {
+        capture.windows.borrow_mut().push(WindowInfo {
             owner: t,
             rect: [100.0, 100.0, 800.0, 500.0],
             on_screen: true,
@@ -233,6 +235,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let ax = FakeAccessibility::default();
     let input = FakeInput::default();
     let handles = FakeHandles {
+        windows: capture.windows.clone(),
         grabs: capture.grabs.clone(),
         fail_grabs: capture.fail_grabs.clone(),
         fail_reads: ax.fail_reads.clone(),

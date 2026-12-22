@@ -915,3 +915,135 @@ fn accessibility_errors_that_persist_still_end_the_run() {
     let err = c.pump(T).unwrap_err();
     assert!(err.starts_with("accessibility read failed 6 times in a row"), "{err}");
 }
+
+#[test]
+fn key_and_text_lines_need_no_frame_mapping() {
+    // Keys and text go where the keyboard focus is, not to a frame pixel: a
+    // missing or evicted frame no longer refuses them. Pointer lines still need it.
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "type \"hi\"", "mode": "dry-run"},
+            {"cmd_id": "c2", "line": "press cmd+a", "frame_seq": 99, "mode": "dry-run"},
+            {"cmd_id": "c3", "line": "hold shift", "mode": "dry-run"},
+            {"cmd_id": "c4", "line": "release shift", "frame_seq": 99, "mode": "dry-run"},
+            {"cmd_id": "c5", "line": "click 10 10", "mode": "dry-run"},
+            {"cmd_id": "c6", "line": "scroll 10 10 0 40", "frame_seq": 99, "mode": "dry-run"},
+        ]),
+    );
+    assert_eq!(r[0]["observed"]["planned"], json!(["unicode 2 chars"]), "{r:?}");
+    assert_eq!(r[1]["observed"]["planned"][0], json!("key_down cmd"));
+    assert_eq!(r[2]["observed"]["planned"], json!(["key_down shift"]));
+    assert_eq!(r[3]["observed"]["planned"], json!(["key_up shift"]));
+    assert_eq!(r[4]["error"], json!("no_frame_mapping"));
+    assert_eq!(r[5]["error"], json!("no_frame_mapping"));
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn private_pointer_lines_from_a_frame_the_window_moved_since_are_stale() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let click = |id: &str| json!([{"cmd_id": id, "line": "click 10 10", "frame_seq": 1, "mode": "background"}]);
+    // Less than a point is the same place.
+    h.windows.borrow_mut()[0].rect = [100.5, 100.0, 800.0, 500.0];
+    assert_eq!(command(&mut brain, &mut c, click("c1"))[0]["ok"], json!(true));
+    // Moved (the pixels can be identical, so the brain cannot tell).
+    h.windows.borrow_mut()[0].rect = [140.0, 100.0, 800.0, 500.0];
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c2", "line": "click 10 10", "frame_seq": 1, "mode": "background"},
+            {"cmd_id": "c3", "line": "press return", "frame_seq": 1, "mode": "background"},
+        ]),
+    );
+    assert_eq!(r[0]["error"], json!("stale_target"));
+    assert_eq!(r[1]["ok"], json!(true), "keys do not depend on the frame");
+    // Gone from the screen: stale too.
+    h.windows.borrow_mut()[0].on_screen = false;
+    assert_eq!(
+        command(&mut brain, &mut c, click("c4"))[0]["error"],
+        json!("stale_target")
+    );
+    // A new frame of the moved window maps again.
+    h.windows.borrow_mut()[0].on_screen = true;
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c5", "line": "click 10 10", "frame_seq": 2, "mode": "background"}]),
+    );
+    assert_eq!(r[0]["ok"], json!(true));
+    let moves: Vec<_> = h
+        .posted
+        .borrow()
+        .iter()
+        .filter_map(|(_, e)| match e {
+            skydive_client_core::plan::PlannedEvent::MouseMove { x, .. } => Some(*x),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moves.len(), 2, "the stale click never posted: {moves:?}");
+    assert!(moves[1] > moves[0] + 30.0, "{moves:?}");
+}
+
+#[test]
+fn unknown_or_malformed_brain_events_are_skipped() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    brain.say("brain.future.thing", json!({"x": 1}));
+    assert_eq!(c.pump(T), Ok(None));
+    brain.say(ev::COMMANDS, json!({"cmds": "not a list"}));
+    assert_eq!(c.pump(T), Ok(None));
+    brain.0.send_text("{not json".into()).unwrap();
+    assert_eq!(c.pump(T), Ok(None));
+    assert_eq!(
+        c.log.iter().filter(|l| l.starts_with("skipped a brain event")).count(),
+        3
+    );
+    // The session goes on.
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "type \"ok\"", "mode": "dry-run"}]),
+    );
+    assert_eq!(r[0]["ok"], json!(true));
+}
+
+#[test]
+fn queries_get_no_elements_after_esc_twice_or_a_tripped_guard() {
+    let empty = json!({"query_id": "q1", "app": "FixtureApp", "elements": []});
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    let reads = h.ax_reads.borrow().len();
+    let esc = |t| UserEvent {
+        kind: UserEventKind::KeyDown { escape: true },
+        tag: 0,
+        t,
+    };
+    c.on_user_event(esc(1.0)).unwrap();
+    assert_eq!(c.on_user_event(esc(1.4)).unwrap(), Decision::KillAll);
+    brain.expect("computer.input.nack");
+    brain.say("ax.query", json!({"query_id": "q1"}));
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("ax.result"), empty);
+    assert_eq!(h.ax_reads.borrow().len(), reads, "nothing read after Esc twice");
+
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    c.capture_once().unwrap();
+    while !brain.idle() {}
+    h.alive.borrow_mut().insert(APP.pid, 999); // pid reused: the guard trips
+    assert!(!c.capture_once().unwrap());
+    let reads = h.ax_reads.borrow().len();
+    brain.say("ax.query", json!({"query_id": "q1"}));
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("ax.result"), empty);
+    assert_eq!(h.ax_reads.borrow().len(), reads, "nothing read after the guard tripped");
+}

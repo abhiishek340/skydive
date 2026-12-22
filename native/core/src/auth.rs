@@ -105,9 +105,9 @@ pub fn read_token(home: &Path, port: u16) -> Option<String> {
     valid_token(&token).then_some(token)
 }
 
-/// The token for a brain URL: read from the home folder when the brain is on
-/// this machine (a loopback address); None for any other host.
-pub fn token_for_url(url: &str) -> Option<String> {
+/// The port of a brain URL on this machine (a loopback host), or None for a
+/// brain elsewhere or a URL that is not ws:// or wss://.
+fn loopback_port(url: &str) -> Option<u16> {
     let rest = url.strip_prefix("ws://").or_else(|| url.strip_prefix("wss://"))?;
     let authority = rest.split('/').next()?;
     let (host, port) = match authority.rsplit_once(':') {
@@ -116,10 +116,34 @@ pub fn token_for_url(url: &str) -> Option<String> {
     };
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let loopback = host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
-    if !loopback {
-        return None;
+    loopback.then_some(port)
+}
+
+/// The token for a brain URL: read from the home folder when the brain is on
+/// this machine (a loopback address); None for any other host.
+pub fn token_for_url(url: &str) -> Option<String> {
+    read_token(&home()?, loopback_port(url)?)
+}
+
+/// The token a session with the brain at `url` must prove it knows.
+/// `explicit` (`--token-file`) wins. A brain elsewhere has no token here:
+/// Ok(None), no handshake. A brain on this machine always publishes one, so
+/// a loopback URL without a readable token is an error: whatever answers
+/// that port is not known to be the brain, and nothing is sent to it.
+pub fn session_token(url: &str, explicit: Option<&str>) -> Result<Option<String>, String> {
+    session_token_in(home().as_deref(), url, explicit)
+}
+
+fn session_token_in(home: Option<&Path>, url: &str, explicit: Option<&str>) -> Result<Option<String>, String> {
+    if let Some(token) = explicit {
+        return Ok(Some(token.to_string()));
     }
-    read_token(&home()?, port)
+    let Some(port) = loopback_port(url) else {
+        return Ok(None);
+    };
+    home.and_then(|h| read_token(h, port))
+        .map(Some)
+        .ok_or_else(|| format!("no session token for {url}: is the brain running?"))
 }
 
 #[cfg(test)]
@@ -165,6 +189,39 @@ mod tests {
         assert_eq!(token_for_url("ws://brain.example.com:8765/v1/session"), None);
         assert_eq!(token_for_url("ws://192.168.1.4:8765/v1/session"), None);
         assert_eq!(token_for_url("http://127.0.0.1:8765/v1/session"), None);
+    }
+
+    #[test]
+    fn a_loopback_brain_without_a_token_fails_closed() {
+        let home = std::env::temp_dir().join(format!("skydive-auth-{}", new_nonce().unwrap()));
+        let url = "ws://127.0.0.1:8765/v1/session";
+        let err = session_token_in(Some(&home), url, None).unwrap_err();
+        assert_eq!(err, format!("no session token for {url}: is the brain running?"));
+        assert!(session_token_in(None, "ws://localhost:9/v1/session", None).is_err());
+        assert!(session_token_in(Some(&home), "ws://[::1]:8765/v1/session", None).is_err());
+        // An explicit token wins; a brain elsewhere has no token and no handshake.
+        assert_eq!(
+            session_token_in(Some(&home), url, Some(TOKEN)).unwrap().as_deref(),
+            Some(TOKEN)
+        );
+        assert_eq!(
+            session_token_in(Some(&home), "ws://brain.example.com:8765/v1/session", None).unwrap(),
+            None
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = home.join(".skydive");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::write(token_path(&home, 8765), TOKEN).unwrap();
+            std::fs::set_permissions(token_path(&home, 8765), std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(
+                session_token_in(Some(&home), url, None).unwrap().as_deref(),
+                Some(TOKEN)
+            );
+            std::fs::remove_dir_all(&home).unwrap();
+        }
     }
 
     #[test]

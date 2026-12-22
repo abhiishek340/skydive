@@ -28,7 +28,8 @@ pub struct Args {
     pub fake: bool,
     pub seconds: u64,
     /// The brain's session token. None: read the one a loopback brain
-    /// publishes in ~/.skydive (crate::auth::token_for_url).
+    /// publishes in ~/.skydive (crate::auth::session_token), and fail when
+    /// there is none.
     pub session_token: Option<String>,
 }
 
@@ -219,8 +220,9 @@ pub fn run_with_output(
         };
     }
     // A brain on this machine publishes its session token; prove we know it
-    // (crate::auth). A brain elsewhere has no token here: no handshake.
-    cfg.session_token = a.session_token.clone().or_else(|| crate::auth::token_for_url(&a.brain));
+    // (crate::auth). No token for a loopback brain fails closed before
+    // connecting. A brain elsewhere has no token here: no handshake.
+    cfg.session_token = crate::auth::session_token(&a.brain, a.session_token.as_deref())?;
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
@@ -412,6 +414,16 @@ mod tests {
         );
         let blank = serde_json::json!({"status": "error", "reason": " "});
         assert_eq!(stop_message(&task(blank)), "task stopped");
+    }
+
+    #[test]
+    fn a_loopback_brain_without_a_published_token_is_never_contacted() {
+        // No brain publishes a token for port 1: the run stops before it
+        // connects, instead of talking to whatever answers the port.
+        let url = "ws://127.0.0.1:1/v1/session";
+        let a = parse_args(&s(&["--fake", "--brain", url])).unwrap();
+        let err = run("skydive-test/0.1", &a, fakes::backends(None).0).unwrap_err();
+        assert_eq!(err, format!("no session token for {url}: is the brain running?"));
     }
 
     #[test]

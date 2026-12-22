@@ -415,7 +415,7 @@ mod tests {
         let (mut backends, _) = fakes::backends(Some(target));
         let mut capture = FakeCapture::new();
         capture.owner = Some(target);
-        capture.windows = private_infos(&owned, Some(target), |f| paint.painted(f));
+        *capture.windows.borrow_mut() = private_infos(&owned, Some(target), |f| paint.painted(f));
         let grabs = capture.grabs.clone();
         backends.capture = Box::new(capture);
         let (client_end, mut brain) = mem_pair();

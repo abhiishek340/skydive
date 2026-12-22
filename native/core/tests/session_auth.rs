@@ -52,7 +52,9 @@ fn run(
         if let Some(p) = answer(&nonce, &claim) {
             created["auth"] = json!({ "proof": p });
         }
-        say(&mut brain, "session.created", created);
+        // The client may already have hung up (it refused an earlier event).
+        let env = json!({"type": "session.created", "id": "evt_b", "session": "s_1", "ts": 1.0, "data": created});
+        let _ = brain.send_text(env.to_string());
         // Whatever the client sends next (it must send nothing for a refused brain).
         let mut sent = vec![];
         while let Ok(Some(Incoming::Text(t))) = brain.recv(Duration::from_millis(100)) {
@@ -115,4 +117,17 @@ fn without_a_token_there_is_no_handshake() {
     );
     c.start(T).unwrap();
     assert!(recv_create(&mut brain).get("auth").is_none());
+}
+
+#[test]
+fn a_message_that_does_not_parse_before_the_session_fails_closed() {
+    // After the session exists an unknown event is skipped; during the
+    // handshake it still ends the start, as a malformed session.created does.
+    let right = |nonce: &str, _: &str| Some(auth::proof(TOKEN, BRAIN_ROLE, nonce));
+    let (out, _, sent) = run(right, vec![("brain.future.thing", json!({}))]);
+    assert_eq!(out, Err("unknown event brain.future.thing".into()));
+    assert!(sent.is_empty(), "{sent:?}");
+    let (out, _, sent) = run(right, vec![("session.created", json!({"brain": 5}))]);
+    assert!(out.unwrap_err().starts_with("bad session.created data"));
+    assert!(sent.is_empty(), "{sent:?}");
 }

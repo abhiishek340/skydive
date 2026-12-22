@@ -65,23 +65,20 @@ pub trait Input {
     /// Keys and buttons the agent holds down now (`plan::Held::names`). A
     /// backend that posts system input tracks them, leaves them out of its
     /// "user holds a modifier" check, and lets go of them in `release_all`.
-    fn held(&self) -> Vec<String> {
-        Vec::new()
-    }
+    /// No default: a backend that silently reported nothing held would hide
+    /// a stuck key from takeover and Esc twice. One that never posts returns
+    /// an empty list.
+    fn held(&self) -> Vec<String>;
     /// Let go of everything the agent holds; returns what was released. The
     /// session calls it on Esc twice, user takeover, a failed post, `release
     /// all` and exit. A backend whose post fails part way through also
     /// releases before returning the error.
-    fn release_all(&mut self) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
-    }
+    fn release_all(&mut self) -> Result<Vec<String>, String>;
     /// Let go as a stop does (Esc twice, takeover, a failed post, exit): a
     /// held mouse button first goes back to where it went down
     /// (`Held::let_go_events`), so the control it was dragged onto does not
-    /// fire. Backends that hold a button override it.
-    fn let_go(&mut self) -> Result<Vec<String>, String> {
-        self.release_all()
-    }
+    /// fire.
+    fn let_go(&mut self) -> Result<Vec<String>, String>;
 }
 
 /// Every OS seam a client needs, boxed so the session is OS-neutral.

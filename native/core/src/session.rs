@@ -60,6 +60,9 @@ const KEEP_TABLES: usize = 8;
 /// error (a display change, an app busy for a moment) is skipped and tried
 /// again; one that keeps failing still ends the run, with the last error.
 pub const RETRY_BUDGET: u32 = 5;
+/// How far (points) the target's capture region may be from the one a frame
+/// showed before a pointer line read from that frame is stale (Private mode).
+const REGION_SLACK_PT: f64 = 1.0;
 
 /// Count one failure of `what`: Ok while the budget lasts (noted in the
 /// local log), else the error that ends the run.
@@ -380,7 +383,18 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err("brain closed the session".into()),
             Some(Incoming::Text(t)) => t,
         };
-        let event = BrainEvent::parse(&text)?;
+        let event = match BrainEvent::parse(&text) {
+            Ok(event) => event,
+            // Until the session exists (and the brain proved the token), a
+            // message that does not parse fails closed.
+            Err(e) if self.session.is_none() || self.auth_nonce.is_some() => return Err(e),
+            // After that, one unknown or malformed event (a newer brain) is
+            // skipped and noted locally instead of ending the session.
+            Err(e) => {
+                self.log.push(format!("skipped a brain event: {e}"));
+                return Ok(None);
+            }
+        };
         self.handle(&event)?;
         Ok(Some(event))
     }
@@ -435,8 +449,12 @@ impl<T: Transport> Client<T> {
                 )?;
             }
             BrainEvent::AxQuery(q) => {
-                // Only the bound target's elements; without one, nothing (no other app is read).
-                let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
+                // Only the bound target's elements; without one, nothing (no
+                // other app is read). After Esc twice or a tripped privacy
+                // guard nothing is read either: the answer is empty.
+                let halted = self.stopped || self.guard.tripped().is_some();
+                let target = self.binding().filter(|_| !halted);
+                let (elements, frame) = match (target, self.frames.back().map(|(_, m)| *m)) {
                     (Some(target), Some(m)) => match self.read_tree(target, m.region, m.frame)? {
                         Some(tree) => (privacy::element_table(&tree, target, m.frame).0, Some(m.frame)),
                         // A failed read is not "no elements": no reply, and
@@ -543,14 +561,13 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
-        let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
-        let mapping = self
-            .frames
-            .iter()
-            .find(|(s, _)| *s == seq)
-            .map(|(_, m)| *m)
-            .ok_or("no_frame_mapping")?;
-        let events = plan::plan(&line, &mapping)?;
+        // Only a line with a screen point needs the frame it was read from;
+        // keys and text go where the keyboard focus is.
+        let mapping = match line.point() {
+            Some(_) => Some(self.pointer_mapping(c)?),
+            None => None,
+        };
+        let events = plan::plan(&line, mapping.as_ref())?;
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
@@ -567,6 +584,34 @@ impl<T: Transport> Client<T> {
                 Err(e)
             }
         }
+    }
+
+    /// The mapping of the frame a pointer line was read from. In Private
+    /// mode the frame shows only the target's windows: when they moved since
+    /// (the pixels can be the same, so the brain does not see it), its pixels
+    /// no longer point at the same place and the line is `stale_target`.
+    fn pointer_mapping(&self, c: &WireCommand) -> Result<Mapping, String> {
+        let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
+        let mapping = self
+            .frames
+            .iter()
+            .find(|(s, _)| *s == seq)
+            .map(|(_, m)| *m)
+            .ok_or("no_frame_mapping")?;
+        if let CaptureScope::Private { display, .. } = &self.cfg.scope {
+            let bounds = self.b.capture.display_bounds(*display).ok_or("stale_target")?;
+            let now = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows())
+                .map_err(|_| "stale_target")?;
+            let moved = now
+                .region
+                .iter()
+                .zip(mapping.region)
+                .any(|(a, b)| (a - b).abs() > REGION_SLACK_PT);
+            if moved {
+                return Err("stale_target".into());
+            }
+        }
+        Ok(mapping)
     }
 
     /// Let go of every key and button the agent holds (drive mode), as a stop

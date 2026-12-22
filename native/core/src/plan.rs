@@ -197,9 +197,16 @@ impl Held {
 }
 
 /// Events for a pixel line. Element lines go through accessibility instead.
-pub fn plan(line: &Line, map: &Mapping) -> Result<Vec<PlannedEvent>, String> {
+/// `map` is needed only by lines with a screen point (`Line::point`); keys
+/// and text plan without one, and a pointer line without one is
+/// `no_frame_mapping`.
+pub fn plan(line: &Line, map: Option<&Mapping>) -> Result<Vec<PlannedEvent>, String> {
     use PlannedEvent::*;
-    let at = |x, y| map.to_global(x, y).map(|(x, y)| MouseMove { x, y });
+    let at = |x, y| {
+        map.ok_or_else(|| "no_frame_mapping".to_string())?
+            .to_global(x, y)
+            .map(|(x, y)| MouseMove { x, y })
+    };
     let click = |button: Button, n: u32| (0..n).flat_map(move |_| [MouseDown { button }, MouseUp { button }]);
     Ok(match line {
         Line::Move { x, y } => vec![at(*x, *y)?],
@@ -282,7 +289,7 @@ mod tests {
     fn a_stop_lets_go_where_the_button_went_down() {
         let mut h = Held::default();
         for line in ["move 10 72", "hold mouse", "move 70 74"] {
-            for e in plan(&parse(line).unwrap(), &MAP).unwrap() {
+            for e in plan(&parse(line).unwrap(), Some(&MAP)).unwrap() {
                 h.apply(&e);
             }
         }
@@ -302,12 +309,12 @@ mod tests {
 
     #[test]
     fn plans_clicks_combos_and_text() {
-        let click = plan(&parse("click 640 360").unwrap(), &MAP).unwrap();
+        let click = plan(&parse("click 640 360").unwrap(), Some(&MAP)).unwrap();
         assert_eq!(
             click.iter().map(ToString::to_string).collect::<Vec<_>>(),
             ["mouse_move 420.2 230.2", "mouse_down left", "mouse_up left"]
         );
-        let combo = plan(&parse("press cmd+shift+t").unwrap(), &MAP).unwrap();
+        let combo = plan(&parse("press cmd+shift+t").unwrap(), Some(&MAP)).unwrap();
         assert_eq!(
             combo.iter().map(ToString::to_string).collect::<Vec<_>>(),
             [
@@ -320,9 +327,30 @@ mod tests {
             ]
         );
         // The plan never carries typed text into logs, only its length.
-        let typed = plan(&parse(r#"type "secret words""#).unwrap(), &MAP).unwrap();
+        let typed = plan(&parse(r#"type "secret words""#).unwrap(), Some(&MAP)).unwrap();
         assert_eq!(typed[0].to_string(), "unicode 12 chars");
-        assert!(plan(&parse("click 5000 5").unwrap(), &MAP).is_err());
+        assert!(plan(&parse("click 5000 5").unwrap(), Some(&MAP)).is_err());
+    }
+
+    #[test]
+    fn only_lines_with_a_screen_point_need_a_frame_mapping() {
+        for line in [
+            r#"type "hi""#,
+            "press cmd+a",
+            "hold shift",
+            "release shift",
+            "hold mouse",
+            "release mouse",
+        ] {
+            let parsed = parse(line).unwrap();
+            assert_eq!(parsed.point(), None, "{line}");
+            assert_eq!(plan(&parsed, None), plan(&parsed, Some(&MAP)), "{line}");
+        }
+        for line in ["move 1 2", "click 1 2", "double 1 2", "drag 1 2 3 4", "scroll 1 2 0 40"] {
+            let parsed = parse(line).unwrap();
+            assert!(parsed.point().is_some(), "{line}");
+            assert_eq!(plan(&parsed, None), Err("no_frame_mapping".into()), "{line}");
+        }
     }
 
     #[test]
@@ -336,13 +364,13 @@ mod tests {
             "hold mouse right",
             "release mouse right",
         ] {
-            for e in plan(&parse(line).unwrap(), &MAP).unwrap() {
+            for e in plan(&parse(line).unwrap(), Some(&MAP)).unwrap() {
                 h.apply(&e);
             }
         }
         assert_eq!(h.names(), ["control", "shift", "mouse_left"]);
         assert!(
-            plan(&parse("release all").unwrap(), &MAP).unwrap().is_empty(),
+            plan(&parse("release all").unwrap(), Some(&MAP)).unwrap().is_empty(),
             "the session releases all"
         );
         assert_eq!(
