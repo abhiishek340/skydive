@@ -144,9 +144,18 @@ import Testing
         #expect(h.isStale(seq: 1, now: 2.0, point: (120, 120)))
         // newest frame, nothing changed since
         #expect(!h.isStale(seq: 2, now: 9.0))
-        // unknown seq or none: keep
-        #expect(!h.isStale(seq: 99, now: 9.0))
+        // a frame never sent, or no longer remembered: stale (B-M6)
+        #expect(h.isStale(seq: 99, now: 1.0))
+        #expect(h.isStale(seq: 0, now: 1.0, point: (900, 700)))
+        // no seq at all: not checked
         #expect(!h.isStale(seq: nil, now: 9.0))
+    }
+
+    @Test func aFrameOutOfTheHistoryIsStale() {
+        var h = FrameHistory(staleMs: 1500, capacity: 3)
+        for seq in UInt32(1)...5 { h.record(seq: seq, ts: Double(seq), changedRect: []) }
+        #expect(h.isStale(seq: 1, now: 5.1, point: (10, 10)))  // evicted
+        #expect(!h.isStale(seq: 3, now: 5.1, point: (10, 10)))  // kept; heartbeats since
     }
 
     @Test func heartbeatsNeverMakeACommandStale() {

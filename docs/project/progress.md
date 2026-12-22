@@ -1715,3 +1715,25 @@ the same check, at the executor's ten AX write and press calls.
 **Also:** two intermittent test failures are now backlog items: B-M10 (a Swift flight timing test that failed once
 on a loaded CI runner on main, `99d83d8`; it passed on rerun) and B-R8 (the real-brain Rust test that timed out twice
 in 16 local runs).
+
+### 2026-12-22 — Backlog B-M6: macOS refuses a pointer line for a frame it does not hold
+
+**Found:** a command whose `frame_seq` named a frame the macOS client never sent, or one evicted from its 64-frame
+memory, passed the stale-target check (`FrameHistory.isStale` returned false for an unknown frame), and the
+session then aimed its coordinates with the newest frame's mapping: a click written for one picture could land
+on another. The Windows and Linux clients already refuse such a line with `no_frame_mapping`.
+
+**Done:**
+- `ClientSession` refuses a pointer line whose `frame_seq` has no mapping with `no_frame_mapping` (an error the
+  protocol already lists), as the other clients do. Lines without a point (keys, typing) and lines with no
+  `frame_seq` behave as before.
+- `FrameHistory.isStale` treats a frame it never recorded, or no longer remembers, as stale; no `seq` is still
+  not checked.
+- `FlightDispatchTests` now records its frame in the history, as `sendFrame` always does.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `UnknownFrameTests` (3) and `SafetyTests.aFrameOutOfTheHistoryIsStale` | passed; `staleTargets` now expects an unknown frame to be stale |
+| Swift: whole suite | **536 passed** (208 + 286 + 42) |

@@ -227,9 +227,12 @@ public struct FrameHistory: Sendable {
 
     /// True when the command written against `seq` should be dropped. `point`
     /// is the command's target in frame pixels; when given, only changes that
-    /// touch a small box around it count.
+    /// touch a small box around it count. A frame this client never sent, or
+    /// one too old to be remembered, is stale (B-M6): its coordinates cannot
+    /// be checked against anything. No `seq` at all is not checked.
     public func isStale(seq: UInt32?, now: Double, point: (x: Int, y: Int)? = nil, radius: Int = 48) -> Bool {
-        guard let seq, let base = entries.first(where: { $0.seq == seq }) else { return false }
+        guard let seq else { return false }
+        guard let base = entries.first(where: { $0.seq == seq }) else { return true }
         guard (now - base.ts) * 1000 > staleMs else { return false }
         let later = entries.filter { $0.seq > seq }
         guard !later.isEmpty else { return false }

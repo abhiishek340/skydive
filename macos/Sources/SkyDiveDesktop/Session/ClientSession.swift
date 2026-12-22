@@ -1113,6 +1113,13 @@ public final class ClientSession {
             finish(cmd, backend.copyPicture(cmd.image.flatMap { Data(base64Encoded: $0.png) }))
             return
         }
+        // A pointer line written against a frame this session does not hold
+        // (never sent, or evicted) has no mapping: refuse it, as the Windows and
+        // Linux clients do, instead of aiming it with the newest frame (B-M6).
+        if command.point != nil, let seq = cmd.frame_seq, frames[seq] == nil {
+            finish(cmd, ExecOutcome(ok: false, error: "no_frame_mapping", via: "none"))
+            return
+        }
         if let pt = command.point, history.isStale(seq: cmd.frame_seq, now: clock.now(), point: pt) {
             finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
             return

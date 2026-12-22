@@ -27,6 +27,7 @@ extension MainThreadTimingTests {
         let m = Mapping(shotW: 1512, shotH: 982, display: Self.display)
         s.frames[1] = m
         s.latest = m
+        s.history.record(seq: 1, ts: s.clock.now(), changedRect: nil)  // as sendFrame does
         return (s, overlay)
     }
 
