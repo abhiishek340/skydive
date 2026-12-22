@@ -23,16 +23,27 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from skydive.control.grammar import VERB_ALIASES
 from skydive.policy.redaction import redact
 from skydive.system.clock import SessionClock
 
 TYPED_PLACEHOLDER = '"[typed text]"'
+# Every spelling the grammar turns into a `type` command: `type` and its
+# aliases (`write`), any case. Taken from the grammar so a new alias is masked
+# the day it is added.
+_TYPE_WORDS = sorted({"type", *(k for k, v in VERB_ALIASES.items() if v == "type")}, key=len, reverse=True)
+_TYPE_WORD = "(?:" + "|".join(re.escape(w) for w in _TYPE_WORDS) + ")"
 # The text argument of a `type` command, quoted or not, also with an element
 # number (`type #3 "..."`), wherever it appears: a command line, the model's
-# reply, a timing row. Prose that says "type" loses its tail too, which errs on
-# the safe side.
+# reply, a timing row. The grammar takes the text after a space, a colon
+# (`type:"pw"`), a bracket (`type("pw")`) or straight after the verb
+# (`type"pw"`, `type#3 "pw"`); the last form is skipped only when the word is
+# itself quoted (`"type": ...` in JSON). Prose that says "type" or "write"
+# loses its tail too, which errs on the safe side.
 _TYPED = re.compile(
-    r"""(\btype\s*:?[ \t]+(?:#\d+[ \t]+)?)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[^\n"']+)""", re.I
+    rf"""((?:\b{_TYPE_WORD}\b(?:[ \t]*[:(][ \t]*:?[ \t]*|[ \t]+)|(?<!["'])\b{_TYPE_WORD}(?=["'#]))"""
+    r"""(?:#\d+\b[ \t]*:?[ \t]*)?)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[^\n"']+)""",
+    re.I,
 )
 
 
@@ -44,7 +55,9 @@ def mask_typed(text: str) -> str:
 TOOL_ARGS_PLACEHOLDER = "[tool arguments]"
 # The JSON arguments of a `use "server.tool" {...}` line (T11.6, P-29): what the
 # planner hands the user's MCP tool can be as private as typed text.
-_USED = re.compile(r"""\buse\s*:?[ \t]+"[A-Za-z0-9_.-]{1,130}"[ \t]*(?=\{)""", re.I)
+# Also the spellings the grammar cleans up: `use("server.tool" {...})` and no
+# space before the name (`use"server.tool"{...}`).
+_USED = re.compile(r"""(?<!["'])\buse\b[ \t]*\(?[ \t]*:?[ \t]*"[A-Za-z0-9_.-]{1,130}"[ \t]*(?=\{)""", re.I)
 
 
 def _json_end(text: str, start: int) -> int:

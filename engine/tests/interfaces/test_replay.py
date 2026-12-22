@@ -62,3 +62,40 @@ def test_replay_error_with_unencodable_path(tmp_path):
         assert main(["replay", str(path)]) == 1
         message = buf.getvalue().decode("cp1252")
     assert r"\u4f60\u597d.jsonl" in message and "line 1" in message
+
+
+def test_replay_without_a_path_reads_the_configured_runs_folder(tmp_path, monkeypatch, capsys):
+    import skydive.system.config as config
+
+    runs = tmp_path / "data" / "runs"
+    runs.mkdir(parents=True)
+    (runs / "r.jsonl").write_text(
+        json.dumps({"type": "run_done", "t": 1.0, "status": "done", "summary": "from data dir"}) + "\n",
+        encoding="utf-8",
+    )
+    # A ./runs in the current folder is not where logs go, so it is not read.
+    cwd = tmp_path / "elsewhere"
+    (cwd / "runs").mkdir(parents=True)
+    (cwd / "runs" / "x.jsonl").write_text(
+        json.dumps({"type": "run_done", "t": 1.0, "status": "done", "summary": "from cwd"}) + "\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(cwd)
+    monkeypatch.setattr(config, "CONFIG_PATHS", [])
+    monkeypatch.delenv("SKYDIVE_RUNS_DIR", raising=False)
+    monkeypatch.setenv("SKYDIVE_DATA_DIR", str(tmp_path / "data"))
+    assert main(["replay"]) == 0
+    out = capsys.readouterr().out
+    assert "from data dir" in out and "from cwd" not in out
+    # An explicit path still works.
+    assert main(["replay", "runs"]) == 0
+    assert "from cwd" in capsys.readouterr().out
+
+
+def test_replay_without_a_path_and_no_runs_yet(tmp_path, monkeypatch, capsys):
+    import skydive.system.config as config
+
+    monkeypatch.setattr(config, "CONFIG_PATHS", [])
+    monkeypatch.delenv("SKYDIVE_RUNS_DIR", raising=False)
+    monkeypatch.setenv("SKYDIVE_DATA_DIR", str(tmp_path / "data"))
+    assert main(["replay"]) == 1
+    assert "no runs in" in capsys.readouterr().out

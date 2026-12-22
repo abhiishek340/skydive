@@ -516,8 +516,9 @@ def test_other_permission_errors_are_not_retried(tmp_path, monkeypatch):
         raise PermissionError(13, "Permission denied")  # no winerror: not a sharing violation
 
     monkeypatch.setattr(module.os, "replace", denied)
-    with pytest.raises(PermissionError):
+    with pytest.raises(AppNotesError, match="Permission denied") as raised:
         AppNotes.in_data_dir(tmp_path).add("Mail", "Sign with Sam")
+    assert isinstance(raised.value.__cause__, PermissionError)  # said in words, not retried
     assert len(calls) == 1 and not list(tmp_path.glob("*.tmp"))
 
 
@@ -537,3 +538,29 @@ def test_versionless_app_notes_can_still_be_edited(store):
     store.path.write_text(json.dumps({"apps": {"Mail": ["First"]}}), encoding="utf-8")
 
     assert store.add("Mail", "Second") == ("Mail", ["First", "Second"])
+
+
+def test_cli_json_turns_a_file_error_into_the_error_reply(tmp_path, capsys):
+    # The data folder cannot be made (a file sits where it goes): the app
+    # gets its JSON reply, and the terminal an error line, never a traceback.
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x", encoding="utf-8")
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"data_dir = '{blocker / 'data'}'\n", encoding="utf-8")
+    code = main(["notes", "--config", str(cfg), "--json", "add", "Mail", MAIL_NOTE])
+    got = json.loads(capsys.readouterr().out)
+    assert code == 1 and got["ok"] is False and "cannot save the per-app notes" in got["error"]
+    assert got["apps"] == {}
+    code = main(["notes", "--config", str(cfg), "clear"])
+    assert code == 2 and "error: cannot save the per-app notes" in capsys.readouterr().err
+
+
+def test_store_wraps_a_failed_write(store, monkeypatch):
+    import skydive.storage.app_notes as app_notes
+
+    def full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(app_notes.tempfile, "mkstemp", full)
+    with pytest.raises(AppNotesError, match="No space left on device"):
+        store.add("Mail", MAIL_NOTE)

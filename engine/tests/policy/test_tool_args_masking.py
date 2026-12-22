@@ -56,3 +56,19 @@ def test_run_logs_and_the_audit_log_keep_no_tool_arguments(tmp_path):
     log.close()
     text = log.path.read_text(encoding="utf-8")
     assert PRIVATE not in text and 'use \\"notes.add\\" [tool arguments]' in text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'use("notes.add" {{"text": "{PRIVATE}"}})',  # the bracket form the grammar cleans up
+        f'use"notes.add"{{"text": "{PRIVATE}"}}',  # no space after the verb
+        f'USE ( "notes.add" {{"text": "{PRIVATE}"}} )',
+    ],
+)
+def test_tool_arguments_are_masked_in_every_spelling_the_grammar_takes(text):
+    from skydive.control.grammar import parse_line
+
+    assert getattr(parse_line(text), "verb", None) == "use" or text.startswith("USE")
+    out = mask_tool_args(text)
+    assert PRIVATE not in out and TOOL_ARGS_PLACEHOLDER in out

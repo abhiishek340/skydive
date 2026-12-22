@@ -113,7 +113,9 @@ Settings are read in this order, later sources winning: built-in defaults → `~
 `./skydive.toml` → `SKYDIVE_*` environment variables → command-line flags. A `./skydive.toml` in the working folder
 can never change keys, endpoints, the model, fallbacks, presets, prices, the budget, the safety settings or logging;
 it can only add per-app rules (`app_policy`) and never-touch apps (`never_touch`), never remove one. It can lower
-`max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality` but not raise them above the user's values.
+`max_tokens`, `max_turns`, `max_seconds`, `frames_per_turn`, `fps`, `max_edge`, `jpeg_quality`, `watch_minutes`,
+`watch_checks_per_minute`, `pointer_max_presses` and `handsfree_quiet_s` but not raise them above the user's values
+(or set them below what still works, such as `fps = 0`).
 
 ```toml
 # ~/.config/skydive/config.toml

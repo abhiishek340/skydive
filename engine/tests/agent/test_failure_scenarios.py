@@ -63,7 +63,7 @@ def model_error():
         yield ""  # pragma: no cover
 
     provider.stream = broken
-    return brain, "write the report"
+    return brain, "draft the report"  # not "write ...": that is a type command, masked in logs
 
 
 def out_of_turns():

@@ -567,6 +567,10 @@ def cmd_update(args: argparse.Namespace) -> int:
     except UpdateError as exc:
         # The releases page, so the app can offer "View releases".
         out = {"status": "error", "current": current, "error": str(exc), "releases_url": Feed().releases_page}
+    except OSError as exc:
+        # The download folder cannot be made or written (no permission, disk
+        # full): an answer in plain words, never a traceback.
+        out = {"status": "error", "current": current, "error": _file_words(exc), "releases_url": Feed().releases_page}
     if as_json:
         print(json.dumps(out, sort_keys=True))
     else:
@@ -578,6 +582,12 @@ def cmd_update(args: argparse.Namespace) -> int:
             encoding = sys.stdout.encoding
             print(message.encode(encoding, errors="backslashreplace").decode(encoding))
     return 1 if out["status"] == "error" else 0
+
+
+def _file_words(exc: OSError) -> str:
+    why = exc.strerror or str(exc) or type(exc).__name__
+    where = f" ({exc.filename})" if exc.filename else ""
+    return f"The update could not be saved{where}: {why}. Check that the folder can be written to and has free space."
 
 
 def _sentence(out: dict) -> str:

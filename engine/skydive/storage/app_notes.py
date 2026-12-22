@@ -186,6 +186,18 @@ class AppNotes:
     # ----------------------------------------------------------------- write
     @contextmanager
     def _locked(self) -> Iterator[None]:
+        """`_lock_file` for a change, with a file error (the folder cannot be
+        made or written, the disk is full) turned into AppNotesError, so the
+        CLI and the app's --json reply say it in words, not a traceback."""
+        try:
+            with self._lock_file():
+                yield
+        except OSError as exc:
+            why = exc.strerror or str(exc) or type(exc).__name__
+            raise AppNotesError(f"cannot save the per-app notes in {self.path.parent}: {why}") from exc
+
+    @contextmanager
+    def _lock_file(self) -> Iterator[None]:
         """One writer at a time (the app and a terminal can both change notes):
         an exclusive lock on a lock file next to the notes for the whole
         read-modify-write, flock on macOS and Linux and msvcrt.locking on

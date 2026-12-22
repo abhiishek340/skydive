@@ -127,6 +127,13 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
+        # The same for the ChatGPT plan's Codex turns.
+        "codex_effort",
+        # A partial transcript is a paid speech-to-text call: a smaller
+        # interval bills more of them.
+        "partial_every_s",
+        # More accessibility rows make every planner prompt bigger (0 = all).
+        "element_budget",
     }
 )
 
@@ -443,9 +450,16 @@ def _checked(key: str, current: Any, value: Any) -> Any:
     elif isinstance(current, int):
         expected, ok = "an integer", isinstance(value, int) and not isinstance(value, bool)
     elif isinstance(current, float):
-        expected, ok = "a number", isinstance(value, (int, float)) and not isinstance(value, bool)
+        # TOML has nan and inf: refused, or fps = nan would pass every limit
+        # check (nan > ceiling is False) and inf would never time out.
+        expected, ok = "a finite number", isinstance(value, (int, float)) and not isinstance(value, bool)
         if ok:
-            value = float(value)
+            try:
+                value = float(value)
+            except OverflowError:  # an int too large for a float
+                ok = False
+            else:
+                ok = math.isfinite(value)
     elif isinstance(current, str):
         expected, ok = "a string", isinstance(value, str)
     elif isinstance(current, list):
@@ -607,16 +621,56 @@ def _untrusted(data: dict[str, Any]) -> dict[str, Any]:
 # Limits a working-directory config may lower but not raise (S-13): a cloned
 # repo must not make a run longer, its replies bigger or its frames larger or
 # more frequent than the user allows.
-CWD_CONFIG_CEILINGS = ("max_tokens", "max_turns", "fps", "max_edge", "jpeg_quality")
+# Higher means more tokens, more or bigger frames, longer runs, watches, presses
+# or listening.
+CWD_CONFIG_CEILINGS = (
+    "max_tokens",
+    "max_turns",
+    "fps",
+    "max_edge",
+    "jpeg_quality",
+    "max_seconds",
+    "frames_per_turn",
+    "watch_minutes",
+    "watch_checks_per_minute",
+    "pointer_max_presses",
+    "handsfree_quiet_s",
+)
+# The least a working-directory value may be: (lowest, inclusive). Lower is
+# not a smaller limit but a broken one (a zero-pixel frame, a zero-second run,
+# a zero or negative fps), so it is dropped like a raise. jpeg_quality also
+# stops at 100. max_turns has its own rule (0 is the mode's limit).
+_CWD_CONFIG_FLOORS: dict[str, tuple[float, bool]] = {
+    "max_tokens": (1, True),
+    "max_edge": (1, True),
+    "jpeg_quality": (1, True),
+    "fps": (0, False),
+    "max_seconds": (0, False),
+    "frames_per_turn": (1, True),
+    "watch_minutes": (0, False),
+    "watch_checks_per_minute": (1, True),
+    "pointer_max_presses": (0, True),
+    "handsfree_quiet_s": (0, False),
+}
+
+
+def _below_floor(name: str, asked: float) -> bool:
+    if name == "jpeg_quality" and asked > 100:
+        return True
+    floor = _CWD_CONFIG_FLOORS.get(name)
+    if floor is None:
+        return False
+    lowest, inclusive = floor
+    return asked < lowest if inclusive else asked <= lowest
 
 
 def _only_lowers(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
-    """Drop a working-directory value above the trusted one, and say which.
-    max_turns 0 means the mode's own limit (DEFAULT_MAX_TURNS, or
-    DRIVE_MAX_TURNS in Drive): with a trusted 0 the ceiling is the smaller
+    """Drop a working-directory value above the trusted one, or below the
+    least that works (_CWD_CONFIG_FLOORS), and say which. max_turns 0 means
+    the mode's own limit (DEFAULT_MAX_TURNS, or DRIVE_MAX_TURNS in Drive): with a trusted 0 the ceiling is the smaller
     one, and a working-directory 0 is a raise unless the trusted limit is
     already at least the larger one."""
-    out, raised = {}, []
+    out, raised, broken = {}, [], []
     for key, value in data.items():
         name = str(key).replace("-", "_")
         if name in CWD_CONFIG_CEILINGS:
@@ -626,11 +680,21 @@ def _only_lowers(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
             if asked > ceiling or (name == "max_turns" and asked == 0 and 0 < trusted < DRIVE_MAX_TURNS):
                 raised.append(f"{key} = {value!r}")
                 continue
+            if _below_floor(name, asked):
+                broken.append(f"{key} = {value!r}")
+                continue
         out[key] = value
     if raised:
         print(
             f"warning: ignoring {', '.join(raised)} from ./skydive.toml (a working-directory config may lower "
             "these limits, not raise them; use the user config or --config)",
+            file=sys.stderr,
+            flush=True,
+        )
+    if broken:
+        print(
+            f"warning: ignoring {', '.join(broken)} from ./skydive.toml (below the least that still works; "
+            "use the user config or --config)",
             file=sys.stderr,
             flush=True,
         )
@@ -681,6 +745,11 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         raise ConfigError("data_dir cannot be blank (check SKYDIVE_DATA_DIR or the config file)")
     if not cfg.runs_dir.strip():
         raise ConfigError("runs_dir cannot be blank (check --runs-dir, SKYDIVE_RUNS_DIR or the config file)")
+    # Expanded once here: the audit log, cost ledger and task database open
+    # Path(cfg.data_dir) as is, which would make a folder named "~".
+    cfg.data_dir = str(Path(cfg.data_dir).expanduser())
+    if cfg.runs_dir != RUNS_IN_DATA_DIR:
+        cfg.runs_dir = str(Path(cfg.runs_dir).expanduser())
     # A zero-length deque silently drops every frame. A turn needs at least one.
     if not 1 <= cfg.ring_size <= sys.maxsize:
         raise ConfigError(f"ring_size must be between 1 and {sys.maxsize} (check SKYDIVE_RING_SIZE or the config file)")

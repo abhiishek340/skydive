@@ -67,10 +67,10 @@ def test_a_done_run_has_a_receipt_with_its_lines_and_done_check():
     brain.cfg.app_response_timeout_s = 0.01
     brain.cfg.early_done_threshold = None
     with_events(brain)
-    result = asyncio.run(brain.run("write my note"))
+    result = asyncio.run(brain.run("save my note"))
     r = result.receipt
     assert result.reason == ending_reason(result)
-    assert r["request"] == "write my note" and r["mode"] == "drive" and r["planner"]
+    assert r["request"] == "save my note" and r["mode"] == "drive" and r["planner"]
     assert r["status"] == result.status and r["reason"] == result.reason
     lines = [e["line"] for e in r["lines"]]
     assert lines[0] == "click 10 10"

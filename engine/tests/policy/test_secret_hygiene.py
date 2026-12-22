@@ -175,3 +175,59 @@ def test_a_cli_run_leaks_no_secret_or_typed_text(monkeypatch, tmp_path, capsys):
     assert "log in to the dashboard" not in json.dumps([e for e in events if e["type"] == "turn"])
     if os.name != "nt":
         assert os.stat(logs[0]).st_mode & 0o077 == 0
+
+
+# Every spelling the grammar turns into a `type` command (review round): the
+# `write` alias in any case, a colon with no space, the bracket form, no space
+# at all, and element lines.
+TYPE_SPELLINGS = [
+    f'write "{PASSWORD}"',
+    f'WRITE "{PASSWORD}"',
+    f"write {PASSWORD}",
+    f'type:"{PASSWORD}"',
+    f'type: "{PASSWORD}"',
+    f'type"{PASSWORD}"',
+    f'type("{PASSWORD}")',
+    f'write("{PASSWORD}")',
+    f'type #3:"{PASSWORD}"',
+    f'type#3 "{PASSWORD}"',
+    f'write #3 "{PASSWORD}"',
+    f'1. Type "{PASSWORD}"',
+]
+
+
+@pytest.mark.parametrize("line", TYPE_SPELLINGS)
+def test_every_spelling_the_grammar_types_is_masked(line):
+    from skydive.control.grammar import parse_line
+
+    cmd = parse_line(line, elements={3: {"role": "AXTextField", "name": "Password"}})
+    assert getattr(cmd, "verb", None) in {"type", "el_type"}, line  # the grammar does type it
+    out = mask_typed(line)
+    assert PASSWORD not in out and TYPED_PLACEHOLDER in out
+
+
+def test_every_type_alias_of_the_grammar_is_masked():
+    from skydive.control.grammar import VERB_ALIASES
+
+    for alias in (k for k, v in VERB_ALIASES.items() if v == "type"):
+        assert PASSWORD not in mask_typed(f'{alias.upper()}:"{PASSWORD}"'), alias
+
+
+@pytest.mark.parametrize("text", ['{"type": "click", "x": 1}', "{'verb': 'type'}", 'prototype "x"', "a write-up"])
+def test_the_word_type_in_data_or_other_words_is_left_alone(text):
+    assert mask_typed(text) == text
+
+
+def test_aliases_reach_no_log_unmasked(tmp_path):
+    from skydive.policy.audit import AuditLog
+
+    tele = Telemetry(tmp_path / "runs", SessionClock())
+    for line in TYPE_SPELLINGS:
+        tele.event("turn_done", text=line)
+    tele.close()
+    assert PASSWORD not in tele.path.read_text()
+    audit = AuditLog(tmp_path / "audit")
+    for line in TYPE_SPELLINGS:
+        audit.record("decision", command=line)
+    audit.close()
+    assert all(PASSWORD not in p.read_text() for p in (tmp_path / "audit").iterdir())

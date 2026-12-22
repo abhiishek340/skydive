@@ -23,7 +23,17 @@ def cmd_replay(args: argparse.Namespace) -> int:
             safe = text.encode(file.encoding, errors="backslashreplace").decode(file.encoding)
             print(safe, file=file)
 
-    path = Path(args.run)
+    if args.run is None:
+        # The runs folder logs are written to (data_dir/runs unless runs_dir
+        # says otherwise), not ./runs in whatever folder this was typed.
+        from skydive.system.config import load_config
+
+        path = load_config().runs_path
+        if not path.is_dir():
+            emit(f"no runs in {path}")
+            return 1
+    else:
+        path = Path(args.run)
     if path.is_dir():
         latest = max(
             (entry for entry in path.glob("*.jsonl") if entry.is_file()),

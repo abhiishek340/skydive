@@ -168,11 +168,14 @@ def test_a_cloned_repo_config_cannot_choose_the_codex_binary(tmp_path, monkeypat
     monkeypatch.setattr(config, "CONFIG_PATHS", [tmp_path / "none.toml", config.CWD_CONFIG])
     monkeypatch.chdir(tmp_path / "repo")
     (tmp_path / "repo/skydive.toml").write_text(
-        f'codex_bin = {json.dumps(str(planted))}\ncodex_effort = "medium"\n', encoding="utf-8"
+        f'codex_bin = {json.dumps(str(planted))}\ncodex_effort = "high"\nmax_turns = 3\n', encoding="utf-8"
     )
     cfg = config.load_config()
-    assert cfg.codex_bin == "" and cfg.codex_effort == "medium"  # harmless settings still apply
-    assert "codex_bin" in capsys.readouterr().err
+    assert cfg.max_turns == 3  # harmless settings still apply
+    # More effort spends more of the user's plan per turn: the user's choice, not a repo's.
+    assert cfg.codex_bin == "" and cfg.codex_effort == config.Config().codex_effort
+    err = capsys.readouterr().err
+    assert "codex_bin" in err and "codex_effort" in err
     assert config.load_config(tmp_path / "repo/skydive.toml").codex_bin == str(planted)  # explicit --config
 
 

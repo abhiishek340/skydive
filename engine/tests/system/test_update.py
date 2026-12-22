@@ -445,3 +445,25 @@ def test_check_makes_no_request_without_being_called(monkeypatch):
     build_parser().parse_args(["doctor"])
     assert calls == []
     assert os.environ.get(update.TEST_FEED_ENV) is None
+
+
+def test_cli_download_folder_error_is_json_not_a_traceback(gh, feed_dir, key, tmp_path, monkeypatch, capsys):
+    # The download folder cannot be made (here: a file sits where it goes).
+    priv, keys = key
+    release(feed_dir, "0.3.0", priv)
+    monkeypatch.setenv(update.TEST_FEED_ENV, gh.base)
+    monkeypatch.setenv(update.TEST_KEYS_ENV, str(keys))
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    args = ["update", "download", "--json", "--current", "0.2.0", "--platform", "macos-arm64"]
+    assert main([*args, "--to", str(blocker / "dl")]) == 1
+    cap = capsys.readouterr()
+    out = json.loads(cap.out)
+    assert out["status"] == "error" and out["current"] == "0.2.0" and "could not be saved" in out["error"]
+    assert "Traceback" not in cap.out + cap.err
+
+
+def test_cli_download_disk_error_is_plain_words(monkeypatch, capsys):
+    monkeypatch.setattr(update, "download", Mock(side_effect=OSError(28, "No space left on device")))
+    assert main(["update", "download", "--to", "x", "--current", "0.2.0"]) == 1
+    assert capsys.readouterr().out.startswith("The update could not be saved: No space left on device.")
