@@ -28,7 +28,7 @@ def emitted_codes():
                     if isinstance(kw.value, ast.Constant):
                         literal.add(kw.value.value)
                     else:
-                        other.append(f"{path.relative_to(ROOT)}:{node.lineno}: {ast.unparse(kw.value)}")
+                        other.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno}: {ast.unparse(kw.value)}")
     return literal, other
 
 
