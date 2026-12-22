@@ -103,6 +103,24 @@ COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight", "copy"}
 # it is listed here.
 GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
 STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
+# What kind of action each verb is: the `action.kind` a computer.commands line
+# carries (T12.3), so clients and receipts need not re-parse the line.
+ACTION_KINDS: dict[str, str] = {
+    **dict.fromkeys(("move", "click", "double", "drag", "scroll"), "pointer"),
+    **dict.fromkeys(("press", "hold", "release"), "keys"),
+    "type": "text",
+    **dict.fromkeys(ELEMENT_VERBS, "element"),
+    "open": "app",
+    "copy": "clipboard",
+    **dict.fromkeys(("point_at", "el_point", "inspect"), "show"),
+    **dict.fromkeys(draw.ALL_DRAW_VERBS, "draw"),
+}
+
+
+def action_kind(verb: str) -> str:
+    return ACTION_KINDS.get(verb, "other")
+
+
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
 MAX_TYPE_CHARS = 2_000

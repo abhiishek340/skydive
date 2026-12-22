@@ -400,6 +400,23 @@ pub struct WireCommand {
     pub target: Option<Target>,
     #[serde(default)]
     pub element: Option<ElementRef>,
+    /// What the brain's gate decided about the line (T12.3). Descriptive only:
+    /// the client parses and checks the line itself and goes by the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<CommandAction>,
+}
+
+/// A line's action and the gate's reading of it (T12.3).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct CommandAction {
+    pub verb: String,
+    pub kind: String,
+    pub categories: Vec<String>,
+    pub asked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

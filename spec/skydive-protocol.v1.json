@@ -458,9 +458,33 @@
                     "type": "boolean"},
         "image": {"description": "Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.",
                   "type": "object", "required": ["png"], "additionalProperties": false,
-                  "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}}
+                  "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
+        "action": {"$ref": "#/$defs/CommandAction",
+                   "description": "What the brain's safety gate decided about this line (T12.3). Additive in v1: a client that does not know it ignores it."}
       },
-      "examples": [{"cmd_id": "0003", "line": "press #2", "seq": 18, "frame_seq": 18, "mode": "background", "element": {"table": "t1", "n": 2}}]
+      "examples": [{"cmd_id": "0003", "line": "press #2", "seq": 18, "frame_seq": 18, "mode": "background", "element": {"table": "t1", "n": 2}},
+                   {"cmd_id": "0004", "line": "click 734 144", "seq": 19, "frame_seq": 19, "mode": "background", "target": {"x": 734, "y": 144, "display": 1},
+                    "action": {"verb": "click", "kind": "pointer", "categories": ["benign"], "asked": false, "risk": 0.02}}]
+    },
+    "CommandAction": {
+      "x-swift": "CommandAction", "x-direction": "brain-to-client",
+      "description": "A line's action and the gate's reading of it (T12.3), so a client or a receipt need not re-parse the line to know what kind of action it is. The line stays the instruction: a client still parses and checks the line itself (its own floors, Guide refusals, never-touch apps), and where these fields disagree with the line it goes by the line.",
+      "type": "object", "required": ["verb", "kind", "categories", "asked"], "additionalProperties": false,
+      "properties": {
+        "verb": {"type": "string", "maxLength": 32,
+                 "description": "The brain's verb for the line: move, click, double, drag, scroll, type, press, hold, release, open, copy, el_press, el_type, el_focus (element lines), point_at, el_point, inspect, or a drawing verb."},
+        "kind": {"enum": ["pointer", "keys", "text", "element", "app", "clipboard", "show", "draw", "other"],
+                 "description": "pointer: move, click, double, drag, scroll; keys: press, hold, release; text: type; element: an element line that acts (press, type or focus #N); app: open; clipboard: copy; show: point and inspect; draw: drawings and the answer card; other: anything else."},
+        "categories": {"type": "array", "maxItems": 10,
+                       "items": {"enum": ["send", "delete", "pay", "credentials", "shell", "settings", "egress", "tool", "misaligned", "benign"]},
+                       "description": "The gate's categories for the line (policy/categories.py); empty when it found none."},
+        "asked": {"type": "boolean", "description": "True when the gate asked and the user approved (a line the user did not approve is never sent)."},
+        "fast": {"type": "boolean", "description": "Allowed on the gate's fast path, without a model decider call."},
+        "risk": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "The decider's risk score, when one ran."}
+      },
+      "examples": [{"verb": "click", "kind": "pointer", "categories": ["benign"], "asked": false, "risk": 0.02},
+                   {"verb": "el_press", "kind": "element", "categories": ["send"], "asked": true, "fast": false, "risk": 0.71},
+                   {"verb": "press", "kind": "keys", "categories": [], "asked": false, "fast": true}]
     },
     "SafetyEvent": {
       "x-events": ["computer.safety.started", "computer.safety.finished"], "x-direction": "brain-to-client", "x-swift": "SafetyEvent",

@@ -26,6 +26,52 @@ pub enum StringOrStrings {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandActionCategoriesItem {
+    #[serde(rename = "send")]
+    Send,
+    #[serde(rename = "delete")]
+    Delete,
+    #[serde(rename = "pay")]
+    Pay,
+    #[serde(rename = "credentials")]
+    Credentials,
+    #[serde(rename = "shell")]
+    Shell,
+    #[serde(rename = "settings")]
+    Settings,
+    #[serde(rename = "egress")]
+    Egress,
+    #[serde(rename = "tool")]
+    Tool,
+    #[serde(rename = "misaligned")]
+    Misaligned,
+    #[serde(rename = "benign")]
+    Benign,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandActionKind {
+    #[serde(rename = "pointer")]
+    Pointer,
+    #[serde(rename = "keys")]
+    Keys,
+    #[serde(rename = "text")]
+    Text,
+    #[serde(rename = "element")]
+    Element,
+    #[serde(rename = "app")]
+    App,
+    #[serde(rename = "clipboard")]
+    Clipboard,
+    #[serde(rename = "show")]
+    Show,
+    #[serde(rename = "draw")]
+    Draw,
+    #[serde(rename = "other")]
+    Other,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmClosedBy {
     #[serde(rename = "voice")]
     Voice,
@@ -255,6 +301,25 @@ pub struct ClockReport {
     pub app: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fb: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CommandAction {
+    /// The brain's verb for the line: move, click, double, drag, scroll, type, press, hold, release, open, copy, el_press, el_type, el_focus (element lines), point_at, el_point, inspect, or a drawing verb.
+    pub verb: String,
+    /// pointer: move, click, double, drag, scroll; keys: press, hold, release; text: type; element: an element line that acts (press, type or focus #N); app: open; clipboard: copy; show: point and inspect; draw: drawings and the answer card; other: anything else.
+    pub kind: CommandActionKind,
+    /// The gate's categories for the line (policy/categories.py); empty when it found none.
+    pub categories: Vec<CommandActionCategoriesItem>,
+    /// True when the gate asked and the user approved (a line the user did not approve is never sent).
+    pub asked: bool,
+    /// Allowed on the gate's fast path, without a model decider call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast: Option<bool>,
+    /// The decider's risk score, when one ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -565,6 +630,9 @@ pub struct WireCommand {
     /// Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<WireCommandImage>,
+    /// What the brain's safety gate decided about this line (T12.3). Additive in v1: a client that does not know it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<CommandAction>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

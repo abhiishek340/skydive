@@ -487,7 +487,8 @@ def main(argv: list[str] | None = None) -> int:
             rel = path.relative_to(ROOT).as_posix()
             sys.stdout.writelines(difflib.unified_diff(current.splitlines(True), text.splitlines(True), rel, rel))
         else:
-            path.write_text(text, encoding="utf-8", newline="\n")
+            with path.open("w", encoding="utf-8", newline="\n") as fh:  # LF on every OS
+                fh.write(text)
             print(f"wrote {path.relative_to(ROOT).as_posix()}")
     if stale:
         print("generated wire types are stale: run python3 tools/protocol/wire_types.py", file=sys.stderr)

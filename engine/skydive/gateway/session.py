@@ -66,7 +66,7 @@ from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
 from skydive.perception.layout import checked_displays
 from skydive.policy.audit import AuditLog
-from skydive.policy.gate import DeciderRequired, decider_sees_screen
+from skydive.policy.gate import DeciderRequired, Verdict, decider_sees_screen
 from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
 from skydive.policy.never_touch import check_session
 from skydive.policy.redaction import redact
@@ -240,6 +240,8 @@ class Session:
         self.serial = 0
         self.cmd_id: str | None = None  # the command the turn is on (wire.py numbers them)
         self.sent_cmd_id: str | None = None  # the last cmd_id sent in computer.commands (dispatch.py)
+        # The gate's last final verdict and the cmd_id it was for: the line's `action` (T12.3).
+        self.cmd_verdict: tuple[str | None, Verdict] | None = None
         self.pending: dict[str, asyncio.Future[Any]] = {}
         self.job: asyncio.Task[Any] | None = None
         # live_act is in progress. idle() watches this as well as `job`:

@@ -416,11 +416,11 @@ def test_config_default_and_untrusted_cwd_config():
 
 
 # ---------------------------------------------- brain and server, no model
-async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None, risk_score=0):
+async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None, risk_score=0, approve=False):
     """Fake planner writes `script` against FIELD/SEARCH/SEND; returns
     (lines the client ran, first line of each risk question). `reply(cmd)`
     gives the client's result fields for a command (default ok); `sent`
-    collects every command dict the client got."""
+    collects every command dict the client got; `approve` answers confirmations."""
     decider = FakeDecider({"risk": risk_score, "step_done": 1.0})
     monkeypatch.setattr("skydive.models.deciders.fake.create", lambda *_: decider)
     planner = FakeProvider(script=[script, 'done "stopped"\n'])
@@ -446,7 +446,7 @@ async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None,
                             ran.append(c["line"])
                         await send(ws, "computer.command.results", results=[result])
                 elif kind == "confirm.request":
-                    await send(ws, "confirm.reply", confirm_id=data["confirm_id"], approved=False)
+                    await send(ws, "confirm.reply", confirm_id=data["confirm_id"], approved=approve)
                 elif kind == "task.updated" and data.get("state") in ("done", "failed", "stopped", "cancelled"):
                     break
     risk = [c["text"].split("\n")[0] for c in decider.calls if "risk" in c["questions"]]

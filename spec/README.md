@@ -45,6 +45,10 @@ on one side and not here fails the tests.
 ## Rules every client keeps
 
 - Dry-run is the default mode: plan every event, post nothing.
+- A `computer.commands` line may carry `action` (T12.3): its verb, kind, the gate's
+  categories and whether the user approved it. It describes the line; it never
+  replaces it. A client parses and checks the line itself (floors, Guide refusals,
+  never-touch apps) and goes by the line where the two disagree.
 - Guide mode never acts: the client itself refuses every input-posting line
   (click, press, type, element lines) in a guide session, whatever the brain sends.
 - `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain

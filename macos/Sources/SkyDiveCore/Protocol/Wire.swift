@@ -48,6 +48,31 @@ extension Wire {
         }
     }
 
+    public enum CommandActionCategoriesItem: String, Codable, CaseIterable, Sendable {
+        case send
+        case delete
+        case pay
+        case credentials
+        case shell
+        case settings
+        case egress
+        case tool
+        case misaligned
+        case benign
+    }
+
+    public enum CommandActionKind: String, Codable, CaseIterable, Sendable {
+        case pointer
+        case keys
+        case text
+        case element
+        case app
+        case clipboard
+        case show
+        case draw
+        case other
+    }
+
     public enum ConfirmClosedBy: String, Codable, CaseIterable, Sendable {
         case voice
     }
@@ -209,6 +234,39 @@ extension Wire {
             case disp
             case app
             case fb
+        }
+    }
+
+    public struct CommandAction: Codable, Equatable, Sendable {
+        /// The brain's verb for the line: move, click, double, drag, scroll, type, press, hold, release, open, copy, el_press, el_type, el_focus (element lines), point_at, el_point, inspect, or a drawing verb.
+        public var verb: String
+        /// pointer: move, click, double, drag, scroll; keys: press, hold, release; text: type; element: an element line that acts (press, type or focus #N); app: open; clipboard: copy; show: point and inspect; draw: drawings and the answer card; other: anything else.
+        public var kind: CommandActionKind
+        /// The gate's categories for the line (policy/categories.py); empty when it found none.
+        public var categories: [CommandActionCategoriesItem]
+        /// True when the gate asked and the user approved (a line the user did not approve is never sent).
+        public var asked: Bool
+        /// Allowed on the gate's fast path, without a model decider call.
+        public var fast: Bool?
+        /// The decider's risk score, when one ran.
+        public var risk: Double?
+
+        public init(verb: String, kind: CommandActionKind, categories: [CommandActionCategoriesItem], asked: Bool, fast: Bool? = nil, risk: Double? = nil) {
+            self.verb = verb
+            self.kind = kind
+            self.categories = categories
+            self.asked = asked
+            self.fast = fast
+            self.risk = risk
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case verb
+            case kind
+            case categories
+            case asked
+            case fast
+            case risk
         }
     }
 
@@ -780,8 +838,10 @@ extension Wire {
         public var axOnly: Bool?
         /// Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.
         public var image: WireCommandImage?
+        /// What the brain's safety gate decided about this line (T12.3). Additive in v1: a client that does not know it ignores it.
+        public var action: CommandAction?
 
-        public init(cmdId: String, line: String, seq: Int? = nil, frameSeq: Int? = nil, mode: WireCommandMode? = nil, target: WireCommandTarget? = nil, element: WireCommandElement? = nil, axOnly: Bool? = nil, image: WireCommandImage? = nil) {
+        public init(cmdId: String, line: String, seq: Int? = nil, frameSeq: Int? = nil, mode: WireCommandMode? = nil, target: WireCommandTarget? = nil, element: WireCommandElement? = nil, axOnly: Bool? = nil, image: WireCommandImage? = nil, action: CommandAction? = nil) {
             self.cmdId = cmdId
             self.line = line
             self.seq = seq
@@ -791,6 +851,7 @@ extension Wire {
             self.element = element
             self.axOnly = axOnly
             self.image = image
+            self.action = action
         }
 
         enum CodingKeys: String, CodingKey {
@@ -803,6 +864,7 @@ extension Wire {
             case element
             case axOnly = "ax_only"
             case image
+            case action
         }
     }
 

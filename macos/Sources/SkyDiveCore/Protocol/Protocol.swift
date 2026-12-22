@@ -585,14 +585,38 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// refuse with `ax_focus_failed` rather than click or type at the
     /// element's centre when AX focus fails.
     public var ax_only: Bool?
+    /// What the brain's gate decided about the line (T12.3). Descriptive only:
+    /// the client parses and checks the line itself and goes by the line.
+    public var action: CommandAction?
     public init(cmdID: String, line: String, frameSeq: UInt32? = nil, mode: String? = nil, element: ElementRef? = nil,
-                axOnly: Bool? = nil) {
+                axOnly: Bool? = nil, action: CommandAction? = nil) {
         self.cmd_id = cmdID
         self.line = line
         self.frame_seq = frameSeq
         self.mode = mode
         self.element = element
         self.ax_only = axOnly
+        self.action = action
+    }
+}
+
+/// A line's action and the gate's reading of it (T12.3): the brain's verb, the
+/// kind of action (pointer, keys, text, element, app, clipboard, show, draw,
+/// other), the gate's categories, and whether the user approved it when asked.
+public struct CommandAction: Codable, Equatable, Sendable {
+    public var verb: String
+    public var kind: String
+    public var categories: [String]
+    public var asked: Bool
+    public var fast: Bool?
+    public var risk: Double?
+    public init(verb: String, kind: String, categories: [String], asked: Bool, fast: Bool? = nil, risk: Double? = nil) {
+        self.verb = verb
+        self.kind = kind
+        self.categories = categories
+        self.asked = asked
+        self.fast = fast
+        self.risk = risk
     }
 }
 

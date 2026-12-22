@@ -23,6 +23,7 @@ from skydive.control.grammar import (
     GUIDE_VERBS,
     MUTATING,
     Command,
+    action_kind,
     element_text,
     parse_line,
 )
@@ -113,6 +114,22 @@ class OpenConfirm:
 
 def voice_answer_ok(enabled: bool, categories: Iterable[str]) -> bool:
     return enabled and not (CLICK_ONLY & {str(c) for c in categories})
+
+
+def action_note(cmd: Command, v: Verdict) -> dict[str, Any]:
+    """A line's `action` on computer.commands (T12.3): its verb and kind, and
+    what the gate decided. The client still goes by the line itself."""
+    note: dict[str, Any] = {
+        "verb": cmd.verb,
+        "kind": action_kind(cmd.verb),
+        "categories": list(dict.fromkeys(str(c) for c in v.categories)),
+        "asked": v.answered is True,
+    }
+    if v.fast:
+        note["fast"] = True
+    if v.risk is not None:
+        note["risk"] = round(min(max(v.risk, 0.0), 1.0), 3)
+    return note
 
 
 class WireGate(SafetyGate):
@@ -227,7 +244,9 @@ class WireGate(SafetyGate):
             risk=v.risk,
             reason=v.reason,
         )
-        return await super().finalize(cmd, v)
+        v = await super().finalize(cmd, v)
+        s.cmd_verdict = (s.cmd_id, v)
+        return v
 
 
 class DryRunOnly(ValueError):
@@ -334,6 +353,9 @@ class WireSink(Executor):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).
                 item["ax_only"] = True
+        held = getattr(s, "cmd_verdict", None)
+        if held is not None and held[0] == cmd_id:
+            item["action"] = action_note(cmd, held[1])
         decided = s.clock.now()
         await s.label("Working")
         s.sent_cmd_id = s.cmd_id
