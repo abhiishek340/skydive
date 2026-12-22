@@ -1936,3 +1936,18 @@ each adapter's window, which needs each vendor's documented limits.
 | New tests (4) | the prompt lists the tools (not in Guide, not without tools); results come back beside the statuses, even text that says "denied"; the session hands them over once; the Live listing's wording |
 | Python: whole suite | **4097 passed**, 24 skipped |
 | Not tested | a real MCP server called from a real Live session (no Live model key here); the planner's tests start real stub servers |
+
+### 2026-12-22 — macOS: a failed step no longer reads as done (found while trying the app)
+
+**Found:** "can you open chorme" ran as an instant command (`open "chorme"`, no model), which failed: no app by that
+name. History still labelled the step "Opened chorme": every step got past-tense words whether it ran or not.
+
+**Done:** a step that did not run gets its own words (`Step.failedWords`: "Could not open chorme", "Could not
+click", ...). A failed `type` says "Could not type" and never shows the text, in the app and in history.json.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `StepWordsTests` (2) | passed |
+| Swift: whole suite | **548 passed** (216 + 288 + 44) |

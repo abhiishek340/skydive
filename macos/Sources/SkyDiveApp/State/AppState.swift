@@ -1255,7 +1255,8 @@ final class AppState: ObservableObject {
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
-        var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
+        let text = out.ok ? Step.words(for: c.line) : Step.failedWords(for: c.line)
+        var s = Step(id: c.cmd_id, line: c.line, text: text, status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }
         TaskBook.record(s, session: brainSession, in: &tasks)
     }
@@ -1278,8 +1279,26 @@ extension Step {
         guard TypedText.hidesText(line) else { return self }
         var s = self
         s.line = TypedText.masked(line)
-        s.text = "Typed text"
+        s.text = ok == false ? "Could not type" : "Typed text"
         return s
+    }
+
+    /// Plain words for a line that did not run ("open \"x\"" -> "Could not open x"):
+    /// a failed step never reads as done.
+    static func failedWords(for line: String) -> String {
+        guard let c = CommandParser.parse(line)?.command else { return "Did not run: \(line)" }
+        switch c {
+        case .type, .typeElement: return "Could not type"
+        case .click, .pressElement: return "Could not click"
+        case .double: return "Could not double-click"
+        case .press(let k): return "Could not press \(k.joined(separator: "+"))"
+        case .scroll: return "Could not scroll"
+        case .drag: return "Could not drag"
+        case .move: return "Could not move"
+        case .focusElement: return "Could not focus"
+        case .open(let name): return "Could not open \(name)"
+        default: return "Did not run: \(words(for: line))"
+        }
     }
 
     /// Plain words for a command line ("click 712 116" -> "Clicked").
