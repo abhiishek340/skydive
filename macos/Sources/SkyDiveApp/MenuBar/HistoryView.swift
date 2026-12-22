@@ -1,7 +1,6 @@
 import AppKit
 import SkyDiveCore
 import SkyDiveDesktop
-import UniformTypeIdentifiers
 import SwiftUI
 
 /// History: tasks by day, each action with its six clocks
@@ -10,6 +9,7 @@ struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
     @ViewState var query = ""
+    @ViewState var receiptFor: TaskRecord?
 
     var filtered: [TaskRecord] {
         Self.filter(state.tasks, matching: query)
@@ -58,6 +58,7 @@ struct HistoryView: View {
         }
         .tint(P.accent)
         .frame(width: 780, height: 520)
+        .sheet(item: $receiptFor) { ReceiptView(task: $0) }
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
         }
@@ -107,9 +108,9 @@ struct HistoryView: View {
                         state.mode = .dryRun
                         state.ask(t.title, replay: true)  // never remembered: the title may be model text
                     }.buttonStyle(SecondaryButton())
-                    if let r = t.receipt {
-                        Button("Export receipt") { Self.export(r, title: t.title, started: t.started) }
-                            .buttonStyle(SecondaryButton())
+                    if Self.finished(t) {
+                        Button("Receipt") { receiptFor = t }.buttonStyle(SecondaryButton())
+                        ReceiptExportMenu(task: t)
                     }
                     Button("Copy log") {
                         let log = t.steps.map { "\($0.line)\t\(String(format: "%.2f s", $0.totalMs / 1000))" }.joined(separator: "\n")
@@ -164,14 +165,8 @@ struct HistoryView: View {
         return l.result + answer
     }
 
-    /// One Markdown file, saved where the user picks (nothing is uploaded).
-    static func export(_ r: Receipt, title: String, started: Date) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "SkyDive receipt.md"
-        panel.allowedContentTypes = [.plainText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? r.markdown(title: TypedText.masked(title), started: started).write(to: url, atomically: true, encoding: .utf8)
-    }
+    /// A task with a receipt to show and export (P-15): not running or waiting.
+    static func finished(_ t: TaskRecord) -> Bool { t.state != "active" && t.state != "queued" }
 
     func meta(_ t: TaskRecord, waited: Double) -> String {
         let cal = Calendar.current
