@@ -8,6 +8,7 @@ and tested on its own:
     python3 tools/release/dmg_brain.py sign   --app APP [--identity ID]  sign the brain inside out, then the app
     python3 tools/release/dmg_brain.py plan                          which release steps the environment allows
     python3 tools/release/dmg_brain.py lock                          regenerate tools/release/brain-lock.txt (needs uv)
+    python3 tools/release/dmg_brain.py requirements --platform P     the lock's entries for the AppImage (linux) or MSI (windows) brain
     python3 tools/release/dmg_brain.py leaks  --app APP              fail if the build root or home folder is inside APP
 
 The runtime is a relocatable CPython from python-build-standalone, pinned by
@@ -190,6 +191,49 @@ def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str]) -> 
             f"error: {LOCK.name} does not match pyproject.toml (run: python3 tools/release/dmg_brain.py lock): "
             + "; ".join(problems)
         )
+
+
+# sys_platform for each packaged OS. The AppImage and MSI brains install the
+# runtime dependencies that apply there, without BRAIN_EXTRAS (they never
+# shipped them), from the same hash lock as the DMG.
+SYS_PLATFORM = {"macos": "darwin", "linux": "linux", "windows": "win32"}
+_PLATFORM_MARKER = re.compile(r"""sys_platform\s*(==|!=)\s*['"]([a-z0-9]+)['"]""")
+
+
+def platform_pins(pyproject: Path, platform: str) -> dict[str, str]:
+    """Exact pins of the runtime dependencies that install on `platform`, plus
+    the build backend. Only plain `sys_platform == / != '...'` markers are
+    understood; any other marker stops the build rather than be guessed."""
+    import tomllib
+
+    want = SYS_PLATFORM[platform]
+    out = {}
+    for d in tomllib.loads(pyproject.read_text())["project"]["dependencies"]:
+        spec, _, marker = (part.strip() for part in d.partition(";"))
+        if marker:
+            m = _PLATFORM_MARKER.fullmatch(marker)
+            if not m:
+                raise SystemExit(f"error: marker {marker!r} is not a plain sys_platform test")
+            if (m.group(2) == want) != (m.group(1) == "=="):
+                continue
+        pin = re.fullmatch(r"([A-Za-z0-9_.\-]+)==([A-Za-z0-9_.+\-]+)", spec)
+        if not pin:
+            raise SystemExit(f"error: dependency {spec!r} is not pinned to an exact version")
+        out[_norm(pin.group(1))] = pin.group(2)
+    return out | pinned(pyproject, build=True)
+
+
+def platform_requirements(root: Path, platform: str) -> str:
+    """The hash-lock entries for `platform` (platform_pins), in pip's
+    --require-hashes format. The whole lock must match pyproject.toml first."""
+    pyproject = root / "pyproject.toml"
+    lock = parse_lock((root / LOCK.relative_to(ROOT)).read_text())
+    check_lock(lock, pinned(pyproject) | pinned(pyproject, build=True))
+    out = []
+    for name, version in sorted(platform_pins(pyproject, platform).items()):
+        hashes = lock[name][1]
+        out.append(f"{name}=={version} \\\n" + " \\\n".join(f"    --hash=sha256:{h}" for h in hashes) + "\n")
+    return "".join(out)
 
 
 def write_lock(root: Path = ROOT) -> None:
@@ -675,6 +719,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan")
     p.add_argument("--field", choices=["mode", "identity", "notary", "why"])
     sub.add_parser("lock")
+    r = sub.add_parser("requirements")
+    r.add_argument("--platform", choices=sorted(SYS_PLATFORM), required=True)
     k = sub.add_parser("leaks")
     k.add_argument("--app", type=Path, required=True)
     a = ap.parse_args(argv)
@@ -689,6 +735,8 @@ def main(argv: list[str] | None = None) -> int:
         sign(a.app, a.identity or None, a.work)
     elif a.cmd == "lock":
         write_lock()
+    elif a.cmd == "requirements":
+        sys.stdout.write(platform_requirements(ROOT, a.platform))
     elif a.cmd == "leaks":
         found = leaks(a.app, root_needles(), home_needles())
         if found:

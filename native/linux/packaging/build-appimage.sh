@@ -7,7 +7,7 @@
 # Linux x86_64 only. Needs: cargo (pinned toolchain), libpipewire-0.3-dev and
 # clang (unless --no-pipewire), curl, sha256sum, tar, file. Every download is
 # pinned and checked against its SHA-256 before use; the brain's Python
-# dependencies are the exact pins in pyproject.toml, wheels only.
+# dependencies are wheels from PyPI checked against tools/release/brain-lock.txt.
 #
 # Output: .scratch/appimage/SkyDive-x86_64.AppImage
 set -euo pipefail
@@ -67,9 +67,27 @@ install -m 0644 "$ROOT/native/linux/packaging/skydive.svg" "$APPDIR/skydive.svg"
 echo "3/6 standalone CPython"
 tar -xzf "$(fetch "$PYTHON")" -C "$APPDIR"   # extracts python/
 
-echo "4/6 brain and its pinned dependencies (wheels only)"
-"$APPDIR/python/bin/python3" -I -m pip install --disable-pip-version-check --no-cache-dir --no-compile \
-  --only-binary ':all:' --no-binary skydive "$ROOT"
+echo "4/6 brain: hash-locked dependency wheels from PyPI, then the brain itself offline"
+# The same hash lock as the DMG (tools/release/brain-lock.txt), filtered to
+# what installs on Linux; no pip config file or PIP_* variable from this machine.
+LOCKED="$OUT/brain-requirements.txt"
+"$APPDIR/python/bin/python3" -I "$ROOT/tools/release/dmg_brain.py" requirements --platform linux >"$LOCKED"
+pip_install() {
+  (
+    for v in $(compgen -e | grep '^PIP_' || true); do unset "$v"; done
+    PIP_CONFIG_FILE=/dev/null PIP_NO_INPUT=1 "$APPDIR/python/bin/python3" -I -m pip install \
+      --disable-pip-version-check --no-cache-dir --no-compile --no-deps "$@"
+  )
+}
+pip_install --require-hashes --only-binary ':all:' --index-url https://pypi.org/simple -r "$LOCKED"
+# A clean copy, so no stale build/ in the checkout reaches the image; built
+# with the setuptools the lock just installed.
+PROJECT="$OUT/project"
+rm -rf "$PROJECT" && mkdir -p "$PROJECT"
+cp -R "$ROOT/engine" "$ROOT/pyproject.toml" "$ROOT/README.md" "$ROOT/LICENSE" "$PROJECT/"
+find "$PROJECT" -name '__pycache__' -type d -prune -exec rm -rf {} +
+pip_install --no-build-isolation --no-index "$PROJECT"
+"$APPDIR/python/bin/python3" -I -m pip check
 # No microphone package, no tests, no caches in the image.
 find "$APPDIR/python" -name '__pycache__' -type d -prune -exec rm -rf {} +
 # pip records where a local project came from (direct_url.json holds the

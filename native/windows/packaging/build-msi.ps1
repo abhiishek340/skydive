@@ -6,8 +6,9 @@
   1. cargo build --locked --release of skydive-windows.
   2. A standalone CPython (python-build-standalone "install_only" archive for
      x86_64-pc-windows-msvc), checked against the SHA-256 you pass.
-  3. The brain installed into it from this checkout with its exactly pinned
-     dependencies, wheels only (pip --only-binary=:all:).
+  3. The brain's dependencies as wheels from PyPI checked against
+     tools\release\brain-lock.txt (pip --require-hashes), then the brain
+     itself from this checkout, offline.
   4. WiX Toolset 5 (pinned) builds out\SkyDive-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything.
@@ -58,10 +59,34 @@ if ($LASTEXITCODE -ne 0) { throw "cannot extract the Python archive" }
 $Python = Join-Path $Stage "brain\python\python.exe"
 if (-not (Test-Path -LiteralPath $Python)) { throw "the archive has no python\python.exe (use an install_only build)" }
 
-Write-Host "3/4 brain and its pinned dependencies (wheels only)"
+Write-Host "3/4 brain: hash-locked dependency wheels from PyPI, then the brain itself offline"
 $PyDir = Join-Path $Stage "brain\python"
-& $Python -I -m pip install --disable-pip-version-check --no-cache-dir --no-compile --no-warn-script-location --only-binary=:all: $Root
+# The same hash lock as the DMG (tools\release\brain-lock.txt), filtered to
+# what installs on Windows; no pip config file or PIP_* variable from this machine.
+$Locked = Join-Path $Out "brain-requirements.txt"
+$Lines = & $Python -I (Join-Path $Root "tools\release\dmg_brain.py") requirements --platform windows
+if ($LASTEXITCODE -ne 0) { throw "cannot list the locked dependencies" }
+Set-Content -LiteralPath $Locked -Value $Lines -Encoding ascii
+Get-ChildItem Env: | Where-Object { $_.Name -like "PIP_*" } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
+$env:PIP_CONFIG_FILE = "nul"
+$env:PIP_NO_INPUT = "1"
+$PipInstall = @("-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--no-compile",
+  "--no-warn-script-location", "--no-deps")
+& $Python @PipInstall --require-hashes --only-binary=:all: --index-url https://pypi.org/simple -r $Locked
+if ($LASTEXITCODE -ne 0) { throw "pip install of the locked dependencies failed" }
+# A clean copy, so no stale build\ in the checkout reaches the package; built
+# with the setuptools the lock just installed.
+$Project = Join-Path $Out "project"
+if (Test-Path -LiteralPath $Project) { Remove-Item -LiteralPath $Project -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $Project | Out-Null
+foreach ($Item in @("engine", "pyproject.toml", "README.md", "LICENSE")) {
+  Copy-Item -LiteralPath (Join-Path $Root $Item) -Destination $Project -Recurse
+}
+Get-ChildItem -LiteralPath $Project -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+& $Python @PipInstall --no-build-isolation --no-index $Project
 if ($LASTEXITCODE -ne 0) { throw "pip install of the brain failed" }
+& $Python -I -m pip check
+if ($LASTEXITCODE -ne 0) { throw "pip check failed" }
 # Strip this machine's paths, as the macOS DMG build does:
 # - direct_url.json records the checkout this was installed from (file:///...);
 # - console-script launchers in Scripts\ embed the build-time python.exe path

@@ -115,8 +115,10 @@ above are fully tested on macOS.
 
 `packaging/build-msi.ps1` builds `SkyDive-<version>-x64.msi` (WiX 5, pinned):
 the release client in `bin\` (added to PATH), a standalone CPython in
-`brain\python\` checked against the SHA-256 you pass, the brain installed into
-it from this checkout with its exactly pinned dependencies (wheels only), and
+`brain\python\` checked against the SHA-256 you pass, the brain's dependencies
+as wheels from PyPI checked against `tools/release/brain-lock.txt`
+(`--require-hashes`, the Windows part of the DMG's lock), the brain itself
+installed offline from a clean copy of this checkout, and
 `skydive-brain.cmd` to start it on loopback. No path of the build machine
 ships: the client is built with `--remap-path-prefix` for the checkout and
 the cargo home, pip installs with `--no-compile`, `direct_url.json` and the
