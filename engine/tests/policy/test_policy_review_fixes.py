@@ -9,7 +9,7 @@ Each test failed before its fix. Offline: no model, no screen.
 3. A per-app "ask" rule was dropped when an earlier stage already asked and
    confirmations were off.
 4. The pre-send check matched an address as a substring (anna@example.com
-   in joanna@example.com and anna@example.com.attacker.io).
+   in joanna@example.com and anna@example.com.example.net).
 5. Egress read only the query and fragment: data in the path or in the
    host labels left of the domain went out unasked.
 6. A stage that raised asked with stage "error", and confirmations off
@@ -132,7 +132,7 @@ def test_an_app_policy_ask_that_does_not_match_still_lets_confirmations_off_allo
 
 
 # -------------------------------------------------- 4: whole addresses
-@pytest.mark.parametrize("shown", ["joanna@example.com", "anna@example.com.attacker.io", "xanna@example.com"])
+@pytest.mark.parametrize("shown", ["joanna@example.com", "anna@example.com.example.net", "xanna@example.com"])
 def test_an_address_is_not_matched_inside_another(shown):
     check = check_target("email anna@example.com the report", [{"role": "AXTextField", "label": "To:", "value": shown}])
     assert check is not None and check.outcome == "mismatch", check
@@ -156,7 +156,7 @@ def test_the_whole_address_still_matches(shown):
         "https://x.io/anna%40example.com",
         "https://x.io/" + "word-" * 30,
         "https://" + "a-b-c-d-e-f-g-h-" * 4 + ".x.io/",
-        "https://anna:hunter2@x.io/",
+        "https://anna:hunter2@example.net/",
     ],
 )
 def test_data_in_the_path_or_host_is_egress(url):

@@ -129,7 +129,7 @@ def names_recipient(who: str, recipient: str) -> bool:
     w, r = fold(who), fold(recipient).lstrip("@")
     if "@" in r:
         # Whole addresses only: anna@example.com is not joanna@example.com
-        # or anna@example.com.attacker.io.
+        # or anna@example.com.example.net.
         return r in {m.group().rstrip(".") for m in _EMAIL_IN_FIELD.finditer(w)}
     first = next((x for x in re.split(r"[\s'’-]+", r) if x), "")
     return bool(first) and re.search(rf"(?<!\w){re.escape(first)}(?!\w)", w) is not None

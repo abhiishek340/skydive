@@ -104,6 +104,9 @@ def test_leak_patterns(gate):
     for ok in ("a" + "@" + "example.com", "1+a" + "@" + "users.noreply.github.com"):
         assert gate.EMAIL_OK.search(gate.EMAIL.search(ok).group(0))
     assert not gate.EMAIL.search("cargo-deny" + "@" + "0.22.1")  # a version, not an address
+    # Subdomains of the reserved example domains are placeholders too (RFC 2606).
+    assert gate.EMAIL_OK.search("a" + "@" + "example.com.example.net")
+    assert not gate.EMAIL_OK.search("a" + "@" + "example.com.attacker.test")
 
 
 def test_conflict_markers_are_found(gate, tmp_path):
