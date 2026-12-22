@@ -25,6 +25,18 @@ CUTOFF_REASONS = ("MAX_TOKENS",)
 # Finish reasons that say a function call the model wrote was not delivered
 # whole; only read when tools were offered.
 BAD_CALL_REASONS = ("MALFORMED_FUNCTION_CALL",)
+# The one reason for a reply the model ended itself. Any other (SAFETY,
+# RECITATION, PROHIBITED_CONTENT, OTHER, ...) is a cut-off, and so is a stream
+# that ends with no finish reason at all.
+NORMAL_REASONS = ("STOP",)
+
+
+def is_cutoff(reason: object, tools: bool) -> bool:
+    """A candidate's finishReason ends the reply before the model finished it.
+    MALFORMED_FUNCTION_CALL counts only when tools were offered."""
+    if not reason or reason in NORMAL_REASONS:
+        return False
+    return tools or reason not in BAD_CALL_REASONS
 
 
 def default_thinking(model: str) -> dict | None:
@@ -148,6 +160,7 @@ class GeminiProvider:
             self.timing = StreamTiming()
             payload = build_payload(messages, images, max_tokens, self.thinking, tools)
             yielded = False
+            finished = False
             calls: list[dict[str, Any]] = []
             try:
                 async for ev in sse_json(
@@ -157,8 +170,9 @@ class GeminiProvider:
                         raise ProviderError(f"Gemini error: {ev['error'].get('status', 'unknown')}")
                     for cand in ev.get("candidates", []):
                         reason = cand.get("finishReason")
-                        if reason in CUTOFF_REASONS or (tools and reason in BAD_CALL_REASONS):
-                            self.timing.mark_truncated(reason)
+                        finished = finished or bool(reason)
+                        if is_cutoff(reason, bool(tools)):
+                            self.timing.mark_truncated(str(reason))
                         for part in cand.get("content", {}).get("parts", []):
                             fc = part.get("functionCall")
                             if isinstance(fc, dict):
@@ -180,6 +194,9 @@ class GeminiProvider:
                     self.thinking = None
                     continue
                 raise
+            if not finished and not self.timing.truncated:
+                # The stream ended without saying the reply was done.
+                self.timing.mark_truncated("no_finish_reason")
             if calls:
                 lines = [] if self.timing.truncated else call_lines(calls, tools)
                 if lines is None:

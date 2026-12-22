@@ -33,6 +33,10 @@ OLLAMA_PORT = 11434
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
 # Finish reasons that end a reply before the model finished it.
 CUTOFF_REASONS = ("length",)
+# Finish reasons for a reply the model ended itself. Any other reason
+# (content_filter, error, a vendor's own word) is a cut-off too, and so is a
+# stream that ends with no finish reason at all.
+NORMAL_REASONS = ("stop", "tool_calls", "function_call", "eos")
 # Tool arguments that already hold a whole command line.
 _LINE_ARGS = ("line", "command")
 # A bare argument (a key chord, an element number) is one plain token; anything
@@ -164,6 +168,7 @@ class OpenAICompatibleProvider:
         self._key = api_key
         self.base_url = base_url
         self.timing = StreamTiming()
+        self.finished = False
         self.coordinate_space = model_space(model)
 
     def headers(self) -> dict[str, str]:
@@ -187,8 +192,10 @@ class OpenAICompatibleProvider:
         if choice.get("index", 0) != 0:
             return {}  # one reply is requested; another choice is never read
         reason = choice.get("finish_reason")
-        if reason in CUTOFF_REASONS:
-            self.timing.mark_truncated(reason)
+        if reason:
+            self.finished = True
+            if reason in CUTOFF_REASONS or reason not in NORMAL_REASONS:
+                self.timing.mark_truncated(str(reason))
         return choice.get("delta") or {}
 
     def request(
@@ -211,6 +218,7 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
+        self.finished = False  # choice 0 sent a finish reason (choice_delta)
         calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
@@ -238,6 +246,9 @@ class OpenAICompatibleProvider:
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
+        if not self.finished and not self.timing.truncated:
+            # The stream ended without saying the reply was done.
+            self.timing.mark_truncated("no_finish_reason")
         if calls:
             lines = [] if self.timing.truncated else complete_calls(calls, tools)
             if lines is None:
