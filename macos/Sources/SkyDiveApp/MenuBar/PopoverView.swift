@@ -29,6 +29,9 @@ struct PopoverView: View {
             if let note = state.updateNote {
                 updateNotice(note).padding(.horizontal, 14).padding(.top, 6)
             }
+            if let note = state.takeoverNote, state.session != nil {
+                takeoverNotice(note).padding(.horizontal, 14).padding(.top, 6)
+            }
             if let problem = state.lastProblem {
                 problemNotice(problem).padding(.horizontal, 14).padding(.top, 6)
             }
@@ -210,6 +213,18 @@ struct PopoverView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Last problem: \(text)")
+    }
+
+    /// Background without Input Monitoring (S-07): stays for the session, no Dismiss.
+    func takeoverNotice(_ note: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(P.hold)
+            Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(L("Allow")) { PermissionsModel.open("Privacy_ListenEvent") }.buttonStyle(LinkButton())
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Warning: \(note)")
     }
 
     func updateNotice(_ note: String) -> some View {

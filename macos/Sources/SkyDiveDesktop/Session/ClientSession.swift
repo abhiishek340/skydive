@@ -102,6 +102,9 @@ public struct SessionEvents {
     public var escape: () -> Void = {}
     public var voiceHeard: (VoiceHeard) -> Void = { _ in }
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
+    /// Background mode runs without the takeover tap (no Input Monitoring):
+    /// the words to keep on screen for the whole session (S-07).
+    public var takeoverOff: (String) -> Void = { _ in }
     /// A point or ink line was shown on the overlay.
     public var guide: (GuideMark) -> Void = { _ in }
     public init() {}
@@ -281,6 +284,7 @@ public final class ClientSession {
                     return
                 }
                 events.log("input tap unavailable; user takeover detection is off")
+                if let note = Self.takeoverOffNote(mode: config.mode) { events.takeoverOff(note) }
             }
             tap = t
         } else {
@@ -546,6 +550,15 @@ public final class ClientSession {
     /// to read an app the user did not put on screen or choose.
     static func axTarget(configured: String?, asked: String?) -> String? {
         configured
+    }
+
+    /// What the user must know when the takeover tap could not start: only
+    /// Background posts input without it (Drive refuses to start, Guide and
+    /// Dry-run post nothing).
+    static func takeoverOffNote(mode: InputMode) -> String? {
+        guard mode == .background else { return nil }
+        return "Input Monitoring is off for SkyDive, so pressing Esc twice or using your mouse or keyboard "
+            + "will not stop it while it works in the background. Use Stop, or allow Input Monitoring."
     }
 
     func answerAX(_ q: AXQuery) {

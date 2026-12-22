@@ -1773,3 +1773,25 @@ used (`ClientSession.axTarget`).
 |---|---|
 | New `BrainLaunchTests.skipsAnInterpreterAnotherUserCouldReplace` and `InstallRecordTests` (4, real files and permissions) | passed |
 | Swift: whole suite | **543 passed** (214 + 287 + 42), including the live brain tests, which start the repo's `.venv` Python through the new checks |
+
+### 2026-12-22 — Backlog S-07 (T2.7): live input keeps its safeguards
+
+**Done:**
+- `skydive run --live --no-tap` is refused on every OS (only Windows refused it before): Esc twice and "your input
+  pauses the agent" come from the input monitor. `--no-tap` still works for dry runs.
+- `skydive run --live` with `risk_check = "off"` runs with the risk check on (`mutating`) and says so; dry runs
+  honour the setting (they inject nothing).
+- macOS: when Background mode starts without the takeover tap (Input Monitoring not allowed), the popover shows a
+  warning for the whole session, with Allow (asks for Input Monitoring and opens its settings pane). Drive already
+  refused to start without it; Guide and Dry-run post no input. "Allow" is in the translated popover strings
+  (Spanish "Permitir", French "Autoriser"; native review pending, P-23).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `test_live_safeguards.py` (5) with the Windows policy and first-run tests | 67 passed |
+| New `TakeoverOffTests` (2) | passed |
+| Python: whole suite | **4073 passed**, 24 skipped |
+| Swift: whole suite | **545 passed** (216 + 287 + 42); the app target builds |
+| Not tested | the popover warning on screen (no UI test drives a session without Input Monitoring) |

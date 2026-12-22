@@ -156,6 +156,7 @@ final class AppState: ObservableObject {
             if mode != oldValue, let active = session {
                 active.close()
                 session = nil
+                takeoverNote = nil
                 status = .off
                 // Live sends no request that would reconnect: without a new
                 // session its open mic would stream to nothing.
@@ -850,6 +851,11 @@ final class AppState: ObservableObject {
         }
         s.events.clock = { [weak self] c in self?.clock(c) }
         s.events.log = { NSLog("SkyDive: %@", $0) }
+        s.events.takeoverOff = { [weak self, weak s] note in
+            guard let self, let s, self.session === s else { return }
+            self.takeoverNote = note
+        }
+        takeoverNote = nil
         status = .connecting
         session = s
         s.start()
@@ -988,6 +994,8 @@ final class AppState: ObservableObject {
     /// The last problem the brain reported, in full: the overlay shows 40
     /// characters. Cleared when a task finishes well or the user dismisses it.
     @Published var lastProblem: String?
+    /// Shown for the whole session when Background runs without the takeover tap (S-07).
+    @Published var takeoverNote: String?
 
     /// Ordinary at the talk keys, not problems worth keeping on screen.
     static let passingCodes: Set<String> = ["audio_busy", "audio_empty", "confirm_voice", "confirm_click"]
@@ -1381,6 +1389,8 @@ final class PermissionsModel: ObservableObject {
             }
         case "Privacy_ScreenCapture":
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+        case "Privacy_ListenEvent":
+            if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
         case "Privacy_Accessibility":
             if !AXIsProcessTrusted() {
                 _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)

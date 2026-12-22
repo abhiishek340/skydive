@@ -15,7 +15,7 @@ public enum Strings {
 
     /// Every English string the covered views use: each shipped language must have all of them.
     public static let keys: [String] = [
-        "Answer", "Ask SkyDive to do something", "Cancel", "Change", "Connecting", "Copy", "Dismiss", "Download…",
+        "Allow", "Answer", "Ask SkyDive to do something", "Cancel", "Change", "Connecting", "Copy", "Dismiss", "Download…",
         "Hands-free", "Hands-free listening", "History", "Hold", "Insert", "Later", "Listening",
         "Listening and watching", "Live", "Live mode", "Next", "Not connected", "Not reachable", "Now",
         "Nothing yet. Ask for something above.", "OK", "Other models", "Quit", "Ready", "Recent", "Retry",
@@ -25,7 +25,7 @@ public enum Strings {
 
     static let table: [String: [String: String]] = [
         "es": [
-            "Answer": "Respuesta", "Ask SkyDive to do something": "Pide algo a SkyDive", "Change": "Cambiar",
+            "Allow": "Permitir", "Answer": "Respuesta", "Ask SkyDive to do something": "Pide algo a SkyDive", "Change": "Cambiar",
             "Cancel": "Cancelar", "Watching": "Vigilando",
             "Connecting": "Conectando", "Copy": "Copiar", "Dismiss": "Descartar", "Download…": "Descargar…",
             "Hands-free": "Manos libres", "Hands-free listening": "Escucha manos libres", "History": "Historial",
@@ -41,7 +41,7 @@ public enum Strings {
             "Talk without a key": "Habla sin pulsar ninguna tecla", "to talk from any app": "para hablar desde cualquier app",
         ],
         "fr": [
-            "Answer": "Réponse", "Ask SkyDive to do something": "Demandez quelque chose à SkyDive",
+            "Allow": "Autoriser", "Answer": "Réponse", "Ask SkyDive to do something": "Demandez quelque chose à SkyDive",
             "Cancel": "Annuler", "Watching": "Surveillance",
             "Change": "Modifier", "Connecting": "Connexion…", "Copy": "Copier", "Dismiss": "Ignorer",
             "Download…": "Télécharger…", "Hands-free": "Mains libres", "Hands-free listening": "Écoute mains libres",

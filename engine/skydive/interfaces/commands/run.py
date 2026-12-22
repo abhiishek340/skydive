@@ -37,9 +37,15 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "so it runs in dry-run only. Pick a real model for --live."
             )
             return 2
-        if sys.platform == "win32" and args.no_tap:
-            print("Windows live input requires the Esc and user-input hooks. Remove --no-tap.")
+        if args.no_tap:
+            # S-07: Esc-Esc and "your input pauses the agent" come from the
+            # input monitor, on every OS.
+            print("Live input requires the Esc and user-input hooks (Esc twice stops it). Remove --no-tap.")
             return 2
+        if cfg.risk_check == "off":
+            # S-07: in the terminal nobody sees an overlay; the risk check stays on.
+            print('note: risk_check = "off" does not apply to skydive run --live; actions are checked ("mutating")')
+            cfg.risk_check = "mutating"
     # Before the live confirmation and before capture starts.
     if not (args.voice or args.voice_file or (args.text or "").strip()):
         print("nothing to do: pass --text or --voice/--voice-file")
