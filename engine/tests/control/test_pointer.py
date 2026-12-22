@@ -482,7 +482,13 @@ def test_pointer_config_and_url_rules(monkeypatch, empty_config):
     assert get_pointer("", cfg) is None and get_pointer("off", cfg) is None
     assert cleartext_remote("ws://10.0.0.5:8765/ws") and not cleartext_remote("ws://127.0.0.1:8770/ws")
     assert not cleartext_remote("wss://gpu.example/ws")
-    for local in ("ws://127.0.0.2:8770/ws", "ws://localhost:8770/ws", "ws://[::1]:8770/ws"):
+    # The same loopback test as the http:// check in system.config.
+    for local in (
+        "ws://127.0.0.2:8770/ws",
+        "ws://localhost:8770/ws",
+        "ws://[::1]:8770/ws",
+        "ws://[::ffff:127.0.0.1]:8770/ws",
+    ):
         assert not cleartext_remote(local) and pointer_url("dexter:" + local, cfg)
     assert cleartext_remote("ws://gpu.local:8765/ws")  # a name may resolve anywhere
     with pytest.raises(PointerError, match="userinfo|user or password"):

@@ -30,6 +30,8 @@ import tempfile
 from pathlib import Path
 from typing import IO, Any
 
+from skydive.system.config import _is_loopback
+
 CLIENT = "skydive-client:"
 BRAIN = "skydive-brain:"
 _NONCE = re.compile(r"[0-9a-f]{32,128}")
@@ -172,15 +174,7 @@ def read_keys_line(stream: IO[Any], allowed: set[str]) -> dict[str, str]:
     return out
 
 
-LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
-
-
 def is_loopback(host: str) -> bool:
-    if host in LOOPBACK_HOSTS:
-        return True
-    try:
-        import ipaddress
-
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    """A --host that binds this Mac only. One loopback test for the engine:
+    the same one that decides proxies and cleartext URLs (system.config)."""
+    return _is_loopback(host)

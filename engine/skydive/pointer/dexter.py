@@ -19,7 +19,6 @@ virtual point on each frame sent, like the cursor Dexter was trained to see.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import time
 import uuid
 from collections import deque
@@ -34,6 +33,7 @@ from PIL import Image, ImageDraw
 from skydive.pointer import wire
 from skydive.pointer.gestures import Lane, classify, presses_twice, to_px
 from skydive.pointer.wire import Rect
+from skydive.system.config import _is_loopback
 
 if TYPE_CHECKING:
     from skydive.agent.config import FrameSource
@@ -100,17 +100,6 @@ def check_url(url: str) -> str:
     return url
 
 
-def is_loopback(host: str | None) -> bool:
-    if not host:
-        return False
-    if host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False  # any other name may resolve off this Mac
-
-
 async def probe(url: str, key: str | None = None, timeout: float = 3.0, connect: Callable | None = None) -> str:
     """One config handshake, no frames. Returns a plain status line."""
     pointer = DexterPointer(url, key=key, connect=connect)
@@ -140,7 +129,7 @@ async def probe(url: str, key: str | None = None, timeout: float = 3.0, connect:
 def cleartext_remote(url: str) -> bool:
     """ws:// to a host other than this Mac: frames would cross the network unencrypted."""
     parts = urlsplit(url)
-    return parts.scheme == "ws" and not is_loopback(parts.hostname)
+    return parts.scheme == "ws" and not _is_loopback(parts.hostname)
 
 
 def lit_bbox(img: Image.Image) -> tuple[int, int, int, int] | None:

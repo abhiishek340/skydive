@@ -11,11 +11,12 @@ import sys
 import time
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from skydive import __version__
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.redaction import redact
-from skydive.system.config import Config, split_spec
+from skydive.system.config import Config, _is_loopback, split_spec
 
 if TYPE_CHECKING:
     import subprocess
@@ -130,19 +131,6 @@ async def ping_model(spec: str, cfg: Config) -> tuple[bool, str]:
         return False, f"FAIL {type(exc).__name__}: {str(exc)[:160]}"
 
 
-def _is_loopback(url: str) -> bool:
-    import ipaddress
-    from urllib.parse import urlparse
-
-    host = (urlparse(url).hostname or "").strip().lower()
-    if host in {"localhost", "::1"} or host.endswith(".localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 def _local_server_status(r: httpx.Response, url: str) -> str:
     if r.status_code != 200:
         return f"HTTP {r.status_code} ({url})"
@@ -175,7 +163,7 @@ async def _local_servers(cfg: Config, transport: httpx.AsyncBaseTransport | None
             except ValueError as exc:
                 out.append((vendor, f"misconfigured: {exc}"))
                 continue
-            c = local_c if _is_loopback(url) else remote_c
+            c = local_c if _is_loopback(urlsplit(url).hostname) else remote_c
             try:
                 r = await c.get(f"{url}/models")
                 out.append((vendor, _local_server_status(r, url)))

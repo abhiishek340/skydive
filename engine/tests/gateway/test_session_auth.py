@@ -157,7 +157,7 @@ def test_token_line_from_the_apps_stdin():
             auth.read_token_line(io.BytesIO(bad))
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost", "127.0.0.2"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost", "127.0.0.2", "::ffff:127.0.0.1", "localhost."])
 def test_loopback_hosts(host):
     assert auth.is_loopback(host)
 
