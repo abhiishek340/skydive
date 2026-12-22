@@ -136,6 +136,8 @@ class BrainState:
         self.journal: UndoJournal | None = None  # the session's undo journal (agent/undo.py, T8.5)
         self.external_tools: ExternalTools | None = None  # the user's MCP tools (agent/external_tools.py, T11.6)
         self.extra_images: list[Frame] = []
+        # Compaction (P-18): reported/estimated prompt size of each provider's last turn.
+        self.token_ratio: dict[str, float] = {}
         self.interrupted = asyncio.Event()
         self._user_interrupted = False  # the pending interrupt is the user's (B-P7)
         self.task_from_partial = False

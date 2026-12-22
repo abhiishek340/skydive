@@ -1898,3 +1898,19 @@ extra macOS job waits for a runner (macOS jobs already wait the longest). Any da
 | `make test-swift-tsan` on this Mac | 546 passed (216 + 288 + 42), no race reported, 59 s with a warm build |
 | `tools/ci/gate.py workflows`, release tests | ok; 121 passed, 12 skipped |
 | Not yet run | the new CI step (first run with the next CI run of this branch) |
+
+### 2026-12-22 — Backlog P-18 (part): compaction calibrates its estimate with the reported tokens
+
+**Done:** after each planner turn, the ratio of the input tokens the provider reported to SkyDive's estimate of the
+same prompt is kept for that provider (clamped to 0.25-4, ignored when the provider reports none). The next turn's
+estimate is scaled by it before it is compared with `compact_at` of the window, so a vendor that counts screenshots
+as fewer tokens than the 750-pixels-per-token guess no longer sheds frames it has room for (and one that counts more
+sheds earlier). The `turn` log has both `prompt_estimate` and `prompt_calibrated`. Still open in P-18: declaring
+each adapter's window, which needs each vendor's documented limits.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests (2) | the ratio and its clamps; a two-turn run sheds frames on turn 1, the provider reports 900 tokens, and turn 2 keeps all three frames |
+| Python: whole suite | **4093 passed**, 24 skipped |

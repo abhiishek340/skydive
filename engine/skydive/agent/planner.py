@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from typing import Any
 
-from skydive.agent.compaction import Budget, estimate_tokens
+from skydive.agent.compaction import Budget, calibration, estimate_tokens
 from skydive.agent.config import (
     _mono_to_session,
 )
@@ -131,6 +132,7 @@ class Planner(BrainState):
         # Compaction (T8.6): past compact_at of the model's window, shed history
         # frames, then element rows, then older confirmed lines and feedback.
         window = self.cfg.context_tokens or self.caps.context_tokens
+        ratio = self.token_ratio.get(self.provider.name, 1.0)
         budget = Budget(frames=len(frames), element_budget=self.cfg.element_budget)
         while True:
             shown = frames[-budget.frames :]
@@ -173,10 +175,11 @@ class Planner(BrainState):
             )
             context = build_context(**parts)
             estimate = estimate_tokens(len(prompt) + len(context), [*shown, *self.extra_images])
-            if not window or estimate <= self.cfg.compact_at * window or (smaller := budget.shrunk()) is None:
+            sized = math.ceil(estimate * ratio)  # calibrated by what this provider reported (P-18)
+            if not window or sized <= self.cfg.compact_at * window or (smaller := budget.shrunk()) is None:
                 break
-            self._log("compaction", turn=turn, estimate=estimate, window=window, step=smaller.steps[-1])
-            self.print(f"compaction: ~{estimate} tokens of {window}: {smaller.steps[-1]}")
+            self._log("compaction", turn=turn, estimate=sized, window=window, step=smaller.steps[-1])
+            self.print(f"compaction: ~{sized} tokens of {window}: {smaller.steps[-1]}")
             budget = smaller
         frames = shown
         self.feedback = []
@@ -207,6 +210,7 @@ class Planner(BrainState):
             # T8.6: the prompt's estimated size, the model's window (None: unknown)
             # and what compaction shed; turn_done has the tokens the provider reported.
             prompt_estimate=estimate,
+            prompt_calibrated=sized,
             context_window=window,
             compacted=list(budget.steps),
         )
@@ -359,6 +363,8 @@ class Planner(BrainState):
             input_tokens=getattr(pt, "input_tokens", None),
             output_tokens=getattr(pt, "output_tokens", None),
         )
+        if (r := calibration(getattr(pt, "input_tokens", None), estimate)) is not None:
+            self.token_ratio[self.provider.name] = r
         if self.cost_meter is not None and pt is not None:
             # Charged to the provider that answered (a fallback, router.py).
             answered = getattr(self.provider, "active", self.provider)

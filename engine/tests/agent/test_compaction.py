@@ -153,3 +153,34 @@ def test_the_settings_are_checked(tmp_path, line):
     path.write_text(line + "\n")
     with pytest.raises(ConfigError):
         load_config(path)
+
+
+def test_the_calibration_is_the_reported_size_over_the_estimate_clamped():
+    from skydive.agent.compaction import MAX_RATIO, MIN_RATIO, calibration
+
+    assert calibration(500, 1000) == 0.5
+    assert calibration(1, 1000) == MIN_RATIO and calibration(10**9, 1000) == MAX_RATIO
+    assert calibration(None, 1000) is None and calibration(0, 1000) is None
+    assert calibration(True, 1000) is None and calibration(500, 0) is None
+
+
+def test_a_reported_size_calibrates_the_next_turns_estimate():
+    """P-18: the first turn sheds frames on the rough estimate; the provider
+    reports a smaller real size, so the second turn keeps all three."""
+    brain, provider = brain_with_frames(6000)
+    provider.scripts = ["wait 10\n", 'done "ok"\n']
+    stream = provider.stream
+
+    async def reporting(*args, **kwargs):
+        async for chunk in stream(*args, **kwargs):
+            yield chunk
+        provider.timing.input_tokens = 900  # what the vendor counted for turn 1's prompt
+
+    provider.stream = reporting
+    asyncio.run(brain.run("t"))
+    turns = [e for e in brain.events if e["type"] == "turn"]
+    assert len(turns) >= 2
+    assert turns[0]["compacted"] and provider.calls[0]["images"] == 1
+    assert brain.token_ratio[provider.name] < 1
+    assert turns[1]["compacted"] == [] and provider.calls[1]["images"] == 3
+    assert turns[1]["prompt_calibrated"] < turns[1]["prompt_estimate"]
