@@ -28,7 +28,8 @@ is labeled **not run**.
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
 | M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
-| M11–M15 | Not started | |
+| M11 Automation layer | In progress | Plan: T11.1–T11.7 |
+| M12–M15 | Not started | |
 
 ## Log
 
