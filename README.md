@@ -20,7 +20,7 @@ It runs on macOS 14 or later. Windows and Linux clients are in preview.
 | **Act** | Four modes: **Dry-run** (shows the plan, posts nothing), **Background** (acts inside one app without moving your pointer), **Drive** (real mouse and keyboard, opt-in) and **Guide** (points and draws on screen, never acts). |
 | **Stay safe** | Every action runs through a policy pipeline: hard-deny rules for dangerous shell text, a floor that always asks before sending, deleting, paying or entering credentials, risk scoring with a check that the action belongs to your task, and per-app rules. Terminals, system settings and links that carry data out always ask; every decision lands in a tamper-evident audit log. Private mode (one app only), password fields never read, Esc-Esc kill switch, takeover when you touch the mouse or keyboard. |
 | **Any model** | OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan through the Codex CLI. A separate fast "decider" answers quick yes/no questions. |
-| **Quick commands** | "Scroll down", "next tab", "open Safari", "type hello" and similar run instantly with no model call. |
+| **Quick commands** | "Scroll down", "next tab", "open Safari", "type hello" and similar run instantly with no model call. "Undo that" takes back what SkyDive last typed, in the app it typed in, and says so when the last step was a send or anything else it cannot undo. |
 | **Live mode** (preview) | One realtime model hears you and watches the screen continuously, acting through tools while you speak. |
 | **Automation hooks** | An MCP server so other agents (Claude Code, Codex, Cursor) can observe the screen and run tasks through the same safety checks; saved routines that replay without the model. |
 
@@ -134,6 +134,9 @@ element_budget = 80                       # most accessibility rows per prompt; 
 marks = false                             # true: number the listed rows on the model's copy of the screenshot
 ocr = "auto"                              # read on-screen words (Apple Vision) when an app exposes < ocr_min_elements
 ocr_min_elements = 10                     # rows; "off" never reads them
+act_min_confidence = 0.6                  # "click this" resolved with less confidence asks first (0 = off)
+context_tokens = 0                        # the planner's window; 0 = the adapter's or the cached catalog's
+compact_at = 0.7                          # past this share of the window, the prompt sheds frames and rows
 
 [costs."anthropic:claude-haiku-5.5"]      # USD per million tokens; OpenRouter's catalog supplies its own
 input = 1.0
@@ -197,7 +200,12 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
   provider unless an on-device model is selected. Password fields are never read. A local model keeps everything on
   your machine.
 - **What asks first:** sending messages, deleting, payments and entering credentials; dangerous shell commands are
-  refused outright.
+  refused outright. Before a send, the recipient the request names is checked against the To field or chat header
+  on screen: a different name blocks the send (even with confirmations off) and a match is shown on the
+  confirmation. When the safety model is unsure which element "this" means, SkyDive asks before acting on it.
+- **How a task ended:** every task ends with a status and a reason in plain words (done, waiting for your answer,
+  not verified, out of turns, timed out, stopped, stuck, failed), shown in History, and a receipt in the run log:
+  each action with the policy's verdict and its result, the confirmations and the done check, typed text masked.
 - **Never-touch apps:** apps listed in `never_touch` are blacked out of every frame and never get input, in any
   mode. A whole-screen session from a client that cannot black them out (the Windows and Linux clients today) is
   refused while the list is set; Private mode still works for any other app.

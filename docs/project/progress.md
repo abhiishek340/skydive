@@ -25,7 +25,7 @@ is labeled **not run**.
 | M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
 | M6 Model router | Done | T6.1–T6.7 |
 | M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
-| M8 Verification and recovery | In progress | Plan: T8.1–T8.7 |
+| M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9–M15 | Not started | |
 
 ## Log
@@ -1102,3 +1102,55 @@ and still read the 1 word outside it.
   window lists; no multi-display Mac or live listed app was used.
 - Windows and Linux: no never-touch black-out, no all-displays frame (P-08); no text recognition on those brain
   hosts (P-10).
+
+### 2026-12-22 — M8 Verification and recovery (T8.1–T8.7)
+
+**Done:**
+- **T8.1 A stop or a takeover wins over an in-flight completion check** (idea from upstream #495 by @Theskr142).
+  The loop checks after the early check, after the done check and after the speculative stream is closed. A stop
+  keeps its reason; a takeover drops the done claim, gives the turn back (also on the last turn) and forgets the
+  field the dropped turn planned to type in. Against the old loop 9 of the 12 new tests fail; the other 3 pin
+  unchanged behaviour.
+- **T8.2 Distinct endings and receipts** (#96). Eight statuses, each with its own reason (`agent/receipt.py`). The
+  receipt (request, mode, planner, ending, each line with verdict and result, confirmations, done check, evidence)
+  is scrubbed, kept in the run log and printed by `skydive run`. `task.updated` gains `ending`; the macOS History
+  shows it; the Rust client reports the reason when a task stops.
+- **T8.3 Pre-send target check** (#131; re-implements the idea of upstream #188 by @giampaolocasolla). A send is
+  compared with the To, Cc, Bcc, Recipient and "Chat with" fields: a mismatch denies (confirmations off too) and the
+  model replans; a match or unsure adds its evidence to the confirmation; the done check is told what to look for.
+  No decider call; lines that are not sends are untouched (D-023).
+- **T8.4 Ask when unsure** (#132). A "this" the decider resolves below `act_min_confidence` (0.6) asks before the
+  first action on any candidate; no replans; holds with confirmations off; the confidence is logged and on the
+  receipt.
+- **T8.5 Undo** (#133). A per-session journal: "undo that" presses the undo shortcut in the app SkyDive last typed
+  in, through the gate; after a send, delete, payment, credentials or a non-editing step it says what it cannot undo
+  and runs nothing.
+- **T8.6 Compaction** (#136). Older confirmed lines and notes fold into summary lines; prompt size and window are
+  logged; past `compact_at` (0.7) the prompt sheds history frames, element rows, then lines. Deterministic (D-022).
+- **T8.7 Scripted failure scenarios.** 11 scenarios through the full brain cover all eight endings, each with a
+  receipt that agrees with the result and the run log.
+- **Found and fixed on the way:** a stopped brain never removed its control socket (Python 3.12 asyncio leaves it);
+  439 dead `control-<port>.sock` files from test brains had built up in `~/.skydive` since 2026-12-15. The brain now
+  removes its own socket at exit and on SIGTERM. The dead files were checked (test ports 20000–40000, every one
+  refused a connection) and removed; `~/.skydive/tasks.sqlite` (2026-12-15) was left as it is.
+- **Correction:** M7's entry gave the report-only mypy count as 117. It was 119 at M7's tip, and is 119 now.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3804 passed**, 24 skipped; ruff clean |
+| Swift (`macos/scripts/test.sh`) | **497 passed** (195 + 266 + 36) |
+| Protocol spec: brain, Swift, Rust | passed (brain spec tests in the Python suite; Swift 2; Rust 3) |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
+| mypy gate | 0 errors in the gated packages; 119 elsewhere (unchanged since M7) |
+| Leak scan, gitleaks (M8 commits) | clean |
+| No test writes into the real home | after the Swift suite, `~/.skydive` holds only the older `tasks.sqlite` |
+
+**Not done or not measured:**
+- No model was run: whether these checks change real task outcomes is not measured.
+- The recipient check needs a recipient field or a "Chat with" header in the element table; the protocol has no
+  window title (P-14). Receipts have no view or export in the app yet (P-15); the new settings are config-file only
+  (P-16). Ask-when-unsure covers only the decider's deictic grounding (P-17). Compaction sizes are estimates and no
+  adapter declares its window (P-18).
+

@@ -279,3 +279,27 @@ the first SkyDive commit on top of `736c837`.
   through the gate like any pixel click: a blind click asks in Background without a watching model (D-012), and the
   words are untrusted app text that can only make the gate stricter. `type`, `focus` and drawing on a text row are
   refused, and text row numbers never reach the client.
+
+## D-022 — Compaction is deterministic, with no extra model call (Accepted 2026-12-22)
+
+- **Context.** #136 proposes replacing old turns with a summary written by the planner or the decider. SkyDive's
+  prompt is one context message per turn, so what was lost was older confirmed lines and notes falling out of
+  fixed windows, not a growing transcript.
+- **Decision.** Older confirmed lines fold into one progress line counted from the dispatcher's own outcomes, and
+  older notes into one capped line. Past `compact_at` of the window the prompt sheds history frames, then element
+  rows, then shows fewer lines. No model writes the summary.
+- **Trade-off.** The progress line cannot describe what a step meant, only what came of it; facts the model wants
+  kept go in `note` lines, which survive. In exchange no step is invented, no extra call costs time or money, and
+  nothing new leaves the machine.
+
+## D-023 — Checks that only add caution hold with confirmations off (Accepted 2026-12-22)
+
+- **Context.** M8 adds two checks that can stop an action: the pre-send recipient check (#131) and ask-when-unsure
+  (#132). With confirmations off the gate turns every ask into an allow.
+- **Decision.** A recipient mismatch denies, whatever the confirmation setting, and the model replans instead of the
+  run stopping. Ask-when-unsure asks with confirmations off too, because its own setting (`act_min_confidence = 0`)
+  turns it off; a working-folder config cannot change that setting. A match or an unsure recipient check only adds
+  its evidence to the confirmation and never skips one.
+- **Trade-off.** A user who turned confirmations off can still be asked once per uncertain "this", and a send whose
+  recipient field shows someone else cannot go out until the model finds the right chat.
+
