@@ -7,6 +7,7 @@ import pytest
 from skydive.models.deciders import get_decider
 from skydive.models.providers import _http, get_provider
 from skydive.models.providers.base import Message, ProviderError
+from skydive.models.providers.capabilities import capabilities_of
 from skydive.system.config import Config, load_config, split_spec
 from skydive.system.types import Frame
 
@@ -330,6 +331,108 @@ def test_gemini_thinking_defaults_and_400_retry(mock, monkeypatch):
     p = get_provider("gemini:gemini-3.5-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
     assert collect(p) == ["wait 1\n"]
     assert len(seen) == 2 and p.thinking is None
+
+
+def collect_tools(provider, tools):
+    async def go():
+        return [c async for c in provider.stream(MSGS, images=(), tools=tools, max_tokens=50)]
+
+    return asyncio.run(go())
+
+
+def gemini_parts(*parts, finish="STOP"):
+    return sse([{"candidates": [{"content": {"role": "model", "parts": list(parts)}, "finishReason": finish}]}])
+
+
+def test_gemini_function_calls_become_command_lines(mock, monkeypatch):
+    from skydive.agent.tools import COMMAND_TOOLS
+    from skydive.control.grammar import parse_line
+
+    seen = mock(
+        lambda r: gemini_parts(
+            {"text": "Opening it.\n"},
+            {"functionCall": {"id": "c1", "name": "click", "args": {"y": 340, "x": 120}}, "thoughtSignature": "sig"},
+            {"functionCall": {"name": "press_element", "args": {"n": 3}}},
+            {"functionCall": {"name": "type", "args": {"text": 'hi "you"'}}},
+        )
+    )
+    p = get_provider("gemini:gemini-3.1-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
+    assert capabilities_of(p).tools
+    out = collect_tools(p, COMMAND_TOOLS)
+    # Text streams first; the calls follow once the whole reply is in, one line each.
+    assert out == ["Opening it.\n", "\nclick 120 340\n", "\npress #3\n", '\ntype "hi \\"you\\""\n']
+    # Element lines need this turn's element table, so only these two parse alone.
+    assert [parse_line(out[i].strip()).verb for i in (1, 3)] == ["click", "type"]
+    assert not p.timing.truncated and p.timing.done_at is not None
+    body = json.loads(seen[0].content)
+    assert body["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
+    (tool,) = body["tools"]
+    decls = {d["name"]: d for d in tool["functionDeclarations"]}
+    assert list(decls) == [t.name for t in COMMAND_TOOLS]
+    assert decls["click"] == {
+        "name": "click",
+        "description": "Left-click at X Y in the screenshot.",
+        "parameters": {
+            "type": "object",
+            "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+            "required": ["x", "y"],
+        },
+    }
+    # The x- hints say how a call is written as a line; they never reach Gemini.
+    assert "x-" not in json.dumps(body["tools"])
+
+
+def test_gemini_without_tools_sends_none_and_runs_no_call(mock, monkeypatch):
+    seen = mock(lambda r: gemini_parts({"functionCall": {"name": "click", "args": {"x": 1, "y": 2}}}))
+    p = get_provider("gemini:gemini-3.1-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
+    assert collect_tools(p, ()) == []
+    body = json.loads(seen[0].content)
+    assert "tools" not in body and "toolConfig" not in body
+
+
+def test_gemini_tool_without_properties_is_declared_without_parameters():
+    from skydive.models.providers.base import ToolSpec
+    from skydive.models.providers.gemini import build_payload
+
+    body = build_payload(MSGS, (), 50, None, [ToolSpec("noop", "Nothing"), ToolSpec("t", "T", {"type": "object"})])
+    assert body["tools"] == [
+        {"functionDeclarations": [{"name": "noop", "description": "Nothing"}, {"name": "t", "description": "T"}]}
+    ]
+
+
+@pytest.mark.parametrize(
+    "parts,finish,reason",
+    [
+        # A reply cut off at the token limit runs none of its calls.
+        ([{"functionCall": {"name": "click", "args": {"x": 1, "y": 2}}}], "MAX_TOKENS", "MAX_TOKENS"),
+        # Gemini could not deliver a call whole.
+        ([{"text": "click "}], "MALFORMED_FUNCTION_CALL", "MALFORMED_FUNCTION_CALL"),
+        # Arguments that are not an object: no call of that reply runs.
+        (
+            [
+                {"functionCall": {"name": "click", "args": {"x": 1, "y": 2}}},
+                {"functionCall": {"name": "type", "args": "oops"}},
+            ],
+            "STOP",
+            "incomplete_tool_call",
+        ),
+    ],
+)
+def test_gemini_cut_off_or_bad_calls_run_nothing(mock, monkeypatch, parts, finish, reason):
+    from skydive.agent.tools import COMMAND_TOOLS
+
+    mock(lambda r: gemini_parts(*parts, finish=finish))
+    p = get_provider("gemini:gemini-3.1-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
+    out = "".join(collect_tools(p, COMMAND_TOOLS))
+    assert "\nclick" not in out and "type" not in out
+    assert p.timing.truncated and p.timing.stop_reason == reason and p.timing.done_at is not None
+
+
+def test_gemini_malformed_call_without_tools_is_not_a_cut_off(mock, monkeypatch):
+    mock(lambda r: gemini_parts({"text": "wait 1\n"}, finish="MALFORMED_FUNCTION_CALL"))
+    p = get_provider("gemini:gemini-3.1-flash-lite", cfg_with(monkeypatch, GEMINI_API_KEY="g"))
+    assert collect_tools(p, ()) == ["wait 1\n"]
+    assert not p.timing.truncated
 
 
 def test_anthropic_rejects_stream_without_message_stop(mock, monkeypatch):

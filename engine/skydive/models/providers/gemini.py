@@ -1,19 +1,30 @@
-"""Google Gemini `streamGenerateContent` (SSE) over httpx."""
+"""Google Gemini `streamGenerateContent` (SSE) over httpx.
+
+Native tool calls (P-07): when the brain passes tools, they go out as Gemini
+`functionDeclarations` (mode AUTO), and each `functionCall` part comes back as
+one command line (`click 120 340`) after the whole reply is in, written by the
+same helper as the OpenAI-compatible adapter (openai_compatible.tool_call_line),
+so it goes through the same parser and safety gate as text."""
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import AsyncIterator, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from skydive.models.providers._http import sse_json
 from skydive.models.providers.base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from skydive.models.providers.openai_compatible import function_tools, tool_call_line
 
 if TYPE_CHECKING:
     from skydive.system.config import Config
 
 # Finish reasons that end a reply before the model finished it.
 CUTOFF_REASONS = ("MAX_TOKENS",)
+# Finish reasons that say a function call the model wrote was not delivered
+# whole; only read when tools were offered.
+BAD_CALL_REASONS = ("MALFORMED_FUNCTION_CALL",)
 
 
 def default_thinking(model: str) -> dict | None:
@@ -40,7 +51,43 @@ def default_thinking(model: str) -> dict | None:
     return {"thinkingLevel": "minimal"}
 
 
-def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: int, thinking: dict | None) -> dict:
+def function_declarations(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
+    """ToolSpecs as Gemini `functionDeclarations`. The `x-` hints stay on this
+    side (Gemini's Schema takes OpenAPI fields only), and a tool without
+    properties is declared without `parameters`."""
+    out = []
+    for fn in (t["function"] for t in function_tools(tools)):
+        decl: dict[str, Any] = {"name": fn["name"], "description": fn["description"]}
+        if fn["parameters"].get("properties"):
+            decl["parameters"] = fn["parameters"]
+        out.append(decl)
+    return out
+
+
+def call_lines(calls: list[dict[str, Any]], tools: Sequence[ToolSpec]) -> list[str] | None:
+    """Command lines for buffered `functionCall`s, in order; None when any
+    named call's `args` is not an object."""
+    lines = []
+    for call in calls:
+        name = call.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        args = call.get("args")
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            return None
+        lines.append(tool_call_line(name, json.dumps(args), tools))
+    return lines
+
+
+def build_payload(
+    messages: list[Message],
+    images: Sequence[Frame],
+    max_tokens: int,
+    thinking: dict | None,
+    tools: Sequence[ToolSpec] = (),
+) -> dict:
     system = "\n\n".join(m.content for m in messages if m.role == "system")
     contents: list[dict] = []
     for m in messages:
@@ -59,6 +106,9 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
     payload: dict = {"contents": contents, "generationConfig": gen}
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
+    if tools:
+        payload["tools"] = [{"functionDeclarations": function_declarations(tools)}]
+        payload["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
     return payload
 
 
@@ -68,6 +118,7 @@ class GeminiProvider:
     # Gemini writes points on a 0-1000 grid whatever the prompt asks; the brain
     # converts them to the frame's pixels (commands.grid_to_frame).
     coordinate_space = "norm1000"
+    native_tools = True  # functionCall parts come back as command lines (capabilities.py)
 
     def __init__(self, model: str, api_key: str | None, base_url: str, thinking: dict | None | str = "auto"):
         self.model = model.removeprefix("models/")
@@ -95,8 +146,9 @@ class GeminiProvider:
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
         while True:
             self.timing = StreamTiming()
-            payload = build_payload(messages, images, max_tokens, self.thinking)
+            payload = build_payload(messages, images, max_tokens, self.thinking, tools)
             yielded = False
+            calls: list[dict[str, Any]] = []
             try:
                 async for ev in sse_json(
                     url, headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
@@ -104,9 +156,15 @@ class GeminiProvider:
                     if "error" in ev:
                         raise ProviderError(f"Gemini error: {ev['error'].get('status', 'unknown')}")
                     for cand in ev.get("candidates", []):
-                        if cand.get("finishReason") in CUTOFF_REASONS:
-                            self.timing.mark_truncated(cand["finishReason"])
+                        reason = cand.get("finishReason")
+                        if reason in CUTOFF_REASONS or (tools and reason in BAD_CALL_REASONS):
+                            self.timing.mark_truncated(reason)
                         for part in cand.get("content", {}).get("parts", []):
+                            fc = part.get("functionCall")
+                            if isinstance(fc, dict):
+                                if tools:  # a call to a tool never offered is not run
+                                    calls.append(fc)
+                                continue
                             text = part.get("text")
                             if text and not part.get("thought"):
                                 self.timing.mark_token()
@@ -122,6 +180,16 @@ class GeminiProvider:
                     self.thinking = None
                     continue
                 raise
+            if calls:
+                lines = [] if self.timing.truncated else call_lines(calls, tools)
+                if lines is None:
+                    self.timing.mark_truncated("incomplete_tool_call")
+                    lines = []
+                # As in openai_compatible: calls are sent only after the whole
+                # reply is in, and none follow a cut-off reply.
+                for line in lines:
+                    self.timing.mark_token()
+                    yield "\n" + line + "\n"
             self.timing.mark_done()
             return
 

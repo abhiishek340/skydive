@@ -28,6 +28,7 @@ def test_what_adapters_declare():
     assert capabilities_of(build("anthropic")).tools
     assert capabilities_of(build("deepseek")).coordinate_space == "norm1000"
     assert capabilities_of(build("gemini")).audio_in
+    assert capabilities_of(build("gemini")).tools  # functionCall parts as command lines (P-07)
     assert (
         capabilities_of(get_provider("openrouter:google/gemini-3.1-flash-lite", Config())).coordinate_space
         == "norm1000"
