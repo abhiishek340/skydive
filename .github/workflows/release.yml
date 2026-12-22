@@ -26,8 +26,27 @@ env:
   RUST_TOOLCHAIN: "1.98.1"
 
 jobs:
+  # Nothing is built from a commit that is not on main or never passed CI
+  # (tools/ci/release_gate.py).
+  gate:
+    name: ci-passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # the CI runs for the tagged commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tagged commit is on main and passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/release_gate.py "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+
   dmg:
     name: dmg
+    needs: [gate]
     runs-on: macos-latest
     timeout-minutes: 90
     # The signing and notary secrets live in this environment only (Settings,
@@ -102,6 +121,7 @@ jobs:
 
   appimage:
     name: appimage
+    needs: [gate]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -139,6 +159,7 @@ jobs:
 
   msi:
     name: msi
+    needs: [gate]
     runs-on: windows-latest
     timeout-minutes: 60
     if: vars.SKYDIVE_PY_URL != '' && vars.SKYDIVE_PY_SHA256 != ''
@@ -172,7 +193,7 @@ jobs:
 
   release:
     name: draft-release
-    needs: [dmg, appimage, msi]
+    needs: [gate, dmg, appimage, msi]
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
