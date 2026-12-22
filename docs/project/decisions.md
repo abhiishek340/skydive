@@ -132,7 +132,7 @@ the first SkyDive commit on top of `736c837`.
   - **Phase C:** remove the flag from shipped launchers.
 - **Constraint.** This does not break the preview clients: their launchers opt in until phase B ships.
 
-## D-012 — What the gate does when no model can see the screen (Proposed: **owner decision required**)
+## D-012 — What the gate does when no model can see the screen (Accepted 2026-12-21, owner: option (c) for Drive, (a) for Background)
 
 - **Context.** S-01: with no model decider (no OpenAI key, `decider = "local"`), a text-only decider or a failed
   one, the risk score comes from a keyword list that cannot read most languages, icon buttons or unlabeled
@@ -154,6 +154,12 @@ the first SkyDive commit on top of `736c837`.
 - **Recommendation.** (c) for Drive and (a) for Background. With a vision-capable decider configured, nothing
   changes. The onboarding flow should make configuring a decider part of choosing a model, so few users ever see
   the offline path.
+- **Decision (owner, 2026-12-21).** The recommendation. Without a model decider:
+  - Drive is refused;
+  - in Background, the "blind" actions listed above ask;
+  - Dry-run and Guide are unchanged.
+
+  Implemented in M5 (T5.3), with the existing tests that encode the upstream design migrated.
 
 ## D-015 — Local repository rebuilt with only SkyDive's own commits (Accepted 2026-12-15, owner)
 

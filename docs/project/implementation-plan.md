@@ -132,6 +132,18 @@ from it.
 - The existing gate tests pass unchanged or are migrated one to one.
 - Benign-task false-positive rate is measured on a scripted corpus and recorded.
 
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T5.1 | `Action` normalisation (kind, target, app, text, url, chord) and a heuristic category classifier with evidence | Every command verb normalises; each category has classifier tests |
+| T5.2 | Rule pipeline: hard deny → client-mirrored floor → classifier → task alignment → per-app policy; decisions carry a reason, evidence and the deciding stage; fail closed on any error | Existing gate tests pass unchanged; an exception in any stage asks |
+| T5.3 | D-012: Drive refused without a model decider; blind actions ask in Background (S-01) | S-01 policy tests; migrated tests listed one to one |
+| T5.4 | S-02: terminals and script runners (T2.3), data egress in links, settings apps | S-02 policy tests per category |
+| T5.5 | S-14: app-supplied names cannot loosen a decision or disguise the confirmation text | S-14 policy tests |
+| T5.6 | Task-alignment check (`misaligned`) in the same decider call as the risk question | No extra decider round trip; misaligned actions ask |
+| T5.7 | Per-app policy from user settings: tighten only (ask or deny per category or app) | Config tests; a looser setting is refused |
+| T5.8 | Append-only redacted audit log (JSONL, hash chain) of every decision and confirmation answer; `skydive audit verify` | A tampered or truncated log fails verification; no typed text or key in the log |
+| T5.9 | Benign-task false-positive rate on a scripted corpus | Rate measured and recorded, with and without a model decider |
+
 ## M6 — Model router (P1)
 
 **Deliverables:**

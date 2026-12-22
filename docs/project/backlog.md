@@ -33,6 +33,7 @@ Open security, correctness and maintainability items, with the code they concern
 | B-R3 | The Linux Private mode is fixed to display 1. | `native/core/src/runner.rs` | M13 |
 | B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines are acknowledged but not shown, so the model believes it showed the user something. Draw them, or have the brain refuse them and drop them from the prompt for these clients. | `native/core/src/lines.rs`, `agent/prompts.py` | M13 |
 | B-R6 | The Windows and Linux clients treat the screenshot-pixel distance of `scroll X Y DX DY` as wheel notches: an ordinary `scroll 640 400 0 360` exceeds the Windows wheel range and is refused, and Linux scrolls far too much. Convert pixels to notches in each platform's encoder. Upstream #322 converted in the shared planner and was closed over that design (it double-converted with #1195); the review there suggests per-platform conversion. | `native/windows/src/keys.rs`, `native/windows/src/background.rs`, `native/linux/src/input.rs` | M13 |
+| B-R7 | The Windows end-to-end capture test crashed once with `STATUS_ACCESS_VIOLATION` after grabbing its frame (CI on `main`, 2026-12-21, commit `919aff9`). It passed on rerun and on the same commit on its temporary branch. Most likely the capture backend's cleanup; not reproduced yet. | `native/windows/tests/e2e_windows.rs` (`full_screen_capture_sends_the_primary_display`), `native/windows/src/frame.rs` | M13 |
 
 ## Maintainability
 
