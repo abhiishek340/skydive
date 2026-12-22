@@ -24,6 +24,19 @@ class Recovery(BrainState):
         self.interrupted.set()
         self._log("interrupt", reason=reason)
 
+    def _taken_over(self) -> bool:
+        """The user took over since the turn's last check (and it is not handled yet)."""
+        return self.interrupted.is_set() and self._user_interrupted
+
+    def _forget_planned_focus(self) -> None:
+        """After a takeover the user may have clicked anywhere: the field a
+        dropped turn planned to type in is forgotten, and so are focus
+        reports from before the takeover. The next Space, Return or spaced
+        text is judged by what the client reports after it, or asks
+        (based on upstream PR #495 by @Theskr142)."""
+        self.input.focus = None
+        self._note_focus_moved()
+
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
         turns ran these same actions and this turn is starting a third copy."""

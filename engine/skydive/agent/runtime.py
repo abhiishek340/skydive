@@ -96,6 +96,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 if released:
                     self.print(f"released held input: {' '.join(e.describe() for e in released)}")
                 if self._user_interrupted:
+                    self._forget_planned_focus()
                     self.print("interrupted: waiting for the user to be idle for 1.5 s")
                     while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
                         await asyncio.sleep(0.1)
@@ -133,14 +134,25 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     raise
-                if p is not None and p >= threshold:
+                # A stop or a takeover while step_done was judging wins over its
+                # answer, high, low or missing: the held turn never acts (T8.1,
+                # based on upstream PR #495 by @Theskr142).
+                accept = p is not None and p >= threshold
+                if accept or self.killswitch.stopped or self._taken_over():
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     self._hold = None
-                    self._log("early_done", turn=turn, p=p)
+                    turn -= 1  # that planner turn was abandoned before it acted
+                    # Checked again after the stream closed: a stop during the cleanup counts too.
+                    if self.killswitch.stopped:
+                        result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+                        break
+                    if self._taken_over():
+                        self._log("done_claim_dropped", turn=turn + 1, p=p, reason="user takeover during step_done")
+                        continue  # the loop's top waits for the user, then plans again
+                    self._log("early_done", turn=turn + 1, p=p)
                     result.status, result.verified_p = "done", p
                     result.summary = f"verified complete by step_done (p={p:.2f}) without another planner turn"
-                    turn -= 1  # that planner turn was abandoned before it acted
                     break
                 hold.set()
                 self._hold = None
@@ -196,6 +208,17 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
+                # The check can take a while. A stop meanwhile keeps its reason;
+                # a takeover makes the verdict about a screen the user has since
+                # changed: the claim is dropped and the turn given back (T8.1).
+                if self.killswitch.stopped:
+                    result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+                    break
+                if self._taken_over():
+                    self._log("done_claim_dropped", turn=turn, p=p, reason="user takeover during the done check")
+                    self._done_summary = None
+                    turn -= 1
+                    continue
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.
