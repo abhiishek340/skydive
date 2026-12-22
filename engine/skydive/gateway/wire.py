@@ -120,6 +120,8 @@ class WireGate(SafetyGate):
             # Instant commands (quick_commands.py) are exempt.
             blind_check=live and session.mode != "guide" and not instant,
             app_policy=getattr(cfg, "app_policy", None),
+            audit=getattr(session, "audit", None),
+            audit_context={"session": getattr(session, "id", None), "mode": session.mode},
         )
 
         self.held = session.held

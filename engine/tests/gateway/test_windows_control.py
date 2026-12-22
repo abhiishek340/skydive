@@ -83,7 +83,9 @@ def test_windows_serve_and_bridge_end_to_end(monkeypatch, tmp_path):
         monkeypatch.setattr(server, "listen", capture_port)
         monkeypatch.setattr(server, "socket_path", lambda port: control)
         monkeypatch.setattr(mcp, "socket_path", lambda port: control)
-        task = asyncio.create_task(server.serve("127.0.0.1", 0, Config()))
+        task = asyncio.create_task(
+            server.serve("127.0.0.1", 0, Config(audit_log=False))
+        )  # no audit file in the real home
         try:
             await asyncio.wait_for(ready, 5)
             for _ in range(100):

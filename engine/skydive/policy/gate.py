@@ -76,6 +76,7 @@ from skydive.models.deciders.base import Answer, Decider, MalformedDecision
 from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from skydive.policy.action import KINDS, NON_INPUT, unside
 from skydive.policy.action import normalize as normalize_action
+from skydive.policy.audit import AuditLog
 from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
@@ -639,7 +640,13 @@ class SafetyGate:
         alignment: bool = True,
         alignment_threshold: float = 0.2,
         app_policy: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+        audit: AuditLog | None = None,
+        audit_context: Mapping[str, Any] | None = None,
     ):
+        # T5.8: every decision and confirmation answer goes to the audit log,
+        # with `audit_context` (the session and mode) on each record.
+        self.audit = audit
+        self.audit_context = dict(audit_context or {})
         # T5.7: the user's per-app policy (Config.app_policy), tighten only.
         self.app_policy = {k.strip().casefold().removesuffix(".app"): v for k, v in (app_policy or {}).items()}
         # T5.6: with a decider that sees the screen, ask whether the action is
@@ -1107,9 +1114,29 @@ class SafetyGate:
             return replace(v, action="allow", reason=v.reason + " (confirmations off)", fast=False)
         return v
 
+    def _audit(self, kind: str, cmd: Command, v: Verdict, **extra: Any) -> None:
+        if self.audit is None:
+            return
+        self.audit.record(
+            kind,
+            line=cmd.raw,  # typed text is masked by the log
+            verb=cmd.verb,
+            outcome=v.outcome,
+            stage=v.stage,
+            reason=v.reason,
+            categories=[str(c) for c in v.categories],
+            evidence=list(v.evidence),
+            risk=None if v.risk is None else round(v.risk, 3),
+            backend=v.backend,
+            app=self.app(),
+            **self.audit_context,
+            **extra,
+        )
+
     async def finalize(self, cmd: Command, v: Verdict) -> Verdict:
         """Ask the user for confirmation in command order."""
         v = self.ordered_verdict(cmd, v)
+        self._audit("decision", cmd, v)
         if v.action == "confirm" and self.live:
             ok = False
             if self.confirm is not None:
@@ -1121,6 +1148,7 @@ class SafetyGate:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
+            self._audit("confirmation", cmd, v, approved=ok)
         if v.action != "deny":
             if cmd.verb == "hold":
                 self.held.add(cmd.args["key"])

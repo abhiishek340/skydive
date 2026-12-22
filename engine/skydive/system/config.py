@@ -221,6 +221,9 @@ class Config:
     #   [app_policy."Bank of Example"]
     #   deny = ["all"]
     app_policy: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # Append-only, redacted audit log of every policy decision and confirmation
+    # answer (data_dir/audit, one file per brain; `skydive audit verify`).
+    audit_log: bool = True
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and

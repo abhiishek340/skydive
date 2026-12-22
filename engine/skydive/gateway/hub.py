@@ -29,6 +29,7 @@ from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_tok
 from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
 from skydive.gateway.wire import DryRunOnly, MissingKey
+from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired
 from skydive.policy.redaction import redact
 from skydive.system.config import Config
@@ -52,8 +53,9 @@ def socket_path(port: int) -> Path:
 
 
 class Hub:
-    def __init__(self, cfg: Config, auth: Authenticator | None = None):
+    def __init__(self, cfg: Config, auth: Authenticator | None = None, audit: AuditLog | None = None):
         self.cfg = cfg
+        self.audit = audit  # serve() opens one per brain; tests and embedded hubs run without
         self.sessions: set[Session] = set()
         # None: no token (tests, embedded use); every client is accepted.
         self.auth = auth
@@ -62,7 +64,7 @@ class Hub:
         if ws.request is None or ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws)
+        s = Session(self.cfg, ws, audit=self.audit)
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
             if not isinstance(raw, str):
@@ -222,7 +224,8 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     one). It goes to ~/.skydive/session-<port>.token for clients the user runs.
     `require_auth`: refuse clients without a valid proof (server/auth.py)."""
     token = token or new_token()
-    hub = Hub(cfg, Authenticator(token, required=require_auth))
+    audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
+    hub = Hub(cfg, Authenticator(token, required=require_auth), audit)
     path = socket_path(port)
     write_token(port, token)
     _remove_token_on_sigterm(port, token)
@@ -236,3 +239,5 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
                 await asyncio.Future()
     finally:
         remove_token(port, token)
+        if audit is not None:
+            audit.close()

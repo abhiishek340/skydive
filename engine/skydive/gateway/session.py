@@ -54,6 +54,7 @@ from skydive.models.deciders.base import Decider
 from skydive.models.providers import get_provider
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
+from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired, decider_sees_screen
 from skydive.policy.redaction import redact
 from skydive.storage.app_notes import AppNotes
@@ -203,8 +204,9 @@ class Session:
         "decide": "_op_decide",
     }
 
-    def __init__(self, cfg: Config, ws: ServerConnection | None = None) -> None:
+    def __init__(self, cfg: Config, ws: ServerConnection | None = None, audit: AuditLog | None = None) -> None:
         self.ws = ws
+        self.audit = audit  # the brain's audit log (policy/audit.py), shared by its sessions
         self.local = ws is None
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex

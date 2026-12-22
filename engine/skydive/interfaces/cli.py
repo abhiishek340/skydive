@@ -1,4 +1,4 @@
-"""skydive run | doctor | replay | bench | models | serve | speech-model | mcp | notes | update
+"""skydive run | doctor | replay | bench | models | serve | speech-model | mcp | notes | audit | update
 
 This module parses the command line. Each command lives in
 skydive.interfaces.commands and is imported only when it runs, so
@@ -40,6 +40,7 @@ cmd_serve = _command("serve", "cmd_serve")
 cmd_speech_model = _command("serve", "cmd_speech_model")
 cmd_mcp = _command("serve", "cmd_mcp")
 cmd_notes = _command("notes", "cmd_notes")
+cmd_audit = _command("audit", "cmd_audit")
 
 
 STT_LANGUAGE_HELP = (
@@ -194,6 +195,16 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+
+    audit = sub.add_parser("audit", help="check the safety policy's audit logs (hash chain, nothing removed)")
+    asub = audit.add_subparsers(dest="audit_cmd", required=True)
+    verify = asub.add_parser("verify", help="verify every log in the data folder's audit/, or the given files")
+    verify.add_argument("paths", nargs="*", help="audit log files (default: data_dir/audit/*.jsonl)")
+    verify.add_argument("--config", help="TOML config path")
+    verify.add_argument(
+        "--allow-open", action="store_true", help="accept a log without its end record (a running brain)"
+    )
+    verify.set_defaults(func=cmd_audit)
     return p
 
 

@@ -69,6 +69,7 @@ async def _run_async(args, cfg: Config) -> int:
     from skydive.perception.displays import cursor_position, pick_display
     from skydive.perception.frame_ring import FrameRing
     from skydive.policy import KillSwitch, SafetyGate, terminal_confirm
+    from skydive.policy.audit import AuditLog
     from skydive.policy.gate import decider_sees_screen
     from skydive.storage.tasks import TaskStore
     from skydive.system.clock import SessionClock
@@ -142,6 +143,7 @@ async def _run_async(args, cfg: Config) -> int:
     )
     capturer.start()
 
+    audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
     gate = SafetyGate(
         decider,
         threshold=cfg.risk_threshold,
@@ -153,6 +155,8 @@ async def _run_async(args, cfg: Config) -> int:
         fast_path=cfg.risk_fast_path,
         blind_check=live,  # D-012: a blind action the decider did not see (it failed) asks
         app_policy=cfg.app_policy,  # applies once the gate knows the app (app sessions report it)
+        audit=audit,
+        audit_context={"session": tele.session_id, "mode": "drive" if live else "dry-run"},
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
     from skydive.control.ax import element_chain
@@ -190,6 +194,8 @@ async def _run_async(args, cfg: Config) -> int:
             if live:
                 out("refusing --live without the input monitor")
                 monitor.stop()
+                if audit is not None:
+                    audit.close()
                 tasks.close()
                 tele.close()
                 await aclose_all()
@@ -250,6 +256,8 @@ async def _run_async(args, cfg: Config) -> int:
             monitor.stop()
         if voice_task:
             voice_task.cancel()
+        if audit is not None:
+            audit.close()
         await aclose_all()
 
     if result.status == "unverified":
