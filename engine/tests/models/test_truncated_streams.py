@@ -247,6 +247,113 @@ def test_responses_failure_is_still_an_error():
         collect(OpenAIResponses(api_key="fake-test-key"))
 
 
+# OpenAI Responses: native function calls (P-07), the same rules as Vercel above.
+
+
+def fn_call(index, name, args, call_id="call_1"):
+    """The documented stream for one function call: the added item, argument
+    deltas, the arguments done event and the finished item."""
+    item = {"type": "function_call", "id": f"fc_{index}", "call_id": call_id, "name": name}
+    half = len(args) // 2
+    return [
+        {"type": "response.output_item.added", "output_index": index, "item": {**item, "arguments": ""}},
+        {
+            "type": "response.function_call_arguments.delta",
+            "output_index": index,
+            "item_id": item["id"],
+            "delta": args[:half],
+        },
+        {
+            "type": "response.function_call_arguments.delta",
+            "output_index": index,
+            "item_id": item["id"],
+            "delta": args[half:],
+        },
+        {
+            "type": "response.function_call_arguments.done",
+            "output_index": index,
+            "item_id": item["id"],
+            "arguments": args,
+        },
+        {"type": "response.output_item.done", "output_index": index, "item": {**item, "arguments": args}},
+    ]
+
+
+COMPLETED = {"type": "response.completed", "response": {"usage": {"input_tokens": 9, "output_tokens": 8}}}
+
+
+def test_responses_sends_function_tools_and_returns_calls_as_command_lines(monkeypatch):
+    from skydive.agent.tools import COMMAND_TOOLS
+
+    sent = []
+    events = [
+        {"type": "response.output_item.added", "output_index": 0, "item": {"type": "reasoning", "id": "rs_0"}},
+        {"type": "response.output_text.delta", "delta": 'say "on it"\n'},
+        *fn_call(1, "click", '{"y": 5, "x": 40}'),
+        *fn_call(2, "press_element", '{"n": 3}', "call_2"),
+        COMPLETED,
+    ]
+
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return body(events, done=False)
+
+    c = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(_http, "client", lambda base_url="": c)
+    p = OpenAIResponses(api_key="fake-test-key")
+    assert collect(p, tools=COMMAND_TOOLS) == 'say "on it"\n\nclick 40 5\n\npress #3\n'
+    assert not p.timing.truncated and p.timing.output_tokens == 8
+    tools = {t["name"]: t for t in sent[0]["tools"]}
+    assert sent[0]["tool_choice"] == "auto" and len(tools) == len(COMMAND_TOOLS)
+    press = tools["press_element"]
+    assert press["type"] == "function" and press["strict"] is False and "function" not in press
+    assert press["parameters"] == {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    assert "x-" not in json.dumps(sent[0]["tools"])  # the line hints stay on this side
+
+
+def test_responses_without_tools_sends_none(monkeypatch):
+    sent = []
+
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return body([{"type": "response.output_text.delta", "delta": "done"}, COMPLETED], done=False)
+
+    c = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(_http, "client", lambda base_url="": c)
+    assert collect(OpenAIResponses(api_key="fake-test-key")) == "done"
+    assert "tools" not in sent[0] and "tool_choice" not in sent[0]
+
+
+def test_responses_call_whole_in_the_done_item_still_arrives(serve):
+    item = {"type": "function_call", "id": "fc_0", "call_id": "c", "name": "click", "arguments": '{"x": 1, "y": 2}'}
+    serve([{"type": "response.output_item.done", "output_index": 0, "item": item}, COMPLETED], done=False)
+    assert collect(OpenAIResponses(api_key="fake-test-key"), tools=[CLICK]) == "\nclick 1 2\n"
+
+
+def test_responses_sends_no_call_after_a_cut_off(serve):
+    cut = {"type": "response.incomplete", "response": {"incomplete_details": {"reason": "max_output_tokens"}}}
+    serve([{"type": "response.output_text.delta", "delta": "click 40 5"}, *fn_call(1, "done", "{}"), cut], done=False)
+    p = OpenAIResponses(api_key="fake-test-key")
+    assert collect(p, tools=[CLICK]) == "click 40 5"
+    assert p.timing.truncated and p.timing.stop_reason == "max_output_tokens"
+
+
+@pytest.mark.parametrize("args", ['{"x": 40, "y": 5', "[40, 5]"])
+def test_responses_a_call_with_unfinished_arguments_cuts_the_whole_batch(serve, args):
+    events = fn_call(0, "click", '{"x": 1, "y": 2}')
+    added, delta = fn_call(1, "click", args)[:2]
+    serve([*events, added, {**delta, "delta": args}, COMPLETED], done=False)
+    p = OpenAIResponses(api_key="fake-test-key")
+    assert collect(p, tools=[CLICK]) == ""
+    assert p.timing.truncated and p.timing.stop_reason == "incomplete_tool_call"
+
+
+def test_responses_declares_native_tools():
+    from skydive.models.providers.capabilities import capabilities_of
+
+    assert capabilities_of(OpenAIResponses(api_key="fake-test-key")).tools
+
+
 def realtime(*events):
     ws = AsyncMock()
     ws.recv.side_effect = [json.dumps(e) for e in events]
