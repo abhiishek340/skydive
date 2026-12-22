@@ -22,7 +22,8 @@ is labeled **not run**.
 | M2 Critical safety fixes | In progress | T2.1, T2.2, T2.5, T2.6, T2.10 and M2a done; T2.4 prototyped and blocked on D-012 |
 | M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
 | M4 Core decomposition and typing | Done | T4.1–T4.6 done; mypy gate on `agent`, `policy`, `models/providers`, `gateway` in CI |
-| M5–M15 | Not started | |
+| M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
+| M6–M15 | Not started | |
 
 ## Log
 
@@ -934,4 +935,55 @@ change for any real input:
 | Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
 
 **M4 is done.** The remaining 117 errors are in backlog item T-01: widen the gate package by package.
+
+### 2026-12-21 — M5 Policy engine v2 and audit log (T5.1–T5.9)
+
+The owner accepted D-012 at the start of M5: option (c) for Drive, (a) for Background.
+
+| Task | What landed |
+|---|---|
+| T5.1 | `policy/action.py` turns each line into an `Action` (kind, target, app, text, url, chord). `policy/categories.py` classifies it as send, delete, pay, credentials, shell, settings, egress, misaligned or benign, each finding with evidence. App text in the evidence is marked untrusted. The send, delete, pay and credential words mirror the offline decider's lists in every language, and a parity test keeps them in step. |
+| T5.2 | `SafetyGate.assess` runs as a pipeline: hard deny, then the floor, the classifier, alignment and the per-app policy. Every verdict names its stage, categories and evidence. A stage that raises asks (stage `error`). |
+| T5.3 (S-01, D-012) | Without a decider that sees the screen, Drive is refused: the app gets `decider_required`, and `skydive run --live` exits 2. In Background, blind actions no model saw ask: clicks, button presses, drops, mouse presses and releases, Return or Space outside a search field, and links. The same happens when a configured decider fails. Instant commands, Dry-run and Guide are unchanged. |
+| T5.4 (S-02, T2.3) | These ask whatever the score, never take the fast path, and are not skipped by a safe combo: typing or Return in a terminal or a terminal pane; run shortcuts in editors; input in the settings apps; links that carry data. |
+| T5.5 (S-14) | A "Cancel" or "No" name backs out of a risky dialog only if a model saw the button. A risky help text or id behind a harmless title is named in the reason. The confirmation says the target's name comes from the app: "the app labels it". |
+| T5.6 | A decider that sees the screen is asked `aligned` in the same call as `risk`. Below 0.2 the action asks (category misaligned). A backend that rejects the second question is asked the risk question again on its own; a timeout is never retried. |
+| T5.7 | `[app_policy.<App>]` lists categories to ask for or deny in that app, or `all`. A deny holds over any ask, and its asks hold with confirmations off. An allow list or an unknown category is refused. Config layers only add rules. |
+| T5.8 | An append-only audit log, `data_dir/audit/*.jsonl`, records every decision and confirmation answer: scrubbed, hash-chained, with an end record. `skydive audit verify` fails on any edited, removed, reordered or cut-off line and on a missing end record. A working-folder config cannot turn the log off. |
+| T5.9 | `tools/bench/policy_fp.py` measures false positives on 43 steps of benign tasks (below). |
+
+**Tests migrated one to one** (all asked about, none deleted):
+- **T5.3, 14 tests.** Two element-routing tests in `test_elements.py` now configure a model decider, since a button press asks without one. In `test_voice_e2e.py`, 12 tests have their client approve confirmations like a user, and the offline-decider test also asserts that its click asked.
+- **T5.5, 18 tests.** The expected confirmation texts gain "the app labels it": `test_gate_bypasses.py` (10), `test_gate_floor.py` (2), `test_gate_focus_holds.py` (3), `test_gate_round3.py` (2), `test_elements.py` (1).
+- **T5.6, 1 test.** The Nemotron/Jev verdict-shape test turns alignment off: its one-reply stub cannot serve the second request.
+
+**False-positive rate on benign tasks** (43 steps: mail, browsing, a document, flight search, files, maps; recorded in `test_policy_fp.py`):
+
+| Setup | Steps that asked | Which |
+|---|---|---|
+| A decider that sees the screen and scores every step 0 (the policy's own rules) | 3 (7%) | The name floor for "Reply" and "Remove filter: Nonstop" (both before M5); a 71-character maps share link (egress, new) |
+| No model decider, Background | 22 (51%) | 19 of D-012's blind asks, by design, plus the same 3 |
+| No model decider, Dry-run | 3 (7%) | The same 3 (the offline check's risk score) |
+
+A real model's own false positives come on top of the first row, and measuring them needs a network. The asks are
+backlog item P-05.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3401 passed**, 24 skipped (504 more than at T4.5; most are the per-word parity cases of T5.1); ruff clean |
+| mypy gate | 0 errors in agent, policy, providers, gateway |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed after T5.3 and again at the end of M5 |
+| CLI dry run (`fake:demo`, `--decider local`) | The same gate decisions as before M5 (compared with `e0a69f9`); its audit log verifies |
+| No test writes into the real home | `~/.skydive/audit` stayed empty across the suite. Two stray files from an earlier run were removed after checking they held only start and end records. |
+
+**Not measured:**
+- the latency of the alignment question on a real decider, which adds one predicate to the same request;
+- the macOS and Windows apps against the new `decider_required` error, which reaches them as a plain `error` event with a message.
+
+**Follow-ups:**
+- P-03: audit log retention;
+- P-04: an app name for `skydive run`;
+- P-05: the measured false positives.
 

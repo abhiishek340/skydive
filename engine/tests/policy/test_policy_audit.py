@@ -214,3 +214,15 @@ def test_two_logs_in_one_second_get_their_own_files(tmp_path):
     assert a.path != b.path
     a.close()
     b.close()
+
+
+def test_a_working_folder_config_cannot_turn_the_audit_log_off(tmp_path, monkeypatch, capsys):
+    from skydive.system import config as config_mod
+
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    (folder / "skydive.toml").write_text("audit_log = false\n", encoding="utf-8")
+    monkeypatch.chdir(folder)
+    monkeypatch.setattr(config_mod, "CONFIG_PATHS", [config_mod.CWD_CONFIG])
+    assert config_mod.load_config().audit_log is True
+    assert "ignoring audit_log" in capsys.readouterr().err

@@ -82,6 +82,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_timeout_s",
         "risk_fast_path",
         "confirmations",
+        # The audit log of safety decisions (M5): a cloned repo must not turn it off.
+        "audit_log",
         "pointer",
         "dexter_url",
         "dexter_allow_cleartext",

@@ -8,8 +8,6 @@ Open security, correctness and maintainability items, with the code they concern
 
 | ID | Item | Where | Plan |
 |---|---|---|---|
-| S-01 | Without a model decider the risk score is a keyword list that cannot read most languages, icon buttons or unlabeled controls. A prototype that asks for "blind" actions is designed. | `engine/skydive/policy/gate.py`, `models/deciders/local.py` | T2.4, decision D-012 |
-| S-02 | The risk categories cover send, delete, pay and credentials only. Data egress (URLs carrying screen text), shell execution in terminals and "not part of the task" are missing. The deny list is a backstop. | `models/deciders/base.py`, `policy/gate.py`, `control/links.py` | T2.3, M5 |
 | S-05 | The release installer checks a same-origin checksum, then clears quarantine. The updater ships no signing key. | `tools/install/release-install.sh`, `system/update_keys.json` | T2.11, M14 |
 | S-07 | `skydive run --live --no-tap` runs without Esc-Esc on macOS. The CLI honours `risk_check = "off"` in live mode. Background mode continues without the input tap. | `interfaces/cli.py`, `SkyDiveDesktop/Session/ClientSession.swift` | T2.7 |
 | S-08 | `brain.json` picks the engine interpreter without ownership checks. | `SkyDiveCore/Brain/BrainLaunch.swift`, `SkyDiveDesktop/Session/BrainProcess.swift` | T2.8 |
@@ -17,7 +15,6 @@ Open security, correctness and maintainability items, with the code they concern
 | S-10 | API keys reach the engine as process environment, readable by same-user processes. | `SkyDiveCore/Brain/BrainLaunch.swift` | M2 follow-up: pass over the stdin pipe already used for the session token |
 | S-11 | Update rollback copies an unverified path. The DMG is not re-hashed before mount. The test feed is honoured in production builds. | `SkyDiveCore/Updates/UpdateInstall.swift`, `system/updates.py` | M14 |
 | S-13 | A working-folder `skydive.toml` can raise `max_tokens`, `max_turns`, `fps`, `max_edge` and `jpeg_quality`. | `system/config.py` | M2 follow-up |
-| S-14 | App-supplied accessibility names ("Cancel") can steer the name floor and the confirmation text. | `policy/gate.py`, `gateway/wire.py` | M5 |
 | S-16 | The Linux client reads terminal text. The macOS client will type into password fields through Accessibility. | `native/linux/src/atspi.rs`, `SkyDiveDesktop/Input/Executor.swift` | M13, M5 |
 
 ## Correctness
@@ -43,3 +40,6 @@ Open security, correctness and maintainability items, with the code they concern
 | A-07 | `AppState` has 52 published properties with side-effecting setters. | `SkyDiveApp/State/AppState.swift` | M10 |
 | A-08 | Swift targets compile in Swift 5 mode, so strict concurrency checking is off. | `macos/Package.swift` | M10 |
 | T-01 | Outside the gated packages, mypy reports 117 errors (report-only): `control` 41, `interfaces` 31, `live` 16, `perception` 11, the rest 18. | `engine/skydive` | Widen the T4.5 gate package by package (unscheduled) |
+| P-03 | The audit log keeps one file per brain run with no retention limit. | `policy/audit.py` | Add pruning by age or size, keeping the chain of the files kept |
+| P-04 | The per-app policy needs the app name: app sessions report it, `skydive run` has none, so its policy is inert there. | `interfaces/commands/run.py`, `policy/gate.py` | Read the frontmost app on the brain host |
+| P-05 | Measured false positives on benign tasks (T5.9): the name floor asks for "Reply" (opens a draft) and "Remove filter" (a filter chip), and the 48-character egress threshold asks for a long maps share link. | `policy/gate.py`, `policy/categories.py`, `tools/bench/policy_fp.py` | Tune with the corpus; keep fail-closed |

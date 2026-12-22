@@ -66,7 +66,7 @@ flowchart LR
 |---|---|
 | `agent` | The planner loop (`runtime.py`) and the per-turn prompt (`prompts.py`) |
 | `gateway` | WebSocket hub and owner-only control channel (`hub.py`), per-connection transport, handshake and event dispatch (`session.py`) with its task list (`tasks.py`), push to talk (`voice.py`) and Live mode (`live_service.py`), wire dispatch and the gate wiring for clients (`wire.py`), session auth (`auth.py`), saved-routine replay (`routine_runner.py`) |
-| `policy` | Safety gate, kill switch, secret redaction, privacy rules |
+| `policy` | The safety policy: the gate's rule pipeline (`gate.py`), action normalisation (`action.py`) and categories (`categories.py`), the audit log (`audit.py`); kill switch, secret redaction, privacy rules |
 | `control` | Command grammar, quick commands, drawing lines, `open` link rules, and the CLI's own input backends |
 | `perception` | Capture backends, change gate, frame ring, element tables |
 | `models` | Planner providers, decision backends, model catalog, agent accounts |

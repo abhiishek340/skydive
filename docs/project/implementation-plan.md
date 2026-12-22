@@ -53,8 +53,8 @@ Done by the restructure (D-016) as a clean break: no `freefall` aliases, no `FRE
 |---|---|---|---|---|---|
 | T2.1 ✅ `71f0583` | S-04 | MCP `run_task` cannot select a decider or provider weaker than the brain's; `fake` decider and scripted provider only when `SKYDIVE_TESTING=1`/tests | #479 (keep 16 MiB bridge limit) | `run_task(decider="fake"/"local")` is rejected or ignored with a logged reason; tests can still use fakes | MCP unit tests; registry test |
 | T2.2 ✅ `fc599c6` | S-02 | Shell deny list: split `rm` flags, long options, downloads piped to interpreters, base64-to-shell, split-across-lines, Windows `^`/backtick, Linux privilege commands | #417, #665, #314 (re-implement), #607, #402 | Each listed bypass string is denied; no regression in existing deny tests | Parametrised deny tests per bypass |
-| T2.3 | S-02 | Terminal and script-runner policy: typing or Return in a terminal, code editor or script runner (bundle-ID list, plus AX role) always asks | — | `type` + `press return` into Terminal/iTerm/VS Code terminal asks even in a benign task | Gate tests with synthetic client state |
-| T2.4 | S-01 | **Blocked on DECISIONS D-012** (the prototype was lost with the original .git; its design is in D-012). Fail closed without a model decider: in acting modes, pixel clicks, Return/Space with unknown focus and `open` ask; app and CLI show "offline safety checker" | #408 (offline decider returns None for questions it cannot judge) | With `decider=local`, an untranslated button click asks; benign scroll/type into a named text field does not | Gate tests across modes |
+| T2.3 ✅ (in T5.4) | S-02 | Terminal and script-runner policy: typing or Return in a terminal, code editor or script runner (bundle-ID list, plus AX role) always asks | — | `type` + `press return` into Terminal/iTerm/VS Code terminal asks even in a benign task | Gate tests with synthetic client state |
+| T2.4 ✅ (in T5.3; D-012 accepted) | S-01 | **Was blocked on DECISIONS D-012** (the prototype was lost with the original .git; its design is in D-012). Fail closed without a model decider: in acting modes, pixel clicks, Return/Space with unknown focus and `open` ask; app and CLI show "offline safety checker" | #408 (offline decider returns None for questions it cannot judge) | With `decider=local`, an untranslated button click asks; benign scroll/type into a named text field does not | Gate tests across modes |
 | T2.5 ✅ `0e851ef` | S-03 | Per-launch session token: app generates it and passes it to the brain via stdin; `session.create.auth`; brain verifies with `compare_digest`; app refuses an unauthenticated brain; `serve --host` non-loopback refused without `--allow-remote` | #615 | A second local client without the token is refused; port-squatter brain is refused by the app | Server tests; Swift `BrainProcess` tests |
 | T2.6 ✅ `5a16f71` | S-06 | Drive + Private: target must be frontmost before every keyboard event | #614 | Keys never post while another app is frontmost in Private Drive | Swift executor tests with fake frontmost |
 | T2.7 | S-07 | Refuse `--live --no-tap` on every OS; CLI live forces risk check `mutating`; Background without tap shows a persistent warning | — | `run --live --no-tap` exits non-zero on macOS | CLI tests |
@@ -134,15 +134,15 @@ from it.
 
 | Task | Description | Acceptance criteria |
 |---|---|---|
-| T5.1 | `Action` normalisation (kind, target, app, text, url, chord) and a heuristic category classifier with evidence | Every command verb normalises; each category has classifier tests |
-| T5.2 | Rule pipeline: hard deny → client-mirrored floor → classifier → task alignment → per-app policy; decisions carry a reason, evidence and the deciding stage; fail closed on any error | Existing gate tests pass unchanged; an exception in any stage asks |
-| T5.3 | D-012: Drive refused without a model decider; blind actions ask in Background (S-01) | S-01 policy tests; migrated tests listed one to one |
-| T5.4 | S-02: terminals and script runners (T2.3), data egress in links, settings apps | S-02 policy tests per category |
-| T5.5 | S-14: app-supplied names cannot loosen a decision or disguise the confirmation text | S-14 policy tests |
-| T5.6 | Task-alignment check (`misaligned`) in the same decider call as the risk question | No extra decider round trip; misaligned actions ask |
-| T5.7 | Per-app policy from user settings: tighten only (ask or deny per category or app) | Config tests; a looser setting is refused |
-| T5.8 | Append-only redacted audit log (JSONL, hash chain) of every decision and confirmation answer; `skydive audit verify` | A tampered or truncated log fails verification; no typed text or key in the log |
-| T5.9 | Benign-task false-positive rate on a scripted corpus | Rate measured and recorded, with and without a model decider |
+| T5.1 ✅ | `Action` normalisation (kind, target, app, text, url, chord) and a heuristic category classifier with evidence | Every command verb normalises; each category has classifier tests |
+| T5.2 ✅ | Rule pipeline: hard deny → client-mirrored floor → classifier → task alignment → per-app policy; decisions carry a reason, evidence and the deciding stage; fail closed on any error | Existing gate tests pass unchanged; an exception in any stage asks |
+| T5.3 ✅ | D-012: Drive refused without a model decider; blind actions ask in Background (S-01) | S-01 policy tests; migrated tests listed one to one |
+| T5.4 ✅ | S-02: terminals and script runners (T2.3), data egress in links, settings apps | S-02 policy tests per category |
+| T5.5 ✅ | S-14: app-supplied names cannot loosen a decision or disguise the confirmation text | S-14 policy tests |
+| T5.6 ✅ | Task-alignment check (`misaligned`) in the same decider call as the risk question | No extra decider round trip; misaligned actions ask |
+| T5.7 ✅ | Per-app policy from user settings: tighten only (ask or deny per category or app) | Config tests; a looser setting is refused |
+| T5.8 ✅ | Append-only redacted audit log (JSONL, hash chain) of every decision and confirmation answer; `skydive audit verify` | A tampered or truncated log fails verification; no typed text or key in the log |
+| T5.9 ✅ | Benign-task false-positive rate on a scripted corpus | Rate measured and recorded, with and without a model decider |
 
 ## M6 — Model router (P1)
 

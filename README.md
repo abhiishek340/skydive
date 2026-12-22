@@ -18,7 +18,7 @@ It runs on macOS 14 or later. Windows and Linux clients are in preview.
 | **Talk or type** | Push-to-talk (⌃Space by default) or a text box. Speech-to-text in the cloud or fully on-device (Parakeet, Canary, Whisper). Optional spoken replies. |
 | **See the screen** | Streams only frames that changed, downscaled and timestamped, plus the target app's accessibility elements as a numbered list the model can act on by number. |
 | **Act** | Four modes: **Dry-run** (shows the plan, posts nothing), **Background** (acts inside one app without moving your pointer), **Drive** (real mouse and keyboard, opt-in) and **Guide** (points and draws on screen, never acts). |
-| **Stay safe** | Hard-deny rules for dangerous shell text, risk scoring for every action, a confirmation pill before sending, deleting, paying or entering credentials, Private mode (one app only), password fields never read, Esc-Esc kill switch, takeover when you touch the mouse or keyboard. |
+| **Stay safe** | Every action runs through a policy pipeline: hard-deny rules for dangerous shell text, a floor that always asks before sending, deleting, paying or entering credentials, risk scoring with a check that the action belongs to your task, and per-app rules. Terminals, system settings and links that carry data out always ask; every decision lands in a tamper-evident audit log. Private mode (one app only), password fields never read, Esc-Esc kill switch, takeover when you touch the mouse or keyboard. |
 | **Any model** | OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan through the Codex CLI. A separate fast "decider" answers quick yes/no questions. |
 | **Quick commands** | "Scroll down", "next tab", "open Safari", "type hello" and similar run instantly with no model call. |
 | **Live mode** (preview) | One realtime model hears you and watches the screen continuously, acting through tools while you speak. |
@@ -110,16 +110,24 @@ uv pip install --python .venv/bin/python -e '.[dev]'      # add ,voice for the m
 
 Settings are read in this order, later sources winning: built-in defaults → `~/.config/skydive/config.toml` →
 `./skydive.toml` → `SKYDIVE_*` environment variables → command-line flags. A `./skydive.toml` in the working folder
-can never change keys, endpoints, the model, the safety settings or logging.
+can never change keys, endpoints, the model, the safety settings or logging; it can only add per-app rules
+(`app_policy`), never remove one.
 
 ```toml
 # ~/.config/skydive/config.toml
 provider = "anthropic:claude-haiku-5.5"   # the planner: vendor:model
 decider  = "openai:gpt-6-luna"            # fast yes/no decisions; "local" = offline heuristics (cannot see
-                                          # the screen: done is then reported unverified)
+                                          # the screen: done is reported unverified, Drive is refused and
+                                          # clicks, presses and links ask in Background)
 stt      = "parakeet:v3"                  # speech-to-text; on-device models keep audio on this Mac
 stt_language = "fr"                       # optional language hint
 confirmations = true                      # ask before sending, deleting, paying, entering credentials
+audit_log = true                          # hash-chained log of every safety decision (skydive audit verify)
+
+[app_policy.Mail]                         # per-app rules: they only tighten
+ask = ["send", "delete"]                  # send, delete, pay, credentials, shell, settings, egress,
+[app_policy."My Bank"]                    # misaligned, or "all" for every input
+deny = ["all"]
 ```
 
 **API keys** are read from the environment at call time and are never written to disk. In the app they are stored
