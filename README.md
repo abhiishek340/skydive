@@ -165,6 +165,12 @@ ask = ["send", "delete"]                  # send, delete, pay, credentials, shel
 deny = ["all"]
 ```
 
+The app sets some of these for the engine it starts: Settings > Models > Brain tuning (`act_min_confidence`,
+`context_tokens`, `compact_at`; each left to the config file until turned on) and Settings > Privacy > Never touch
+(apps added to the config file's `never_touch` list, never removed from it). A change restarts that engine. For
+`skydive serve` they are the flags `--act-min-confidence`, `--context-tokens`, `--compact-at` and `--never-touch APP`
+(repeatable).
+
 **API keys** are read from the environment at call time and are never written to disk. In the app they are stored
 in your login Keychain and handed only to the engine process the app starts, on its stdin (not in its starting
 environment, which other programs you run can read).
@@ -224,8 +230,8 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
 - **Bug reports:** Save Diagnostics (the menu-bar icon's right-click menu, or `skydive doctor --bundle`) writes one
   zip of versions, the doctor report, permissions, the brain log's last 200 lines and the last run's timings, with
   keys redacted and typed text masked. Nothing is uploaded.
-- **Never-touch apps:** apps listed in `never_touch` are blacked out of every frame and never get input, in any
-  mode. A whole-screen session from a client that cannot black them out (the Windows and Linux clients today) is
+- **Never-touch apps:** apps listed in `never_touch` (or in Settings > Privacy > Never touch) are blacked out of
+  every frame and never get input, in any mode. A whole-screen session from a client that cannot black them out (the Windows and Linux clients today) is
   refused while the list is set; Private mode still works for any other app.
 - **Hands-free:** off by default and whenever the app starts; the menu-bar icon shows it the whole time it is on.
   Every utterance is checked for whether it was meant for SkyDive (and, with the wake word setting, must start with

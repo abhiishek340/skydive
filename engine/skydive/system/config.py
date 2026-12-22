@@ -716,13 +716,17 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         )
     if cfg.context_tokens < 0:
         raise ConfigError(
-            "context_tokens must be 0 (unknown) or more (check SKYDIVE_CONTEXT_TOKENS or the config file)"
+            "context_tokens must be 0 (unknown) or more "
+            "(check --context-tokens, SKYDIVE_CONTEXT_TOKENS or the config file)"
         )
     if not (math.isfinite(cfg.compact_at) and 0 < cfg.compact_at <= 1):
-        raise ConfigError("compact_at must be above 0 and at most 1 (check SKYDIVE_COMPACT_AT or the config file)")
+        raise ConfigError(
+            "compact_at must be above 0 and at most 1 (check --compact-at, SKYDIVE_COMPACT_AT or the config file)"
+        )
     if not (math.isfinite(cfg.act_min_confidence) and 0 <= cfg.act_min_confidence <= 1):
         raise ConfigError(
-            "act_min_confidence must be between 0 (off) and 1 (check SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"
+            "act_min_confidence must be between 0 (off) and 1 "
+            "(check --act-min-confidence, SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"
         )
     for key in ("audit_keep_days", "audit_keep_mb"):
         if getattr(cfg, key) < 0:

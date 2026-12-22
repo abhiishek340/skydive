@@ -232,6 +232,7 @@ struct SettingsView: View {
     var models: some View {
         Form {
             brainSection
+            BrainTuningSection(state: state)
             Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
@@ -298,6 +299,7 @@ struct SettingsView: View {
                      + "Off: only the display you are using. Private mode always shares one app.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+            NeverTouchSection(state: state)
             memorySection
             appNotesSection
             Section(header: FormHeader("Permissions")) {

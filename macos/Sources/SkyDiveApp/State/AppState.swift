@@ -482,6 +482,7 @@ final class AppState: ObservableObject {
         voiceName = d.string(forKey: "voiceName") ?? ""
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
+        brainTuning = BrainTuning.load(from: d)
         tasks = HistoryStore.load()
         // Before the set existed a plain flag was stored. An old `true`
         // counts as accepted for the current recipients (Live off): turning
@@ -517,7 +518,28 @@ final class AppState: ObservableObject {
     var brainArguments: [String] {
         BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments
             + BrainLaunch.fallbackArguments(fallbackProviders, primary: provider)
+            + brainTuning.serveArguments
     }
+
+    /// Ask when unsure, compaction and never-touch apps for the brain we start
+    /// (P-16, P-12; Settings > Models and Privacy). A change restarts it
+    /// through `setBrainTuning`.
+    @Published var brainTuning: BrainTuning { didSet { brainTuning.save(to: defaults) } }
+
+    /// Saves the change and, when it alters the brain's flags, restarts our
+    /// brain once the control has been still for `tuningRestartDelay` (a
+    /// slider drag restarts it once, not on every step).
+    func setBrainTuning(_ new: BrainTuning) {
+        let before = brainTuning.serveArguments
+        brainTuning = new
+        guard brainTuning.serveArguments != before else { return }
+        tuningRestart?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.applyBrainSettings() }
+        tuningRestart = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + tuningRestartDelay, execute: work)
+    }
+    private var tuningRestart: DispatchWorkItem?
+    var tuningRestartDelay: TimeInterval = 0.8
 
     /// Planners to try when the chosen one is busy or down (T10.5), in order.
     @Published var fallbackProviders: [String] = UserDefaults.standard.stringArray(forKey: "fallbackProviders") ?? [] {

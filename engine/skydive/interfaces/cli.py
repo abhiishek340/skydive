@@ -181,6 +181,28 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
+    # The app's brain settings (P-16, P-12): each replaces the config value, never_touch adds to it.
+    serve.add_argument(
+        "--act-min-confidence",
+        type=float,
+        metavar="0..1",
+        help="ask before acting on 'this' or 'that' resolved with less confidence (0 = off)",
+    )
+    serve.add_argument(
+        "--context-tokens", type=int, metavar="N", help="the planner's context window in tokens (0 = from the catalog)"
+    )
+    serve.add_argument(
+        "--compact-at",
+        type=float,
+        metavar="0..1",
+        help="share of the context window past which the prompt sheds history",
+    )
+    serve.add_argument(
+        "--never-touch",
+        action="append",
+        metavar="APP",
+        help="an app name or bundle id never captured or touched (repeatable; adds to the config's list)",
+    )
     serve.set_defaults(func=cmd_serve)
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])

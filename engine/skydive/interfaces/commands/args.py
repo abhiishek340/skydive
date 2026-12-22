@@ -28,6 +28,10 @@ def config_from_args(args: argparse.Namespace) -> Config:
         "pointer": getattr(args, "pointer", None),
         # The app's fallback list (T10.5): only when given, so a config file's list stays otherwise.
         "fallback": list(args.fallback) if getattr(args, "fallback", None) else None,
+        # The app's brain settings (P-16): checked by load_config like the config file's.
+        "act_min_confidence": getattr(args, "act_min_confidence", None),
+        "context_tokens": getattr(args, "context_tokens", None),
+        "compact_at": getattr(args, "compact_at", None),
     }
     cfg = load_config(getattr(args, "config", None), overrides)
     from skydive.voice.stt import normalize_language
@@ -36,6 +40,13 @@ def config_from_args(args: argparse.Namespace) -> Config:
         cfg.stt_language = normalize_language(cfg.stt_language)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
+    if getattr(args, "never_touch", None):
+        # Like every config layer, the command line only adds never-touch apps (P-12).
+        listed = list(cfg.never_touch)
+        for app in (a.strip() for a in args.never_touch):
+            if app and app not in listed:
+                listed.append(app)
+        cfg.never_touch = listed
     if getattr(args, "exclude_app", None):
         cfg.exclude_bundle_ids = list(cfg.exclude_bundle_ids) + list(args.exclude_app)
     apply_key_envs(cfg, getattr(args, "key_env", None))
