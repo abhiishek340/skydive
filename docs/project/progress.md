@@ -1660,3 +1660,36 @@ the same check, at the executor's ten AX write and press calls.
 | Python: whole suite | **4061 passed**, 24 skipped |
 | Rust: workspace tests against this brain | 150 passed |
 | ruff check, ruff format | clean |
+
+### 2026-12-22 — Backlog T-01 done: `interfaces` under the type gate; mypy is clean
+
+**Done:**
+- `skydive.interfaces` (the CLI commands, the MCP server and the Live bench) is in the strict mypy override. Every
+  package of the engine is now gated, and mypy reports no issues in any of its 143 source files (31 → 0 errors
+  elsewhere).
+- Most of the 90 errors were missing annotations, chiefly argparse handlers (`argparse.Namespace`). Code changed
+  beyond annotations, with the same behaviour:
+  - `mcp_server.py`: `skydive_observe` is annotated and registered with `structured_output=False`. FastMCP builds a
+    tool's output schema from its return annotation; with the flag the published tool list is byte-for-byte the
+    one before the change (compared with a script that lists every tool's input and output schema).
+  - `control/interrupt.py`: the input monitor's callbacks may return a value, which is ignored (`run` passes
+    `loop.call_soon_threadsafe`, which returns a handle).
+  - `voice/sources.py`: `wav_chunks` and `mic_chunks` are typed as async generators, which they are; `run` closes
+    one with `aclosing`.
+  - `commands/serve.py`: `cmd_serve` returns 0 when the server stops normally (it returned None, the same exit
+    status).
+  - `commands/doctor.py`: the Windows admin check reads `ctypes.windll` only on Windows (it was inside a broad
+    `except` before).
+  - `live_bench.py`: the bench's hub, server and planner scripts are declared in `__init__`; using the hub before
+    `start_brain` raises a clear RuntimeError.
+- The gate tests use `skydive/__main__.py` as the example of an ungated file.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Type gate (`make ci-types`) | ok: 12 packages gated, 0 errors elsewhere; `mypy engine/skydive`: no issues in 143 files |
+| Python: whole suite | **4062 passed**, 24 skipped |
+| MCP tool list (input and output schemas) | identical before and after |
+| Rust: workspace tests against this brain | 150 passed |
+| ruff check, ruff format | clean |

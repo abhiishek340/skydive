@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from skydive.policy.redaction import redact
 
 
-def cmd_replay(args) -> int:
+def cmd_replay(args: argparse.Namespace) -> int:
     from skydive.agent import timing_table
     from skydive.system.clock import ActionTiming
     from skydive.system.telemetry import RunRecordError, iter_run
@@ -63,7 +64,7 @@ def cmd_replay(args) -> int:
                 if line.strip():
                     emit(f"           | {line}")
         elif kind == "timing":
-            fields = {k: ev.get(k) for k in ActionTiming.__dataclass_fields__}
+            fields: dict[str, Any] = {k: ev.get(k) for k in ActionTiming.__dataclass_fields__}
             timings.append(ActionTiming(**fields))
         elif kind == "run_done":
             emit(f"[{ev['t']:7.3f}] {ev['status']}: {ev.get('summary', '')}")

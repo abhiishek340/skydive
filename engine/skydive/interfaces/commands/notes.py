@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
+from typing import TYPE_CHECKING, Any
 
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.redaction import redact
 from skydive.system.config import ConfigError
+
+if TYPE_CHECKING:
+    from skydive.storage.app_notes import AppNotes
+    from skydive.system.config import Config
 
 
 def _running_apps() -> list[tuple[str, str]]:
@@ -27,7 +33,7 @@ def _running_apps() -> list[tuple[str, str]]:
     return out
 
 
-def cmd_notes(args) -> int:
+def cmd_notes(args: argparse.Namespace) -> int:
     from skydive.storage.app_notes import MAX_APPS, MAX_CHARS, MAX_LINES, AppNotes, AppNotesError, shown_name_hint
 
     try:
@@ -54,11 +60,11 @@ def cmd_notes(args) -> int:
                         file=sys.stderr,
                     )
             case "remove":
-                app = store.remove(args.app)
-                if app is None:
+                removed = store.remove(args.app)
+                if removed is None:
                     print(f"no notes for {args.app.strip()}")
                     return 1
-                print(f"removed the notes for {app}")
+                print(f"removed the notes for {removed}")
             case "clear":
                 store.clear()
                 print("removed all app notes")
@@ -82,14 +88,14 @@ def cmd_notes(args) -> int:
     return 0
 
 
-def _notes_json(args, cfg, store) -> int:
+def _notes_json(args: argparse.Namespace, cfg: Config, store: AppNotes) -> int:
     """One JSON object for SkyDive.app (Settings > Privacy): the outcome, the
     app name the notes are stored under, every app's notes, and whether notes
     are sent at all. Exit 0 when the action worked. ASCII only (\\u escapes,
     which Swift decodes): the output survives any locale's stdout encoding."""
     from skydive.storage.app_notes import AppNotesError
 
-    out = {"ok": True, "error": None, "app": None, "apps": {}, "enabled": bool(cfg.app_notes)}
+    out: dict[str, Any] = {"ok": True, "error": None, "app": None, "apps": {}, "enabled": bool(cfg.app_notes)}
     try:
         match args.notes_cmd or "list":
             case "add":

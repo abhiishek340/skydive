@@ -3,11 +3,13 @@ live, on the same brain, gate and task store the app sessions use."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import sys
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from skydive import __version__
 from skydive.interfaces.commands.args import config_from_args
@@ -15,8 +17,12 @@ from skydive.policy.redaction import redact
 from skydive.system.config import Config, split_spec
 from skydive.system.keys import KEY_ENV_FOR, usable_decider
 
+if TYPE_CHECKING:
+    from skydive.agent import Brain, Printer
+    from skydive.models.deciders.base import Decider
 
-def cmd_run(args) -> int:
+
+def cmd_run(args: argparse.Namespace) -> int:
     cfg = config_from_args(args)
     if args.voice or args.voice_file:
         from skydive.voice import local_speech
@@ -57,7 +63,7 @@ def cmd_run(args) -> int:
         return 130
 
 
-async def _run_async(args, cfg: Config) -> int:
+async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
     from skydive.agent import Brain, BrainConfig, Printer, timing_table
     from skydive.agent.external_tools import ExternalTools
     from skydive.agent.receipt import receipt_text
@@ -346,7 +352,9 @@ async def _run_async(args, cfg: Config) -> int:
     return 0 if result.status in ok else 1
 
 
-async def _voice_start(args, cfg: Config, decider, brain, out):
+async def _voice_start(
+    args: argparse.Namespace, cfg: Config, decider: Decider, brain: Brain, out: Printer
+) -> str | None:
     """Start the voice pipeline; return the first utterance addressed to us
     (possibly a partial, before the user finished speaking)."""
     from skydive.voice import VoicePipeline, make_stt, mic_chunks, wav_chunks
@@ -365,7 +373,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             f"No key for speech to text {stt.name}, so nothing was recorded. Set "
             f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run skydive doctor."
         )
-    first: asyncio.Future = asyncio.get_running_loop().create_future()
+    first: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
 
     def on_intent(text: str) -> None:
         out(f"voice intent: {text!r}")
@@ -388,7 +396,7 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
     out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
 
-    async def mic_with_feedback():
+    async def mic_with_feedback() -> AsyncIterator[tuple[bytes, int]]:
         # A microphone has no end of file. Report each kind of final failure
         # once while waiting for the first request, then let the user retry.
         warned_stt = warned_decision = False

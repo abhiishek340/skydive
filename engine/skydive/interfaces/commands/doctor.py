@@ -4,15 +4,24 @@ never printed."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import os
 import sys
 import time
+from collections.abc import Callable, Coroutine
+from typing import TYPE_CHECKING, Any
 
 from skydive import __version__
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.redaction import redact
 from skydive.system.config import Config, split_spec
+
+if TYPE_CHECKING:
+    import subprocess
+
+    import httpx
+
 from skydive.system.keys import APP_ID, APP_PROVIDERS, KEY_ENV_FOR, app_keychain_service, key_vendor, vendor_has_key
 
 DEFAULT_PING_MODELS = {
@@ -30,7 +39,9 @@ def _perm_checks_windows() -> list[tuple[str, str, str]]:
     try:
         import ctypes
 
-        elevated = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        elevated = False
+        if sys.platform == "win32":
+            elevated = bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         elevated = False
     rows.append(("Screen capture", "ok", "capture (no permission prompt on Windows)"))
@@ -132,7 +143,7 @@ def _is_loopback(url: str) -> bool:
         return False
 
 
-def _local_server_status(r, url: str) -> str:
+def _local_server_status(r: httpx.Response, url: str) -> str:
     if r.status_code != 200:
         return f"HTTP {r.status_code} ({url})"
     try:
@@ -149,7 +160,7 @@ def _local_server_status(r, url: str) -> str:
     return f"reachable at {url} ({len(data)} models)"
 
 
-async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
+async def _local_servers(cfg: Config, transport: httpx.AsyncBaseTransport | None = None) -> list[tuple[str, str]]:
     import httpx
 
     out = []
@@ -185,7 +196,7 @@ def _local_up(local: list[tuple[str, str]]) -> set[str]:
     return {v for v, s in local if s.startswith("reachable") and not s.endswith("(0 models)")}
 
 
-def _run_quiet(argv: list[str]):
+def _run_quiet(argv: list[str]) -> subprocess.CompletedProcess[str] | None:
     import subprocess
 
     try:
@@ -194,7 +205,9 @@ def _run_quiet(argv: list[str]):
         return None
 
 
-def app_selection(run=_run_quiet) -> tuple[str | None, bool | None]:
+def app_selection(
+    run: Callable[[list[str]], subprocess.CompletedProcess[str] | None] = _run_quiet,
+) -> tuple[str | None, bool | None]:
     """(provider picked in SkyDive.app, is its key saved in the Keychain).
 
     Reads the app's settings and asks the Keychain whether an item exists
@@ -369,7 +382,7 @@ def doctor_notes(cfg: Config) -> list[str]:
     return notes
 
 
-def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
+def pointer_check(cfg: Config, probe: Callable[..., Coroutine[Any, Any, str]] | None = None) -> tuple[str, str | None]:
     """(status line, fix or None) for the pointer lane. Sends no frames."""
     if not cfg.pointer or cfg.pointer.strip().lower() in ("off", "none"):
         return "off (optional: SKYDIVE_POINTER=dexter and SKYDIVE_DEXTER_URL=ws://host:port/ws)", None
@@ -400,7 +413,7 @@ LOCAL_STT_START = (
 )
 
 
-def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
+def voice_check(cfg: Config, probe: Callable[..., Coroutine[Any, Any, str]] | None = None) -> tuple[str, str | None]:
     """(status line, fix or None) for speech-to-text. Sends no audio."""
     from skydive.voice.stt import LOCAL_VENDOR, language_name, probe_local
 
@@ -414,7 +427,7 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
         missing = key is not None and cfg.api_key(key) is None
         line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
         fix = None
-        if missing:
+        if missing and key is not None:
             fix = (
                 f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
                 "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
@@ -436,7 +449,9 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     )
 
 
-def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | None]:
+def chatgpt_plan_check(
+    cfg: Config, find: Callable[..., str | None] | None = None, status: Callable[[str], str] | None = None
+) -> tuple[str, str | None]:
     """(status line, fix or None) for "Use my ChatGPT plan". Runs only
     `codex login status` and reports its category: never a token, never the
     CLI's own output, and Codex's credential files are never opened."""
@@ -447,8 +462,8 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     if not codex:
         if chatgpt.ownership_issue():
             line = "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-            fix = "SkyDive cannot verify Codex CLI file ownership. Choose another provider."
-            return line, fix if selected else None
+            hint = "SkyDive cannot verify Codex CLI file ownership. Choose another provider."
+            return line, hint if selected else None
         return (
             "Codex CLI not found (optional: lets SkyDive use your ChatGPT plan, provider chatgpt:)",
             chatgpt.INSTALL_HINT if selected else None,
@@ -467,7 +482,7 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     return line, fix
 
 
-def agent_accounts_check(detect=None) -> list[str]:
+def agent_accounts_check(detect: Callable[[], dict[str, str]] | None = None) -> list[str]:
     """`codex login status`, `claude auth status` and `agy login --status`, at
     once, each with a deadline; categories only, no credential file opened."""
     from skydive.models import accounts
@@ -483,13 +498,13 @@ def _port_open(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-def cmd_doctor(args) -> int:
+def cmd_doctor(args: argparse.Namespace) -> int:
     if getattr(args, "bundle", None) is not None:
         return save_bundle(args)
     return _doctor(args)
 
 
-def save_bundle(args) -> int:
+def save_bundle(args: argparse.Namespace) -> int:
     """doctor --bundle (T10.3): the report, permissions, the brain log tail and
     the last run's timings in one redacted zip. No pings: nothing leaves."""
     import contextlib
@@ -518,7 +533,7 @@ def save_bundle(args) -> int:
     return 0
 
 
-def _doctor(args) -> int:
+def _doctor(args: argparse.Namespace) -> int:
     cfg = config_from_args(args)
     print(f"skydive {__version__} doctor\n")
     print("Permissions (granted to the app that runs this terminal):")

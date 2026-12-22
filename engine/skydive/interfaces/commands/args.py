@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+
 from skydive.system.config import Config, load_config
 
 
@@ -13,7 +15,7 @@ def apply_key_envs(cfg: Config, pairs: list[str] | None) -> None:
         cfg.set_key_env(vendor.strip().lower(), env.strip())
 
 
-def config_from_args(args) -> Config:
+def config_from_args(args: argparse.Namespace) -> Config:
     overrides = {
         "provider": getattr(args, "provider", None),
         "decider": getattr(args, "decider", None),

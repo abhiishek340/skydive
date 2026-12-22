@@ -24,6 +24,7 @@ companion overlay on (the overlay the app shows) and without it.
 
 from __future__ import annotations
 
+import argparse
 import array
 import asyncio
 import json
@@ -35,12 +36,22 @@ import subprocess
 import tempfile
 import time
 import wave
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any
 
 from skydive.system.config import Config
 from skydive.voice.sources import resample
+
+if TYPE_CHECKING:
+    from websockets.asyncio.server import Server
+
+    from skydive.gateway.hub import Hub
+    from skydive.models.deciders.base import Answer, Decider, Question
+    from skydive.models.providers.base import Provider
+    from skydive.policy.privacy import FrameGuard
 
 # A person pauses between the two instructions; `say` needs the pause spelled out.
 REQUEST = "Search for Jev, J E V. [[slnc 800]] Then open the second result."
@@ -134,12 +145,12 @@ class GuardTripped(RuntimeError):
 class CountingDecider:
     """Wraps a decider to count calls and images (for the cost estimate)."""
 
-    def __init__(self, inner, counter: dict):
+    def __init__(self, inner: Decider, counter: dict) -> None:
         self.inner = inner
         self.name = getattr(inner, "name", "decider")
         self.counter = counter
 
-    async def decide(self, questions, **kw):
+    async def decide(self, questions: list[Question], **kw: Any) -> list[Answer]:
         self.counter["calls"] += 1
         self.counter["images"] += len(kw.get("images") or ())
         return await self.inner.decide(questions, **kw)
@@ -153,15 +164,18 @@ def decision_cost(counter: dict) -> float:
 
 # ------------------------------------------------------------------ bench
 class Bench:
-    def __init__(self, cfg: Config, *, skydive: Path, fixture: Path, out_dir: Path, log=print):
+    def __init__(
+        self, cfg: Config, *, skydive: Path, fixture: Path, out_dir: Path, log: Callable[..., None] = print
+    ) -> None:
         self.cfg = cfg
         self.skydive = skydive
         self.fixture = fixture
         self.out_dir = out_dir
         self.log = log
-        self.hub = None
+        self.hub: Hub | None = None
         self.port = 0
-        self.server = None
+        self.server: Server | None = None
+        self.planner_scripts: list[str] = []  # for the offline planner, from calibrate()
 
     async def read_label(self, ident: str) -> str:
         p = await asyncio.create_subprocess_exec(
@@ -228,9 +242,9 @@ class Bench:
 
         from skydive.gateway.hub import Hub
 
-        self.hub = Hub(self.cfg)
-        self.server = await serve(self.hub.websocket, "127.0.0.1", 0, max_size=8 << 20, origins=[None])
-        self.port = self.server.sockets[0].getsockname()[1]
+        self.hub = hub = Hub(self.cfg)
+        self.server = server = await serve(hub.websocket, "127.0.0.1", 0, max_size=8 << 20, origins=[None])
+        self.port = next(iter(server.sockets)).getsockname()[1]
 
     async def fixture_up(self) -> None:
         subprocess.run(["pkill", "-x", "FixtureApp"], check=False)
@@ -265,8 +279,13 @@ class Bench:
             raise ValueError(f"unknown client {client!r} ({', '.join(CLIENTS)})")
         return args
 
-    async def client_up(self, log_path: Path, client: str = "headless"):
-        before = set(self.hub.sessions)
+    async def client_up(
+        self, log_path: Path, client: str = "headless"
+    ) -> tuple[asyncio.subprocess.Process, Any, IO[str]]:
+        hub = self.hub
+        if hub is None:
+            raise RuntimeError("start_brain() first")
+        before = set(hub.sessions)
         async with AsyncExitStack() as startup:
             fh = startup.enter_context(log_path.open("w", encoding="utf-8"))
             proc = await asyncio.create_subprocess_exec(
@@ -275,7 +294,7 @@ class Bench:
                 stderr=subprocess.STDOUT,
             )
 
-            async def reap():
+            async def reap() -> None:
                 with suppress(ProcessLookupError):
                     proc.kill()
                 await proc.wait()
@@ -283,7 +302,7 @@ class Bench:
             startup.push_async_callback(reap)
             for _ in range(100):
                 await asyncio.sleep(0.1)
-                new = set(self.hub.sessions) - before
+                new = set(hub.sessions) - before
                 if new:
                     s = new.pop()
                     if await s.ring.wait_first(8):
@@ -296,7 +315,7 @@ class Bench:
             )
         raise RuntimeError(f"skydive did not connect or send frames (see {log_path})")
 
-    async def stream_audio(self, s, pcm: bytes, rate: int, *, tail_s: float, stop: asyncio.Event) -> None:
+    async def stream_audio(self, s: Any, pcm: bytes, rate: int, *, tail_s: float, stop: asyncio.Event) -> None:
         """Send the WAV in 40 ms chunks at real-time pace, then silence."""
         step = int(rate * CHUNK_S) * 2
         seq = 0
@@ -332,12 +351,19 @@ class Bench:
         r = RunResult(mode, i, client)
         counter = {"calls": 0, "images": 0}
         orig = session_mod.get_decider
-        session_mod.get_decider = lambda spec, cfg: CountingDecider(orig(spec, cfg), counter)
+
+        def counting(spec: str, config: Config | None = None) -> Decider:
+            return CountingDecider(orig(spec, config), counter)
+
+        session_mod.get_decider = counting
         orig_provider = session_mod.get_provider
         if planner.startswith("fake:fixture"):
             from skydive.models.providers.fake import FakeProvider
 
-            session_mod.get_provider = lambda spec, cfg: FakeProvider("fixture", script=self.planner_scripts)
+            def scripted(spec: str, config: Config | None = None) -> Provider:
+                return FakeProvider("fixture", script=self.planner_scripts)
+
+            session_mod.get_provider = scripted
         self.cfg.provider = planner
         await self.fixture_up()
         tag = mode if client == "headless" else f"{mode}-{client}"
@@ -408,6 +434,8 @@ class Bench:
             else:
                 if s.job:
                     await asyncio.wait({s.job}, timeout=1)
+                if tele is None or tele.path is None:
+                    raise RuntimeError("a planner run has telemetry")
                 tele.close()
                 from skydive.live.base import PRICES, STT_PER_MIN
 
@@ -481,7 +509,7 @@ def first_marks(r: RunResult, times: list[dict]) -> None:
         a.get("acked_t"),
     )
 
-    def gap(x, y):
+    def gap(x: float | None, y: float | None) -> int | None:
         return round((y - x) * 1000) if x is not None and y is not None else None
 
     r.frame_to_decided_ms = gap(r.first_frame, r.first_decided)
@@ -489,7 +517,7 @@ def first_marks(r: RunResult, times: list[dict]) -> None:
     r.posted_to_acked_ms = gap(r.first_posted, r.first_acked)
 
 
-async def assert_private(s):
+async def assert_private(s: Any) -> FrameGuard:
     """Install the per-frame guard before any model sees a frame: from now on
     every frame showing anything outside FixtureApp's window rects is dropped
     at ingest, and the frames already in the ring must pass too. Returns the
@@ -507,7 +535,7 @@ async def assert_private(s):
     return guard
 
 
-async def guard_watchdog(s, guard, poll: float = 0.05) -> None:
+async def guard_watchdog(s: Any, guard: FrameGuard, poll: float = 0.05) -> None:
     """Trip the guard when held frames last too long even if no new frame
     arrives, and end Live and tasks at once when it trips."""
     while not guard.held_too_long():
@@ -517,24 +545,24 @@ async def guard_watchdog(s, guard, poll: float = 0.05) -> None:
         await s.stop_for_guard()
 
 
-def median(xs):
-    xs = [x for x in xs if x is not None]
-    return statistics.median(xs) if xs else None
+def median(xs: Iterable[float | None]) -> float | None:
+    vals = [x for x in xs if x is not None]
+    return statistics.median(vals) if vals else None
 
 
-def p95(xs):
+def p95(xs: Iterable[float | None]) -> float | None:
     """Nearest-rank 95th percentile (with under 20 runs: the slowest)."""
     xs = sorted(x for x in xs if x is not None)
     return xs[max(0, math.ceil(0.95 * len(xs)) - 1)] if xs else None
 
 
-def spread(values) -> str:
+def spread(values: Iterable[float | None]) -> str:
     """'median / p95 (n)' over the runs that have the value."""
     vs = [v for v in values if v is not None]
     return f"{_fmt(median(vs))} / {_fmt(p95(vs))} ({len(vs)})" if vs else "-"
 
 
-def success_rate(rs) -> str:
+def success_rate(rs: Sequence[RunResult]) -> str:
     return f"{sum(r.ok for r in rs)}/{len(rs)} ({100 * sum(r.ok for r in rs) / len(rs):.0f}%)" if rs else "-"
 
 
@@ -607,13 +635,13 @@ def table(results: list[RunResult]) -> str:
     return "\n".join(lines)
 
 
-def _fmt(v, nd=0):
+def _fmt(v: float | None, nd: int = 0) -> str:
     if v is None:
         return "-"
     return f"{v:.{nd}f}" if nd else f"{v:.0f}"
 
 
-async def bench_live(args, cfg: Config) -> int:
+async def bench_live(args: argparse.Namespace, cfg: Config) -> int:
     root = Path(__file__).resolve().parents[3]
     skydive = Path(args.skydive or root / "macos/build/skydive-agent")
     fixture = Path(args.fixture or root / "macos/build/FixtureApp.app")
@@ -684,7 +712,8 @@ async def bench_live(args, cfg: Config) -> int:
                 await asyncio.sleep(args.pause)
     finally:
         subprocess.run(["pkill", "-x", "FixtureApp"], check=False)
-        bench.server.close()
+        if bench.server is not None:
+            bench.server.close()
     print()
     print(table(results))
     out = out_dir / "results.json"

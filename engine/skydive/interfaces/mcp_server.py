@@ -5,15 +5,18 @@ import hmac
 import json
 import os
 import sys
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.server import Settings
 from mcp.types import ImageContent, TextContent
 from pydantic import BaseModel, Field
+from starlette.applications import Starlette
 from starlette.responses import Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from skydive.gateway.hub import Session, socket_path
 from skydive.system.config import load_config
@@ -22,15 +25,15 @@ Mode = Literal["dry-run", "background", "drive", "guide"]
 
 
 class LocalHTTP(FastMCP):
-    def streamable_http_app(self):
+    def streamable_http_app(self) -> Starlette:
         token = os.environ.get("SKYDIVE_MCP_TOKEN", "")
         if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
             raise ValueError("Set SKYDIVE_MCP_TOKEN to a random token (32+ printable ASCII characters, no spaces)")
         expected = ("Bearer " + token).encode()
         app = super().streamable_http_app()
 
-        def authenticate(next_app):
-            async def handle(scope, receive, send):
+        def authenticate(next_app: ASGIApp) -> ASGIApp:
+            async def handle(scope: Scope, receive: Receive, send: Send) -> None:
                 if scope["type"] == "http":
                     values = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
                     if len(values) != 1 or not hmac.compare_digest(values[0], expected):
@@ -54,16 +57,16 @@ class Decision(BaseModel):
 
 
 class Bridge:
-    def __init__(self):
-        self.local = None
+    def __init__(self) -> None:
+        self.local: Session | None = None
 
-    async def close(self):
+    async def close(self) -> None:
         if self.local:
             await self.local.close()
             self.local = None
 
     @staticmethod
-    async def _open_windows(path):
+    async def _open_windows(path: str | Path) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, str] | None:
         """(reader, writer, token) for the brain's loopback control port, or
         None when no brain is running (missing, stale or malformed endpoint)."""
         try:
@@ -76,9 +79,9 @@ class Bridge:
             return None
         return reader, writer, token
 
-    async def call(self, op, **args):
+    async def call(self, op: str, **args: Any) -> Any:
         path = socket_path(int(os.getenv("SKYDIVE_PORT", "8765")))
-        conn = None
+        conn: tuple[asyncio.StreamReader, asyncio.StreamWriter, str | None] | None = None
         if sys.platform == "win32":
             conn = await self._open_windows(path)
         else:
@@ -110,11 +113,11 @@ class Bridge:
         return await self.local.call(op, **args)
 
 
-def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
+def build(bridge: Bridge | None = None, host: str = "127.0.0.1", port: int = 8766, *, http: bool = False) -> FastMCP:
     bridge = bridge or Bridge()
 
     @asynccontextmanager
-    async def lifespan(server):
+    async def lifespan(server: FastMCP) -> AsyncIterator[dict]:
         try:
             yield {}
         finally:
@@ -131,8 +134,10 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
         lifespan=None if http else lifespan,
     )
 
-    @m.tool()
-    async def skydive_observe():
+    # structured_output=False: the return annotation is for the type checker; the tool
+    # still publishes no output schema and returns plain text and image content.
+    @m.tool(structured_output=False)
+    async def skydive_observe() -> list[TextContent | ImageContent]:
         """Return the latest JPEG, frame sequence, mode, label and task states."""
         data = await bridge.call("observe")
         jpeg = data.pop("jpeg")
@@ -197,14 +202,15 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
     return m
 
 
-def run(http):
+def run(http: str | None) -> None:
     if not http:
-        return build().run()
+        build().run()
+        return
     host, port = http.rsplit(":", 1)
     if host != "127.0.0.1":
         raise ValueError("MCP HTTP requires 127.0.0.1")
 
-    async def serve_http():
+    async def serve_http() -> None:
         # A shared local brain must survive individual stateless HTTP requests.
         bridge = Bridge()
         try:

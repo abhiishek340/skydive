@@ -7,7 +7,7 @@ import array
 import asyncio
 import os
 import wave
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
@@ -68,7 +68,7 @@ def resample(pcm: bytes, src: int, dst: int) -> bytes:
 
 async def wav_chunks(
     path: str | Path, realtime: bool = True, chunk_ms: int = CHUNK_MS
-) -> AsyncIterator[tuple[bytes, int]]:
+) -> AsyncGenerator[tuple[bytes, int], None]:
     # PowerShell can pass ~ through to --voice-file. Keep explicit ./~/ paths literal.
     source = Path(path).expanduser() if str(path).startswith(("~/", "~" + os.sep)) else path
     try:
@@ -85,7 +85,7 @@ async def wav_chunks(
         yield pcm[i : i + step], rate
 
 
-async def mic_chunks(rate: int = 16000, chunk_ms: int = CHUNK_MS) -> AsyncIterator[tuple[bytes, int]]:
+async def mic_chunks(rate: int = 16000, chunk_ms: int = CHUNK_MS) -> AsyncGenerator[tuple[bytes, int], None]:
     """Live microphone via sounddevice (pip install 'skydive[voice]')."""
     try:
         import sounddevice as sd

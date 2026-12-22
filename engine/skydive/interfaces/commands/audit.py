@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.audit import verify
 
 
-def cmd_audit(args) -> int:
+def cmd_audit(args: argparse.Namespace) -> int:
     paths = [Path(p) for p in args.paths] if args.paths else None
     if paths is None:
         folder = Path(config_from_args(args).data_dir) / "audit"

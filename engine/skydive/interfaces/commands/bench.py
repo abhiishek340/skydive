@@ -3,6 +3,7 @@ and skydive models (a provider's public model list)."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import sys
@@ -13,7 +14,7 @@ from skydive.interfaces.commands.doctor import ping_model
 from skydive.policy.redaction import redact
 
 
-def cmd_bench(args) -> int:
+def cmd_bench(args: argparse.Namespace) -> int:
     if args.target == "live" and sys.platform == "win32":
         print("bench live requires the macOS app", file=sys.stderr)
         return 2
@@ -58,7 +59,7 @@ def cmd_bench(args) -> int:
     return 0
 
 
-def cmd_models(args) -> int:
+def cmd_models(args: argparse.Namespace) -> int:
     """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
     from skydive.models import catalog
 

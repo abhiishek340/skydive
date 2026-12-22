@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from importlib import import_module
 
 from skydive import __version__
@@ -19,11 +20,11 @@ from skydive.policy.redaction import redact
 from skydive.system.config import ConfigError
 
 
-def _command(module: str, name: str):
+def _command(module: str, name: str) -> Callable[[argparse.Namespace], int | None]:
     """A subcommand that imports its module when it runs, so the command's
     own module stays the one place to patch or read it."""
 
-    def run(args):
+    def run(args: argparse.Namespace) -> int | None:
         return getattr(import_module(f"skydive.interfaces.commands.{module}"), name)(args)
 
     run.__name__ = run.__qualname__ = name
@@ -57,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"skydive {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    def common(sp):
+    def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--config", help="TOML config path")
         sp.add_argument(
             "--key-env",

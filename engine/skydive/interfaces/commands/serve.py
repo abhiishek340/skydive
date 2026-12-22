@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import errno
 import os
 import sys
 from pathlib import Path
+from typing import BinaryIO
 
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.redaction import redact
@@ -82,7 +84,7 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
     return f"brain python: {exe} (Python {platform.python_version()}, {origin})"
 
 
-def exit_with_app(stdin=None) -> None:
+def exit_with_app(stdin: BinaryIO | None = None) -> None:
     """SkyDive.app keeps our stdin open; when the app goes away (even a crash
     or force quit) stdin closes and the brain it started exits with it, so a
     stale brain with old keys never outlives the app."""
@@ -91,7 +93,7 @@ def exit_with_app(stdin=None) -> None:
 
     stream = stdin or sys.stdin.buffer
 
-    def watch():
+    def watch() -> None:
         try:
             while stream.read(4096):
                 pass
@@ -102,7 +104,7 @@ def exit_with_app(stdin=None) -> None:
     threading.Thread(target=watch, name="exit-with-app", daemon=True).start()
 
 
-def cmd_serve(args):
+def cmd_serve(args: argparse.Namespace) -> int:
     from skydive.gateway.hub import serve
 
     cfg = config_from_args(args)
@@ -178,9 +180,10 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
+    return 0
 
 
-def cmd_speech_model(args):
+def cmd_speech_model(args: argparse.Namespace) -> int:
     """Short lines SkyDive.app reads. status: "unavailable" (wrong Python), or
     "needs-runtime" if the local-stt extra is missing, then "<spec>
     ready|missing" per model. install: "progress 0.42" lines, then "ready"
@@ -216,7 +219,7 @@ def cmd_speech_model(args):
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     shown = -1
 
-    def progress(p):
+    def progress(p: float) -> None:
         nonlocal shown
         if int(p * 100) > shown:
             shown = int(p * 100)
@@ -235,7 +238,7 @@ def cmd_speech_model(args):
     return 0
 
 
-def cmd_mcp(args):
+def cmd_mcp(args: argparse.Namespace) -> None:
     from skydive.interfaces.mcp_server import run
 
     run(args.http)
