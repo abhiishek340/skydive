@@ -23,6 +23,7 @@ from skydive.control.grammar import (
 )
 from skydive.models.deciders.base import Answer, Decider, Question
 from skydive.models.providers.base import Provider
+from skydive.models.providers.capabilities import capabilities_of
 from skydive.policy.gate import SafetyGate, Verdict
 from skydive.policy.killswitch import KillSwitch
 from skydive.storage.tasks import TaskStore
@@ -87,6 +88,8 @@ class BrainState:
         self.input = InputState()
         self.decider = decider
         self.ring = ring
+        # What the planner can do (M6, T6.1); the config may still pick the coordinate space.
+        self.caps = capabilities_of(provider)
         self.space = coordinate_space(provider, (config or BrainConfig()).coordinate_space)
         self.executor = executor
         self.gate = gate

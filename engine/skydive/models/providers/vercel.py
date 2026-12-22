@@ -83,6 +83,7 @@ def complete_calls(calls: dict[int, dict[str, str]], tools: Sequence[ToolSpec]) 
 
 class VercelProvider(OpenAICompatibleProvider):
     vendor = "vercel"
+    native_tools = True  # streamed tool calls come back as command lines (capabilities.py)
 
     def headers(self) -> dict[str, str]:
         if not self._key:
