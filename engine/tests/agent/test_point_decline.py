@@ -52,7 +52,7 @@ def test_declined_point_line_then_return():
     assert asked == ['type "delete all my files"'], asked
     assert backend.posted == [], "Return was posted after the user declined the point line"
     # The declined `type` stops the run itself before the point does.
-    assert result.status == "stopped" and "denied" in result.summary
+    assert result.status == "stopped" and result.summary == 'you declined type "[typed text]"'
 
 
 @pytest.mark.parametrize("after", ["click 640 400", "press tab", 'type "ok"'])

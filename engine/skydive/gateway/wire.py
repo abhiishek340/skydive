@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from skydive.agent.config import RunResult
+from skydive.agent.receipt import stop_reason as refusal_reason
 from skydive.agent.runtime import Brain
 from skydive.control.executor import ExecResult, Executor
 from skydive.control.grammar import (
@@ -126,10 +127,9 @@ def stop_reason(cmd: Command, timing: ActionTiming) -> str:
         return f"you declined {line}"
     if error == NO_ACK:
         return f"the app did not confirm that it ran {line} (no reply in {ACK_TIMEOUT_S:.0f} s)"
-    if error:
-        return f"{line} did not run ({str(error)[:120]})"
-    why = str(extra.get("reason") or "").strip()
-    return f"the safety check blocked {line}" + (f" ({why[:120]})" if why else "")
+    # The rest, shared with skydive run (agent/receipt.py): the policy's
+    # reason or the client's refusal in plain words.
+    return refusal_reason(cmd, extra)
 
 
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."

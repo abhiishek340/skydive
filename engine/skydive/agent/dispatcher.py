@@ -11,6 +11,7 @@ from skydive.agent.config import (
     global_shortcut,
 )
 from skydive.agent.input_state import moves_focus
+from skydive.agent.receipt import stop_reason
 from skydive.agent.state import BrainState
 from skydive.control import drawing as draw
 from skydive.control.events import OSEvent
@@ -364,7 +365,9 @@ class Dispatcher(BrainState):
             if verdict.stage == "unsure" and verdict.answered is False:
                 self._not_meant(cmd, timing)
                 return
-            self._stop_on_refused(cmd, f"{cmd.verb} denied")  # after the let-go above, which a stop would skip
+            self._stop_on_refused(
+                cmd, stop_reason(cmd, timing.extra)
+            )  # after the let-go above, which a stop would skip
             return
         if cmd.verb == "use":
             await self._use_tool(cmd, timing)  # runs in the brain; the client never sees it (T11.6)
@@ -430,7 +433,7 @@ class Dispatcher(BrainState):
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)  # not on screen: its kept slot is free
             self.feedback.append(f"{cmd.as_written} failed: {res.error}")
-            self._stop_on_refused(cmd, f"{cmd.verb} failed: {res.error}")
+            self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
 
     def _note_verdict(self, timing: ActionTiming, verdict: Verdict) -> None:

@@ -4,10 +4,11 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from test_brain import make
 
 from skydive.agent import RunResult
-from skydive.agent.receipt import ENDINGS, MAX_LINES, build_receipt, ending_reason, receipt_text
+from skydive.agent.receipt import ENDINGS, MAX_LINES, build_receipt, ending_reason, receipt_text, stop_reason
 from skydive.gateway.session import Session
 from skydive.models.deciders.fake import FakeDecider
 from skydive.system.clock import ActionTiming
@@ -272,3 +273,60 @@ def test_a_client_with_the_receipts_capability_gets_each_receipt():
     sent, task_id = run(capable=True)
     assert sent == [{"task_id": task_id, "receipt": {"status": "done", "lines": []}}]
     assert run(capable=False)[0] == []
+
+
+NT = "'1Password' is on the never-touch list: SkyDive never acts in it"
+
+
+@pytest.mark.parametrize(
+    ("line", "extra", "words"),
+    [
+        (
+            'open "1Password"',
+            {"verdict": "deny", "reason": f"open: {NT}"},
+            f'the safety check blocked open "1Password" ({NT})',
+        ),
+        ("click 10 10", {"verdict": "deny", "reason": NT}, f"the safety check blocked click 10 10 ({NT})"),
+        (
+            "click 10 10",
+            {"verdict": "deny", "reason": "the app policy for 'Mail' denies every input"},
+            "the safety check blocked click 10 10 (the app policy for 'Mail' denies every input)",
+        ),
+        (
+            "press #1",
+            {"verdict": "deny", "reason": "wrong recipient: the chat shows Bob", "target_mismatch": True},
+            "the safety check blocked press #1 (wrong recipient: the chat shows Bob)",
+        ),
+        (
+            'open "Notes"',
+            {"error": "off_target_app"},
+            'open "Notes" did not run: this session only acts in its target app',
+        ),
+        (
+            "click 10 10",
+            {"error": "never_touch: that would reach an app the user marked never touch"},
+            "click 10 10 did not run: that would reach an app you marked never touch",
+        ),
+        ("click 10 10", {"error": "denied: risk 0.9"}, "the safety check blocked click 10 10 (risk 0.9)"),
+        ('type "hi"', {"error": "post_failed: CGEvent"}, 'type "[typed text]" did not run (post_failed: CGEvent)'),
+        ("press #1", {"verdict": "deny", "reason": "risk 1.00 >= 0.6", "approved": False}, "you declined press #1"),
+        (
+            "press #1",
+            {"verdict": "deny", "reason": "unsure", "not_meant": True},
+            "you said press #1 was not the element you meant",
+        ),
+        ("click 10 10", {"verdict": "deny"}, "the safety check blocked click 10 10"),
+    ],
+)
+def test_a_refusal_that_stops_the_task_says_why_in_plain_words(line, extra, words):
+    """Never the generic "command failed or denied" (the ending a never-touch
+    app, the app policy or a wrong recipient used to get)."""
+    cmd = SimpleNamespace(as_written=line, verb=line.split()[0])
+    assert stop_reason(cmd, extra) == words
+    result = RunResult(status="stopped", summary=stop_reason(cmd, extra), turns=1, commands=1)
+    assert ending_reason(result) == f"Task stopped: {words}"
+
+
+def test_a_long_client_error_is_cut_in_the_stop_reason():
+    cmd = SimpleNamespace(as_written="click 1 1", verb="click")
+    assert len(stop_reason(cmd, {"error": "x" * 1000})) < 200

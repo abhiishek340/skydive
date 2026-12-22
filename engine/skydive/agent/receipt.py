@@ -18,9 +18,10 @@ from collections.abc import Sequence
 from typing import Any
 
 from skydive.agent.config import RunResult
+from skydive.control.grammar import Command
 from skydive.policy.redaction import redact
 from skydive.system.clock import ActionTiming
-from skydive.system.telemetry import scrub
+from skydive.system.telemetry import mask_inputs, scrub
 
 # done: verified (or not checked, as configured); asked: the model put a
 # question to the user; the rest did not finish.
@@ -53,6 +54,51 @@ def ending_reason(result: RunResult) -> str:
     else:
         text = "Task ended without verification" + (f": {reason}" if reason else "")
     return text[:MAX_REASON]
+
+
+# Client refusals (spec x-client-errors, and the app's `open` errors) in
+# plain words, for a task that stops on one.
+CLIENT_REFUSALS = {
+    "never_touch": "that would reach an app you marked never touch",
+    "off_target_app": "this session only acts in its target app",
+    "off_target_window": "that is outside the window this session acts in",
+    "off_target_element": "that element is not in the app being worked in",
+    "no_target_app": "no app was receiving input",
+    "no_frame_mapping": "the screen could not be mapped to the click",
+    "element_disabled": "that element is disabled",
+    "stale_target": "the screen changed before it could run",
+    "bad_command": "the app could not read the command",
+    "open_not_found": "no app or folder has that name",
+    "open_scheme_refused": "only HTTP, HTTPS and mailto links can be opened",
+    "open_invalid_url": "the link or mail address is not valid",
+    "guide_mode": "Guide mode never acts",
+}
+MAX_REFUSAL_LINE = 80
+MAX_REFUSAL_WHY = 160
+
+
+def stop_reason(cmd: Command, extra: dict[str, Any]) -> str:
+    """Why a refused or failed line ended the task, in the user's words: the
+    task's ending reads "Task stopped: <this>". It names the safety policy's
+    reason (a never-touch app, the app policy, a wrong recipient) or the
+    client's refusal in plain words, never a generic "command failed or
+    denied". Typed text is masked."""
+    line = mask_inputs(cmd.as_written)[:MAX_REFUSAL_LINE]
+    if extra.get("approved") is False:
+        return f"you declined {line}"
+    if extra.get("not_meant"):
+        return f"you said {line} was not the element you meant"
+    if err := extra.get("error"):
+        code, _, detail = str(err).partition(":")
+        if words := CLIENT_REFUSALS.get(code.strip()):
+            return f"{line} did not run: {words}"
+        if code.strip() == "denied" and detail.strip():
+            return f"the safety check blocked {line} ({detail.strip()[:MAX_REFUSAL_WHY]})"
+        return f"{line} did not run ({str(err)[:MAX_REFUSAL_WHY]})"
+    why = str(extra.get("reason") or "").strip()
+    # The never-touch check names the verb itself for `open` ("open: '1Password' is ...").
+    why = why.removeprefix(f"{cmd.verb}: ").strip()
+    return f"the safety check blocked {line}" + (f" ({why[:MAX_REFUSAL_WHY]})" if why else "")
 
 
 def line_result(t: ActionTiming) -> str:

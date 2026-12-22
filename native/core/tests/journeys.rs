@@ -415,13 +415,13 @@ fn a_never_touch_app_is_never_opened() {
     assert_eq!(ending(&t).0, "stopped", "{t:?}");
     assert!(r.lines().is_empty(), "the open never went out: {:?}", r.lines());
     assert!(r.h.posted.borrow().is_empty());
-    // The ending says why, in plain words (not the old generic "command failed or denied").
-    let errors = r.errors();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(errors[0].0, "stopped");
-    assert!(
-        errors[0].1.starts_with("Task stopped:") && errors[0].1.contains("never-touch"),
-        "{errors:?}"
+    // The ending says why, not a generic "command failed or denied".
+    assert_eq!(
+        r.errors(),
+        [(
+            "stopped".into(),
+            "Task stopped: the safety check blocked open \"1Password\" ('1Password' is on the never-touch list: SkyDive never acts in it)".into()
+        )]
     );
 }
 
