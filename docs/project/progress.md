@@ -27,7 +27,8 @@ is labeled **not run**.
 | M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
-| M10–M15 | Not started | |
+| M10 Native app quality and UX | In progress | Plan: T10.1–T10.7 |
+| M11–M15 | Not started | |
 
 ## Log
 
