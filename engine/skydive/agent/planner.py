@@ -123,6 +123,10 @@ class Planner(BrainState):
         tools = COMMAND_TOOLS if self.cfg.tool_calls and self.caps.tools and not self.cfg.guide else ()
         if tools:
             prompt += "\n\n" + TOOL_HINT
+        if self.external_tools is not None and not self.cfg.guide:
+            await self.external_tools.start()  # once per brain; a server that fails is left out
+            if listing := self.external_tools.prompt():
+                prompt += "\n\n" + listing
         # Compaction (T8.6): past compact_at of the model's window, shed history
         # frames, then element rows, then older confirmed lines and feedback.
         window = self.cfg.context_tokens or self.caps.context_tokens

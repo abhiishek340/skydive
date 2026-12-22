@@ -34,6 +34,7 @@ not start with a verb are ignored (kept in `LineParser.prose`).
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -65,6 +66,7 @@ VERBS = {
     "open",
     "ink",
     "copy",
+    "use",
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double",
@@ -104,6 +106,7 @@ STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
 MAX_WAIT_MS = 10_000
 MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
 MAX_TYPE_CHARS = 2_000
+MAX_TOOL_ARGS = 4_000  # characters of a `use` line's JSON arguments (T11.6)
 MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
 MAX_LABEL_CHARS = 120
@@ -433,6 +436,22 @@ def parse_line(
 
     if verb in INK_VERBS:
         return draw.parse(verb, verb_word, rest, raw, index, in_bounds, (width, height), elements, Command)
+
+    if verb == "use":
+        # An external MCP tool (agent/external_tools.py, T11.6): use "server.tool" {json}.
+        um = re.match(r'"([A-Za-z0-9_-]{1,40}\.[A-Za-z0-9_.-]{1,80})"\s*(\{.*\})?\s*$', rest, re.S)
+        if not um:
+            return None if verb_word[0].isupper() else bad('use needs a tool and JSON arguments: use "server.tool" {}')
+        body = um.group(2) or "{}"
+        if len(body) > MAX_TOOL_ARGS:
+            return bad(f"tool arguments longer than {MAX_TOOL_ARGS} chars")
+        try:
+            arguments = json.loads(body)
+        except ValueError:
+            return bad("tool arguments must be a JSON object")
+        if not isinstance(arguments, dict):
+            return bad("tool arguments must be a JSON object")
+        return Command("use", {"tool": um.group(1), "input": arguments}, raw, index)
 
     if verb in STRING_VERBS:
         quoted = len(rest) >= 2 and rest[0] in "\"'" and rest[-1] == rest[0]

@@ -139,6 +139,7 @@ class WireGate(SafetyGate):
             blind_check=live and session.mode != "guide" and not instant,
             app_policy=getattr(cfg, "app_policy", None),
             never_touch=getattr(cfg, "never_touch", ()),
+            trusted_tools=tools.trusted if (tools := getattr(session, "tools", None)) is not None else (),
             audit=getattr(session, "audit", None),
             audit_context={"session": getattr(session, "id", None), "mode": session.mode},
         )

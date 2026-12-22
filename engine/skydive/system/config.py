@@ -87,6 +87,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "act_min_confidence",
         # Answering a confirmation by voice (M9): the user's choice, not a repo's.
         "voice_confirm",
+        # External MCP servers (M11): each names a program to run.
+        "mcp_servers",
         # The audit log of safety decisions (M5): a cloned repo must not turn it off.
         "audit_log",
         # A preset or a fallback names where frames and keys go (M6).
@@ -290,6 +292,9 @@ class Config:
     # the decider about a changed frame.
     watch_minutes: float = 30.0
     watch_checks_per_minute: int = 6
+    # External MCP servers as tools (M11, T11.6; agent/external_tools.py):
+    # name -> {command = [...], allow = [tools], trusted = [tools that skip the question]}.
+    mcp_servers: dict[str, dict[str, list[str]]] = field(default_factory=dict)
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -649,7 +654,13 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         raise ConfigError(
             "element_budget must be 0 (every row) or more (check SKYDIVE_ELEMENT_BUDGET or the config file)"
         )
+    from skydive.agent.external_tools import checked_servers
     from skydive.voice.words import checked_words  # here: the voice package imports this module
+
+    try:
+        cfg.mcp_servers = checked_servers(cfg.mcp_servers)
+    except ValueError as exc:
+        raise ConfigError(f"{exc} (check the config file)") from exc
 
     try:
         cfg.custom_words = checked_words(cfg.custom_words)

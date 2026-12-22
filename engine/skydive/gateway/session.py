@@ -28,6 +28,7 @@ from PIL import Image
 
 from skydive.agent import BrainConfig
 from skydive.agent.config import RunResult, same_app
+from skydive.agent.external_tools import ExternalTools
 from skydive.agent.prompts import BACKGROUND_HINT
 from skydive.agent.receipt import ending_reason
 from skydive.agent.undo import UndoJournal
@@ -217,8 +218,10 @@ class Session:
         ws: ServerConnection | None = None,
         audit: AuditLog | None = None,
         meter: CostMeter | None = None,
+        tools: ExternalTools | None = None,
     ) -> None:
         self.ws = ws
+        self.tools = tools  # the brain's external MCP tools (T11.6), shared by its sessions
         self.audit = audit  # the brain's audit log (policy/audit.py), shared by its sessions
         self.meter = meter  # planner cost and the daily cap (models/costs.py), shared too
         self.local = ws is None
@@ -847,6 +850,7 @@ class Session:
             cost_meter=self.meter,
         )
         b.journal = self.journal
+        b.external_tools = self.tools
         self._add_hints(b, planning, guide)
         return b
 

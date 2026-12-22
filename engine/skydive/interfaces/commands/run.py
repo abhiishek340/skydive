@@ -58,6 +58,7 @@ def cmd_run(args) -> int:
 
 async def _run_async(args, cfg: Config) -> int:
     from skydive.agent import Brain, BrainConfig, Printer, timing_table
+    from skydive.agent.external_tools import ExternalTools
     from skydive.agent.receipt import receipt_text
     from skydive.control.backend import make_input_backend
     from skydive.control.executor import Executor
@@ -167,6 +168,8 @@ async def _run_async(args, cfg: Config) -> int:
     capturer.start()
 
     audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
+    # The user's MCP tools (T11.6), started on the first turn.
+    external = ExternalTools(cfg.mcp_servers) if getattr(cfg, "mcp_servers", None) else None
     gate = SafetyGate(
         decider,
         threshold=cfg.risk_threshold,
@@ -179,6 +182,7 @@ async def _run_async(args, cfg: Config) -> int:
         blind_check=live,  # D-012: a blind action the decider did not see (it failed) asks
         app_policy=cfg.app_policy,  # applies once the gate knows the app (app sessions report it)
         never_touch=cfg.never_touch,
+        trusted_tools=external.trusted if external is not None else (),
         audit=audit,
         audit_context={"session": tele.session_id, "mode": "drive" if live else "dry-run"},
     )
@@ -201,6 +205,7 @@ async def _run_async(args, cfg: Config) -> int:
         ax_chain=None if sys.platform == "win32" else element_chain,
         config=BrainConfig.for_mode(cfg, "drive" if live else "dry-run", show_events=not args.quiet),
     )
+    brain.external_tools = external
 
     monitor = None
     if not args.no_tap:
@@ -284,6 +289,8 @@ async def _run_async(args, cfg: Config) -> int:
             voice_task.cancel()
         if audit is not None:
             audit.close()
+        if external is not None:
+            await external.close()
         await aclose_all()
 
     if result.status == "unverified":

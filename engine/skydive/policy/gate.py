@@ -650,11 +650,14 @@ class SafetyGate:
         audit: AuditLog | None = None,
         audit_context: Mapping[str, Any] | None = None,
         never_touch: Sequence[str] = (),
+        trusted_tools: Iterable[str] = (),
     ):
         # T5.8: every decision and confirmation answer goes to the audit log,
         # with `audit_context` (the session and mode) on each record.
         self.audit = audit
         self.audit_context = dict(audit_context or {})
+        # T11.6: external tools that run without asking (the user's `trusted` lists).
+        self.trusted_tools = frozenset(trusted_tools)
         # T7.4: apps no input may reach and `open` may not start (policy/never_touch.py).
         self.never_touch = NeverTouch(never_touch)
         # T5.7: the user's per-app policy (Config.app_policy), tighten only.
@@ -699,7 +702,9 @@ class SafetyGate:
         """The action's categories with their evidence (policy/categories.py)."""
         held_now = set(held) | self.held
         return classify(
-            normalize_action(cmd, under=under, targets=targets, app=self.app(), held=held_now), platform=self.platform
+            normalize_action(cmd, under=under, targets=targets, app=self.app(), held=held_now),
+            platform=self.platform,
+            trusted_tools=self.trusted_tools,
         )
 
     def keys_down(self, cmd: Command, held: Iterable[str] = ()) -> set[str]:

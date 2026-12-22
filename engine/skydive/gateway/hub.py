@@ -28,6 +28,7 @@ from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
+from skydive.agent.external_tools import ExternalTools
 from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_token, write_token
 from skydive.gateway.session import Session
 from skydive.gateway.session import log as brain_log
@@ -64,8 +65,11 @@ class Hub:
         auth: Authenticator | None = None,
         audit: AuditLog | None = None,
         meter: CostMeter | None = None,
+        tools: ExternalTools | None = None,
     ):
         self.cfg = cfg
+        # The external MCP tools (T11.6): one set of servers per brain, shared by its sessions.
+        self.tools = tools
         self.meter = meter  # serve() opens the cost ledger; tests and embedded hubs run without
         self.audit = audit  # serve() opens one per brain; tests and embedded hubs run without
         self.sessions: set[Session] = set()
@@ -76,7 +80,7 @@ class Hub:
         if ws.request is None or ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, audit=self.audit, meter=self.meter)
+        s = Session(self.cfg, ws, audit=self.audit, meter=self.meter, tools=self.tools)
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
             if not isinstance(raw, str):
@@ -265,7 +269,8 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     token = token or new_token()
     audit = AuditLog(Path(cfg.data_dir) / "audit") if cfg.audit_log else None
     meter = CostMeter(cfg, Path(cfg.data_dir) / "costs.jsonl") if cfg.cost_log else None
-    hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter)
+    tools = ExternalTools(cfg.mcp_servers) if cfg.mcp_servers else None
+    hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter, tools)
     path = socket_path(port)
     owned: list[tuple[int, int] | None] = [None]  # the control socket this run created
     write_token(port, token)
@@ -280,6 +285,9 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
             async with control:
                 await asyncio.Future()
     finally:
+        if tools is not None:
+            with suppress(Exception):
+                await tools.close()
         remove_socket(path, owned[0])
         remove_token(port, token)
         if audit is not None:

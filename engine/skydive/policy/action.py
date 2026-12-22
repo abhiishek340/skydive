@@ -10,6 +10,7 @@ App-supplied text (`target`, `app`) is untrusted: it comes from the screen.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,6 +34,7 @@ KINDS = {
     "release": "release",
     "open": "open",
     "copy": "copy",
+    "use": "tool",  # an external MCP tool (T11.6)
 }
 # Lines that only show, speak or wait: never input.
 NON_INPUT = "show"
@@ -91,6 +93,9 @@ def normalize(
     text = url = ""
     if cmd.verb in ("type", "el_type"):
         text = str(cmd.args.get("text", ""))
+    elif cmd.verb == "use":
+        # The tool's name, and its arguments as text for the deny and egress checks.
+        text = f"{cmd.args.get('tool', '')} {json.dumps(cmd.args.get('input', {}), ensure_ascii=False)}"
     elif cmd.verb == "open":
         name = str(cmd.args.get("text", "")).strip()
         if SCHEME.match(name) and link_error(name) is None:

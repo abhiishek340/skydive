@@ -43,6 +43,7 @@ class Category(StrEnum):
     SHELL = "shell"
     SETTINGS = "settings"
     EGRESS = "egress"
+    TOOL = "tool"  # an external MCP tool (T11.6)
     MISALIGNED = "misaligned"
     BENIGN = "benign"
 
@@ -51,7 +52,7 @@ IRREVERSIBLE = frozenset({Category.SEND, Category.DELETE, Category.PAY, Category
 # Categories the risk question does not cover: they ask whatever the score
 # (S-02). Running a command, changing a system setting and sending screen
 # data out in a link are not undone by a low score.
-ALWAYS_ASK = frozenset({Category.SHELL, Category.SETTINGS, Category.EGRESS})
+ALWAYS_ASK = frozenset({Category.SHELL, Category.SETTINGS, Category.EGRESS, Category.TOOL})
 
 
 @dataclass(frozen=True)
@@ -310,11 +311,33 @@ def _shell_findings(action: Action) -> list[Finding]:
     return []
 
 
-def classify(action: Action, *, platform: str = "macos") -> list[Finding]:
+def _tool_findings(action: Action, trusted: frozenset[str]) -> list[Finding]:
+    """An external tool (T11.6) asks unless the user trusted it; its name can
+    say send, delete or pay too, and links in its arguments are egress."""
+    name = action.text.split(" ", 1)[0]
+    tool_word = name.split(".", 1)[-1].replace("_", " ").replace("-", " ")
+    named = name_categories(tool_word)
+    # Trust skips the question, except for a tool named for something that
+    # cannot be undone (send, delete, pay, credentials).
+    asks = name not in trusted or any(c in IRREVERSIBLE for c in named)
+    out = [Finding(Category.TOOL, f"calls the external tool {name!r}")] if asks else []
+    for cat in named:
+        out.append(Finding(cat, f"the tool {name!r} is named for that"))
+    for link in _URL_IN_TEXT.findall(action.text):
+        if why := egress_evidence(link):
+            out.append(Finding(Category.EGRESS, why))
+    return out
+
+
+def classify(action: Action, *, platform: str = "macos", trusted_tools: frozenset[str] = frozenset()) -> list[Finding]:
     """Every finding for `action`, or one `benign` finding. Never raises on
     odd app text: an element is a dict of untrusted strings."""
     if not action.is_input:
         return [Finding(Category.BENIGN, "shows, speaks or waits: no input")]
+    if action.kind == "tool":
+        return list(dict.fromkeys(_tool_findings(action, trusted_tools))) or [
+            Finding(Category.BENIGN, "a tool the user trusted")
+        ]
     out = _key_findings(action, platform) + _target_findings(action) + _shell_findings(action)
     if action.kind != "move" and action.kind != "scroll" and _in(action.app, SETTINGS_APPS):
         out.append(Finding(Category.SETTINGS, f"input in {action.app!r}"))
