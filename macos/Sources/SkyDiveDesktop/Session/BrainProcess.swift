@@ -58,8 +58,13 @@ public final class BrainProcess {
             .appendingPathComponent("SkyDive/brain.json")
     }
 
-    public static func readInstall() -> BrainLaunch.Install? {
-        guard let d = try? Data(contentsOf: installURL) else { return nil }
+    /// The recorded install, or nil when missing, unreadable, or writable by
+    /// another user (it names the interpreter the app runs: S-08).
+    public static func readInstall(at url: URL = installURL, safeItem: (String) -> Bool = { ChatGPTPlan.safeItem($0) })
+        -> BrainLaunch.Install?
+    {
+        guard safeItem(url.path), safeItem(url.deletingLastPathComponent().path),
+              let d = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(BrainLaunch.Install.self, from: d)
     }
 

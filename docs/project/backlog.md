@@ -10,7 +10,6 @@ Open security, correctness and maintainability items, with the code they concern
 |---|---|---|---|
 | S-05 | The release installer checks a same-origin checksum, then clears quarantine. The updater ships no signing key. | `tools/install/release-install.sh`, `system/update_keys.json` | T2.11, M14 |
 | S-07 | `skydive run --live --no-tap` runs without Esc-Esc on macOS. The CLI honours `risk_check = "off"` in live mode. Background mode continues without the input tap. | `interfaces/cli.py`, `SkyDiveDesktop/Session/ClientSession.swift` | T2.7 |
-| S-08 | `brain.json` picks the engine interpreter without ownership checks. | `SkyDiveCore/Brain/BrainLaunch.swift`, `SkyDiveDesktop/Session/BrainProcess.swift` | T2.8 |
 | S-10 | API keys reach the engine as process environment, readable by same-user processes. | `SkyDiveCore/Brain/BrainLaunch.swift` | M2 follow-up: pass over the stdin pipe already used for the session token |
 | S-11 | Update rollback copies an unverified path. The DMG is not re-hashed before mount. The test feed is honoured in production builds. | `SkyDiveCore/Updates/UpdateInstall.swift`, `system/updates.py` | M14 |
 | S-16 | The Linux client reads terminal text. The macOS client will type into password fields through Accessibility. | `native/linux/src/atspi.rs`, `SkyDiveDesktop/Input/Executor.swift` | M13, M5 |

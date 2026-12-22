@@ -1754,3 +1754,22 @@ used (`ClientSession.axTarget`).
 |---|---|
 | New `AXQueryTargetTests` (2) | passed |
 | Swift: whole suite | **538 passed** (210 + 286 + 42) |
+
+### 2026-12-22 — Backlog S-08: the app checks who can replace the brain's interpreter
+
+**Done:**
+- `brain.json` (written by `make app` and the source installer) names the Python the app runs. The app now ignores
+  the file when it, or its folder, is not owned by root or this user, or is writable by others
+  (`BrainProcess.readInstall`).
+- The interpreter search skips, as if missing, a recorded or venv interpreter and a `uv` that root, admins or this
+  user are not the only ones able to replace (`ChatGPTPlan.trustedExecutable`, the rule the Codex lookup and the
+  brain already use: the file, its folder, and the file and folder a symlink points to), and a repo root others can
+  change (`safeItem`). The interpreter bundled in the signed app is unchanged.
+- Both checks are parameters with these defaults, so tests can model installs with fake paths.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `BrainLaunchTests.skipsAnInterpreterAnotherUserCouldReplace` and `InstallRecordTests` (4, real files and permissions) | passed |
+| Swift: whole suite | **543 passed** (214 + 287 + 42), including the live brain tests, which start the repo's `.venv` Python through the new checks |

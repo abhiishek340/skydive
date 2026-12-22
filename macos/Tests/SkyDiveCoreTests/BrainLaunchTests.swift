@@ -86,9 +86,33 @@ import Testing
 
     let app = "/engine/skydive/app/build/SkyDive.app"
 
-    func command(_ install: BrainLaunch.Install?, files: Set<String>) throws -> BrainLaunch.Command {
+    func command(_ install: BrainLaunch.Install?, files: Set<String>, untrusted: Set<String> = []) throws -> BrainLaunch.Command {
         try BrainLaunch.command(install: install, bundlePath: app, uvCandidates: ["/u/.local/bin/uv", "/opt/homebrew/bin/uv"],
-                                host: "127.0.0.1", port: 8765, providerSpec: "fake:demo", exists: { files.contains($0) })
+                                host: "127.0.0.1", port: 8765, providerSpec: "fake:demo", exists: { files.contains($0) },
+                                trusted: { !untrusted.contains($0) }, safeFolder: { !untrusted.contains($0) })
+    }
+
+    /// S-08: an interpreter, uv or repo root another user could replace is
+    /// skipped as if it were missing.
+    @Test func skipsAnInterpreterAnotherUserCouldReplace() throws {
+        let files: Set<String> = ["/x/.venv/bin/python", "/x/pyproject.toml",
+                                  "/engine/skydive/pyproject.toml", "/engine/skydive/.venv/bin/python", "/opt/homebrew/bin/uv"]
+        let install = BrainLaunch.Install(python: "/x/.venv/bin/python", root: "/x")
+        #expect(try command(install, files: files).executable == "/x/.venv/bin/python")
+        // The recorded interpreter is not trusted: the venv next to the app is used.
+        let next = try command(install, files: files, untrusted: ["/x/.venv/bin/python"])
+        #expect(next.executable == "/engine/skydive/.venv/bin/python")
+        // No trusted interpreter: uv runs in the first trusted root.
+        let uv = try command(install, files: files, untrusted: ["/x/.venv/bin/python", "/engine/skydive/.venv/bin/python"])
+        #expect(uv.executable == "/opt/homebrew/bin/uv" && uv.arguments.prefix(4) == ["run", "--quiet", "--project", "/x"])
+        // A root another user can change is not used at all, nor its venv.
+        let otherRoot = try command(.init(root: "/x"), files: files, untrusted: ["/x"])
+        #expect(otherRoot.executable == "/engine/skydive/.venv/bin/python")
+        // Nothing trusted left: not installed.
+        #expect(throws: BrainLaunch.LaunchError.notInstalled) {
+            try command(install, files: files,
+                        untrusted: ["/x/.venv/bin/python", "/engine/skydive/.venv/bin/python", "/opt/homebrew/bin/uv"])
+        }
     }
 
     @Test func prefersRecordedVenvThenVenvNextToTheApp() throws {
@@ -148,7 +172,8 @@ import Testing
             install: .init(python: "/x/.venv/bin/python", root: "/x"), bundlePath: app, uvCandidates: [],
             host: "127.0.0.1", port: 8765, providerSpec: "fake:demo",
             extraArguments: BrainLaunch.Voice(local: true, language: "fr").serveArguments,
-            exists: { ["/x/.venv/bin/python", "/x/pyproject.toml"].contains($0) })
+            exists: { ["/x/.venv/bin/python", "/x/pyproject.toml"].contains($0) }, trusted: { _ in true },
+            safeFolder: { _ in true })
         #expect(Array(cmd.arguments.suffix(4)) == ["--stt", "whisper-local", "--stt-language", "fr"])
     }
 
@@ -169,7 +194,7 @@ import Testing
         let c = try BrainLaunch.command(install: .init(python: "/x/py", root: "/x"), bundlePath: app, uvCandidates: [],
                                         host: "127.0.0.1", port: 1, providerSpec: "fake:demo",
                                         extraArguments: BrainLaunch.Voice(local: true, model: LocalSpeechModel.all[0].id).serveArguments,
-                                        exists: { $0 == "/x/py" })
+                                        exists: { $0 == "/x/py" }, trusted: { _ in true }, safeFolder: { _ in true })
         #expect(Array(c.arguments.suffix(4)) == ["--provider", "fake:demo", "--stt", "parakeet:v3"])
     }
 

@@ -141,7 +141,8 @@ import Testing
         #expect(r.prefix == ["-I", "-B", "-u"])
         let venv = try BrainLaunch.pythonCommand(UpdateCheck.module, install: .init(python: "/r/.venv/bin/python", root: "/r"),
                                                  bundlePath: bundle, uvCandidates: [],
-                                                 exists: { ["/r/.venv/bin/python", "/r/pyproject.toml"].contains($0) })
+                                                 exists: { ["/r/.venv/bin/python", "/r/pyproject.toml"].contains($0) },
+                                                 trusted: { _ in true }, safeFolder: { _ in true })
         #expect(UpdateCheck.Runner(command: venv, environment: [:]).prefix == ["-I"])
     }
 

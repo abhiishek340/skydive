@@ -303,40 +303,51 @@ public enum BrainLaunch {
 
     /// Pick the command: the brain bundled in the app (DMG build), then the
     /// recorded venv Python, then the venv next to the app, then `uv run` in
-    /// the repo. `exists` is injected for tests.
+    /// the repo. `exists` is injected for tests; so are `trusted` (an
+    /// interpreter or uv only root, admins or this user can replace) and
+    /// `safeFolder` (a repo root only they can change), S-08.
     public static func command(install: Install?, bundlePath: String, uvCandidates: [String],
                                host: String, port: Int, providerSpec: String, extraArguments: [String] = [],
-                               exists: (String) -> Bool) throws -> Command {
+                               exists: (String) -> Bool,
+                               trusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) },
+                               safeFolder: (String) -> Bool = { ChatGPTPlan.safeItem($0) }) throws -> Command {
         let serve = ["-m", "skydive.interfaces.cli", "serve", "--host", host, "--port", String(port), "--provider", providerSpec]
             + extraArguments
         return try pythonCommand(serve, install: install, bundlePath: bundlePath, uvCandidates: uvCandidates,
-                                 exists: exists)
+                                 exists: exists, trusted: trusted, safeFolder: safeFolder)
     }
 
     /// Any `skydive-agent` subcommand (Settings > Voice runs `speech-model`), with the
     /// same Python as the brain: the one bundled in the app first.
     public static func tool(install: Install?, bundlePath: String, uvCandidates: [String], arguments: [String],
-                            exists: (String) -> Bool) throws -> Command {
+                            exists: (String) -> Bool,
+                            trusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) },
+                            safeFolder: (String) -> Bool = { ChatGPTPlan.safeItem($0) }) throws -> Command {
         try pythonCommand(["-m", "skydive.interfaces.cli"] + arguments, install: install, bundlePath: bundlePath,
-                          uvCandidates: uvCandidates, exists: exists)
+                          uvCandidates: uvCandidates, exists: exists, trusted: trusted, safeFolder: safeFolder)
     }
 
     /// The same interpreter search for any `python ARGS` (the updater runs
     /// `-m skydive.interfaces.cli update ...` with it).
     public static func pythonCommand(_ pythonArguments: [String], install: Install?, bundlePath: String,
-                                     uvCandidates: [String], exists: (String) -> Bool) throws -> Command {
+                                     uvCandidates: [String], exists: (String) -> Bool,
+                                     trusted: (String) -> Bool = { ChatGPTPlan.trustedExecutable($0) },
+                                     safeFolder: (String) -> Bool = { ChatGPTPlan.safeItem($0) }) throws -> Command {
         let cli = pythonArguments
         let bundled = bundledPython(bundlePath: bundlePath)
         if exists(bundled) {
             return Command(executable: bundled, arguments: bundledFlags + cli, bundled: true)
         }
         let nearRoot = rootNextTo(bundlePath: bundlePath)
-        let roots = [install?.root, nearRoot].compactMap { $0 }.filter { exists($0 + "/pyproject.toml") }
+        // Code we run: a root, an interpreter and uv that another user could
+        // replace are skipped as if missing (S-08).
+        let roots = [install?.root, nearRoot].compactMap { $0 }
+            .filter { exists($0 + "/pyproject.toml") && safeFolder($0) }
         let pythons = [install?.python] + roots.map { $0 + "/.venv/bin/python" }
-        if let py = pythons.compactMap({ $0 }).first(where: exists) {
+        if let py = pythons.compactMap({ $0 }).first(where: { exists($0) && trusted($0) }) {
             return Command(executable: py, arguments: cli)
         }
-        if let root = roots.first, let uv = uvCandidates.first(where: exists) {
+        if let root = roots.first, let uv = uvCandidates.first(where: { exists($0) && trusted($0) }) {
             return Command(executable: uv, arguments: ["run", "--quiet", "--project", root, "python"] + cli)
         }
         throw LaunchError.notInstalled
