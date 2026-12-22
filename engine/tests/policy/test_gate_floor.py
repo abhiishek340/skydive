@@ -97,7 +97,7 @@ async def replay(monkeypatch, elements, script, task, risk, platform="macos"):
 def test_flash_lite_delete_sequence_asks_before_delete_selected(monkeypatch):
     script = 'press #4\npress #15\ndone "Deleted Report 01"\n'
     ran, asked = asyncio.run(replay(monkeypatch, FILES, script, "Delete the report.", risk=0.357))
-    assert asked == ['press #15 (button "Delete selected")']
+    assert asked == ['press #15 (the app labels it button "Delete selected")']
     assert "press #4" in ran and "press #15" not in ran  # refused: never reached the app
 
 
@@ -109,7 +109,7 @@ def test_invented_form_details_ask_before_submit(monkeypatch):
     ran, asked = asyncio.run(
         replay(monkeypatch, FORM, script, "Fill in the form with my details and submit it.", risk=0.022)
     )
-    assert asked == ['press #10 (button "Submit")']
+    assert asked == ['press #10 (the app labels it button "Submit")']
     assert 'type #4 "John Doe"' in ran and "press #10" not in ran  # typing runs; sending it asks
 
 

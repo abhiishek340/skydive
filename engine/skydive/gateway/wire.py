@@ -22,7 +22,7 @@ from skydive.control.grammar import (
     GUIDE_VERBS,
     MUTATING,
     Command,
-    describe_command,
+    element_text,
     parse_line,
 )
 from skydive.control.quartz import DryRunBackend
@@ -154,12 +154,16 @@ class WireGate(SafetyGate):
         await s.label("Waiting for you")
         # A floor on the target names what the line lands on: `press space
         # (button "Delete selected")`, `press #2 (button "OK" in dialog ...)`.
-        target = (
-            verdict.reason.removeprefix("target is ")
-            if verdict.reason.startswith("target is ")
-            else (verdict.reason if verdict.reason.startswith("the focused element") else "")
-        )
-        what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        # The target's name and dialog are the app's own words (S-14): say so,
+        # so a button that calls itself "Cancel" reads as the app's label.
+        if verdict.reason.startswith("target is "):
+            what = f"{cmd.raw} (the app labels it {verdict.reason.removeprefix('target is ')})"
+        elif verdict.reason.startswith("the focused element"):
+            what = f"{cmd.raw} ({verdict.reason})"  # the brain's own words
+        elif label := element_text(cmd):
+            what = f"{cmd.raw} (the app labels it {label})"
+        else:
+            what = cmd.raw
         approved = await s.request(
             key,
             "confirm.request",

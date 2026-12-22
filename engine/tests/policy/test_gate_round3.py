@@ -133,14 +133,14 @@ def test_a_fresh_report_of_delete_beats_focus_planned_in_an_earlier_turn(monkeyp
         step_done=0.0,
         delay_s=0.05,
     )
-    assert asked == ['press return (button "Delete selected")'] and "press return" not in ran
+    assert asked == ['press return (the app labels it button "Delete selected")'] and "press return" not in ran
 
 
 # ------------------------------------------------ F1: release all with the mouse held
 def test_release_all_over_delete_asks_and_lets_go_where_pressed(monkeypatch):
     script = 'move 10 72\nhold mouse\nmove 70 74\nrelease all\ndone "deleted"\n'
     ran, asked = run(monkeypatch, [REPORT, DELETE], [script])
-    assert asked == ['release all (button "Delete selected") (held: mouse)']
+    assert asked == ['release all (the app labels it button "Delete selected") (held: mouse)']
     assert ran == ["move 10 72", "hold mouse", "move 70 74", "move 10 72", "release all"]
 
 

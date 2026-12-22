@@ -144,7 +144,7 @@ def test_hold_return_on_the_focused_send_button_asks(monkeypatch):
         'hold return\nrelease return\ndone "sent"\n',
         focus=dict(role="AXButton", title="Send"),
     )
-    assert asked == ['hold return (button "Send")'] and "hold return" not in ran
+    assert asked == ['hold return (the app labels it button "Send")'] and "hold return" not in ran
 
 
 @pytest.mark.parametrize(
@@ -241,7 +241,7 @@ def test_a_refused_release_keeps_the_button_down_if_the_move_back_fails(monkeypa
     script = 'move 10 72\nhold mouse\nmove 70 74\nrelease mouse\ndone "deleted"\n'
     ran, asked, _ = run(monkeypatch, [REPORT, DELETE], script, fail_after_refusal=True)
     # The move back is sent but fails, so no release is sent over Delete.
-    assert asked == ['release mouse (button "Delete selected") (held: mouse)']
+    assert asked == ['release mouse (the app labels it button "Delete selected") (held: mouse)']
     assert ran == ["move 10 72", "hold mouse", "move 70 74", "move 10 72"]
 
 
@@ -293,7 +293,7 @@ def test_typing_a_space_into_a_focused_delete_button_asks(monkeypatch):
     ran, asked, _ = run(
         monkeypatch, [REPORT, DELETE], 'type " "\ndone "x"\n', focus=dict(role="AXButton", title="Delete selected")
     )
-    assert asked == ['type " " (button "Delete selected")'] and 'type " "' not in ran
+    assert asked == ['type " " (the app labels it button "Delete selected")'] and 'type " "' not in ran
 
 
 def test_the_focus_name_stays_out_of_the_planner_prompt(monkeypatch):

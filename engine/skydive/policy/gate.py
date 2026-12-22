@@ -752,20 +752,28 @@ class SafetyGate:
         return element_describe(el) + (f" in dialog {quote(dialog[:200])}" if dialog else "")
 
     @staticmethod
-    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
+    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = (), back_out_ok: bool = True) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
         help "Move to Trash", a Submit button); or a button in a dialog whose
         title or text is risky (OK under "Delete Report 12?"), unless the
-        button backs out (Cancel, No)."""
+        button backs out (Cancel, No).
+
+        The back-out name is the app's own word (S-14): an app can call its
+        Delete button "Cancel". `back_out_ok=False` (no model saw the screen)
+        drops the exemption, so any button in a risky dialog asks."""
         if under and risky(under):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
             names = element_names(el)
-            if any(risky(n) for n in names):
-                return f"target is {element_describe(el)}"
+            if bad := next((n for n in names if risky(n)), None):
+                shown = element_describe(el)
+                # A risky help text or id behind a harmless title ("Cancel")
+                # is named too: the confirmation shows what made it ask (S-14).
+                also = "" if quote(bad[:80]) in shown else f" (also named {quote(bad[:80])})"
+                return f"target is {shown}{also}"
             dialog = element_dialog(el)
-            if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
+            if dialog and risky(dialog) and not (back_out_ok and BACKS_OUT.match(element_name(el))):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
         return ""
 
@@ -934,7 +942,8 @@ class SafetyGate:
         if why is not None:
             return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
         score, ms, backend, seen = await self.risk(cmd, frame, context, under, targets)
-        floor = self.floor(cmd, under, targets)
+        # Trust a back-out name (Cancel) only when a model saw the button (S-14).
+        floor = self.floor(cmd, under, targets, back_out_ok=seen)
         if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
             floor = "the focused element is unknown"
         if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):

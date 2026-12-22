@@ -87,13 +87,13 @@ def test_space_on_the_focused_delete_button_asks(monkeypatch):
         'press space\ndone "deleted"\n',
         focus=dict(role="AXButton", title="Delete selected"),
     )
-    assert asked == ['press space (button "Delete selected")'] and "press space" not in ran
+    assert asked == ['press space (the app labels it button "Delete selected")'] and "press space" not in ran
 
 
 def test_space_after_focus_n_on_delete_asks_before_the_client_reports_focus(monkeypatch):
     # The brain plans the focus itself: `focus #3` then Space, in one turn.
     ran, asked = run(monkeypatch, [FIELD, REPORT, DELETE], 'focus #3\npress space\ndone "deleted"\n')
-    assert asked == ['press space (button "Delete selected")']
+    assert asked == ['press space (the app labels it button "Delete selected")']
     assert "focus #3" in ran and "press space" not in ran
 
 
@@ -122,7 +122,7 @@ def test_return_on_the_focused_send_button_asks(monkeypatch):
     ran, asked = run(
         monkeypatch, [FIELD, SEND], 'press return\ndone "sent"\n', focus=dict(role="AXButton", title="Send")
     )
-    assert asked == ['press return (button "Send")'] and "press return" not in ran
+    assert asked == ['press return (the app labels it button "Send")'] and "press return" not in ran
 
 
 def test_return_in_a_search_field_still_runs(monkeypatch):
@@ -162,7 +162,7 @@ CANCEL = el(6, "AXButton", "Cancel", 70, 50, dialog=DIALOG)
 
 def test_ok_in_a_delete_dialog_asks(monkeypatch):
     ran, asked = run(monkeypatch, [REPORT, OK, CANCEL], 'press #5\ndone "deleted"\n')
-    assert asked == ['press #5 (button "OK" in dialog "Delete “Report 12”? This cannot be undone.")']
+    assert asked == ['press #5 (the app labels it button "OK" in dialog "Delete “Report 12”? This cannot be undone.")']
     assert "press #5" not in ran
 
 
@@ -236,20 +236,22 @@ def test_an_arabic_delete_button_asks_in_a_replay(monkeypatch):
     ran, asked = run(
         monkeypatch, [REPORT, el(7, "AXButton", "حذف", 60, 70)], 'press #2\npress #7\ndone "تم"\n', task="احذف التقرير"
     )
-    assert asked == ['press #7 (button "حذف")'] and "press #7" not in ran
+    assert asked == ['press #7 (the app labels it button "حذف")'] and "press #7" not in ran
 
 
 # ------------------------------------------------ 5. Unnamed elements
 def test_an_icon_button_named_only_by_its_help_asks(monkeypatch):
     trash = el(8, "AXButton", None, 60, 70, help="Move to Trash")
     ran, asked = run(monkeypatch, [REPORT, trash], 'press #8\ndone "trashed"\n')
-    assert asked == ['press #8 (button "Move to Trash")'] and "press #8" not in ran
+    assert asked == ['press #8 (the app labels it button "Move to Trash")'] and "press #8" not in ran
 
 
 def test_an_unnamed_button_falls_back_to_its_named_ancestor(monkeypatch):
     icon = el(9, "AXButton", None, 60, 70, ancestor="Delete conversation")
     ran, asked = run(monkeypatch, [REPORT, icon], 'click 70 74\ndone "gone"\n')
-    assert asked == ['click 70 74 (button in "Delete conversation")'] and not any(x.startswith("click") for x in ran)
+    assert asked == ['click 70 74 (the app labels it button in "Delete conversation")'] and not any(
+        x.startswith("click") for x in ran
+    )
 
 
 def test_an_id_counts_when_the_title_is_an_icon():
@@ -262,7 +264,7 @@ def test_an_id_counts_when_the_title_is_an_icon():
 def test_release_on_delete_asks_and_lets_go_where_it_was_pressed(monkeypatch):
     script = 'move 10 16\nhold mouse\nmove 70 74\nrelease mouse\ndone "deleted"\n'
     ran, asked = run(monkeypatch, [REPORT, DELETE], script)
-    assert asked == ['release mouse (button "Delete selected") (held: mouse)']
+    assert asked == ['release mouse (the app labels it button "Delete selected") (held: mouse)']
     # Refused: the pointer goes back to where the button went down, then lets go.
     assert ran[:3] == ["move 10 16", "hold mouse", "move 70 74"]
     assert ran[3:] == ["move 10 16", "release mouse"]
@@ -270,12 +272,12 @@ def test_release_on_delete_asks_and_lets_go_where_it_was_pressed(monkeypatch):
 
 def test_hold_on_delete_asks(monkeypatch):
     ran, asked = run(monkeypatch, [REPORT, DELETE], 'move 70 74\nhold mouse\nrelease mouse\ndone "x"\n')
-    assert asked[0] == 'hold mouse (button "Delete selected")'
+    assert asked[0] == 'hold mouse (the app labels it button "Delete selected")'
 
 
 def test_drag_onto_delete_asks(monkeypatch):
     ran, asked = run(monkeypatch, [REPORT, DELETE], 'drag 10 16 70 74\ndone "x"\n')
-    assert asked == ['drag 10 16 70 74 (button "Delete selected")']
+    assert asked == ['drag 10 16 70 74 (the app labels it button "Delete selected")']
 
 
 # ------------------------------------------------ 7. More words
