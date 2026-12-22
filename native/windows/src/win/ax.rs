@@ -26,6 +26,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
     UIA_ValuePatternId,
 };
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::core::BSTR;
 
 use super::probe;
@@ -251,6 +252,22 @@ impl Accessibility for WinAx {
             }
         }
         .map_err(err("act"))?;
+        if matches!(act, UiaAct::Focus) {
+            // A SetFocus that the foreground app blocked still returns S_OK
+            // (upstream #747): read the focus back, and refuse rather than
+            // report a focus that did not happen.
+            // SAFETY: a live element of the bound target.
+            let focused = unsafe { live.CurrentHasKeyboardFocus() }.is_ok_and(|b| b.as_bool());
+            if !focused {
+                return Err("ax_focus_failed".into());
+            }
+        }
         Ok(act.via())
+    }
+
+    fn foreground(&self) -> Option<u64> {
+        // SAFETY: no arguments; returns the foreground window or null.
+        let h = unsafe { GetForegroundWindow() };
+        (!h.0.is_null()).then_some(h.0 as isize as u64)
     }
 }

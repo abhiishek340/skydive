@@ -43,6 +43,12 @@ pub trait Accessibility {
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// The window that has the foreground now, as an opaque id, or None when
+    /// the backend cannot tell. The session reads it around each Background
+    /// action: one that takes the foreground turns takeover on (upstream #747).
+    fn foreground(&self) -> Option<u64> {
+        None
+    }
 }
 
 pub trait Input {

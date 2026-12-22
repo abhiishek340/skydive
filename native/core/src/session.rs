@@ -98,6 +98,10 @@ pub struct Client<T: Transport> {
     /// Results not sent yet.
     finished: Vec<CommandResult>,
     stopped: bool,
+    /// A Background action took the foreground (upstream #747): from then on
+    /// the user's input takes over, as in Drive, because their keys may now
+    /// land in the target app.
+    focus_taken: bool,
     /// Capture and accessibility reads that failed in a row (see RETRY_BUDGET).
     capture_failures: u32,
     ax_failures: u32,
@@ -134,6 +138,7 @@ impl<T: Transport> Client<T> {
             wake: None,
             finished: Vec::new(),
             stopped: false,
+            focus_taken: false,
             capture_failures: 0,
             ax_failures: 0,
             monitor: None,
@@ -682,8 +687,21 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
+        let before = self.b.ax.foreground();
         let via = self.b.ax.act(target, &current, &action)?;
-        Ok(json!({ "via": via, "element": read_back }))
+        let mut observed = json!({ "via": via, "element": read_back });
+        // Based on upstream #747 by @Ch1nYu: on Windows a UIA Invoke, SetValue
+        // or SetFocus can activate the target's window although Background
+        // mode never asks for the foreground. Takeover is on from then on.
+        if self.cfg.mode == Mode::Background && before.is_some() && self.b.ax.foreground() != before {
+            if !self.focus_taken {
+                self.log
+                    .push("a background action took the foreground: user input now takes over".into());
+            }
+            self.focus_taken = true;
+            observed["foreground"] = json!("taken");
+        }
+        Ok(observed)
     }
 
     /// Feed one user input event from the OS monitor. Esc twice stops the
@@ -691,10 +709,15 @@ impl<T: Transport> Client<T> {
     ///
     /// Takeover follows the macOS client: it applies while commands are in
     /// flight or the agent holds a key or button, and not in background or
-    /// guide mode (the user keeps working elsewhere there). Esc twice applies
-    /// in every mode. Both let go of whatever the agent holds.
+    /// guide mode (the user keeps working elsewhere there), unless a
+    /// background action took the foreground (`focus_taken`). Esc twice
+    /// applies in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
-        let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
+        let interrupts = match self.cfg.mode {
+            Mode::Guide => false,
+            Mode::Background => self.focus_taken,
+            _ => true,
+        };
         let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
         let scope = match d {

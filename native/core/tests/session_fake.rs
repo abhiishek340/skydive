@@ -641,6 +641,70 @@ fn background_mode_never_takes_over_but_esc_twice_still_stops() {
     assert!(c.stopped());
 }
 
+/// A Background session that has pressed the Search button once, with the
+/// fake reporting `before` as the foreground and an action raising `raises`.
+fn pressed_once(before: Option<u64>, raises: Option<u64>) -> (Client<MemTransport>, Brain, FakeHandles, Value) {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    *h.foreground.borrow_mut() = before;
+    *h.raises.borrow_mut() = raises;
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    let el = json!({"table": "t1", "n": 1});
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "press #1", "frame_seq": 1, "mode": "background", "element": el}]),
+    );
+    (c, brain, h, r[0].clone())
+}
+
+/// The user clicks while two background clicks run: the nack, if any, and the results.
+fn clicks_while_two_run(c: &mut Client<MemTransport>, brain: &mut Brain) -> (Option<Value>, Vec<Value>) {
+    c.set_user_monitor(Box::new(|| vec![CLICK]));
+    let bg = |id: &str, n: u32| json!({"cmd_id": id, "line": format!("click {n} {n}"), "frame_seq": 1, "mode": "background"});
+    brain.say("computer.commands", json!({"cmds": [bg("c2", 10), bg("c3", 20)]}));
+    c.pump(T).unwrap();
+    let (mut nack, mut results) = (None, vec![]);
+    while results.len() < 2 {
+        match brain.next() {
+            (k, d) if k == "computer.input.nack" => nack = Some(d),
+            (k, d) if k == "computer.command.results" => results.extend(d["results"].as_array().unwrap().clone()),
+            (k, d) => panic!("{k}: {d}"),
+        }
+    }
+    (nack, results)
+}
+
+#[test]
+fn a_background_action_that_takes_the_foreground_turns_takeover_on() {
+    // upstream #747: a UIA pattern activated the target's window.
+    let (mut c, mut brain, _, first) = pressed_once(Some(1), Some(2));
+    assert_eq!(first["observed"]["via"], json!("ax-press"));
+    assert_eq!(first["observed"]["foreground"], json!("taken"));
+    let (nack, r) = clicks_while_two_run(&mut c, &mut brain);
+    assert_eq!(
+        nack,
+        Some(json!({"scope": "user-input", "cmd_ids": ["c2", "c3"], "released": []}))
+    );
+    assert!(
+        r.iter()
+            .all(|r| r["error"] == json!("bad_command: interrupted by the user")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn background_keeps_takeover_off_while_the_foreground_stays_or_is_unknown() {
+    for (before, raises) in [(Some(1), None), (Some(1), Some(1)), (None, Some(2))] {
+        let (mut c, mut brain, _, first) = pressed_once(before, raises);
+        assert_eq!(first["observed"].get("foreground"), None, "{before:?} {raises:?}");
+        let (nack, r) = clicks_while_two_run(&mut c, &mut brain);
+        assert_eq!(nack, None, "{before:?} {raises:?}");
+        assert!(r.iter().all(|r| r["ok"] == json!(true)), "{before:?} {raises:?}: {r:?}");
+    }
+}
+
 #[test]
 fn a_failed_post_releases_and_so_do_release_all_and_exit() {
     let (mut c, mut brain, h) = drive_session();

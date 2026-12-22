@@ -37,7 +37,7 @@ $env:CARGO_TARGET_DIR = "C:\ft"
 | Part | Windows API | Decisions (tested on any OS) |
 |---|---|---|
 | Process identity, window list | `OpenProcess` + `GetProcessTimes` (exited processes refused), `EnumWindows`, `IsWindowVisible`, `IsIconic`, `DWMWA_CLOAKED`, `DWMWA_EXTENDED_FRAME_BOUNDS` | `winlist.rs` |
-| Capture, full screen | Windows.Graphics.Capture monitor item, D3D11 staging readback, WIC JPEG | `frame.rs` (crop, downscale to 1920 wide) |
+| Capture, full screen | Windows.Graphics.Capture monitor item, D3D11 staging readback, WIC JPEG; the monitor layout is read again for every frame, and a monitor that moved, resized or went away gets a new stream (upstream #748) | `frame.rs` (crop, downscale to 1920 wide, `changed_displays`) |
 | Capture, Private mode | one capture item per top-level window of the target, composited on black; no window or a failed window capture means no frame; `Frame.owner` is the target | `frame.rs` (composite), `winlist.rs` (paint order) |
 | Accessibility | `IUIAutomation`, `ElementFromHandleBuildCache` on the target's windows, one cache request (control view, subtree) | `uia.rs` (`to_ax`, rect mapping, re-locating an element) |
 | Secure fields | `IsPassword` cached; the value is never in the cache request and is read afterwards for plain fields only, never for a password field or under one; a password field is never acted on by element | `uia.rs` (`reads_value`, `plan_act`) |
@@ -50,6 +50,14 @@ Esc twice stops the session in every mode. Takeover (user input interrupting
 the agent) applies while commands run or the agent holds a key or button,
 and not in background or guide mode, as in the macOS app: the rest of the
 batch never runs and held keys are let go.
+
+A UIA action can bring the target's window to the front even in background
+mode (upstream #747). The session compares the foreground window before and
+after each element action; once one took the foreground, takeover is on for
+the rest of the run, because the user's keys may now land in the target. A
+`SetFocus` that the foreground app blocked is read back and refused as
+`ax_focus_failed`. Both are tested with fakes and type-checked; neither has
+run on a real Windows desktop yet.
 
 Esc twice may not reach SkyDive while a window running as administrator
 has focus: Windows does not pass input meant for an elevated window to a

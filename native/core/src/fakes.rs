@@ -90,6 +90,10 @@ pub struct FakeAccessibility {
     pub reads: Rc<RefCell<Vec<TargetBinding>>>,
     /// The next this many tree reads fail (an app busy for a moment).
     pub fail_reads: Rc<RefCell<u32>>,
+    /// The foreground window the fake reports, and the one an action brings
+    /// forward when set (a UIA pattern that activates its window, #747).
+    pub foreground: Rc<RefCell<Option<u64>>>,
+    pub raises: Rc<RefCell<Option<u64>>>,
 }
 
 impl Accessibility for FakeAccessibility {
@@ -105,11 +109,17 @@ impl Accessibility for FakeAccessibility {
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
         self.acted.borrow_mut().push((name, action.clone()));
+        if let Some(window) = *self.raises.borrow() {
+            *self.foreground.borrow_mut() = Some(window);
+        }
         Ok(match action {
             AxAction::Press => "ax-press",
             AxAction::Focus => "ax-focus",
             AxAction::Insert(_) => "ax-insert",
         })
+    }
+    fn foreground(&self) -> Option<u64> {
+        *self.foreground.borrow()
     }
 }
 
@@ -202,6 +212,8 @@ pub struct FakeHandles {
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
+    pub foreground: Rc<RefCell<Option<u64>>>,
+    pub raises: Rc<RefCell<Option<u64>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -232,6 +244,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         released: input.released.clone(),
         fail_after: input.fail_after.clone(),
         alive: probe.alive.clone(),
+        foreground: ax.foreground.clone(),
+        raises: ax.raises.clone(),
     };
     (
         Backends {
