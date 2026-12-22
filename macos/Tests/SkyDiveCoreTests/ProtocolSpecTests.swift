@@ -41,6 +41,7 @@ import Testing
         "HandsFreeStart": { _ = try JSONDecoder().decode(HandsFreeStart.self, from: $0) },
         "HandsFreeState": { _ = try JSONDecoder().decode(HandsFreeState.self, from: $0) },
         "VoiceHeard": { _ = try JSONDecoder().decode(VoiceHeard.self, from: $0) },
+        "VoiceTranscript": { _ = try JSONDecoder().decode(VoiceTranscript.self, from: $0) },
         "LiveStart": { _ = try JSONDecoder().decode(LiveStart.self, from: $0) },
         "AXElementInfo": { _ = try JSONDecoder().decode(AXElementInfo.self, from: $0) },
         "AXResult": { _ = try JSONDecoder().decode(AXResult.self, from: $0) },

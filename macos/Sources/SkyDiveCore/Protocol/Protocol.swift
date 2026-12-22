@@ -34,6 +34,7 @@ public enum EventType {
     public static let axQuery = "ax.query"
     public static let handsFreeState = "handsfree.state"
     public static let voiceHeard = "voice.heard"
+    public static let voiceTranscript = "voice.transcript"
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
@@ -712,6 +713,12 @@ public struct VoiceHeard: Codable, Equatable, Sendable {
         self.started = started
         self.reason = reason
     }
+}
+
+/// Push to talk: the words heard so far while they stream in (T9.9). Display only.
+public struct VoiceTranscript: Codable, Equatable, Sendable {
+    public var text: String
+    public init(text: String) { self.text = text }
 }
 
 /// input.audio.end: the talk (or dictation) keys were released.

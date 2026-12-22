@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from skydive.gateway.wire import MissingKey
@@ -122,7 +123,10 @@ class VoiceService:
         failure = None
         try:
             # Silence is never transcribed (nor sent to a cloud speech service).
-            text = await make_stt(s.cfg.stt, s.cfg).transcribe(pcm, RATE) if heard_speech(pcm, RATE) else ""
+            stt = make_stt(s.cfg.stt, s.cfg)
+            if "voice_transcript" in getattr(s, "capabilities", ()) and hasattr(stt, "on_delta"):
+                stt.on_delta = self._showing()  # the words as they stream in (T9.9)
+            text = await stt.transcribe(pcm, RATE) if heard_speech(pcm, RATE) else ""
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = correct(clean_transcript(text), s.cfg.custom_words)  # T9.4
@@ -146,6 +150,21 @@ class VoiceService:
                 await s.start(text, user=True)  # spoken by the user
         except Exception as exc:
             await self.failed(exc, failure)
+
+    def _showing(self) -> Callable[[str], Awaitable[None]]:
+        """Send the transcript so far to the client, at most every 150 ms."""
+        last = [0.0]
+
+        async def show(text: str) -> None:
+            now = asyncio.get_running_loop().time()
+            if now - last[0] < 0.15:
+                return
+            last[0] = now
+            shown = clean_transcript(text)[:500]
+            if shown:
+                await self.s.emit("voice.transcript", text=shown)
+
+        return show
 
     async def failed(self, exc: Exception, failure: str | None) -> None:
         """Say why a press started nothing, in words the overlay can show."""

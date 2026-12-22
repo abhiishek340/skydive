@@ -58,6 +58,8 @@ pub mod ev {
     /// Hands-free state and what it heard (T9.8): never sent to this client.
     pub const HANDSFREE_STATE: &str = "handsfree.state";
     pub const VOICE_HEARD: &str = "voice.heard";
+    /// Push-to-talk words as they stream in (T9.9): never sent to this client.
+    pub const VOICE_TRANSCRIPT: &str = "voice.transcript";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 21] = [
@@ -83,7 +85,7 @@ pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::HANDSFREE_START,
     ev::HANDSFREE_STOP,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 18] = [
+pub const BRAIN_TO_CLIENT: [&str; 19] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -102,6 +104,7 @@ pub const BRAIN_TO_CLIENT: [&str; 18] = [
     ev::AX_QUERY,
     ev::HANDSFREE_STATE,
     ev::VOICE_HEARD,
+    ev::VOICE_TRANSCRIPT,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

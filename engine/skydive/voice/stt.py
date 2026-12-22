@@ -22,10 +22,12 @@ from __future__ import annotations
 import base64
 import io
 import ipaddress
+import json
 import math
 import re
 import time
 import wave
+from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 import httpx
@@ -132,6 +134,16 @@ class OpenAITranscription:
         self.last_ms = 0.0
         self.last_request: dict[str, str] = {}  # form fields of the last call (tests, logs); never the key
         self.words: list[str] = []  # custom words (voice/words.py): sent as the prompt
+        # Streamed text (T9.9): called with the transcript so far as it arrives,
+        # when the model streams (`streams`). None: one plain request.
+        self.on_delta: Callable[[str], Awaitable[None] | None] | None = None
+
+    @property
+    def streams(self) -> bool:
+        """OpenAI's transcription models stream their text (server-sent
+        transcript.text.delta events); whisper-1 ignores the flag, and other
+        vendors' compatible servers are not assumed to stream."""
+        return self.vendor == "openai" and "transcribe" in self.model
 
     def form(self) -> dict[str, str]:
         data = {"model": self.model, "response_format": "json"}
@@ -148,6 +160,8 @@ class OpenAITranscription:
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         if self.key_missing:
             raise MissingSTTKey(self.name)
+        if self.streams and self.on_delta is not None:
+            return await self._transcribe_streamed(pcm, rate)
         t0 = time.perf_counter()
         data = self.form()
         self.last_request = data
@@ -162,6 +176,50 @@ class OpenAITranscription:
         if resp.status_code >= 400:
             raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
         return (resp.json().get("text") or "").strip()
+
+    async def _transcribe_streamed(self, pcm: bytes, rate: int) -> str:
+        """stream=true (T9.9): the text arrives as transcript.text.delta events
+        while the model transcribes the finished recording; the
+        transcript.text.done event carries the whole text. It streams the
+        answer, not the audio: the recording is still sent in one request."""
+        t0 = time.perf_counter()
+        data = {**self.form(), "stream": "true"}
+        self.last_request = data
+        parts: list[str] = []
+        done: str | None = None
+        async with client(self.base_url).stream(
+            "POST",
+            f"{self.base_url}/audio/transcriptions",
+            headers={"authorization": f"Bearer {self._key}"} if self._key else {},
+            data=data,
+            files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
+            timeout=httpx.Timeout(30.0),
+        ) as resp:
+            if resp.status_code >= 400:
+                body = await resp.aread()
+                raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(body, 200)}")
+            async for line in resp.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    event = json.loads(payload)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "transcript.text.delta" and isinstance(event.get("delta"), str):
+                    parts.append(event["delta"])
+                    if self.on_delta is not None:
+                        r = self.on_delta("".join(parts))
+                        if r is not None:
+                            await r
+                elif event.get("type") == "transcript.text.done" and isinstance(event.get("text"), str):
+                    done = event["text"]
+        self.last_ms = (time.perf_counter() - t0) * 1000
+        return (done if done is not None else "".join(parts)).strip()
 
 
 class GeminiTranscription:

@@ -238,7 +238,7 @@ public final class ClientSession {
     var capabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
-        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free"]
+        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -812,6 +812,9 @@ public final class ClientSession {
                 if !v.started { events.log("hands-free ignored speech: \(v.reason ?? "unknown")") }
                 events.voiceHeard(v)
             }
+        case EventType.voiceTranscript:
+            // The words of this press as they stream in (T9.9): shown, never sent anywhere.
+            if let t = try? env.payload(VoiceTranscript.self) { overlay?.model.transcript(t.text) }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
                 if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }

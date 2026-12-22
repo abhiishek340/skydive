@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free", "voice_transcript"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "never_touch"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -77,7 +77,7 @@
           "handsfree.start", "handsfree.stop",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "confirm.closed", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "handsfree.state", "voice.heard"
+          "live.state", "live.transcript", "live.activity", "ax.query", "handsfree.state", "voice.heard", "voice.transcript"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -110,6 +110,7 @@
         {"if": {"properties": {"type": {"const": "confirm.closed"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmClosed"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/HandsFreeState"}}}},
         {"if": {"properties": {"type": {"const": "voice.heard"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/VoiceHeard"}}}},
+        {"if": {"properties": {"type": {"const": "voice.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/VoiceTranscript"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/HandsFreeStart"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
@@ -501,6 +502,13 @@
       "type": "object", "required": ["started"], "additionalProperties": false,
       "properties": {"started": {"type": "boolean"}, "reason": {"type": "string"}},
       "examples": [{"started": true}, {"started": false, "reason": "not addressed to SkyDive"}]
+    },
+    "VoiceTranscript": {
+      "x-events": ["voice.transcript"], "x-direction": "brain-to-client", "x-swift": "VoiceTranscript",
+      "description": "Push to talk: the words heard so far, while a speech service that streams its text is still transcribing (T9.9). Display only: the request starts from the final transcript. Only to clients with the voice_transcript capability.",
+      "type": "object", "required": ["text"], "additionalProperties": false,
+      "properties": {"text": {"type": "string", "maxLength": 500}},
+      "examples": [{"text": "open my mail and"}]
     },
     "ConfirmClosed": {
       "x-events": ["confirm.closed"], "x-direction": "brain-to-client", "x-swift": "ConfirmClosed",
