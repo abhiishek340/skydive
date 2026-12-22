@@ -174,6 +174,18 @@ pub fn to_bgr24(src: &Bgra) -> (u32, Vec<u8>) {
     (stride as u32, out)
 }
 
+/// Display ids (1-based, in enumeration order) whose monitor moved, resized,
+/// changed handle or went away between two enumerations: their capture
+/// streams must be reopened and their bounds read again. Based on upstream
+/// #748 by @Ch1nYu (the layout was read once at startup, so a rearranged
+/// display kept stale bounds).
+pub fn changed_displays<T: PartialEq>(before: &[T], after: &[T]) -> Vec<u32> {
+    (0..before.len().max(after.len()))
+        .filter(|&i| before.get(i) != after.get(i))
+        .map(|i| i as u32 + 1)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,6 +394,23 @@ mod tests {
         assert_eq!((d.width, d.height), (2, 1));
         assert_eq!(d.data[0], 50, "four pixels averaged");
         assert_eq!(downscale(b.clone(), 1920), b, "small frames untouched");
+    }
+
+    #[test]
+    fn a_moved_or_removed_monitor_is_reported() {
+        let primary = (1, [0, 0, 2560, 1440]);
+        let left = (2, [-1920, 156, 0, 1236]);
+        let right = (3, [2560, 165, 4480, 1245]);
+        let before = [primary, left, right];
+        assert!(changed_displays(&before, &before).is_empty());
+        // upstream #748: the left display shifted up by 156 px
+        let shifted = [primary, (2, [-1920, 0, 0, 1080]), right];
+        assert_eq!(changed_displays(&before, &shifted), vec![2]);
+        // unplugged: display 3 is gone; plugged in: display 4 is new
+        assert_eq!(changed_displays(&before, &before[..2]), vec![3]);
+        assert_eq!(changed_displays(&before[..2], &before), vec![3]);
+        // same place, another monitor (new handle)
+        assert_eq!(changed_displays(&before, &[primary, (9, left.1), right]), vec![2]);
     }
 
     #[test]

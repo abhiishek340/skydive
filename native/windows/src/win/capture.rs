@@ -264,6 +264,28 @@ impl WinCapture {
         })
     }
 
+    /// Reads the monitor layout again (upstream #748): a monitor that moved,
+    /// resized or went away loses its stream, so the next frame and its bounds
+    /// follow the layout the user has now. An empty enumeration (a display
+    /// waking up) keeps the last layout.
+    fn refresh_monitors(&mut self) {
+        let now = monitors();
+        if now.is_empty() {
+            return;
+        }
+        let ids = |list: &[Monitor]| list.iter().map(|m| (m.handle.0 as isize, m.rect)).collect::<Vec<_>>();
+        for display in frame::changed_displays(&ids(&self.monitors), &ids(&now)) {
+            self.streams.remove(&-(display as isize));
+        }
+        self.monitors = now;
+    }
+
+    /// The layout as it is now, or the last one read when none is reported.
+    fn live_monitors(&self) -> Vec<Monitor> {
+        let now = monitors();
+        if now.is_empty() { self.monitors.clone() } else { now }
+    }
+
     fn interop() -> Result<IGraphicsCaptureItemInterop, String> {
         windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(err("interop"))
     }
@@ -318,7 +340,7 @@ fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
 impl Capture for WinCapture {
     fn displays(&self) -> Vec<DisplayInfo> {
         // Per-monitor DPI aware: points are physical pixels on Windows.
-        self.monitors
+        self.live_monitors()
             .iter()
             .enumerate()
             .map(|(i, m)| DisplayInfo {
@@ -332,7 +354,8 @@ impl Capture for WinCapture {
     }
 
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        let m = self.monitors.get(display.checked_sub(1)? as usize)?;
+        let live = self.live_monitors();
+        let m = live.get(display.checked_sub(1)? as usize)?;
         Some([
             m.rect[0] as f64,
             m.rect[1] as f64,
@@ -346,6 +369,7 @@ impl Capture for WinCapture {
     }
 
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+        self.refresh_monitors();
         let Some(keep) = &plan.keep else {
             // Full screen: the monitor, cropped to the plan's region.
             let (img, rect) = self.monitor_stream(display)?;
