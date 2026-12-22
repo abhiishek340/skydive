@@ -1471,3 +1471,23 @@ and still read the 1 word outside it.
 **Not measured:** no scroll has been run on a real Windows or Linux desktop. The Windows signs follow Microsoft's
 documentation of `MOUSEINPUT.mouseData`; neither CI end-to-end test scrolls.
 
+### 2026-12-22 — Backlog B-R5 (brain side): points and ink a client cannot show
+
+**Done:**
+- The Windows and Linux clients acknowledge `point` and ink lines with observed via `noop`, so the model believed it
+  had shown the user something. When a show line comes back so, the brain now reports it to the planner as not shown
+  (describe the place with `say` instead). It marks the session, gives every later planner a standing hint to answer
+  in words, and refuses later show lines without sending them. No protocol change: `noop` is already in
+  `x-observed-via`, and the macOS app answers `overlay`.
+- A point that could not be shown no longer stops the task. Drawings already went on; points now do too, since
+  neither acts on anything.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/gateway/test_no_overlay.py` (new) | **3 passed** |
+
+**Not done:** the clients still draw nothing (B-R5 stays open for M13). The first show line of a session is still
+sent, because only its result tells the brain.
+

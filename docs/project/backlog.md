@@ -29,7 +29,7 @@ Open security, correctness and maintainability items, with the code they concern
 | B-M6 | The stale-frame check passes an unknown frame number. | `SkyDiveCore/Safety/Safety.swift` | M3 |
 | B-M7 | A stop cancels the commands still queued, but not one that has already started: if that command is held up (for example in a slow accessibility call), it can still post its input when it returns, after the stop. Its result is dropped, and held input is let go after it. | `SkyDiveDesktop/Input/Executor.swift`, `SkyDiveDesktop/Session/ClientSession.swift` | M10 |
 | B-R3 | The Linux Private mode is fixed to display 1. | `native/core/src/runner.rs` | M13 |
-| B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines are acknowledged but not shown, so the model believes it showed the user something. Draw them, or have the brain refuse them and drop them from the prompt for these clients. | `native/core/src/lines.rs`, `agent/prompts.py` | M13 |
+| B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines show nothing. The brain now tells the planner so after the first one (observed via `noop`), but the user still gets words, not a pointer. | `native/core/src/lines.rs`, `native/windows/src/`, `native/linux/src/` | Draw them in each client (M13) |
 | B-R7 | The Windows end-to-end capture test crashed once with `STATUS_ACCESS_VIOLATION` after grabbing its frame (CI on `main`, 2026-12-21, commit `919aff9`). It passed on rerun and on the same commit on its temporary branch. Most likely the capture backend's cleanup; not reproduced yet. | `native/windows/tests/e2e_windows.rs` (`full_screen_capture_sends_the_primary_display`), `native/windows/src/frame.rs` | M13 |
 
 ## Maintainability

@@ -55,7 +55,16 @@ from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older 
 )
 from skydive.gateway.voice import MAX_TALK_S, VoiceService  # noqa: F401 (MAX_TALK_S re-exported)
 from skydive.gateway.watchers import Watchers, watch_condition
-from skydive.gateway.wire import DryRunOnly, MissingKey, OpenConfirm, SessionBrain, WireGate, WireSink, scripted
+from skydive.gateway.wire import (
+    NO_OVERLAY_HINT,
+    DryRunOnly,
+    MissingKey,
+    OpenConfirm,
+    SessionBrain,
+    WireGate,
+    WireSink,
+    scripted,
+)
 from skydive.models.costs import CostMeter, metering
 from skydive.models.costs import describe as describe_cost
 from skydive.models.deciders import Question, get_decider
@@ -291,6 +300,8 @@ class Session:
         self.ax_frame: Any = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
         self.planning: SessionBrain | None = None  # the Brain of the running task, for draw.event feedback
+        # B-R5: the client answered a show line with via "noop" (wire.NOT_SHOWN).
+        self.no_overlay = False
         self.draw_notes: list[str] = []  # draw.event feedback that arrived between tasks (next task's hints)
         self.guard_refresh: asyncio.Task[None] | None = None
         self.guard_stopped = False
@@ -899,6 +910,8 @@ class Session:
         feedback, the client's state, the user's memory and earlier tasks."""
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
+        if self.no_overlay:
+            b.hints.append(NO_OVERLAY_HINT)
         if planning and self.draw_notes:
             b.hints.extend(self.draw_notes)
             self.draw_notes = []

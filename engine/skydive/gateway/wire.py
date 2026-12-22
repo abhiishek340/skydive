@@ -15,13 +15,13 @@ from PIL import Image
 
 from skydive.agent.config import RunResult
 from skydive.agent.runtime import Brain
-from skydive.control import drawing as draw
 from skydive.control.executor import ExecResult, Executor
 from skydive.control.grammar import (
     COORD_VERBS,
     ELEMENT_REF_VERBS,
     GUIDE_VERBS,
     MUTATING,
+    SHOW_VERBS,
     Command,
     action_kind,
     element_text,
@@ -293,6 +293,26 @@ def scripted(spec: str | None) -> bool:
     return (spec or "").partition(":")[0].strip().lower() in SCRIPTED_VENDORS
 
 
+# B-R5: a client without an overlay (the Windows and Linux clients today)
+# acknowledges point, ink and draw lines with observed via "noop": nothing
+# appeared. The planner is told, so it never believes it showed the user
+# something, and later show lines are refused without a round trip.
+NOT_SHOWN = (
+    "not_shown: this client has no overlay, so the user saw nothing. Describe the place in words with say "
+    "instead (what the control is called and where it is on the screen)"
+)
+NO_OVERLAY_HINT = (
+    "This client cannot show points or drawings: point, ink and drawing lines show the user nothing. Answer in "
+    "words with say: name the control and say where it is on the screen."
+)
+
+
+def shown_nothing(reply: dict[str, Any]) -> bool:
+    """A client's result says the line showed nothing (observed via "noop")."""
+    observed = reply.get("observed")
+    return isinstance(observed, dict) and observed.get("via") == "noop"
+
+
 class WireSink(Executor):
     def __init__(self, session: Session, scripted: bool = False):
         super().__init__(DryRunBackend(), session.clock)
@@ -319,6 +339,8 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
+        if cmd.verb in SHOW_VERBS and s.no_overlay:
+            return ExecResult(cmd, error=NOT_SHOWN)
         if frame is None:  # a client acts on the frame the model looked at
             return ExecResult(cmd, error="no frame")
         cmd_id = s.cmd_id  # SessionBrain._dispatch numbers each line before it gets here
@@ -362,6 +384,11 @@ class WireSink(Executor):
         reply = await s.request(cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
+        if cmd.verb in SHOW_VERBS and shown_nothing(reply):
+            s.no_overlay = True
+            if (b := s.planning) is not None and NO_OVERLAY_HINT not in b.hints:
+                b.hints.append(NO_OVERLAY_HINT)
+            return ExecResult(cmd, error=NOT_SHOWN)
         if cmd.verb in MUTATING:
             acked = s.clock.now()
             s.acted.append((acked, cmd.verb, cmd.raw))
@@ -540,10 +567,11 @@ class SessionBrain(Brain):
         if timing.extra.get("repeat_skipped"):
             return  # The repeat guard skips this line. A different action may follow.
         error = timing.extra.get("error")
-        if error and cmd.verb in draw.ALL_DRAW_VERBS:
-            # A drawing the client could not show (over a password field, too
-            # many on screen, drawing paused): the model gets the feedback
-            # line, nothing was acted on, the run goes on.
+        if error and cmd.verb in SHOW_VERBS:
+            # A point or drawing the client could not show (over a password
+            # field, too many on screen, drawing paused, no overlay at all):
+            # the model gets the feedback line, nothing was acted on, the run
+            # goes on.
             return
         if error or timing.extra.get("verdict") == "deny":
             self._done_summary = None
