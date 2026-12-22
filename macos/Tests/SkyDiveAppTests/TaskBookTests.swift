@@ -192,3 +192,13 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(!tasks.filter { $0.state != "active" && $0.state != "queued" }.contains { $0.state == "queued" })
     #expect(Array(queued.reversed()).map(\.title) == ["second", "third"])  // oldest first
 }
+
+// T11.4: the popover lists running watches; an ended one drops off.
+@Test func watchesAreListedWhileTheyRun() {
+    var list: [WatchUpdated] = []
+    list = AppState.applying(WatchUpdated(watchID: "w1", condition: "the export finishes", state: "watching"), to: list)
+    list = AppState.applying(WatchUpdated(watchID: "w2", condition: "Anna replies", state: "watching"), to: list)
+    #expect(list.map(\.watch_id) == ["w1", "w2"])
+    list = AppState.applying(WatchUpdated(watchID: "w1", condition: "the export finishes", state: "seen", checks: 4), to: list)
+    #expect(list.map(\.watch_id) == ["w2"])
+}

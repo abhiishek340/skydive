@@ -286,6 +286,10 @@ class Config:
     voice_confirm: bool = True
     # Hands-free (M9, T9.8): it turns itself off after this many seconds without speech.
     handsfree_quiet_s: float = 600.0
+    # Watchers (M11, T11.4): how long a watch runs, and how often it may ask
+    # the decider about a changed frame.
+    watch_minutes: float = 30.0
+    watch_checks_per_minute: int = 6
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -651,6 +655,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         cfg.custom_words = checked_words(cfg.custom_words)
     except ValueError as exc:
         raise ConfigError(f"{exc} (check the config file)") from exc
+    if not (math.isfinite(cfg.watch_minutes) and cfg.watch_minutes > 0) or not 1 <= cfg.watch_checks_per_minute <= 60:
+        raise ConfigError(
+            "watch_minutes must be above 0 and watch_checks_per_minute between 1 and 60 (check the config file)"
+        )
     if cfg.context_tokens < 0:
         raise ConfigError(
             "context_tokens must be 0 (unknown) or more (check SKYDIVE_CONTEXT_TOKENS or the config file)"

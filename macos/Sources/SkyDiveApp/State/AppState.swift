@@ -610,6 +610,15 @@ final class AppState: ObservableObject {
         return tasks.filter { $0.state == "queued" && ($0.run?.hasPrefix(prefix) ?? false) }.reversed()
     }
 
+    /// Running watches (T11.4): "tell me when ...". Ended ones drop off.
+    @Published var watches: [WatchUpdated] = []
+
+    static func applying(_ w: WatchUpdated, to list: [WatchUpdated]) -> [WatchUpdated] {
+        var out = list.filter { $0.watch_id != w.watch_id }
+        if w.state == "watching" { out.append(w) }
+        return out
+    }
+
     /// Drop a waiting request before it starts.
     func dropWaiting(_ t: TaskRecord) {
         guard let id = t.run?.split(separator: "/").last.map(String.init) else { return }
@@ -822,6 +831,10 @@ final class AppState: ObservableObject {
         }
         s.events.label = { [weak self] l in self?.label = BuddyState(label: l.label) }
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
+        s.events.watch = { [weak self] w in
+            guard let self else { return }
+            self.watches = AppState.applying(w, to: self.watches)
+        }
         s.events.receipt = { [weak self] r in
             guard let self else { return }
             TaskBook.attach(r, session: self.brainSession, in: &self.tasks)

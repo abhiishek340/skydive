@@ -15,17 +15,18 @@ public enum Strings {
 
     /// Every English string the covered views use: each shipped language must have all of them.
     public static let keys: [String] = [
-        "Answer", "Ask SkyDive to do something", "Change", "Connecting", "Copy", "Dismiss", "Download…",
+        "Answer", "Ask SkyDive to do something", "Cancel", "Change", "Connecting", "Copy", "Dismiss", "Download…",
         "Hands-free", "Hands-free listening", "History", "Hold", "Insert", "Later", "Listening",
         "Listening and watching", "Live", "Live mode", "Next", "Not connected", "Not reachable", "Now",
         "Nothing yet. Ask for something above.", "OK", "Other models", "Quit", "Ready", "Recent", "Retry",
         "Remove", "See all", "Settings", "Stop", "Stop listening", "Stop task", "Talk", "Talk while it watches and acts",
-        "Talk without a key", "to talk from any app",
+        "Talk without a key", "to talk from any app", "Watching",
     ]
 
     static let table: [String: [String: String]] = [
         "es": [
             "Answer": "Respuesta", "Ask SkyDive to do something": "Pide algo a SkyDive", "Change": "Cambiar",
+            "Cancel": "Cancelar", "Watching": "Vigilando",
             "Connecting": "Conectando", "Copy": "Copiar", "Dismiss": "Descartar", "Download…": "Descargar…",
             "Hands-free": "Manos libres", "Hands-free listening": "Escucha manos libres", "History": "Historial",
             "Hold": "Mantén", "Insert": "Insertar", "Later": "Más tarde", "Listening": "Escuchando",
@@ -41,6 +42,7 @@ public enum Strings {
         ],
         "fr": [
             "Answer": "Réponse", "Ask SkyDive to do something": "Demandez quelque chose à SkyDive",
+            "Cancel": "Annuler", "Watching": "Surveillance",
             "Change": "Modifier", "Connecting": "Connexion…", "Copy": "Copier", "Dismiss": "Ignorer",
             "Download…": "Télécharger…", "Hands-free": "Mains libres", "Hands-free listening": "Écoute mains libres",
             "History": "Historique", "Hold": "Maintenez", "Insert": "Insérer", "Later": "Plus tard",

@@ -97,6 +97,7 @@ public struct SessionEvents {
     public var liveActivity: (LiveActivity) -> Void = { _ in }
     public var handsFree: (HandsFreeState) -> Void = { _ in }
     public var receipt: (TaskReceipt) -> Void = { _ in }
+    public var watch: (WatchUpdated) -> Void = { _ in }
     /// Esc was pressed (once or twice): hands-free turns off (T9.8).
     public var escape: () -> Void = {}
     public var voiceHeard: (VoiceHeard) -> Void = { _ in }
@@ -239,7 +240,7 @@ public final class ClientSession {
     var capabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
-        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts"]
+        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -482,6 +483,9 @@ public final class ClientSession {
     }
 
     public func taskAction(_ type: String, id: String) { send(type, ["task_id": id]) }
+
+    /// Cancel a watch (T11.4).
+    public func cancelWatch(_ id: String) { send(EventType.watchCancel, WatchCancel(watchID: id)) }
 
     /// Planner context from the local memory ("" clears it on the brain).
     public func setMemory(_ text: String) {
@@ -813,6 +817,8 @@ public final class ClientSession {
                 if !v.started { events.log("hands-free ignored speech: \(v.reason ?? "unknown")") }
                 events.voiceHeard(v)
             }
+        case EventType.watchUpdated:
+            if let w = try? env.payload(WatchUpdated.self) { events.watch(w) }
         case EventType.taskReceipt:
             if let r = try? env.payload(TaskReceipt.self) { events.receipt(r) }
         case EventType.voiceTranscript:

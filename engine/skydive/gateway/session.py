@@ -51,6 +51,7 @@ from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older 
     memory_hint,
 )
 from skydive.gateway.voice import MAX_TALK_S, VoiceService  # noqa: F401 (MAX_TALK_S re-exported)
+from skydive.gateway.watchers import Watchers, watch_condition
 from skydive.gateway.wire import DryRunOnly, MissingKey, OpenConfirm, SessionBrain, WireGate, WireSink, scripted
 from skydive.models.costs import CostMeter
 from skydive.models.costs import describe as describe_cost
@@ -189,6 +190,7 @@ class Session:
         "draw.event": "_on_draw_event",
         "live.start": "_on_live_start",
         "handsfree.start": "_on_handsfree",
+        "watch.cancel": "_on_watch_cancel",
         "handsfree.stop": "_on_handsfree",
         "live.stop": "_on_live_stop",
         "ax.result": "_on_ax_result",
@@ -300,6 +302,8 @@ class Session:
         self.open_confirm: OpenConfirm | None = None
         # Hands-free listening (T9.8), off until the app turns it on.
         self.handsfree = HandsFree(self)
+        # Watches: "tell me when ..." (T11.4).
+        self.watchers = Watchers(self)
         # Requests waiting behind the running task (T11.1): (task id, text, mode).
         self.queue: deque[tuple[int, str, str | None]] = deque()
         self.queue_paused = False  # after a failed task: the rest wait for the user
@@ -686,6 +690,9 @@ class Session:
     async def _on_draw_event(self, d: Event, _kind: str) -> None:
         self.draw_event(d)
 
+    async def _on_watch_cancel(self, d: Event, _kind: str) -> None:
+        await self.watchers.cancel(str(d["watch_id"]))
+
     async def _on_handsfree(self, d: Event, kind: str) -> None:
         """handsfree.start / handsfree.stop (T9.8): only for clients that declared hands_free."""
         if kind == "handsfree.stop":
@@ -977,6 +984,8 @@ class Session:
 
         A user's new request while a task runs waits in the queue (T11.1);
         `queued` is its task id when the queue starts it."""
+        if user and key is None and provider is None and queued is None and (cond := watch_condition(text)):
+            return await self.watchers.start(cond)  # a watch tells, never acts, and needs no turn (T11.4)
         if user and key is None and provider is None and queued is None and self.turn_busy() and not self.stopping:
             return await self.enqueue(text, mode)
         self.idle()
@@ -1373,6 +1382,7 @@ class Session:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
             cleanup.push_async_callback(self.handsfree.stop, "session closed", False)
+            cleanup.push_async_callback(self.watchers.close)
             if self.warming and not self.warming.done():
                 self.warming.cancel()  # a half-started app-server is closed by shared_client
                 with suppress(asyncio.CancelledError):

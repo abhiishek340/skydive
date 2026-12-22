@@ -18,6 +18,7 @@ public enum EventType {
     public static let liveStop = "live.stop"
     public static let handsFreeStart = "handsfree.start"
     public static let handsFreeStop = "handsfree.stop"
+    public static let watchCancel = "watch.cancel"
     public static let axResult = "ax.result"
     public static let axElements = "ax.elements"
     /// The user's local memory as short planner context ("" = none).
@@ -36,6 +37,7 @@ public enum EventType {
     public static let voiceHeard = "voice.heard"
     public static let voiceTranscript = "voice.transcript"
     public static let taskReceipt = "task.receipt"
+    public static let watchUpdated = "watch.updated"
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
@@ -720,6 +722,27 @@ public struct VoiceHeard: Codable, Equatable, Sendable {
 public struct VoiceTranscript: Codable, Equatable, Sendable {
     public var text: String
     public init(text: String) { self.text = text }
+}
+
+/// A watch ("tell me when ...", T11.4) started or ended. A watch never acts.
+public struct WatchUpdated: Codable, Equatable, Identifiable, Sendable {
+    public var watch_id: String
+    public var condition: String
+    public var state: String  // watching | seen | expired | cancelled
+    public var checks: Int?
+    public var id: String { watch_id }
+    public init(watchID: String, condition: String, state: String, checks: Int? = nil) {
+        self.watch_id = watchID
+        self.condition = condition
+        self.state = state
+        self.checks = checks
+    }
+}
+
+/// Cancel a running watch.
+public struct WatchCancel: Codable, Equatable, Sendable {
+    public var watch_id: String
+    public init(watchID: String) { self.watch_id = watchID }
 }
 
 /// input.audio.end: the talk (or dictation) keys were released.

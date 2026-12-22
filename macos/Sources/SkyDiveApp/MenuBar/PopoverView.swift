@@ -44,6 +44,9 @@ struct PopoverView: View {
             if !state.waiting.isEmpty {
                 next.padding(.horizontal, 14).padding(.bottom, 10)
             }
+            if !state.watches.isEmpty {
+                watching.padding(.horizontal, 14).padding(.bottom, 10)
+            }
             Divider().overlay(P.hairline)
             recent.padding(14)
             Divider().overlay(P.hairline)
@@ -282,6 +285,23 @@ struct PopoverView: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+    }
+
+    /// Running watches (T11.4): they tell, never act.
+    var watching: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(text: L("Watching"))
+            ForEach(state.watches) { w in
+                HStack(spacing: 6) {
+                    Image(systemName: "eye").font(.system(size: 10)).foregroundStyle(P.ink3)
+                    Text(w.condition).font(T.body).foregroundStyle(P.ink2).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button(L("Cancel")) { state.session?.cancelWatch(w.watch_id) }.buttonStyle(LinkButton())
+                }
+                .frame(height: 22)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     /// Requests waiting behind the running task (T11.1), in order.

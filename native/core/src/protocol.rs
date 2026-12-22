@@ -36,6 +36,8 @@ pub mod ev {
     /// capability send these; this client does not.
     pub const HANDSFREE_START: &str = "handsfree.start";
     pub const HANDSFREE_STOP: &str = "handsfree.stop";
+    /// Cancel a watch (T11.4): only clients with `watchers` send it.
+    pub const WATCH_CANCEL: &str = "watch.cancel";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
     pub const LABEL_UPDATED: &str = "computer.label.updated";
@@ -62,9 +64,11 @@ pub mod ev {
     pub const VOICE_TRANSCRIPT: &str = "voice.transcript";
     /// A finished task's receipt (T10.2): only to clients with `receipts`.
     pub const TASK_RECEIPT: &str = "task.receipt";
+    /// A watch started or ended (T11.4): only to clients with `watchers`.
+    pub const WATCH_UPDATED: &str = "watch.updated";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 21] = [
+pub const CLIENT_TO_BRAIN: [&str; 22] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -86,8 +90,9 @@ pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::DRAW_EVENT,
     ev::HANDSFREE_START,
     ev::HANDSFREE_STOP,
+    ev::WATCH_CANCEL,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 20] = [
+pub const BRAIN_TO_CLIENT: [&str; 21] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -108,6 +113,7 @@ pub const BRAIN_TO_CLIENT: [&str; 20] = [
     ev::VOICE_HEARD,
     ev::VOICE_TRANSCRIPT,
     ev::TASK_RECEIPT,
+    ev::WATCH_UPDATED,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
