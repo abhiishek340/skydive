@@ -25,7 +25,8 @@ is labeled **not run**.
 | M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
 | M6 Model router | Done | T6.1–T6.7 |
 | M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
-| M8–M15 | Not started | |
+| M8 Verification and recovery | In progress | Plan: T8.1–T8.7 |
+| M9–M15 | Not started | |
 
 ## Log
 

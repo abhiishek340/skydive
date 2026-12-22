@@ -198,6 +198,16 @@ from it.
 
 **Acceptance:** scripted failure scenarios end in the right state, with a receipt.
 
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T8.1 | A stop or a takeover wins over an in-flight completion check (#495, idea from @Theskr142's PR): checked after the early check, after the done check and after the speculative turn is cancelled. A stop keeps its reason; a takeover discards the done claim, gives the unused turn back and forgets the field the dropped turn planned to type in | Scripted cases: high, low and missing scores with a stop or a takeover, the last turn, a stop during stream cleanup, the first key after a takeover |
+| T8.2 | Distinct terminal states with user-visible reasons, and a receipt (#96): every run ends with a status and a plain reason; the receipt holds the request, mode, ending, each line with its verdict and result (typed text masked), the confirmations and the done check. The run log keeps it; `task.updated` carries the ending and reason; the CLI and the macOS task list show the reason | Every status has its own reason; receipt fields tested; spec, brain and Swift agree |
+| T8.3 | Pre-send target check (#131; re-implements the idea of #188 by @giampaolocasolla so it only adds caution): before a line the gate marks as a send, the recipient named in the task is compared with the visible recipient and header fields. Mismatch: denied with the evidence, the model replans (with confirmations off too). Unsure or match: the evidence is added to the confirmation. The done check gets the expected evidence | No decider call and no change for lines that are not sends; mismatch denies; match and unsure only add words; local heuristic only |
+| T8.4 | Ask when unsure (#132): when the decider resolves "this" or "that" below `act_min_confidence` (default 0.6, 0 turns it off), the first acting line on any candidate asks with the confidence; yes runs it, no denies it and the model replans | The low-confidence path asks and the high one does not; the confidence is in the run log; holds with confirmations off because its own setting turns it off |
+| T8.5 | Undo of the last typed or changed step (#133): a per-session journal of acting lines; "undo", "undo that", "take that back" (and Spanish) press the platform's undo shortcut in the app that got the typing, through the gate. After a send, delete, payment, credential entry or a non-editing step it says what it cannot undo and does nothing | Journal rules tested; no model or key needed; a refused undo posts nothing |
+| T8.6 | Context compaction (#136): prompt size per turn in the run log (reported tokens, else an estimate); confirmed steps and notes past the prompt's windows fold into one progress line instead of being dropped; past `compact_at` of the model's window (config, adapter or cached catalog) the prompt sheds history frames and element rows. Deterministic, no extra model call | The prompt after the threshold is smaller; the task list and notes survive; every compaction logged |
+| T8.7 | Scripted failure scenarios: the full brain with the scripted model through every ending (error, max_turns, timeout, stuck, stopped, unverified, asked, takeover during the done check, target mismatch, unsure ask, refused undo) | Each ends in the right state with a receipt |
+
 ## M9 — Voice experience (P2)
 
 **Deliverables:**
