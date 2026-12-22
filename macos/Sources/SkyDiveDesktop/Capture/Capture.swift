@@ -57,6 +57,9 @@ public struct CaptureOptions: Sendable {
     /// targets for the model to point at. The window mask still applies.
     public var cropToTarget = true
     public var displayID: CGDirectDisplayID = CGMainDisplayID()
+    /// Apps the user marked never touch (T7.4): left out of the capture
+    /// filter and their windows painted black in every whole-screen frame.
+    public var neverTouch = NeverTouchList()
     public init() {}
 }
 
@@ -171,7 +174,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         case .display:
             // Whole display: only in screen mode, never in Private mode.
             guard options.mode == .screen else { throw Self.stoppedError }
-            filter = Self.displayFilter(scDisplay, content: content, includeOwn: options.includeOwnWindows, me: me)
+            filter = Self.displayFilter(scDisplay, content: content, includeOwn: options.includeOwnWindows, me: me,
+                                        neverTouch: options.neverTouch)
             followDrawLayer(scDisplay)
         case .refuse:
             throw Self.stoppedError  // handled above; never capture on refuse
@@ -300,15 +304,24 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// The whole display, with SkyDive's own windows left out except the
     /// drawing layer while the model may see its drawings (OwnWindowFilter).
-    static func displayFilter(_ d: SCDisplay, content: SCShareableContent, includeOwn: Bool, me: pid_t) -> SCContentFilter {
+    static func displayFilter(_ d: SCDisplay, content: SCShareableContent, includeOwn: Bool, me: pid_t,
+                              neverTouch: NeverTouchList = NeverTouchList()) -> SCContentFilter {
         let layer = OwnWindows.drawLayer()
         let choice = OwnWindowFilter.choose(includeOwn: includeOwn, drawVisible: layer.visible, drawWindows: layer.ids)
+        // Never-touch apps are never rendered into a frame (and painted black
+        // over in emit(), for one that opens after this filter was built).
+        let barred = content.applications.filter { neverTouch.matches(name: $0.applicationName, bundleID: $0.bundleIdentifier) }
         switch choice {
         case .excludeApp(let except):
             let own = content.applications.filter { $0.processID == me }
             let keep = content.windows.filter { except.contains($0.windowID) }
-            return SCContentFilter(display: d, excludingApplications: own, exceptingWindows: keep)
+            return SCContentFilter(display: d, excludingApplications: own + barred, exceptingWindows: keep)
         case .excludeWindows(let ids):
+            if !barred.isEmpty {
+                let pids = Set(barred.map(\.processID))
+                let windows = content.windows.filter { ids.contains($0.windowID) || $0.owningApplication.map { pids.contains($0.processID) } == true }
+                return SCContentFilter(display: d, excludingWindows: windows)
+            }
             return SCContentFilter(display: d, excludingWindows: content.windows.filter { ids.contains($0.windowID) })
         }
     }
@@ -328,7 +341,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 else { return }
                 let me = ProcessInfo.processInfo.processIdentifier
-                try? await s.updateContentFilter(Self.displayFilter(d, content: content, includeOwn: includeOwn, me: me))
+                try? await s.updateContentFilter(Self.displayFilter(d, content: content, includeOwn: includeOwn, me: me,
+                                                                    neverTouch: self.options.neverTouch))
             }
         }
         // A stop that came meanwhile never sees this observer: take it back.
@@ -425,6 +439,12 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             jpeg = out.jpeg
             // The process may have exited while encoding: drop the frame.
             guard boundAlive(id) else { return false }
+        } else if !options.neverTouch.isEmpty {
+            // Whole screen: never-touch apps' windows go out black (T7.4).
+            let rects = CaptureSource.maskRects(windows: Self.neverTouchWindows(options.neverTouch),
+                                                mapping: Mapping(shotW: width, shotH: height, display: area))
+            jpeg = Self.jpeg(Self.blackedOut(CIImage(cvPixelBuffer: pb), rects: rects, height: height),
+                             quality: options.jpegQuality, context: ci)
         } else {
             jpeg = Self.jpeg(pb, quality: options.jpegQuality, context: ci)
         }
@@ -465,6 +485,37 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             return nil
         }
         return (data, rects.count)
+    }
+
+    /// On-screen windows (Quartz global points, any layer) of apps on the
+    /// never-touch list.
+    static func neverTouchWindows(_ list: NeverTouchList) -> [(x: Double, y: Double, w: Double, h: Double)] {
+        guard !list.isEmpty,
+              let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        var barred: [pid_t: Bool] = [:]
+        return info.compactMap { w in
+            guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
+            let hit = barred[pid] ?? {
+                let app = NSRunningApplication(processIdentifier: pid)
+                let v = list.matches(name: app?.localizedName ?? (w[kCGWindowOwnerName as String] as? String), bundleID: app?.bundleIdentifier)
+                barred[pid] = v
+                return v
+            }()
+            return hit ? (Double(b["X"] ?? 0), Double(b["Y"] ?? 0), Double(b["Width"] ?? 0), Double(b["Height"] ?? 0)) : nil
+        }
+    }
+
+    /// `img` with `rects` (frame pixels, top-left origin) painted black, each
+    /// grown by a pixel for scaling and JPEG bleed at the edge.
+    static func blackedOut(_ img: CIImage, rects: [[Int]], height: Int) -> CIImage {
+        var out = img
+        for r in rects {
+            let ci = CGRect(x: r[0] - 1, y: height - r[1] - r[3] - 1, width: r[2] + 2, height: r[3] + 2)  // CI is bottom-left
+            out = CIImage(color: .black).cropped(to: ci.intersection(img.extent)).composited(over: out)
+        }
+        return out.cropped(to: img.extent)
     }
 
     /// Black frame with only `rects` (frame pixels, top-left origin) copied in.

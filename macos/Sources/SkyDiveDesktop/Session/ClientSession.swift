@@ -229,7 +229,9 @@ public final class ClientSession {
 
     /// What this client tells the brain it can do.
     var capabilities: [String] {
-        var c = SkyDive.capabilities
+        // never_touch: this client blacks out and refuses the apps the brain
+        // lists in session.created, and streams nothing before it.
+        var c = SkyDive.capabilities + ["never_touch"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -320,8 +322,18 @@ public final class ClientSession {
         }
         connection.send(Envelope(type: EventType.sessionCreate, ts: clock.now(), data: data))
         events.log("connected to brain, mode \(config.mode.rawValue)")
-        // With a token, frames, audio and client state wait for the brain's proof.
-        if authNonce == nil { beginStreaming() }
+        // Frames, audio and client state wait for session.created: it carries
+        // the never-touch list (and, with a token, the brain's proof).
+    }
+
+    /// Apps the user marked never touch, from session.created: blacked out of
+    /// every frame and never given input (NeverTouchList).
+    private(set) var neverTouch = NeverTouchList()
+
+    func applyNeverTouch(_ entries: [String]?) {
+        neverTouch = NeverTouchList(entries ?? [])
+        executor.neverTouch = neverTouch
+        if !neverTouch.isEmpty { events.log("never touch: \(neverTouch.entries.count) app(s) blacked out and refused") }
     }
 
     /// Frames (or blank frames) and the client-state timer: only to a brain
@@ -409,6 +421,7 @@ public final class ClientSession {
 
     func configCapture() -> CaptureOptions {
         var o = config.capture
+        o.neverTouch = neverTouch
         if o.targetApp == nil { o.targetApp = config.targetApp }
         o.mode = config.captureMode
         // Screen mode: the display the user is working on (the pointer's).
@@ -703,12 +716,16 @@ public final class ClientSession {
                 authNonce = nil
                 connection.onlyEventTypes = nil
                 sessionID = c.session
+                applyNeverTouch(c.never_touch)
                 events.connected(c)
                 beginStreaming()
                 return
             }
+            guard sessionID == nil else { return }  // one session.created per connection
             sessionID = c.session
+            applyNeverTouch(c.never_touch)
             events.connected(c)
+            beginStreaming()
         case EventType.labelUpdated:
             if let l = try? env.payload(LabelUpdated.self) {
                 // The first response can take seconds. A confirmation

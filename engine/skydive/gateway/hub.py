@@ -32,6 +32,7 @@ from skydive.gateway.wire import DryRunOnly, MissingKey
 from skydive.models.costs import BudgetExceeded, CostMeter
 from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired
+from skydive.policy.never_touch import NeverTouchRefused
 from skydive.policy.redaction import redact
 from skydive.system.config import Config
 
@@ -117,6 +118,9 @@ class Hub:
         except AuthError as exc:
             brain_log(f"refused a session: {exc}")
             await ws.close(1008, f"authentication failed: {exc}")
+        except NeverTouchRefused as exc:
+            brain_log(f"refused a session: {exc}")
+            await ws.close(1008, f"never touch: {exc}"[:120])
         except (ValueError, TypeError, KeyError, IndexError, RecursionError, TimeoutError):
             await ws.close(1008, "invalid session.create or missing consent")
         except ConnectionClosed:

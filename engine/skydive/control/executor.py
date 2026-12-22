@@ -41,6 +41,9 @@ class Executor:
         # button went down: release_all lets go there.
         self.pointer: tuple[float, float] | None = None
         self.pressed_at: tuple[float, float] | None = None
+        # Live only: why planned events may not be posted, or "" (never-touch
+        # apps, policy/never_touch.py); checked before the first event goes out.
+        self.refuse: Callable[[list[OSEvent]], str] | None = None
 
     async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
         res = ExecResult(cmd)
@@ -63,6 +66,9 @@ class Executor:
             res.events = plan_events(cmd, mapping, deepcopy(self.held))
         except Exception as exc:
             res.error = str(exc)
+            return res
+        if self.live and self.refuse is not None and (why := self.refuse(res.events)):
+            res.error, res.events = why, []
             return res
         try:
             await self._post_events(res)

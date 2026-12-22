@@ -1,0 +1,134 @@
+"""Never-touch apps (T7.4, #150).
+
+The user lists apps (`never_touch = ["1Password", "com.example.bank"]`, names
+or bundle ids) that must never reach a model and never take input, without
+switching to single-app Private mode. Three places enforce it:
+
+- The brain's safety gate denies, in its first stage, any input while one of
+  them is the app the gate knows (the target app, else the frontmost app),
+  and any `open` of one. No confirmation can approve it.
+- A client that declares the `never_touch` capability gets the list in
+  `session.created`: it blacks out those apps' windows in every frame and
+  refuses input that would land on one (client error `never_touch`).
+- A whole-screen session from a client without that capability is refused
+  while the list is set: nothing could keep those apps out of its frames.
+  A Private session (one app, everything else black) is fine, unless that
+  app is on the list.
+
+Each config layer adds to the list; none can remove an entry.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable, Sequence
+
+CAPABILITY = "never_touch"
+
+
+def _norm(s: str) -> str:
+    return " ".join(s.casefold().strip().removesuffix(".app").split())
+
+
+def is_bundle_id(entry: str) -> bool:
+    return "." in entry and " " not in entry.strip() and not entry.strip().lower().endswith(".app")
+
+
+class NeverTouch:
+    """A list of app names and bundle ids. A name matches an app name that
+    holds it as whole words ("Outlook" matches "Microsoft Outlook", "Mail"
+    does not match "Mailplane"); a bundle id matches only itself."""
+
+    def __init__(self, entries: Iterable[str] = ()) -> None:
+        self.entries = [e.strip() for e in entries if isinstance(e, str) and e.strip()]
+        self._ids = {e.casefold() for e in self.entries if is_bundle_id(e)}
+        names = [_norm(e) for e in self.entries if not is_bundle_id(e)]
+        self._names = [re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)") for n in names if n]
+
+    def __bool__(self) -> bool:
+        return bool(self.entries)
+
+    def matches(self, app: str | None) -> bool:
+        if not app or not self:
+            return False
+        if app.strip().casefold() in self._ids:
+            return True
+        name = _norm(app)
+        return any(p.search(name) for p in self._names)
+
+    def why(self, app: str) -> str:
+        return f"{app!r} is on the never-touch list: SkyDive never acts in it"
+
+
+class NeverTouchRefused(ValueError):
+    """A session that could not keep never-touch apps out (the hub closes it
+    with this message)."""
+
+
+def check_session(entries: Iterable[str], *, target_app: str | None, capture: str, capabilities: Iterable[str]) -> None:
+    """Refuse a session that cannot honour the list: Private mode on a
+    never-touch app, or whole-screen capture from a client that cannot black
+    those apps out."""
+    nt = NeverTouch(entries)
+    if not nt:
+        return
+    if target_app and nt.matches(target_app):
+        raise NeverTouchRefused("the shared app is on the never-touch list")
+    if capture == "screen" and CAPABILITY not in set(capabilities):
+        raise NeverTouchRefused("this client cannot black out never-touch apps: update it or share one app")
+
+
+REFUSAL = "never_touch: that would reach an app the user marked never touch"
+POINTER_KINDS = {"mouse_down", "mouse_up", "scroll"}
+KEY_KINDS = {"key_down", "unicode"}
+
+
+def local_refusal(
+    events: Sequence,
+    nt: NeverTouch,
+    app_at: Callable[[float, float], Sequence[str]],
+    frontmost: Callable[[], Sequence[str]],
+) -> str:
+    """For `skydive run`, which posts input itself: REFUSAL when `events`
+    would press, release or scroll at a point over a never-touch app's window
+    (`app_at` gives the names and bundle id of the app on top there), or send
+    keys while one is in front; "" otherwise. A release without a point always
+    runs, and a plain move only hovers."""
+    if not nt:
+        return ""
+    for ev in events:
+        if ev.kind in POINTER_KINDS and ev.x is not None and ev.y is not None:
+            if any(nt.matches(n) for n in app_at(ev.x, ev.y)):
+                return REFUSAL
+    if any(ev.kind in KEY_KINDS for ev in events) and any(nt.matches(n) for n in frontmost()):
+        return REFUSAL
+    return ""
+
+
+def mac_app_at(x: float, y: float) -> list[str]:
+    """Owner name and bundle id of the topmost visible window at a global
+    point (any layer: a floating panel counts). macOS only."""
+    import Quartz as Q
+    from AppKit import NSRunningApplication
+
+    info = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, 0)
+    for w in info or []:
+        if float(w.get("kCGWindowAlpha", 1.0)) <= 0:
+            continue
+        b = w.get("kCGWindowBounds") or {}
+        bx, by = float(b.get("X", 0)), float(b.get("Y", 0))
+        if bx <= x < bx + float(b.get("Width", 0)) and by <= y < by + float(b.get("Height", 0)):
+            pid = w.get("kCGWindowOwnerPID")
+            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if pid else None
+            names = [str(w.get("kCGWindowOwnerName") or "")]
+            if app is not None:
+                names += [str(app.localizedName() or ""), str(app.bundleIdentifier() or "")]
+            return [n for n in names if n]
+    return []
+
+
+def mac_frontmost() -> list[str]:
+    from AppKit import NSWorkspace
+
+    app = NSWorkspace.sharedWorkspace().frontmostApplication()
+    return [n for n in (str(app.localizedName() or ""), str(app.bundleIdentifier() or "")) if n] if app else []

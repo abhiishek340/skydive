@@ -493,6 +493,9 @@ public struct SessionCreated: Codable, Equatable, Sendable {
     public var voice_local: Bool?
     /// Present when session.create carried auth (SessionAuth).
     public var auth: BrainAuthProof?
+    /// Apps the user marked never touch (NeverTouchList), for a client that
+    /// declared the `never_touch` capability.
+    public var never_touch: [String]?
 }
 
 public enum AgentLabel: String, Codable, CaseIterable, Sendable {

@@ -51,10 +51,18 @@ def _wait(fn, timeout: float = 5.0):
 class SCKBackend:
     name = "screencapturekit"
 
-    def __init__(self, exclude_bundle_ids: list[str] | None = None, shows_cursor: bool = True):
+    def __init__(
+        self,
+        exclude_bundle_ids: list[str] | None = None,
+        shows_cursor: bool = True,
+        never_touch: list[str] | None = None,
+    ):
         import ScreenCaptureKit  # noqa: F401  (import check)
 
+        from skydive.policy.never_touch import NeverTouch
+
         self.exclude = set(exclude_bundle_ids or [])
+        self.never_touch = NeverTouch(never_touch or [])
         self.shows_cursor = shows_cursor
         self._filter = None
         self._filter_display: int | None = None
@@ -84,7 +92,13 @@ class SCKBackend:
         sc_display = next((d for d in content.displays() if int(d.displayID()) == display.display_id), None)
         if sc_display is None:
             raise CaptureError(f"display {display.display_id} not shareable")
-        apps = [a for a in content.applications() if a.bundleIdentifier() in self.exclude]
+        apps = [
+            a
+            for a in content.applications()
+            if a.bundleIdentifier() in self.exclude
+            or self.never_touch.matches(str(a.bundleIdentifier() or ""))
+            or self.never_touch.matches(str(a.applicationName() or ""))
+        ]
         self._filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
             sc_display, apps, []
         )
@@ -107,7 +121,47 @@ class SCKBackend:
         )
         if image is None:
             raise CaptureError(f"capture failed: {error}")
-        return _cgimage_to_pil(image)
+        img = _cgimage_to_pil(image)
+        if self.never_touch:
+            # The filter refreshes every few seconds: a never-touch app opened
+            # since is blacked out here, on every frame (policy/never_touch.py).
+            black_out(img, display, never_touch_windows(self.never_touch))
+        return img
+
+
+def never_touch_windows(nt) -> list[tuple[float, float, float, float]]:
+    """On-screen windows (Quartz global points x, y, w, h) of apps on the
+    never-touch list, matched by owner name and bundle id."""
+    import Quartz as Q
+    from AppKit import NSRunningApplication
+
+    info = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, 0)
+    out = []
+    for w in info or []:
+        name, pid = str(w.get("kCGWindowOwnerName") or ""), w.get("kCGWindowOwnerPID")
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if pid else None
+        bundle = str(app.bundleIdentifier() or "") if app is not None else ""
+        if not (nt.matches(name) or nt.matches(bundle)):
+            continue
+        b = w.get("kCGWindowBounds") or {}
+        out.append((float(b.get("X", 0)), float(b.get("Y", 0)), float(b.get("Width", 0)), float(b.get("Height", 0))))
+    return out
+
+
+def black_out(img: Image.Image, display: DisplayGeometry, windows: list[tuple[float, float, float, float]]) -> None:
+    """Paint each window (global points) black on a frame of `display`, in place."""
+    from PIL import ImageDraw
+
+    if not windows:
+        return
+    sx, sy = img.width / max(1.0, display.width_pt), img.height / max(1.0, display.height_pt)
+    draw = ImageDraw.Draw(img)
+    for x, y, w, h in windows:
+        x0, y0 = (x - display.x) * sx, (y - display.y) * sy
+        x1, y1 = x0 + w * sx, y0 + h * sy
+        if x1 <= 0 or y1 <= 0 or x0 >= img.width or y0 >= img.height:
+            continue
+        draw.rectangle((int(x0) - 1, int(y0) - 1, int(x1) + 1, int(y1) + 1), fill=(0, 0, 0))
 
 
 class MSSBackend:
@@ -133,8 +187,14 @@ class MSSBackend:
         return downscale(img, max_edge)
 
 
-def make_backend(prefer: str = "auto", exclude_bundle_ids: list[str] | None = None):
+def make_backend(
+    prefer: str = "auto", exclude_bundle_ids: list[str] | None = None, never_touch: list[str] | None = None
+):
+    """The screen grabber. With never-touch apps, only ScreenCaptureKit, which
+    can leave them out and black them out; any other backend is refused."""
     errors = []
+    if never_touch and (sys.platform != "darwin" or prefer == "mss"):
+        raise CaptureError("never_touch needs ScreenCaptureKit on macOS: this capture could show those apps")
     if sys.platform == "win32":
         if exclude_bundle_ids:
             raise CaptureError("--exclude-app requires macOS. Windows captures the entire selected display.")
@@ -144,9 +204,11 @@ def make_backend(prefer: str = "auto", exclude_bundle_ids: list[str] | None = No
             prefer = "mss"
     if prefer in ("auto", "sck", "screencapturekit"):
         try:
-            return SCKBackend(exclude_bundle_ids)
+            return SCKBackend(exclude_bundle_ids, never_touch=never_touch)
         except Exception as exc:  # pyobjc missing or macOS < 14
             errors.append(f"sck: {exc}")
+            if never_touch:
+                raise CaptureError(f"never_touch needs ScreenCaptureKit: {exc}") from exc
     if prefer in ("auto", "mss"):
         try:
             return MSSBackend()

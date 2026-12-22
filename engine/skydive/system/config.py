@@ -261,6 +261,9 @@ class Config:
     # has fewer than ocr_min_elements rows: "auto" (Apple Vision on a Mac) or "off".
     ocr: str = "auto"
     ocr_min_elements: int = 10
+    # Never-touch apps (policy/never_touch.py): names or bundle ids that never
+    # take input and are blacked out of every frame. Each config layer adds to it.
+    never_touch: list[str] = field(default_factory=list)
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -565,9 +568,9 @@ def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
     empty list would otherwise show a password manager in frames again)."""
     out = {}
     for key, value in data.items():
-        if str(key).replace("-", "_") == "exclude_bundle_ids":
-            trusted = cfg.exclude_bundle_ids
-            more = _checked("exclude_bundle_ids", trusted, value)
+        if (name := str(key).replace("-", "_")) in ("exclude_bundle_ids", "never_touch"):
+            trusted = getattr(cfg, name)
+            more = _checked(name, trusted, value)
             value = trusted + [b for b in more if b not in trusted]
         out[key] = value
     return out

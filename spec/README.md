@@ -56,6 +56,12 @@ on one side and not here fails the tests.
 - Esc twice stops everything (`computer.input.nack` with scope `escape`). A client
   that draws clears its drawings on one Esc and says so (`draw.event` cleared).
 - Drawings never post input and are never drawn over a password field.
+- Never-touch apps (`session.created.never_touch`, capability `never_touch`): a
+  client that declares the capability streams nothing until `session.created`,
+  blacks out those apps' windows in every frame and refuses any input that would
+  land on one (`never_touch`). The brain refuses a whole-screen session from a
+  client without the capability while the user's list is set, and a Private
+  session on a listed app.
 - A client without UI denies every `confirm.request`.
 - The brain listens on loopback only unless the user opts into a remote brain
   (`--allow-remote`, which makes authentication mandatory).

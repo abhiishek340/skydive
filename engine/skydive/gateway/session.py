@@ -59,6 +59,8 @@ from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
 from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired, decider_sees_screen
+from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
+from skydive.policy.never_touch import check_session
 from skydive.policy.redaction import redact
 from skydive.storage.app_notes import AppNotes
 from skydive.storage.routines import Recording, Routine
@@ -414,6 +416,10 @@ class Session:
 
     async def create(self, data: Event, auth: dict | None = None) -> None:
         self._read_capabilities(data)
+        never_touch = list(getattr(self.cfg, "never_touch", []) or [])
+        check_session(
+            never_touch, target_app=self.target_app, capture=self.capture_mode, capabilities=self.capabilities
+        )
         await self.emit(
             "session.created",
             session=self.id,
@@ -424,6 +430,9 @@ class Session:
             # "your voice stays on this Mac" only when its brain reports this.
             voice_local=voice_stays_local(self.cfg),
             **({"routines": True} if "routines" in self.capabilities else {}),
+            # Apps the client blacks out in every frame and never sends input
+            # to (policy/never_touch.py); only to a client that can.
+            **({"never_touch": never_touch} if never_touch and NEVER_TOUCH in self.capabilities else {}),
             # The brain's half of the handshake (server/auth.py): the client
             # streams nothing until this proof checks out.
             **({"auth": auth} if auth is not None else {}),

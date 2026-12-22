@@ -78,6 +78,7 @@ from skydive.policy.action import KINDS, NON_INPUT, unside
 from skydive.policy.action import normalize as normalize_action
 from skydive.policy.audit import AuditLog
 from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify
+from skydive.policy.never_touch import NeverTouch
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
 
@@ -642,11 +643,14 @@ class SafetyGate:
         app_policy: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
         audit: AuditLog | None = None,
         audit_context: Mapping[str, Any] | None = None,
+        never_touch: Sequence[str] = (),
     ):
         # T5.8: every decision and confirmation answer goes to the audit log,
         # with `audit_context` (the session and mode) on each record.
         self.audit = audit
         self.audit_context = dict(audit_context or {})
+        # T7.4: apps no input may reach and `open` may not start (policy/never_touch.py).
+        self.never_touch = NeverTouch(never_touch)
         # T5.7: the user's per-app policy (Config.app_policy), tighten only.
         self.app_policy = {k.strip().casefold().removesuffix(".app"): v for k, v in (app_policy or {}).items()}
         # T5.6: with a decider that sees the screen, ask whether the action is
@@ -976,6 +980,9 @@ class SafetyGate:
                 evidence=tuple(f.evidence for f in findings if f.category != Category.BENIGN),
             )
 
+        # 1: never-touch apps (T7.4): no input, whatever any later stage says.
+        if banned := self.never_touch_rule(cmd):
+            return decided(Verdict("deny", banned), "hard_deny")
         # 1-2: the rules. A deny never runs; a rule that asks needs no score.
         v = self.rule_check(cmd, held)
         if v is not None:
@@ -1028,6 +1035,20 @@ class SafetyGate:
             return decided(Verdict("confirm", blind, score, ms, backend), "floor")
         allowed = decided(Verdict("allow", "", score, ms, backend), "classifier")
         return await self._later_stages(cmd, allowed, findings, aligned=result.aligned)
+
+    def never_touch_rule(self, cmd: Command) -> str:
+        """Why `cmd` may not run because of a never-touch app, or "": an
+        input while the gate's app is one, or `open` of one."""
+        if not self.never_touch:
+            return ""
+        if cmd.verb == "open":
+            target = str(cmd.args.get("text", ""))
+            if self.never_touch.matches(target):
+                return f"open: {self.never_touch.why(target)}"
+        app = self.app()
+        if app and self.never_touch.matches(app) and KINDS.get(cmd.verb, NON_INPUT) != NON_INPUT:
+            return self.never_touch.why(app)
+        return ""
 
     def _apply_app_policy(self, cmd: Command, v: Verdict) -> Verdict:
         """5: the user's per-app policy. A deny holds over any earlier ask (the

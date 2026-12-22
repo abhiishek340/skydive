@@ -86,6 +86,53 @@ public final class Executor {
     var lastFocused: AXNode?
     /// Only the next command can use a verified background Cmd+A.
     private(set) var selectedAll: SelectedAll?
+    /// Apps the user marked never touch (session.created, T7.4): input that
+    /// would land on one is refused with `never_touch`, in every acting mode.
+    public var neverTouch = NeverTouchList()
+    /// The app that takes a pointer event at a global point: the owner of the
+    /// topmost visible window there (any layer: a floating panel counts).
+    /// Replaceable in tests.
+    public lazy var appAt: (CGPoint) -> RunningAppInfo? = { [unowned self] p in
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let own = OwnWindows.snapshot()
+        for w in info {
+            guard let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { continue }
+            if let a = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, a <= 0 { continue }
+            if pid == self.ownPID, let n = (w[kCGWindowNumber as String] as? NSNumber)?.intValue, own.clickThrough.contains(n) { continue }
+            let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            if r.contains(p) { return self.appOf(pid) }
+        }
+        return nil
+    }
+    /// Name and bundle id of a running process. Replaceable in tests.
+    public var appOf: (pid_t) -> RunningAppInfo? = { pid in
+        NSRunningApplication(processIdentifier: pid).map { RunningAppInfo(name: $0.localizedName, bundleID: $0.bundleIdentifier) }
+    }
+
+    /// Why `planned` may not run because it would reach a never-touch app, or
+    /// nil: a press, release or scroll at a point over one of its windows
+    /// (Background also checks the process the events are aimed at), or keys
+    /// while one is where keys land. A release without a point always runs,
+    /// so a held button can be let go; a plain move only hovers.
+    func neverTouchRefusal(_ planned: [OSEvent]) -> String? {
+        guard !neverTouch.isEmpty, mode == .drive || mode == .background else { return nil }
+        func barred(_ app: RunningAppInfo?) -> Bool { app.map { neverTouch.matches(name: $0.name, bundleID: $0.bundleID) } ?? false }
+        for e in planned where e.kind == .mouseDown || e.kind == .scroll || e.kind == .mouseUp {
+            guard let x = e.x, let y = e.y else { continue }
+            let p = CGPoint(x: x, y: y)
+            if barred(appAt(p)) { return NeverTouchList.refusal }
+            if mode == .background, let pid = targetPID(at: p), barred(appOf(pid)) { return NeverTouchList.refusal }
+        }
+        if planned.contains(where: { $0.isKeyboard }) {
+            let pid = mode == .drive ? frontmostPID() : targetPID(at: lastPoint)
+            if let pid, barred(appOf(pid)) { return NeverTouchList.refusal }
+        }
+        return nil
+    }
+
     /// Drive mode with a target app refuses clicks that would land on another
     /// app's window. Sessions set this from the capture mode: on in Private
     /// mode, off when the whole screen is shared (the agent may act on any window).
@@ -223,6 +270,9 @@ public final class Executor {
         }
         if cmd.isShow {  // points and ink: the overlay draws them, in every mode
             return ExecOutcome(ok: true, via: "overlay", postedAt: clock.now(), cursor: cursor)
+        }
+        if let why = neverTouchRefusal(planned) {
+            return ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor)
         }
         switch mode {
         case .guide:
@@ -664,6 +714,11 @@ public final class Executor {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
         if mode == .guide { return fail(Self.guideRefusal) }
+        if neverTouch.matches(name: name, bundleID: nil)
+            || Apps.find(name).map({ neverTouch.matches(name: $0.localizedName, bundleID: $0.bundleIdentifier) }) == true
+        {
+            return fail(NeverTouchList.refusal)
+        }
         let target: OpenTarget
         do {
             if let url = try OpenTarget.linkURL(name) {
@@ -774,6 +829,9 @@ public final class Executor {
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
         guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
         guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
+        if mode != .dryRun, !cmd.isShow, let app = appOf(pid), neverTouch.matches(name: app.name, bundleID: app.bundleID) {
+            return fail(NeverTouchList.refusal)
+        }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
         guard let now else { return fail("stale_target", "element gone") }

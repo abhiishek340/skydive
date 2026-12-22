@@ -120,7 +120,7 @@ async def _run_async(args, cfg: Config) -> int:
 
     try:
         display = pick_display(cfg.display)
-        backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
+        backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids, never_touch=cfg.never_touch)
     except Exception as exc:
         out(f"capture unavailable: {redact(str(exc))}")
         tele.close()
@@ -128,6 +128,16 @@ async def _run_async(args, cfg: Config) -> int:
     killswitch = KillSwitch()
     exec_backend = make_input_backend(live)
     executor = Executor(exec_backend, clock, killswitch, live=live)
+    if live and cfg.never_touch:
+        # Input that would reach a never-touch app is never posted (T7.4).
+        from skydive.policy import never_touch as nt_mod
+
+        barred = nt_mod.NeverTouch(cfg.never_touch)
+        if sys.platform != "darwin":  # make_backend refuses this first
+            out("never_touch needs macOS for skydive run --live: input could reach those apps")
+            tele.close()
+            return 2
+        executor.refuse = lambda evs: nt_mod.local_refusal(evs, barred, nt_mod.mac_app_at, nt_mod.mac_frontmost)
     call_soon = asyncio.get_running_loop().call_soon_threadsafe
 
     def capture_lost() -> None:
@@ -167,6 +177,7 @@ async def _run_async(args, cfg: Config) -> int:
         fast_path=cfg.risk_fast_path,
         blind_check=live,  # D-012: a blind action the decider did not see (it failed) asks
         app_policy=cfg.app_policy,  # applies once the gate knows the app (app sessions report it)
+        never_touch=cfg.never_touch,
         audit=audit,
         audit_context={"session": tele.session_id, "mode": "drive" if live else "dry-run"},
     )

@@ -32,7 +32,7 @@ def cmd_bench(args) -> int:
     cfg = config_from_args(args)
     try:
         display = pick_display(cfg.display)
-        backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
+        backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids, never_touch=cfg.never_touch)
     except Exception as exc:
         print(f"capture unavailable: {redact(str(exc))}", file=sys.stderr)
         return 2
