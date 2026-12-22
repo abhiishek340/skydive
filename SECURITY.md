@@ -23,8 +23,9 @@ leaks in logs and update or installer integrity.
   dangerous shell text is refused.
 - **Kill switch.** Esc twice stops everything and releases held keys.
 - **Password fields are never read.**
-- **Keys stay out of files and logs.** They are passed to the engine as process environment by the app that
-  starts it.
+- **Keys stay out of files and logs.** The app that starts the engine writes them to the engine's stdin after its
+  session token, so they are not in the environment the OS shows other processes; the engine keeps them in its
+  own memory.
 - **No telemetry.** Timing logs stay local.
 
 Known open issues and the hardening roadmap are tracked in `docs/project/backlog.md` and `docs/project/roadmap.md`.

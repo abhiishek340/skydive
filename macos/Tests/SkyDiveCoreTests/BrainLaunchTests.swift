@@ -25,14 +25,24 @@ import Testing
         #expect(!BrainLaunch.brainKeyAccounts(provider: "OpenAI", liveProvider: "openai:x").contains("OPENROUTER_API_KEY"))
     }
 
-    @Test func childEnvironmentCarriesKeysAndOnlyTheirNames() {
+    @Test func childEnvironmentCarriesOnlyTheKeyNames() {
         let env = BrainLaunch.childEnvironment(base: ["PATH": "/usr/bin", "OPENAI_API_KEY": "inherited"],
                                                keys: ["OPENROUTER_API_KEY": Self.fake, "OPENAI_API_KEY": ""])
-        #expect(env["OPENROUTER_API_KEY"] == Self.fake)
-        #expect(env["OPENAI_API_KEY"] == "inherited")  // an empty Keychain value never blanks the environment
-        #expect(env["SKYDIVE_APP_KEYS"] == "OPENROUTER_API_KEY")
+        #expect(env["OPENROUTER_API_KEY"] == nil)  // S-10: values go down stdin, not into the environment
+        #expect(!env.values.contains(Self.fake))
+        #expect(env["OPENAI_API_KEY"] == "inherited")  // the app's own environment is passed on as before
+        #expect(env["SKYDIVE_APP_KEYS"] == "OPENROUTER_API_KEY" && env["SKYDIVE_KEYS_STDIN"] == "1")
         #expect(env["SKYDIVE_EXIT_WITH_APP"] == "1" && env["PYTHONUNBUFFERED"] == "1" && env["PATH"] == "/usr/bin")
         #expect(BrainLaunch.childEnvironment(base: [:], keys: [:])["SKYDIVE_APP_KEYS"] == "")
+    }
+
+    @Test func theKeysLineIsOneJSONObjectOfTheGivenKeys() throws {
+        let line = BrainLaunch.keysLine(["OPENROUTER_API_KEY": Self.fake, "OPENAI_API_KEY": ""])
+        #expect(!line.contains("\n"))
+        let back = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: String]
+        #expect(back == ["OPENROUTER_API_KEY": Self.fake])
+        #expect(BrainLaunch.keysLine([:]) == "{}")
+        #expect(!BrainLaunch.keysLine(["X_API_KEY": "a\nb"]).contains("\n"))  // escaped, still one line
     }
 
     @Test func keyFingerprintChangesWithTheKey() {

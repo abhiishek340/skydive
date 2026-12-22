@@ -166,7 +166,8 @@ deny = ["all"]
 ```
 
 **API keys** are read from the environment at call time and are never written to disk. In the app they are stored
-in your login Keychain and handed only to the engine process the app starts.
+in your login Keychain and handed only to the engine process the app starts, on its stdin (not in its starting
+environment, which other programs you run can read).
 
 | Variable | Used for |
 |---|---|

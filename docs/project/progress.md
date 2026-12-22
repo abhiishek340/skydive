@@ -1795,3 +1795,28 @@ used (`ClientSession.axTarget`).
 | Python: whole suite | **4073 passed**, 24 skipped |
 | Swift: whole suite | **545 passed** (216 + 287 + 42); the app target builds |
 | Not tested | the popover warning on screen (no UI test drives a session without Input Monitoring) |
+
+### 2026-12-22 — Backlog S-10: the app hands keys to the brain on stdin, not in its environment
+
+**Done:**
+- SkyDive.app no longer puts Keychain keys in the brain's environment, which other processes of the same user can
+  read (`ps eww`). It writes them as one JSON line on the brain's stdin, right after the session token
+  (`BrainLaunch.keysLine`); the environment carries only their names (`SKYDIVE_APP_KEYS`) and
+  `SKYDIVE_KEYS_STDIN=1`.
+- The brain reads the line before anything else (`gateway/auth.read_keys_line`) and keeps the keys in its own
+  environment, set after it started: the OS does not show that copy to other processes. Only names the app lists,
+  of the form `*_API_KEY`, with printable values without spaces, are accepted; anything else stops the brain with
+  an error that never contains a value.
+- Child processes the brain starts still inherit what it has, as before (the Codex check and MCP servers get a
+  trimmed environment without keys).
+- SECURITY.md and README updated.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `test_keys_stdin.py` (11) | passed: line parsing and refusals; a real `skydive serve` started like the app reports the key "from SkyDive.app (Keychain)" while `ps eww` on it shows `SKYDIVE_KEYS_STDIN=1` and not the key; a bad line stops it with exit 2 |
+| Manual check of the method | `ps eww` from another process shows a variable in a process's starting environment and not one the process set later |
+| Swift `BrainProcessTests.keychainKeyReachesTheChildOnly` (live repo brain) | passed, now also checking `ps eww` on the brain |
+| Python: whole suite | **4084 passed**, 24 skipped |
+| Rust: workspace tests against this brain | 150 passed |

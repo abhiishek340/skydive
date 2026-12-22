@@ -110,11 +110,26 @@ def cmd_serve(args: argparse.Namespace) -> int:
     cfg = config_from_args(args)
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
+    from skydive.gateway.auth import is_loopback, read_keys_line, read_token_line
+
+    token = None
+    if os.environ.get("SKYDIVE_SESSION_TOKEN_STDIN") == "1":
+        # The app writes this run's session token as the first stdin line
+        # (gateway/auth.py), then its keys (S-10), before the exit-with-app
+        # watcher takes over stdin. Read first: the notes below report keys.
+        try:
+            token = read_token_line(sys.stdin.buffer)
+            if os.environ.get("SKYDIVE_KEYS_STDIN") == "1":
+                listed = {n for n in os.environ.get(APP_KEYS_ENV, "").split(",") if n}
+                # Into this process's environment only after it started: not
+                # in the environment the OS shows other processes.
+                os.environ.update(read_keys_line(sys.stdin.buffer, listed))
+        except (OSError, ValueError) as exc:
+            print(f"error: {redact(str(exc))}", file=sys.stderr)
+            return 2
     print(interpreter_line(), flush=True)
     for note in serve_notes(cfg):
         print(f"note: {note}", flush=True)
-    from skydive.gateway.auth import is_loopback, read_token_line
-
     remote = not is_loopback(args.host)
     allow_unauthenticated = bool(getattr(args, "allow_unauthenticated", False))
     if remote and allow_unauthenticated:
@@ -128,15 +143,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    token = None
-    if os.environ.get("SKYDIVE_SESSION_TOKEN_STDIN") == "1":
-        # The app writes this run's session token as the first stdin line
-        # (server/auth.py), before the exit-with-app watcher takes over stdin.
-        try:
-            token = read_token_line(sys.stdin.buffer)
-        except (OSError, ValueError) as exc:
-            print(f"error: {redact(str(exc))}", file=sys.stderr)
-            return 2
     # Every client proves it knows this run's token (server/auth.py) unless the
     # user explicitly allows unauthenticated ones on loopback.
     require_auth = not allow_unauthenticated

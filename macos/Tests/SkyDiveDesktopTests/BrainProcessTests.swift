@@ -164,13 +164,24 @@ import Testing
                          keys: { KeychainStore.keys(for: accounts, read: reader) })
         #expect(out == .started, "log: \(b.logTail())")
         let pid = try #require(b.process?.processIdentifier)
-        // The brain found the key in its environment and says so by name.
+        // The brain got the key on stdin and says so by name.
         let log = b.logTail()
         #expect(log.contains("uses OPENROUTER_API_KEY, from SkyDive.app (Keychain)"), "log: \(log)")
         // Never in the log, never in ps-visible arguments.
         #expect(!log.contains(Self.syntheticKey))
         let argv = arguments(of: pid)
         #expect(argv.contains("serve") && !argv.joined(separator: " ").contains(Self.syntheticKey), "argv: \(argv)")
+        // S-10: nor in the environment the OS shows other processes (ps eww).
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["eww", "-p", String(pid)]
+        let psOut = Pipe()
+        ps.standardOutput = psOut
+        try ps.run()
+        ps.waitUntilExit()
+        let shown = String(decoding: psOut.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(shown.contains("SKYDIVE_KEYS_STDIN=1"), "ps shows the environment: \(shown.prefix(200))")
+        #expect(!shown.contains(Self.syntheticKey))
         let attrs = try FileManager.default.attributesOfItem(atPath: b.logURL.path)
         #expect((attrs[.posixPermissions] as? Int) == 0o600)
         b.stop()

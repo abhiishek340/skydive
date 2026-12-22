@@ -3,8 +3,8 @@ import Foundation
 import SkyDiveCore
 
 /// Starts the local brain when nothing listens on the brain port, and stops it
-/// when the app quits. Keys come in as environment variables for the child
-/// only (never arguments, files, logs or the WebSocket), and are read from the
+/// when the app quits. Keys go down the child's stdin after the session token
+/// (S-10: never its environment, arguments, files, logs or the WebSocket), and are read from the
 /// Keychain only when this class starts or checks its own brain: a brain
 /// someone else runs never gets them. Output goes to
 /// ~/Library/Logs/SkyDive/brain.log. The child exits when the app goes away
@@ -164,7 +164,7 @@ public final class BrainProcess {
         }
         // A brain that already exited (a bad interpreter, an import error) is
         // reported by the wait below; the write must not end this app.
-        Self.sendToken(token, to: pipe.fileHandleForWriting)
+        Self.sendToken(token, keysLine: BrainLaunch.keysLine(keys), to: pipe.fileHandleForWriting)
         setToken(token)
         process = p
         spec = providerSpec
@@ -186,11 +186,13 @@ public final class BrainProcess {
     /// the brain is gone already. Without F_SETNOSIGPIPE a write to a pipe
     /// nobody reads raises SIGPIPE, which ends this whole process (it ended
     /// the test runner when `/usr/bin/false` exited before the write).
+    /// `keysLine`, when given, follows the token as the second line (S-10).
     @discardableResult
-    static func sendToken(_ token: String, to handle: FileHandle) -> Bool {
+    static func sendToken(_ token: String, keysLine: String? = nil, to handle: FileHandle) -> Bool {
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        let text = token + "\n" + (keysLine.map { $0 + "\n" } ?? "")
         do {
-            try handle.write(contentsOf: Data((token + "\n").utf8))
+            try handle.write(contentsOf: Data(text.utf8))
             return true
         } catch {
             return false

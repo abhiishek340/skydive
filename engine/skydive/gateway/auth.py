@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -133,6 +134,42 @@ def read_token_line(stream: IO[Any]) -> str:
     if not valid_token(token):
         raise ValueError("the app sent no valid session token on stdin")
     return token
+
+
+# The app's API keys follow the token on stdin as one JSON line (S-10), so
+# they are never in the brain's starting environment, which other processes
+# of the same user can read (`ps eww`). Only names the app lists in
+# SKYDIVE_APP_KEYS, of the form *_API_KEY, with plain printable values.
+_KEY_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,59}_API_KEY")
+MAX_KEYS_LINE = 64 * 1024
+MAX_KEY_CHARS = 8192
+
+
+def read_keys_line(stream: IO[Any], allowed: set[str]) -> dict[str, str]:
+    """The line after the token: {"NAME_API_KEY": "value", ...}. ValueError
+    when it is missing, too long or holds anything else; the message never
+    carries a value."""
+    line = stream.readline(MAX_KEYS_LINE + 1)
+    if isinstance(line, str):
+        line = line.encode("utf-8", "replace")
+    if not line.endswith(b"\n") or len(line) > MAX_KEYS_LINE:
+        raise ValueError("the app sent no complete key line on stdin")
+    try:
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        raise ValueError("the app's key line is not a JSON object") from None
+    if not isinstance(data, dict):
+        raise ValueError("the app's key line is not a JSON object")
+    out: dict[str, str] = {}
+    for name, value in data.items():
+        if not isinstance(name, str) or not _KEY_NAME.fullmatch(name) or name not in allowed:
+            raise ValueError(f"the app's key line names an unexpected variable {str(name)[:64]!r}")
+        if not (
+            isinstance(value, str) and 0 < len(value) <= MAX_KEY_CHARS and value.isprintable() and " " not in value
+        ):
+            raise ValueError(f"the app's key line has an invalid value for {name}")
+        out[name] = value
+    return out
 
 
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}

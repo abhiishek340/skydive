@@ -95,19 +95,30 @@ public enum BrainLaunch {
     }
 
     /// Environment for the brain the app starts: the app's own environment,
-    /// plus the Keychain keys (child process only; never arguments, files or
-    /// the WebSocket), plus the key names (never values) so the brain can say
-    /// where its key came from, plus the exit-with-app switch: the brain quits
-    /// when the app closes its stdin, so a crashed app never leaves a brain
-    /// with stale keys behind.
+    /// plus the names (never values) of the Keychain keys it sends, so the
+    /// brain can say where its key came from, plus the exit-with-app switch:
+    /// the brain quits when the app closes its stdin, so a crashed app never
+    /// leaves a brain with stale keys behind. The key values go down stdin
+    /// after the session token (`keysLine`), never into the environment,
+    /// which other processes of this user can read (S-10).
     public static func childEnvironment(base: [String: String], keys: [String: String]) -> [String: String] {
         var env = base
         let given = keys.filter { !$0.value.isEmpty }
-        for (k, v) in given { env[k] = v }
         env["SKYDIVE_APP_KEYS"] = given.keys.sorted().joined(separator: ",")
+        env["SKYDIVE_KEYS_STDIN"] = "1"
         env["SKYDIVE_EXIT_WITH_APP"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
         return env
+    }
+
+    /// The stdin line after the token: the non-empty keys as one JSON object
+    /// (engine/skydive/gateway/auth.py `read_keys_line`). One line: JSON
+    /// escapes any control character.
+    public static func keysLine(_ keys: [String: String]) -> String {
+        let given = keys.filter { !$0.value.isEmpty }
+        guard let data = try? JSONSerialization.data(withJSONObject: given, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
     }
 
     /// In-memory fingerprint of the keys a brain was started with, so a

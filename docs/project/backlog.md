@@ -9,7 +9,6 @@ Open security, correctness and maintainability items, with the code they concern
 | ID | Item | Where | Plan |
 |---|---|---|---|
 | S-05 | The release installer checks a same-origin checksum, then clears quarantine. The updater ships no signing key. | `tools/install/release-install.sh`, `system/update_keys.json` | T2.11, M14 |
-| S-10 | API keys reach the engine as process environment, readable by same-user processes. | `SkyDiveCore/Brain/BrainLaunch.swift` | M2 follow-up: pass over the stdin pipe already used for the session token |
 | S-11 | Update rollback copies an unverified path. The DMG is not re-hashed before mount. The test feed is honoured in production builds. | `SkyDiveCore/Updates/UpdateInstall.swift`, `system/updates.py` | M14 |
 | S-16 | The Linux client reads terminal text. The macOS client will type into password fields through Accessibility. | `native/linux/src/atspi.rs`, `SkyDiveDesktop/Input/Executor.swift` | M13, M5 |
 | S-17 | `pillow==13.0.0` has CVE-2026-137940 (ImageMath divide crash on a crafted TIFF); no fixed release yet. The audit ignores this one id (D-019). | `pyproject.toml`, `tools/release/brain-lock.txt`, `Makefile` (`AUDIT_IGNORE`) | Bump pillow and drop the ignore when a fix ships |
