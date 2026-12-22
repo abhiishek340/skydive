@@ -31,7 +31,7 @@ from skydive.agent.config import RunResult, same_app
 from skydive.agent.external_tools import ExternalTools
 from skydive.agent.prompts import BACKGROUND_HINT
 from skydive.agent.receipt import ending_reason
-from skydive.agent.undo import UndoJournal
+from skydive.agent.undo import UndoJournal, UndoPlan
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
@@ -316,6 +316,8 @@ class Session:
         self.last_scroll: tuple[float, Any, Any] | None = None
         # What SkyDive's lines did in this session, for "undo that" (agent/undo.py, T8.5).
         self.journal = UndoJournal()
+        # The undo undo_lines planned: taken off the journal only once its key press ran.
+        self.undo_pending: UndoPlan | None = None
         # The confirmation waiting for the user (wire.OpenConfirm), for a spoken yes or no (T9.5).
         self.open_confirm: OpenConfirm | None = None
         # Hands-free listening (T9.8), off until the app turns it on.
@@ -1226,6 +1228,8 @@ class Session:
                     b.journal = None  # the undo itself is not a step to undo
                 await self.publish_tasks()
                 await b.raw(lines)
+                if intent.kind == "undo":
+                    self.undo_ran(b)
             # Typed text is masked: History never keeps what was typed (dictation included).
             self.tasks.note("instant: " + mask_inputs("; ".join(b.confirmed)), t.id)
             if why := self._instant_failure(b, lines):
@@ -1251,13 +1255,35 @@ class Session:
         """The lines "undo" runs (T8.5): the journal's decision, or `plain`
         (the bare shortcut) when SkyDive has not acted in this session.
         Raises UndoRefused, which runs nothing, after a step it cannot undo
-        or when the edit's app cannot be reached."""
+        or when the edit's app cannot be reached. The journal keeps the edit
+        until undo_ran() sees the key press run."""
+        self.undo_pending = None
         decision = self.journal.plan(self.platform)
         if decision is None:
             return plain
         if decision.refused:
             raise instant.UndoRefused(decision.message)
         press = "press " + "+".join(decision.keys)
+        lines = self._undo_route(decision, press)  # raises UndoRefused before anything is pending
+        self.undo_pending = decision
+        return lines
+
+    def undo_ran(self, b: SessionBrain) -> None:
+        """After an undo's lines: take the edit off the journal only when its
+        key press was allowed and ran. A denial, a failure or a stop before
+        it keeps the edit, so the next "undo" tries it again."""
+        decision, self.undo_pending = self.undo_pending, None
+        if decision is None:
+            return
+        press = "press " + "+".join(decision.keys)
+        if any(
+            t.command == press and t.extra.get("verdict") in ("allow", "confirm") and not t.extra.get("error")
+            for t in b.timings
+        ):
+            self.journal.commit(decision)
+
+    def _undo_route(self, decision: UndoPlan, press: str) -> list[str]:
+        """The lines that send the undo `press` to the app that got the edit."""
         app = decision.app
         if not app:
             return [press]

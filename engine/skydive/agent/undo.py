@@ -8,7 +8,8 @@ a cut. After a send, delete, payment or credential entry, or a step with no
 trustworthy undo (a click, a scroll, opening an app), it says what it cannot
 undo and does nothing. It never claims to undo a send.
 
-Each undo takes one entry back, so a second "undo" goes one edit further,
+Each undo that ran takes one entry back (plan, then commit once the undo
+key press ran: a refused or denied undo keeps it), so a second "undo" goes one edit further,
 and stops at the first step it cannot undo; once the edits are used up it
 says so. Before SkyDive has acted in the session, "undo" is the plain
 shortcut, as before: the user's own last edit.
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from skydive.control.grammar import Command
 from skydive.policy.categories import Category
@@ -53,6 +54,7 @@ class UndoPlan:
     keys: tuple[str, ...] = ()
     app: str | None = None
     message: str = ""
+    entry: Entry | None = field(default=None, compare=False)  # the edit it undoes; commit() takes it off
 
     @property
     def refused(self) -> bool:
@@ -112,8 +114,9 @@ class UndoJournal:
 
     def plan(self, platform: str | None) -> UndoPlan | None:
         """What "undo" should do now; None before SkyDive acted in the session
-        (the plain shortcut, for the user's own edit). An edit is taken off
-        the journal: the next undo goes one further back."""
+        (the plain shortcut, for the user's own edit). It changes nothing:
+        commit() takes the edit off once its undo ran, so the next undo goes
+        one further back, and an undo that was refused or never ran keeps it."""
         if not self.entries:
             if not self.acted:
                 return None
@@ -126,8 +129,16 @@ class UndoJournal:
                 message=f"I can't undo that: the last thing I did was {newest.why}, which has no undo I can rely "
                 "on. Nothing was changed."
             )
-        self.entries.pop()
-        return UndoPlan(keys=undo_keys(platform), app=newest.app)
+        return UndoPlan(keys=undo_keys(platform), app=newest.app, entry=newest)
+
+    def commit(self, plan: UndoPlan) -> None:
+        """The undo `plan` described ran: take its edit off the journal."""
+        if plan.entry is None:
+            return
+        for i in range(len(self.entries) - 1, -1, -1):
+            if self.entries[i] is plan.entry:
+                del self.entries[i]
+                return
 
     def clear(self) -> None:
         self.entries.clear()

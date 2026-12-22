@@ -6,7 +6,7 @@ import asyncio
 import math
 from typing import Any
 
-from skydive.agent.compaction import Budget, calibration, estimate_tokens
+from skydive.agent.compaction import FEEDBACK_CARRY, Budget, calibration, estimate_tokens
 from skydive.agent.config import (
     _mono_to_session,
 )
@@ -182,13 +182,18 @@ class Planner(BrainState):
             self.print(f"compaction: ~{sized} tokens of {window}: {smaller.steps[-1]}")
             budget = smaller
         frames = shown
-        self.feedback = []
+        # Entries older than the shown window are not dropped: they wait for
+        # the next turn (the newest of them, so a long run cannot pile them up).
+        unshown = max(0, len(feedback) - budget.feedback)  # a zoom line is last: always shown
+        carried = self.feedback[:unshown][-FEEDBACK_CARRY:]
+        self._taken_feedback = (self.feedback, len(carried))
+        self.feedback = carried
         images: list[Frame] = list(frames) + self.extra_images
         if marks and table and ranked:
             # Set-of-mark (T7.2): only the planner's copy of the newest frame.
             rows = [(n, table.elements[n]) for n in ranked.shown] + list(table.text.items())
             images[len(frames) - 1] = await asyncio.to_thread(marked_frame, frame, rows)
-        self.extra_images = []
+        self._taken_images, self.extra_images = self.extra_images, []
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
@@ -369,7 +374,8 @@ class Planner(BrainState):
             # Charged to the provider that answered (a fallback, router.py).
             answered = getattr(self.provider, "active", self.provider)
             self.cost_meter.turn(self.cost_task, answered.name, pt.input_tokens, pt.output_tokens)
-        if n_cmds == 0 and not getattr(pt, "truncated", False):
+        if n_cmds == 0 and not stopped and not self.killswitch.stopped and not getattr(pt, "truncated", False):
+            # A stopped turn was cut short, not written wrong.
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:
                 self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
@@ -377,6 +383,17 @@ class Planner(BrainState):
         # fill in clocks, and the loop waits for the screen to react itself.
         # The dispatcher may have stopped after the provider's last chunk.
         return n_cmds, stopped or self.killswitch.stopped
+
+    def _give_back_taken(self) -> None:
+        """The turn that took the feedback and zooms was abandoned before it
+        acted (a takeover while step_done judged): put them back in front of
+        anything added since, for the turn that plans next."""
+        taken, self._taken_feedback = self._taken_feedback, None
+        images, self._taken_images = self._taken_images, []
+        if taken is not None:
+            feedback, carried = taken
+            self.feedback = feedback + self.feedback[carried:]
+        self.extra_images = images + self.extra_images
 
     def _cut_off(self, parser: LineParser, turn: int, done_queued: bool) -> bool:
         """After the provider's last chunk: when the vendor said the reply was

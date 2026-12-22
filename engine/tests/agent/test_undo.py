@@ -12,6 +12,7 @@ from skydive.control import quick_commands as instant
 from skydive.control.grammar import parse_line
 from skydive.gateway.session import Session
 from skydive.models.deciders.fake import FakeDecider
+from skydive.system.clock import ActionTiming
 from skydive.system.config import Config
 from skydive.system.types import Frame
 
@@ -29,6 +30,7 @@ def test_typing_is_undone_in_the_app_that_got_it_and_only_once():
     j.record(line('type "hello there"'), ["benign"], "Notes")
     plan = j.plan("macos")
     assert plan.keys == ("cmd", "z") and plan.app == "Notes" and not plan.refused
+    j.commit(plan)  # the undo ran
     # The edit is used up; the click before it has no reliable undo.
     again = j.plan("macos")
     assert again.refused and "a click" in again.message
@@ -74,9 +76,24 @@ def test_before_skydive_acts_undo_is_the_plain_shortcut_and_after_it_says_when_n
     j = UndoJournal()
     assert j.plan("macos") is None
     j.record(line('type "x"'), ["benign"], "Notes")
-    assert not j.plan("macos").refused
+    plan = j.plan("macos")
+    assert not plan.refused
+    j.commit(plan)
     left = j.plan("macos")
     assert left.refused and "nothing more" in left.message
+
+
+def test_planning_an_undo_keeps_the_edit_until_it_ran():
+    j = UndoJournal()
+    j.record(line('type "one"'), ["benign"], "Notes")
+    j.record(line('type "two"'), ["benign"], "Notes")
+    first = j.plan("macos")
+    # Planned but not run (refused by the session, denied by the gate): nothing is used up.
+    assert j.plan("macos") == first and len(j.entries) == 2
+    j.commit(first)
+    assert len(j.entries) == 1
+    j.commit(first)  # committing the same undo twice takes nothing more
+    assert len(j.entries) == 1
 
 
 def test_typed_text_never_stays_in_the_journal():
@@ -166,6 +183,32 @@ def test_undo_refuses_an_app_it_cannot_reach():
     s.journal.record(line('type "x"'), ["benign"], "Word")
     with pytest.raises(instant.UndoRefused, match="Switch to it"):
         s.undo_lines(["press control+z"])
+
+
+def test_an_undo_the_session_refuses_keeps_the_edit():
+    s = session(target="Mail", platform="macos")
+    s.journal.record(line('type "x"'), ["benign"], "Notes")
+    with pytest.raises(instant.UndoRefused):
+        s.undo_lines(["press cmd+z"])
+    assert [e.kind for e in s.journal.entries] == ["edit"] and s.undo_pending is None
+
+
+def test_the_edit_is_used_up_only_once_the_undo_key_press_ran():
+    s = session(front="Notes", platform="macos")
+    s.journal.record(line('type "x"'), ["benign"], "Notes")
+
+    class Ran:
+        def __init__(self, **extra):
+            self.timings = [ActionTiming(1, 1, "press cmd+z", 0, 0, 0, 0, 0, extra=extra)]
+
+    for denied in (Ran(verdict="deny"), Ran(verdict="allow", error="client refused"), Ran()):
+        assert s.undo_lines(["press cmd+z"]) == ["press cmd+z"]
+        s.undo_ran(denied)
+        assert [e.kind for e in s.journal.entries] == ["edit"]  # still there for the next undo
+    assert s.undo_lines(["press cmd+z"]) == ["press cmd+z"]
+    s.undo_ran(Ran(verdict="allow"))
+    assert not s.journal.entries
+    assert "nothing more" in s.journal.plan("macos").message
 
 
 def test_before_skydive_acts_the_session_keeps_the_plain_shortcut():

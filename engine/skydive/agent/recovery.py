@@ -33,8 +33,11 @@ class Recovery(BrainState):
         dropped turn planned to type in is forgotten, and so are focus
         reports from before the takeover. The next Space, Return or spaced
         text is judged by what the client reports after it, or asks
-        (based on upstream PR #495 by @Theskr142)."""
+        (based on upstream PR #495 by @Theskr142). The pointer the dropped
+        turn planned is forgotten too: the user may have moved it, and a
+        later `hold mouse` would record a press point it is not at."""
         self.input.focus = None
+        self.input.pointer_at = None
         self._note_focus_moved()
 
     def _repeats(self, cmd: Command) -> bool:

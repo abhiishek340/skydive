@@ -138,6 +138,11 @@ class BrainState:
         # What those tools returned in this brain, for a caller that is not the planner (Live act, P-29).
         self.tool_results: list[str] = []
         self.extra_images: list[Frame] = []
+        # What the running planner turn took from feedback (all of it, and how
+        # many older entries it carried back) and from extra_images: a turn
+        # abandoned before it acted gives them back (_give_back_taken).
+        self._taken_feedback: tuple[list[str], int] | None = None
+        self._taken_images: list[Frame] = []
         # Compaction (P-18): reported/estimated prompt size of each provider's last turn.
         self.token_ratio: dict[str, float] = {}
         self.interrupted = asyncio.Event()
@@ -188,6 +193,8 @@ class BrainState:
         def _taken_over(self) -> bool: ...
 
         def _forget_planned_focus(self) -> None: ...
+
+        def _give_back_taken(self) -> None: ...
 
         def _repeats(self, cmd: Command) -> bool: ...
 

@@ -7,7 +7,8 @@ the newest few, so older steps were simply forgotten.
 
 - Older confirmed lines fold into one progress line ("Earlier steps
   (1-30): 24 ran, 3 denied, ...") and older notes into one line, instead of
-  being dropped. The task list is untouched.
+  being dropped. Feedback past the shown window waits for the next turn
+  (the newest FEEDBACK_CARRY entries of it). The task list is untouched.
 - Each turn's prompt size is estimated (text characters / 4, plus a rough
   per-image figure) and logged with the tokens the provider reports. Once a
   provider has reported a size, later estimates for it are scaled by the
@@ -33,6 +34,8 @@ from skydive.system.types import Frame
 
 CONFIRMED_SHOWN = 12
 FEEDBACK_SHOWN = 6
+# Feedback entries past the shown window that wait for the next turn (the newest of them).
+FEEDBACK_CARRY = 12
 NOTES_SHOWN = 5
 MAX_EARLIER_NOTES = 600  # characters of older notes kept in one line
 MIN_ELEMENT_BUDGET = 20

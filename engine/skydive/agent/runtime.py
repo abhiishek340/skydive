@@ -63,10 +63,16 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 w.cancel()
             self._watchers = []
             await self._let_go_bounded("run ended with an error or a cancel")
-            released = self.executor.release_all()
-            if released:
-                self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+            self._release_all()
             raise
+
+    def _release_all(self) -> None:
+        """Let go of every held key and button. The gate forgets them too:
+        the next turn would judge a plain key under them as a chord."""
+        released = self.executor.release_all()
+        self.gate.held.clear()  # in place: a session's gate shares its set
+        if released:
+            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
 
     @property
     def mode(self) -> str:
@@ -94,6 +100,9 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        # Ask when unsure (T8.4) is about this request's "this" or "that": an
+        # earlier task's uncertain target never carries over.
+        self.unsure_target = None
         start = self.clock.now()
         if self.tasks.active() is None:
             if self.note_task_id is None:
@@ -120,9 +129,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 break
             if self.interrupted.is_set():
                 await self._let_go_before_exit("interrupted")
-                released = self.executor.release_all()
-                if released:
-                    self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+                self._release_all()
                 if self._user_interrupted:
                     self._forget_planned_focus()
                     self.print("interrupted: waiting for the user to be idle for 1.5 s")
@@ -154,6 +161,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
             self._turn_rejected = False
             self._turn_actions, self._repeat_blocked = [], []
             changes0 = self.ring.changes
+            self._taken_feedback, self._taken_images = None, []
             turn_task = asyncio.create_task(self._turn(turn))
             if early is not None and hold is not None and threshold is not None:
                 try:
@@ -177,6 +185,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                         break
                     if self._taken_over():
                         self._log("done_claim_dropped", turn=turn + 1, p=p, reason="user takeover during step_done")
+                        self._give_back_taken()  # the abandoned turn's feedback and zooms go to the next one
                         continue  # the loop's top waits for the user, then plans again
                     self._log("early_done", turn=turn + 1, p=p)
                     result.status, result.verified_p = "done", p
@@ -207,7 +216,13 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 result.status = "done"
                 result.summary = self._done_summary or " ".join(self.said[-2:]) or "answered"
                 break
-            if self._done_summary is None and not self._turn_rejected and self._asked():
+            if (
+                self._done_summary is None
+                and not self._turn_rejected
+                and not stopped  # an interrupted turn meant to do more than speak
+                and not self.interrupted.is_set()
+                and self._asked()
+            ):
                 # The model needs the user (the prompt says: use say). Another
                 # turn would only ask again on the same screen; the user
                 # answers with a new request.
@@ -286,9 +301,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
         await asyncio.gather(*self._watchers, return_exceptions=True)
         self._watchers = []
         await self._let_go_before_exit(f"run ended: {result.status}")
-        released = self.executor.release_all()
-        if released:
-            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+        self._release_all()
         result.timings = self.timings
         for t in self.timings:
             self._log("timing", **t.to_dict())
