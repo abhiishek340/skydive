@@ -32,7 +32,7 @@ is labeled **not run**.
 | M12 Protocol v2 | Done, v2 itself awaits D-027 | T12.1–T12.3 (additive, in v1); T12.4 design review written, decision D-027 proposed |
 | M13 Windows and Linux parity | In part | T13.2, T13.3 (Windows, upstream #748 and #747); T13.1 waits on D-027; the rest needs real desktops, keys or decisions |
 | M14 Trusted distribution | In part | T14.1 (release gated on CI), T14.2 (hashed AppImage and MSI installs); signing, keys, tap and domain need the owner |
-| M15 Ecosystem | Not started | |
+| M15 Ecosystem | Planned | T15.1–T15.4 each need a design and an owner decision first |
 
 ## Log
 

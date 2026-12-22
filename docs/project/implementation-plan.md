@@ -356,6 +356,16 @@ Blocked here:
 
 ## M15 — Ecosystem (P3)
 
+Each part widens what SkyDive can reach or who can reach it, so each starts with a written design and an owner
+decision, as T12.4 did. No code before the decision.
+
+| Task | Design question to settle first | Then |
+|---|---|---|
+| T15.1 Browser lane (#135; ideas from upstream #728, #742) | Which browser and profile SkyDive may attach to over CDP (a separate profile only, never the user's own with its sessions); how page text reaches the planner as untrusted data; DOM roles kept out of the gate's fast path; how Private mode and never-touch apply to tabs | The lane behind a capability, gate categories for page actions, tests against a local headless browser |
+| T15.2 Phone pairing (#154; upstream #673 rejected as built) | Mutual authentication with keys exchanged in person (QR); what a phone may do (watch, stop, answer low-risk questions) and never do (approve send, delete, pay or credentials); revocation | Pairing and the limited remote surface, with tests that high-risk approvals stay local |
+| T15.3 Plugin and tool SDK | Whether plugins are only MCP servers (D-026 already gates them) or a new in-process kind; if new, what they may import and how they are reviewed | Probably documentation and templates for MCP servers under D-026, not a new runtime |
+| T15.4 MCP registry entry (#163) | Publishing SkyDive's MCP server to a public registry is an outward step for the owner to take | The entry text and checks; the owner publishes |
+
 **Deliverables:**
 - Browser lane over CDP (#135; #728 and #742 with DOM roles excluded from the gate fast path).
 - Phone pairing redesigned with mutual authentication and no remote approval of high-risk categories (#154; upstream #673 rejected as built).
