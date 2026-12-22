@@ -49,10 +49,8 @@ def config(tmp_path, **kw) -> Config:
 
 
 async def receipt(c, task_id) -> dict:
-    """The task's receipt for History, whether it came before or after its last task.updated."""
-    for r in c.seen("task.receipt"):
-        if r["task_id"] == task_id:
-            return r["receipt"]
+    """The task's receipt for History. It comes after the task.updated that
+    ends the task (spec TaskReceipt), so `ended` never reads past it."""
     return (await c.until("task.receipt", task_id=task_id))["receipt"]
 
 
@@ -98,6 +96,41 @@ def test_typed_request_ends_done_and_history_gets_a_receipt(tmp_path, script):
     assert got["confirmations"] == {"asked": 0, "approved": 0}
     labels = [d["label"] for d in c.seen("computer.label.updated")]
     assert labels[-1] == "Listening" and "Thinking" in labels
+
+
+@pytest.mark.parametrize(
+    ("lines", "state"),
+    [('click 640 400\ndone "clicked"\n', "done"), ('open "1Password"\ndone "opened"\n', "stopped")],
+)
+def test_the_receipt_is_sent_after_the_task_updated_that_ends_the_task(tmp_path, script, lines, state):
+    """spec TaskReceipt: "sent after its task.updated". History attaches the
+    receipt to a record that already shows how the task ended (done or
+    stopped), and nothing about that task follows the receipt."""
+    script(lines)
+    title = "check the screen"
+
+    async def run():
+        async with brain(config(tmp_path, never_touch=["1Password"])) as (_, url, token):
+            async with session(
+                url, token, mode="background", capabilities=["receipts"], create={"target_app": "FixtureApp"}
+            ) as c:
+                await c.send("input.text.append", text=title)
+                t = await ended(c, title)
+                await c.until("task.receipt", task_id=t["task_id"])
+                await c.until("computer.label.updated", label="Listening")
+                return c, t
+
+    c, t = asyncio.run(run())
+    assert t["state"] == state, t
+    mine = [
+        (i, e["type"], e["data"])
+        for i, e in enumerate(c.events)
+        if e["type"] in ("task.updated", "task.receipt") and e["data"].get("task_id") == t["task_id"]
+    ]
+    kinds = [k for _, k, _ in mine]
+    assert kinds.count("task.receipt") == 1 and kinds[-1] == "task.receipt", kinds
+    last_update = mine[-2][2]
+    assert last_update["state"] == state and last_update["ending"]["status"] == mine[-1][2]["receipt"]["status"]
 
 
 @pytest.mark.parametrize("approve", [False, True])

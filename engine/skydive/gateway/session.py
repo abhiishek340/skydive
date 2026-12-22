@@ -1281,13 +1281,14 @@ class Session:
             self.fresh_after = None
 
     async def plan(self, b: SessionBrain, t: Task, routine: Routine | None = None) -> None:
-        candidate = None
+        candidate = receipt = None
         try:
             await self.publish_tasks()
             await self.label("Thinking")
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh()
                 b, result = await self._run_plan(b, t, routine)
+            receipt = result.receipt
             candidate = await self._planned(b, t, result)
         except TimeoutError:
             await self._timed_out(t)
@@ -1296,6 +1297,12 @@ class Session:
         self._note_cost(t)
         self.task_service.end(t.id)
         await self.publish_tasks(t.id, candidate)
+        if receipt is not None and "receipts" in self.capabilities:
+            # The run's receipt (T8.2) for the app's History (T10.2), already
+            # scrubbed (typed text masked). Sent after the task.updated that
+            # ends the task, as the spec says: History attaches it to a
+            # record that already shows how the task ended.
+            await self.emit("task.receipt", task_id=t.id, receipt=receipt)
         await self.label("Listening")
         self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
         self.after_task(t)
@@ -1325,10 +1332,6 @@ class Session:
 
     async def _planned(self, b: SessionBrain, t: Task, result: RunResult) -> Routine | None:
         """Note how a planned task ended; returns the routine it may become."""
-        if result.receipt is not None and "receipts" in self.capabilities:
-            # The run's receipt (T8.2) for the app's History (T10.2): already
-            # scrubbed, typed text masked.
-            await self.emit("task.receipt", task_id=t.id, receipt=result.receipt)
         if b.cfg.guide:
             self.task_service.answered(t.title, "; ".join(b.confirmed))
         else:
