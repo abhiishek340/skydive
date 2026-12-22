@@ -288,8 +288,10 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
     assert!(!c.log.iter().any(|l| l.starts_with("brain error")), "{:?}", c.log);
 }
 
-/// T3.4: a Guide session sends this client the four v1 ink lines (it has no
+/// T3.4: a Guide session sends this client the v1 ink lines (it has no
 /// `draw` capability). They used to come back as `bad_command: unknown verb`.
+/// B-R5: this client has no overlay, so it answers via "noop"; the brain then
+/// tells the planner nothing was shown and sends no further ink lines.
 #[test]
 fn guide_ink_lines_from_the_real_brain_are_acknowledged() {
     let script = "circle 640 360 40\narrow 100 100 600 340\nhighlight 600 330 80 60\nclear\n\
@@ -305,8 +307,15 @@ fn guide_ink_lines_from_the_real_brain_are_acknowledged() {
     let mut c = Client::new(cfg, t, backends);
     c.start(Duration::from_secs(5)).unwrap();
     run_demo(&mut c);
-    // Four ink lines and the say line, each acknowledged.
-    assert_eq!(c.results.len(), 5, "every line reached the client: {:?}", c.results);
+    // The first ink line and the say line reach the client; the other three
+    // ink lines stop at the brain once the first showed nothing.
+    assert_eq!(c.results.len(), 2, "{:?}", c.results);
+    assert_eq!(
+        c.results[0].observed.as_ref().and_then(|o| o.get("via")),
+        Some(&serde_json::json!("noop")),
+        "{:?}",
+        c.results
+    );
     assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
     assert!(
         !c.results
