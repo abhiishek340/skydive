@@ -337,6 +337,9 @@ public final class Executor {
                 } else if mode == .drive, e.isKeyboard, to == .system {
                     keyboardPID = nil  // these keys are the system's: so are their releases
                 }
+                // B-M7: the user stopped while this command was held up (a
+                // slow accessibility call): post nothing more but releases.
+                if e.kind != .keyUp, e.kind != .mouseUp, !isCurrent() { throw PostError.stopped }
                 try poster.post(e, to: to)
                 if e.kind != .sleep { postedCount += 1 }
                 let at = e.x.flatMap { x in e.y.map { CGPoint(x: x, y: $0) } }
@@ -432,7 +435,7 @@ public final class Executor {
             guard let n = node else { break }
             if n.isText {
                 let t = clock.now()
-                guard n.set(kAXFocusedAttribute, kCFBooleanTrue) else { return nil }
+                guard axSet(n, kAXFocusedAttribute, kCFBooleanTrue) else { return nil }
                 lastFocused = n
                 var obs = n.summary
                 obs["focused"] = String(AXNode.application(pid: n.pid).focused.map { CFEqual($0.element, n.element) } ?? false)
@@ -440,7 +443,7 @@ public final class Executor {
             }
             if AXNode.pressRoles.contains(n.role), n.actions.contains(kAXPressAction) {
                 let t = clock.now()
-                guard n.perform(kAXPressAction) else { return nil }
+                guard axPerform(n, kAXPressAction) else { return nil }
                 return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: n.summary, planned: planned, cursor: cursor)
             }
             node = n.parent
@@ -509,7 +512,7 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "stale_target", via: "none")
         }
         let range = NSRange(location: 0, length: value.utf16.count)
-        guard field.isSettable(kAXSelectedTextRangeAttribute), field.setRange(range), field.readRange() == range else {
+        guard field.isSettable(kAXSelectedTextRangeAttribute), isCurrent(), field.setRange(range), field.readRange() == range else {
             return ExecOutcome(ok: false, error: "selection_unverified", via: "none")
         }
         selectedAll = SelectedAll(pid: pid, field: field, matchesFocus: matchesFocus, range: range, valueHash: value.hashValue)
@@ -528,7 +531,7 @@ public final class Executor {
         let t = clock.now()
         let expected = Self.normalizeAXText(text)
         guard let attribute = [kAXSelectedTextAttribute, kAXValueAttribute].first(where: field.isSettable),
-              field.set(attribute, text), waitForAXValue(field, matching: { Self.normalizeAXText($0) == expected }) != nil else {
+              isCurrent(), field.set(attribute, text), waitForAXValue(field, matching: { Self.normalizeAXText($0) == expected }) != nil else {
             // An ambiguous write must never be retried as an append.
             return ExecOutcome(ok: false, error: "replacement_unverified", via: "none")
         }
@@ -594,7 +597,7 @@ public final class Executor {
         let before = field.isSecure ? "" : (field.readValue() ?? "")
         let t = clock.now()
         // 1) Replace the selection (inserts at the caret, like typing).
-        if field.isSettable(kAXSelectedTextAttribute), field.set(kAXSelectedTextAttribute, text) {
+        if field.isSettable(kAXSelectedTextAttribute), isCurrent(), field.set(kAXSelectedTextAttribute, text) {
             if field.isSecure {
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: field.summary(), planned: planned)
             }
@@ -608,7 +611,7 @@ public final class Executor {
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
         // not prepend a stray leading newline/space before the dictated text.
         let nextValue = (before == "\n" || before == "\r\n") && !text.hasPrefix("\n") ? text : before + text
-        if field.isSettable(kAXValueAttribute), field.set(kAXValueAttribute, nextValue) {
+        if field.isSettable(kAXValueAttribute), isCurrent(), field.set(kAXValueAttribute, nextValue) {
             if field.isSecure {
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: field.summary(), planned: planned)
             }
@@ -632,7 +635,7 @@ public final class Executor {
         }
         guard f.actions.contains(action) else { return nil }
         let t = clock.now()
-        guard f.perform(action) else { return nil }
+        guard axPerform(f, action) else { return nil }
         return ExecOutcome(ok: true, via: "ax-confirm", postedAt: t, observed: f.summary, planned: planned)
     }
 
@@ -855,7 +858,7 @@ public final class Executor {
         let t = clock.now()
 
         func focus() -> Bool {
-            guard node.set(kAXFocusedAttribute, kCFBooleanTrue) else { return false }
+            guard axSet(node, kAXFocusedAttribute, kCFBooleanTrue) else { return false }
             lastFocused = node
             return true
         }
@@ -875,7 +878,7 @@ public final class Executor {
         case .pressElement:
             if node.isText {
                 if focus() { return ExecOutcome(ok: true, via: "ax-focus", postedAt: t, observed: node.summary, cursor: center) }
-            } else if node.actions.contains(kAXPressAction), node.perform(kAXPressAction) {
+            } else if node.actions.contains(kAXPressAction), axPerform(node, kAXPressAction) {
                 return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: node.summary, cursor: center)
             }
             return atCenter(.click(x: 0, y: 0, button: .left, count: 1))
@@ -948,6 +951,21 @@ public final class Executor {
     }
 
     // MARK: - Stop
+
+    /// The session's stop check for the command running now (B-M7): false
+    /// once the user stopped after it started. Checked right before each
+    /// accessibility action and each posted event other than a release, so a
+    /// command held up in a slow accessibility call acts on nothing after the
+    /// stop. Releases always go, so held input still unwinds.
+    public var isCurrent: () -> Bool = { true }
+
+    func axSet(_ node: AXNode, _ name: String, _ value: CFTypeRef) -> Bool {
+        isCurrent() && node.set(name, value)
+    }
+
+    func axPerform(_ node: AXNode, _ action: String) -> Bool {
+        isCurrent() && node.perform(action)
+    }
 
     /// Release every held key and button. Returns the names released
     /// (for `computer.input.nack.released`).

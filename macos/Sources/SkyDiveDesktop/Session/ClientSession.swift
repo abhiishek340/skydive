@@ -1146,6 +1146,7 @@ public final class ClientSession {
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
             backend.driveKeyboardTarget = driveKeyboardTarget
+            backend.isCurrent = { [weak self] in self?.generation == ticket }  // B-M7
             let out = backend.execute(command, mapping: mapping)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
@@ -1172,6 +1173,7 @@ public final class ClientSession {
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
             backend.driveKeyboardTarget = driveKeyboardTarget
+            backend.isCurrent = { [weak self] in self?.generation == ticket }  // B-M7
             let out = backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
                                              axOnly: cmd.ax_only == true)
             DispatchQueue.main.async {

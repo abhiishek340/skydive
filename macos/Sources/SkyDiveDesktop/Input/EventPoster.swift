@@ -19,8 +19,10 @@ public enum PostError: Error, CustomStringConvertible, Equatable {
     case createFailed(String)
     case noPostAccess
     case offTargetApp
+    case stopped
     public var description: String {
         switch self {
+        case .stopped: return "stopped: the user stopped before this input was posted"
         case .createFailed(let k): return "could not create \(k) event"
         case .offTargetApp: return "off_target_app: bring the shared app to the front before typing"
         case .noPostAccess: return "no permission to post events (Accessibility)"

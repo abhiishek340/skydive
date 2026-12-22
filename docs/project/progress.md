@@ -1534,3 +1534,22 @@ is already gone now shows up as a failed start, which the existing wait explains
 
 **Not measured:** how often the race hit before. The same commit passed `swift` on its CI branch.
 
+### 2026-12-22 — Backlog B-M7: no input after a stop from a command already running
+
+**Done:**
+- A stop cancelled the commands still queued, but one already running (held up, for example, in a slow
+  accessibility call) could still post its input when it returned. The executor now checks the session's stop ticket
+  for that command (`Executor.isCurrent`) right before each posted event other than a release, and before each
+  accessibility action (press, focus, value, selection and range writes). After a stop it posts nothing more and
+  reports `stopped`. Releases always go, so held keys and buttons still unwind.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Swift: whole suite (new `StopMidCommandTests`) | **532 passed** (205 + 285 + 42) |
+| New tests with the post check removed | 2 of 4 fail; with it, all pass |
+
+**Not covered by a test:** the accessibility-action half: an AX write or press needs a real app's element. It is
+the same check, at the executor's ten AX write and press calls.
+
