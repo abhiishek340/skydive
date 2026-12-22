@@ -12,6 +12,17 @@
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>ai.skydive.app</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>ai.skydive.app.ask</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>skydive</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

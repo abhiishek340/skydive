@@ -125,6 +125,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return false
     }
 
+    /// skydive://ask?text=... (T11.2): fill the request box and open it. Nothing runs
+    /// until the user presses Return.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        if let text = AskLink.request(from: url) {
+            state.draft = text
+            openCommandBox()
+        } else {
+            state.lastProblem = "That skydive:// link was not understood: use skydive://ask?text=your%20request"
+        }
+    }
+
     /// The command box: the popover under the menu-bar icon when the icon is
     /// on screen and clear of the notch, else a floating window (CommandBox).
     func openCommandBox() {
