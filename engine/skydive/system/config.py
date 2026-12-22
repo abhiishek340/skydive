@@ -84,8 +84,9 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "confirmations",
         # The audit log of safety decisions (M5): a cloned repo must not turn it off.
         "audit_log",
-        # A preset names where frames and keys go (M6).
+        # A preset or a fallback names where frames and keys go (M6).
         "presets",
+        "fallback",
         "pointer",
         "dexter_url",
         "dexter_allow_cleartext",
@@ -231,6 +232,10 @@ class Config:
     # OpenAI-compatible gateways declared in the config (models/providers/presets.py):
     # [presets.<name>] base_url, key_env, coordinate_space, headers, payload.
     presets: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Planner fallback chain (models/providers/router.py): provider specs tried
+    # in order when the planner fails before its first token with a rate limit,
+    # a server error, a timeout or a refused connection.
+    fallback: list[str] = field(default_factory=list)
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and

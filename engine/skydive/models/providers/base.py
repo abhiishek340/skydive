@@ -44,10 +44,14 @@ class ProviderError(RuntimeError):
     configured keys and token shapes (`skydive.policy.redaction`) as a backstop;
     adapters should still never put a key in it."""
 
-    def __init__(self, *args: object) -> None:
+    # The HTTP status when the error is one (the router falls back on 429 and 5xx).
+    status: int | None = None
+
+    def __init__(self, *args: object, status: int | None = None) -> None:
         from skydive.policy.redaction import redact
 
         super().__init__(*(redact(a) if isinstance(a, str) else a for a in args))
+        self.status = status
 
 
 @dataclass

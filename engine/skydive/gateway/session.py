@@ -52,6 +52,7 @@ from skydive.gateway.wire import DryRunOnly, MissingKey, SessionBrain, WireGate,
 from skydive.models.deciders import Question, get_decider
 from skydive.models.deciders.base import Decider
 from skydive.models.providers import get_provider
+from skydive.models.providers.router import get_planner
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
 from skydive.policy.audit import AuditLog
@@ -724,7 +725,8 @@ class Session:
         sink.held.keys = list(self.state.get("held", []))
         guide = self.mode == "guide"
         b = SessionBrain(
-            provider=model or get_provider(provider or cfg.provider, cfg),
+            # With a fallback chain the router wraps the planner (router.py).
+            provider=model or (get_planner if cfg.fallback else get_provider)(provider or cfg.provider, cfg),
             decider=decision,
             ring=self.ring,
             executor=sink,

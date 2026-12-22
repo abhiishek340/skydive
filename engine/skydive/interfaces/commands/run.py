@@ -63,6 +63,7 @@ async def _run_async(args, cfg: Config) -> int:
     from skydive.models.deciders import get_decider
     from skydive.models.providers import get_provider
     from skydive.models.providers._http import aclose_all
+    from skydive.models.providers.router import get_planner
     from skydive.perception.backends import make_backend
     from skydive.perception.capturer import Capturer
     from skydive.perception.change_gate import ChangeGate
@@ -82,7 +83,8 @@ async def _run_async(args, cfg: Config) -> int:
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"skydive {__version__} | mode={mode} | session {tele.session_id}")
 
-    provider = get_provider(cfg.provider, cfg)
+    # With a fallback chain the router wraps the planner (router.py).
+    provider = (get_planner if cfg.fallback else get_provider)(cfg.provider, cfg)
     decider_spec = usable_decider(cfg)
     if decider_spec != cfg.decider:
         out(f"decider {cfg.decider}: key missing, using offline 'local' decider")
