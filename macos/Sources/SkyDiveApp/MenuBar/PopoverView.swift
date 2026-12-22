@@ -213,9 +213,28 @@ struct PopoverView: View {
         }
     }
 
+    /// Hands-free (T9.8): talk without holding a key. Off by default and
+    /// whenever the app starts; the menu-bar icon shows it the whole time.
+    var handsFreeToggle: some View {
+        HStack(spacing: 8) {
+            Circle().fill(state.handsFree ? P.accent : P.ink3).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Hands-free").font(T.label).foregroundStyle(P.ink)
+                Text(state.handsFree ? (state.handsFreeNote ?? "Listening")
+                     : (state.handsFreeNote ?? (state.handsFreeWakeWord ? "Say “SkyDive, …” without a key" : "Talk without a key")))
+                    .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(get: { state.handsFree }, set: { state.setHandsFree($0) }))
+                .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                .accessibilityLabel("Hands-free listening")
+        }
+    }
+
     var mode: some View {
         VStack(alignment: .leading, spacing: 7) {
             liveToggle.padding(.bottom, 3)
+            handsFreeToggle.padding(.bottom, 3)
             ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent)
             Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
                  ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."

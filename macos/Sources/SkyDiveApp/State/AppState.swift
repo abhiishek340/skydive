@@ -509,7 +509,7 @@ final class AppState: ObservableObject {
     var sharedApp: String? { privateApp.isEmpty ? nil : privateApp }
 
     var menuBarActivity: MenuBarActivity {
-        MenuBarActivity(label: status == .connected ? label : .idle, microphoneOpen: listening || live)
+        MenuBarActivity(label: status == .connected ? label : .idle, microphoneOpen: listening || live || handsFree)
     }
 
     /// The streaming indicator line, while connected.
@@ -754,6 +754,10 @@ final class AppState: ObservableObject {
             let queued = self.pendingText
             self.pendingText.removeAll()
             queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
+            // Hands-free turned on while connecting, or kept on across a reconnect.
+            if self.handsFree {
+                s.setHandsFree(true, wakeWord: self.handsFreeWakeWord, cloudOK: self.handsFreeCloudOK)
+            }
             // A reconnect keeps Live on, unless the voice now stays on this Mac.
             if self.live && !self.voiceKeptLocal && !self.voiceStaysLocal {
                 s.startLive(provider: LiveProviders.forApp(self.liveProvider))
@@ -767,6 +771,15 @@ final class AppState: ObservableObject {
             self.status = .unreachable(why)
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
+        }
+        s.events.handsFree = { [weak self, weak s] h in
+            guard let self, let s, self.session === s else { return }
+            if !h.on { self.endHandsFree(notify: false, reason: h.reason.map { "Off: \($0)" }) }
+        }
+        s.events.escape = { [weak self] in self?.endHandsFree(notify: true, reason: "Off: Esc") }
+        s.events.voiceHeard = { [weak self] v in
+            guard let self, self.handsFree else { return }
+            self.handsFreeNote = v.started ? "Heard a request" : "Ignored speech (\(v.reason ?? "not for SkyDive"))"
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
@@ -868,6 +881,7 @@ final class AppState: ObservableObject {
     func stop() {
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
         session?.userStop()
+        endHandsFree(notify: true, reason: "Off: stopped")  // Esc twice and Stop end hands-free too
     }
 
     // MARK: - Live
@@ -918,6 +932,108 @@ final class AppState: ObservableObject {
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)
         overlay.model.set(state: .idle)
+    }
+
+    // MARK: - Hands-free (T9.8)
+
+    /// Listening without a key. Never saved: off whenever the app starts.
+    @Published var handsFree = false
+    /// What hands-free is doing, or why it turned off, for the popover.
+    @Published var handsFreeNote: String?
+    /// Only utterances that start with "SkyDive" count (stricter; on by default).
+    @Published var handsFreeWakeWord: Bool = UserDefaults.standard.object(forKey: "handsFreeWakeWord") as? Bool ?? true {
+        didSet { defaults.set(handsFreeWakeWord, forKey: "handsFreeWakeWord") }
+    }
+    /// The user accepted that room audio goes to the cloud speech service (this time on).
+    var handsFreeCloudOK = false
+    var bargeIn = BargeIn()
+    var handsFreeObservers: [(NotificationCenter, NSObjectProtocol)] = []
+
+    /// Turn hands-free on (after the disclosure, and a warning when speech
+    /// goes to a cloud service) or off. The microphone streams while it is on;
+    /// the menu-bar icon shows it the whole time.
+    func setHandsFree(_ on: Bool) {
+        if on == handsFree { return }
+        if !on { endHandsFree(notify: true, reason: nil); return }
+        guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
+        if live { overlay.model.showError("Turn Live off first"); return }
+        let local = voiceKeptLocal || voiceStaysLocal
+        if !local && !confirmCloudHandsFree() { return }
+        handsFreeCloudOK = !local
+        if listening { stopListening() }
+        bargeIn = BargeIn()
+        mic.onLevel = { [weak self] lv in  // on main
+            guard let self else { return }
+            self.overlay.model.setMicLevel(lv)
+            // Talking over a reply stops it (echo guard in BargeIn).
+            if self.bargeIn.feed(level: lv, speaking: self.session?.speaking ?? false,
+                                 now: Date().timeIntervalSinceReferenceDate) {
+                self.session?.stopSpeaking()
+            }
+        }
+        mic.onChunk = { [weak self] c in
+            guard let self, self.handsFree else { return }
+            self.audioSeq &+= 1
+            self.session?.sendAudio(c, seq: self.audioSeq)
+        }
+        mic.deviceID = chosenMicrophone
+        do { try mic.start() } catch {
+            overlay.model.showError("Microphone unavailable")
+            return
+        }
+        handsFree = true
+        handsFreeNote = handsFreeWakeWord ? "Listening for “SkyDive, …”" : "Listening"
+        if let session, status == .connected {
+            session.setHandsFree(true, wakeWord: handsFreeWakeWord, cloudOK: handsFreeCloudOK)
+        } else if status != .connecting {
+            connect()  // the connected callback turns it on at the brain
+        }
+        overlay.model.set(state: .listening)
+        observeHandsFreeEnds()
+    }
+
+    func endHandsFree(notify: Bool, reason: String?) {
+        guard handsFree else { return }
+        handsFree = false
+        handsFreeCloudOK = false
+        mic.stop()
+        if notify { session?.setHandsFree(false) }
+        overlay.model.setMicLevel(0)
+        overlay.model.set(state: .idle)
+        handsFreeNote = reason
+        for (center, token) in handsFreeObservers { center.removeObserver(token) }
+        handsFreeObservers = []
+    }
+
+    /// Hands-free turns off when the screen locks or sleeps, or the Mac sleeps.
+    func observeHandsFreeEnds() {
+        let ws = NSWorkspace.shared.notificationCenter
+        let dist = DistributedNotificationCenter.default()
+        let names: [(NotificationCenter, Notification.Name)] = [
+            (ws, NSWorkspace.screensDidSleepNotification),
+            (ws, NSWorkspace.willSleepNotification),
+            (ws, NSWorkspace.sessionDidResignActiveNotification),
+            (dist, Notification.Name("com.apple.screenIsLocked")),
+        ]
+        for (center, name) in names {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.endHandsFree(notify: true, reason: "Off: the screen locked or slept") }
+            }
+            handsFreeObservers.append((center, token))
+        }
+    }
+
+    /// Room audio goes to a cloud speech service while hands-free is on: say so first.
+    func confirmCloudHandsFree() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Turn on hands-free?"
+        alert.informativeText = "While hands-free is on, everything your microphone hears is sent to your speech-to-text "
+            + "service (Settings > Voice), including conversation not meant for SkyDive. SkyDive keeps none of it and "
+            + "acts only on requests meant for it, but that service has its own retention. Pick an on-device speech "
+            + "model in Settings > Voice to keep audio on this Mac."
+        alert.addButton(withTitle: "Turn On")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// The press in progress is dictation (T9.6): its words are typed, never planned.

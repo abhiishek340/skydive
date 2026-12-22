@@ -92,6 +92,7 @@ import Testing
             var offMain = 0
             func speak(_ text: String) { spoken.append(text); if !Thread.isMainThread { offMain += 1 } }
             func stop() {}
+            var speaking: Bool { false }
         }
         func failing(_: URLRequest) -> AsyncThrowingStream<Data, Error> {
             AsyncThrowingStream { $0.finish(throwing: OpenAISpeech.FetchError.status(500)) }

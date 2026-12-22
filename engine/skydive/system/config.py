@@ -284,6 +284,8 @@ class Config:
     # Answer a confirmation by voice (M9, T9.5): while one is open, a spoken
     # yes or no answers it. Never for payments or credentials (click only).
     voice_confirm: bool = True
+    # Hands-free (M9, T9.8): it turns itself off after this many seconds without speech.
+    handsfree_quiet_s: float = 600.0
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and

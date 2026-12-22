@@ -16,6 +16,8 @@ public enum EventType {
     public static let mediaFrameMeta = "media.frame.meta"
     public static let liveStart = "live.start"
     public static let liveStop = "live.stop"
+    public static let handsFreeStart = "handsfree.start"
+    public static let handsFreeStop = "handsfree.stop"
     public static let axResult = "ax.result"
     public static let axElements = "ax.elements"
     /// The user's local memory as short planner context ("" = none).
@@ -30,6 +32,8 @@ public enum EventType {
     public static let liveTranscript = "live.transcript"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
+    public static let handsFreeState = "handsfree.state"
+    public static let voiceHeard = "voice.heard"
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
@@ -673,6 +677,40 @@ public struct NamedRoutine: Codable, Equatable, Sendable {
     public init(name: String, plan: RoutinePlan) {
         self.name = name
         self.plan = plan
+    }
+}
+
+/// Hands-free (T9.8): turn on listening without a key, after the user agreed.
+public struct HandsFreeStart: Codable, Equatable, Sendable {
+    public var wake_word: Bool?
+    /// The user accepted that room audio goes to the cloud speech service.
+    public var cloud_ok: Bool?
+    public init(wakeWord: Bool, cloudOK: Bool) {
+        self.wake_word = wakeWord
+        self.cloud_ok = cloudOK
+    }
+}
+
+/// Hands-free is on, or off with why.
+public struct HandsFreeState: Codable, Equatable, Sendable {
+    public var on: Bool
+    public var wake_word: Bool?
+    public var reason: String?
+    public init(on: Bool, wakeWord: Bool? = nil, reason: String? = nil) {
+        self.on = on
+        self.wake_word = wakeWord
+        self.reason = reason
+    }
+}
+
+/// Hands-free heard an utterance: started a task, or ignored it and why.
+/// Never the words of ignored speech.
+public struct VoiceHeard: Codable, Equatable, Sendable {
+    public var started: Bool
+    public var reason: String?
+    public init(started: Bool, reason: String? = nil) {
+        self.started = started
+        self.reason = reason
     }
 }
 

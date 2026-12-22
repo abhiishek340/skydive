@@ -42,6 +42,7 @@ that brought them in:
 | Idea: check the recipient before a send against strict header fields, with accent and possessive matching (upstream #188; re-implemented so it only adds caution) | @giampaolocasolla |
 | Ideas: voice fails closed on incomplete decisions (upstream #445); no whole-utterance copy between partials (upstream #674); written for SkyDive | @Theskr142 |
 | Discrete multichannel microphones keep their first channel instead of converting to silence (upstream #713) | @jiangjiangshishi123 |
+| Ideas: hands-free consent that names where room audio goes, both voice checks, rejected speech dropped without logging, auto-off (upstream #585; design reviewed, written for SkyDive) | @ThalesMMS |
 
 ## Bundled or linked dependencies
 

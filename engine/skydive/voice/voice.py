@@ -101,6 +101,9 @@ class VoicePipeline:
     on_intent: Callable[[str], Awaitable[None] | None] | None = None
     on_final: Callable[[str], Awaitable[None] | None] | None = None
     words: Sequence[str] = ()  # custom words (voice/words.py): near mishearings corrected
+    # Speech judged not addressed to SkyDive (hands-free, T9.8). Receives the
+    # text so a caller can decide, but must never log or show it.
+    on_ignored: Callable[[str], Awaitable[None] | None] | None = None
 
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
         """P(addressed to agent). For partials, batch `intent_complete` in the
@@ -234,6 +237,8 @@ class VoicePipeline:
             self.had_final_decision_failure = True
         kind = "final" if (p is not None and p >= 0.5) else "ignored"
         self.events.append(VoiceEvent(kind, text, time.monotonic() - start, p, stt_ms, dms))
+        if kind == "ignored":
+            await self._emit(self.on_ignored, text)
         if kind == "final":
             if not self._fired:
                 self._fired = True

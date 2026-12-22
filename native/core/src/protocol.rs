@@ -32,6 +32,10 @@ pub mod ev {
     /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
     /// the `draw` capability, which this client does not have yet.
     pub const DRAW_EVENT: &str = "draw.event";
+    /// Hands-free listening (T9.8): only clients with the `hands_free`
+    /// capability send these; this client does not.
+    pub const HANDSFREE_START: &str = "handsfree.start";
+    pub const HANDSFREE_STOP: &str = "handsfree.stop";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
     pub const LABEL_UPDATED: &str = "computer.label.updated";
@@ -51,9 +55,12 @@ pub mod ev {
     pub const LIVE_TRANSCRIPT: &str = "live.transcript";
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
+    /// Hands-free state and what it heard (T9.8): never sent to this client.
+    pub const HANDSFREE_STATE: &str = "handsfree.state";
+    pub const VOICE_HEARD: &str = "voice.heard";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 19] = [
+pub const CLIENT_TO_BRAIN: [&str; 21] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -73,8 +80,10 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::ROUTINES_SET,
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
+    ev::HANDSFREE_START,
+    ev::HANDSFREE_STOP,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 16] = [
+pub const BRAIN_TO_CLIENT: [&str; 18] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -91,6 +100,8 @@ pub const BRAIN_TO_CLIENT: [&str; 16] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    ev::HANDSFREE_STATE,
+    ev::VOICE_HEARD,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

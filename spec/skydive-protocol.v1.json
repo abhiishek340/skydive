@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "never_touch"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -74,9 +74,10 @@
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
+          "handsfree.start", "handsfree.stop",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "confirm.closed", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "ax.query", "handsfree.state", "voice.heard"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -107,6 +108,10 @@
         {"if": {"properties": {"type": {"enum": ["computer.safety.started", "computer.safety.finished"]}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SafetyEvent"}}}},
         {"if": {"properties": {"type": {"const": "confirm.request"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmRequest"}}}},
         {"if": {"properties": {"type": {"const": "confirm.closed"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ConfirmClosed"}}}},
+        {"if": {"properties": {"type": {"const": "handsfree.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/HandsFreeState"}}}},
+        {"if": {"properties": {"type": {"const": "voice.heard"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/VoiceHeard"}}}},
+        {"if": {"properties": {"type": {"const": "handsfree.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/HandsFreeStart"}}}},
+        {"if": {"properties": {"type": {"const": "handsfree.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
@@ -123,9 +128,16 @@
       "required": ["type", "id", "session", "ts", "data"]
     },
     "Empty": {
-      "x-events": ["live.stop"], "x-direction": "client-to-brain",
+      "x-events": ["live.stop", "handsfree.stop"], "x-direction": "client-to-brain",
       "type": "object", "additionalProperties": false, "properties": {},
       "examples": [{}]
+    },
+    "HandsFreeStart": {
+      "x-events": ["handsfree.start"], "x-direction": "client-to-brain", "x-swift": "HandsFreeStart",
+      "description": "Turn on hands-free listening (T9.8), only from a client with the hands_free capability, after the user agreed. The client then streams the microphone as for push to talk and shows a listening indicator until handsfree.state says off. wake_word: an utterance must also start with \"SkyDive\". cloud_ok: the user accepted that room audio goes to the configured cloud speech-to-text service; without it the brain refuses unless speech stays on the machine.",
+      "type": "object", "additionalProperties": false,
+      "properties": {"wake_word": {"type": "boolean"}, "cloud_ok": {"type": "boolean"}},
+      "examples": [{"wake_word": true}, {"wake_word": false, "cloud_ok": true}]
     },
     "InputAudioEnd": {
       "x-events": ["input.audio.end"], "x-direction": "client-to-brain", "x-swift": "InputAudioEnd",
@@ -475,6 +487,20 @@
         "voice": {"type": "boolean", "description": "Only to clients with the voice_confirm capability: true when a spoken yes or no may answer it (the brain then sends confirm.closed); false for click-only actions (payments, credentials) or when the user turned it off."}
       },
       "examples": [{"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60}, {"confirm_id": "0005", "cmd_id": "0005", "summary": "press #2 (the app labels it button \"Send\")", "countdown_s": 60, "voice": true}]
+    },
+    "HandsFreeState": {
+      "x-events": ["handsfree.state"], "x-direction": "brain-to-client", "x-swift": "HandsFreeState",
+      "description": "Hands-free is on, or off with why (refused, turned off, Live started, no speech for a while, an error). Off: the client stops streaming and hides the indicator.",
+      "type": "object", "required": ["on"], "additionalProperties": false,
+      "properties": {"on": {"type": "boolean"}, "wake_word": {"type": "boolean"}, "reason": {"type": "string"}},
+      "examples": [{"on": true, "wake_word": true}, {"on": false, "reason": "no speech for 10 minutes"}]
+    },
+    "VoiceHeard": {
+      "x-events": ["voice.heard"], "x-direction": "brain-to-client", "x-swift": "VoiceHeard",
+      "description": "Hands-free heard an utterance: started a task, or ignored it and why (not addressed to SkyDive, no wake word, busy, stopped). Never the words of ignored speech.",
+      "type": "object", "required": ["started"], "additionalProperties": false,
+      "properties": {"started": {"type": "boolean"}, "reason": {"type": "string"}},
+      "examples": [{"started": true}, {"started": false, "reason": "not addressed to SkyDive"}]
     },
     "ConfirmClosed": {
       "x-events": ["confirm.closed"], "x-direction": "brain-to-client", "x-swift": "ConfirmClosed",

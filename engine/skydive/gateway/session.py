@@ -35,6 +35,7 @@ from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
 from skydive.gateway import routine_runner as routines
+from skydive.gateway.handsfree import HandsFree
 from skydive.gateway.live_service import LiveService, LiveStartError
 from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older imports)
     GUIDE_HISTORY,
@@ -184,6 +185,8 @@ class Session:
         "answer.insert": "_on_answer_insert",
         "draw.event": "_on_draw_event",
         "live.start": "_on_live_start",
+        "handsfree.start": "_on_handsfree",
+        "handsfree.stop": "_on_handsfree",
         "live.stop": "_on_live_stop",
         "ax.result": "_on_ax_result",
         "ax.elements": "_on_ax_elements",
@@ -292,6 +295,8 @@ class Session:
         self.journal = UndoJournal()
         # The confirmation waiting for the user (wire.OpenConfirm), for a spoken yes or no (T9.5).
         self.open_confirm: OpenConfirm | None = None
+        # Hands-free listening (T9.8), off until the app turns it on.
+        self.handsfree = HandsFree(self)
         self.request_pointer: dict[str, float] | None = None  # {x, y} global points sent with the current request
         self.telemetry: Telemetry | None = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
@@ -503,7 +508,7 @@ class Session:
         loop by `receive` (its size, or the error it raised); None checks it
         here."""
         # Even a truncated header names audio by its first byte.
-        push_to_talk = self.live is None and msg[:1] == b"\x02"
+        push_to_talk = self.live is None and not self.handsfree.on and msg[:1] == b"\x02"
         if push_to_talk and self.voice.dropping:
             return  # the rest of this press is dropped until input.audio.end, which says so
         try:
@@ -520,6 +525,8 @@ class Session:
         if kind == 2:
             if self.live is not None:
                 self.live.feed_audio(payload)
+            elif self.handsfree.on:
+                self.handsfree.feed(payload)  # T9.8: the open microphone
             else:
                 self.voice.feed(payload)
             return
@@ -672,6 +679,16 @@ class Session:
 
     async def _on_draw_event(self, d: Event, _kind: str) -> None:
         self.draw_event(d)
+
+    async def _on_handsfree(self, d: Event, kind: str) -> None:
+        """handsfree.start / handsfree.stop (T9.8): only for clients that declared hands_free."""
+        if kind == "handsfree.stop":
+            await self.handsfree.stop()
+            return
+        if "hands_free" not in self.capabilities:
+            await self.emit("handsfree.state", on=False, reason="this client did not declare hands_free")
+            return
+        await self.handsfree.start(wake_word=d.get("wake_word") is True, cloud_ok=d.get("cloud_ok") is True)
 
     async def _on_live_start(self, d: Event, _kind: str) -> None:
         # The client already has a live.state with the reason; keep the
@@ -1126,6 +1143,8 @@ class Session:
 
     # -------------------------------------------------------------- live mode
     async def live_start(self, provider: object = None, speak: bool = False) -> None:
+        # Live streams the microphone itself: hands-free hands it over (T9.8).
+        await self.handsfree.stop("Live mode started")
         await self.live_service.start(provider, speak)
 
     async def live_stop(self, notify: bool = True, *, disconnected: bool = False) -> None:
@@ -1254,6 +1273,7 @@ class Session:
             if self.capture:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
+            cleanup.push_async_callback(self.handsfree.stop, "session closed", False)
             if self.warming and not self.warming.done():
                 self.warming.cancel()  # a half-started app-server is closed by shared_client
                 with suppress(asyncio.CancelledError):

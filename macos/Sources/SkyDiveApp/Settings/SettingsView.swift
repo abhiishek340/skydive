@@ -390,6 +390,15 @@ struct SettingsView: View {
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             SpeechRecognitionSection(state: state)
+            Section(header: FormHeader("Hands-free")) {
+                Toggle(isOn: $state.handsFreeWakeWord) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Only when I say “SkyDive” first")
+                        Text("Hands-free is turned on from the menu bar and is off whenever SkyDive starts. Every utterance is checked for whether it was meant for SkyDive; with this on it must also start with “SkyDive”. It turns off after 10 minutes without speech, when the screen locks and on Esc.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
+            }
             Section(header: FormHeader("Spoken replies")) {
                 Toggle(isOn: $state.voiceOn) {
                     VStack(alignment: .leading, spacing: 2) {

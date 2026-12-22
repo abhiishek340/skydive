@@ -95,6 +95,10 @@ public struct SessionEvents {
     public var liveState: (LiveState) -> Void = { _ in }
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
+    public var handsFree: (HandsFreeState) -> Void = { _ in }
+    /// Esc was pressed (once or twice): hands-free turns off (T9.8).
+    public var escape: () -> Void = {}
+    public var voiceHeard: (VoiceHeard) -> Void = { _ in }
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
     /// A point or ink line was shown on the overlay.
     public var guide: (GuideMark) -> Void = { _ in }
@@ -218,11 +222,14 @@ public final class ClientSession {
 
     /// Silence now (talk shortcut, Esc). Queued lines are dropped too.
     public func stopSpeaking() { speaker?.stop() }
+    /// A spoken reply is playing (barge-in, T9.8).
+    public var speaking: Bool { speaker?.speaking ?? false }
 
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
     func escapePressed() {
         stopSpeaking()
+        events.escape()
         overlay?.model.clearInk()
         overlay?.drawing.store.clear(byUser: true)
     }
@@ -231,7 +238,7 @@ public final class ClientSession {
     var capabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
-        var c = SkyDive.capabilities + ["never_touch", "voice_confirm"]
+        var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -456,6 +463,17 @@ public final class ClientSession {
     /// "click" (an instant command) lands where the user points. Typed text
     /// carries none: the pointer is then on the popover, not on the app.
     /// `dictation`: the dictation keys were held (T9.6): the brain types the words, never plans them.
+    /// Hands-free on or off (T9.8). The caller streams the microphone with
+    /// sendAudio while it is on, and stops when handsfree.state says off.
+    public func setHandsFree(_ on: Bool, wakeWord: Bool = false, cloudOK: Bool = false) {
+        if on {
+            resumeInput()
+            send(EventType.handsFreeStart, HandsFreeStart(wakeWord: wakeWord, cloudOK: cloudOK))
+        } else {
+            send(EventType.handsFreeStop, [String: String]())
+        }
+    }
+
     public func endAudio(dictation: Bool = false) {
         let p = Displays.pointer
         let point = ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())
@@ -782,6 +800,17 @@ public final class ClientSession {
                 overlay?.model.set(state: l.on ? .listening : .idle)
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
+            }
+        case EventType.handsFreeState:
+            if let h = try? env.payload(HandsFreeState.self) {
+                if !h.on, let r = h.reason { events.log("hands-free off: \(r)") }
+                events.handsFree(h)
+            }
+        case EventType.voiceHeard:
+            // Only whether something started, and why not: never the words (T9.8).
+            if let v = try? env.payload(VoiceHeard.self) {
+                if !v.started { events.log("hands-free ignored speech: \(v.reason ?? "unknown")") }
+                events.voiceHeard(v)
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
