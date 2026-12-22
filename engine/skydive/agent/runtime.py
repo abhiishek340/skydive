@@ -31,6 +31,7 @@ from skydive.agent.planner import Planner
 from skydive.agent.receipt import build_receipt, ending_reason
 from skydive.agent.recovery import Recovery
 from skydive.agent.verifier import Verifier
+from skydive.models.costs import metering
 from skydive.system.clock import ActionTiming  # noqa: F401  (re-exported)
 
 
@@ -54,7 +55,9 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
         """Run a task. Held keys and buttons are released however it ends,
         including a cancel (user stop, session closed) or an unexpected error."""
         try:
-            return self._seal(await self._run(task))
+            # Decider calls made during the run are charged to this task (P-06).
+            with metering(self.cost_meter, self.cost_task):
+                return self._seal(await self._run(task))
         except BaseException:
             for w in self._watchers:
                 w.cancel()

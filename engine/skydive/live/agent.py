@@ -29,6 +29,7 @@ from skydive.control import drawing as draw
 from skydive.control.grammar import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from skydive.live.base import LiveBackend, LiveEvent, Usage
 from skydive.live.resolve import Found, Resolver
+from skydive.models.costs import metering, report
 from skydive.models.deciders.base import Question
 from skydive.system.types import Frame, ToolSpec
 
@@ -270,16 +271,22 @@ class LiveAgent:
         self.agent_text = ""
         self.user_text = ""
         self.closed = False
+        # The session's cost meter (models/costs.py) and the task Live is charged to.
+        self.meter = getattr(session, "meter", None)
+        self.cost_task = f"{getattr(session, 'id', 'live')}:live"
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
         await self.backend.connect(LIVE_PROMPT, TOOLS)
         self.metrics.started_t = self.s.clock.now()
-        self.loops = [
-            asyncio.create_task(self._events()),
-            asyncio.create_task(self._frames()),
-            asyncio.create_task(self._audio()),
-        ]
+        # The pumps (and the tool calls they start) inherit the cost context:
+        # decider questions asked from Live are charged to its task (P-06).
+        with metering(self.meter, self.cost_task):
+            self.loops = [
+                asyncio.create_task(self._events()),
+                asyncio.create_task(self._frames()),
+                asyncio.create_task(self._audio()),
+            ]
         for task in self.loops:
             task.add_done_callback(self._pump_done)
 
@@ -473,6 +480,8 @@ class LiveAgent:
             self.agent_text = ""
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
+            u = ev.usage
+            report(self.backend.name, u.in_text + u.in_audio + u.in_image, u.out_text + u.out_audio, kind="live")
         elif ev.kind == "error":
             self.metrics.errors.append(ev.text[:200])
 

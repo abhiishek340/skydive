@@ -128,7 +128,7 @@ audit_keep_days = 365                     # earlier runs' logs older than this a
 audit_keep_mb = 100                       # then the oldest, until the folder fits (0 = no limit)
 
 fallback = ["openrouter:google/gemini-3.1-flash-lite"]  # tried on 429, 5xx or timeout, before any reply
-daily_budget_usd = 5                      # refuse new tasks past today's planner spend (0 = no cap)
+daily_budget_usd = 5                      # refuse new tasks and Live past today's model spend (0 = no cap)
 tool_calls = false                        # true: offer commands as native tools to planners that take them
 
 never_touch = ["1Password", "com.example.bank"]  # names or bundle ids: blacked out of every frame and never given

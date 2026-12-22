@@ -1384,3 +1384,28 @@ and still read the 1 word outside it.
 
 **Not done:**
 - No age or size check runs while a brain is up: a brain that runs for months prunes only when the next one starts.
+
+### 2026-12-22 — Backlog P-06: decider and Live mode costs
+
+**Done:**
+- Ledger lines carry a `kind`: `planner`, `decider` or `live`. Older lines without one count as planner turns.
+- A task's run (and a routine's replay) names its task for every model call made inside it, so a `structured:`
+  decider's tokens are charged to that task. A fallback decider is charged to the provider that answered.
+- Live mode writes each usage report to the ledger as the task `<session>:live`, priced from `[costs."<backend
+  name>"]` only. Starting Live checks the daily cap like a new task: refused past the cap, or with the cap set and
+  the Live model's price unknown.
+- A ledger that cannot be written does not fail the model call; it is reported on stderr.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/models/test_cost_coverage.py` (new) and `test_costs.py` | **35 passed** |
+
+**Not done (P-06 stays open, narrowed):**
+- The Decisions API and System One deciders are not metered: no reply in the code or tests states their token
+  fields, and the field names were not guessed.
+- A Live session that crosses the cap while running is not stopped. Speech-to-text is not metered.
+- Live prices are flat input and output rates from the config; the built-in per-modality table in `live/base.py`
+  (inherited, unverified here) is not used for the cap.
+

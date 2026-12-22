@@ -140,7 +140,7 @@ def test_the_ledger_keeps_no_text(tmp_path):
     m = meter(tmp_path)
     m.turn("s1:1", "x:priced", 5, 5)
     row = json.loads((tmp_path / "costs.jsonl").read_text())
-    assert set(row) == {"t", "day", "task", "provider", "input_tokens", "output_tokens", "usd", "price_source"}
+    assert set(row) == {"t", "day", "task", "kind", "provider", "input_tokens", "output_tokens", "usd", "price_source"}
 
 
 def test_todays_spend_and_the_cap(tmp_path):

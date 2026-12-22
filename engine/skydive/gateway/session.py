@@ -56,7 +56,7 @@ from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older 
 from skydive.gateway.voice import MAX_TALK_S, VoiceService  # noqa: F401 (MAX_TALK_S re-exported)
 from skydive.gateway.watchers import Watchers, watch_condition
 from skydive.gateway.wire import DryRunOnly, MissingKey, OpenConfirm, SessionBrain, WireGate, WireSink, scripted
-from skydive.models.costs import CostMeter
+from skydive.models.costs import CostMeter, metering
 from skydive.models.costs import describe as describe_cost
 from skydive.models.deciders import Question, get_decider
 from skydive.models.deciders.base import Decider
@@ -225,7 +225,7 @@ class Session:
         self.ws = ws
         self.tools = tools  # the brain's external MCP tools (T11.6), shared by its sessions
         self.audit = audit  # the brain's audit log (policy/audit.py), shared by its sessions
-        self.meter = meter  # planner cost and the daily cap (models/costs.py), shared too
+        self.meter = meter  # model cost and the daily cap (models/costs.py), shared too
         self.local = ws is None
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
@@ -1091,7 +1091,8 @@ class Session:
         try:
             if routine is None:
                 return b, await b.run(t.title)
-            replayed = await routines.replay(b, routine)
+            with metering(self.meter, b.cost_task):  # the replay's decider checks (P-06)
+                replayed = await routines.replay(b, routine)
             if replayed is None:
                 if self.guard_tripped() or self.stopping:
                     raise ValueError("capture stopped")

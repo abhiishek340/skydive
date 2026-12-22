@@ -3,6 +3,7 @@
 import json
 from time import perf_counter
 
+from skydive.models.costs import report
 from skydive.models.deciders.base import Answer, Question
 from skydive.models.providers.base import Message, Provider
 
@@ -128,6 +129,9 @@ class StructuredDecider:
             chunk
             async for chunk in self.provider.stream(messages, images=images, max_tokens=max(800, 128 * len(questions)))
         ]
+        timing = getattr(self.provider, "timing", None)
+        if timing is not None:
+            report(self.provider, timing.input_tokens, timing.output_tokens, kind="decider")
         raw = "".join(chunks).strip()
         if raw.startswith("```") and raw.endswith("```"):
             raw = raw[3:-3].removeprefix("json").strip()

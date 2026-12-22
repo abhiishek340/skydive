@@ -60,6 +60,10 @@ class LiveService:
         backend = None
         try:
             backend = make_backend(spec, cfg, silence_ms=cfg.live_silence_ms)
+            if s.meter is not None:
+                # Like a new task: refused past today's cap, or with the cap set
+                # and this model's price unknown (models/costs.py).
+                s.meter.check_budget(backend.name)
             grounder = None
             if cfg.grounder:
                 try:

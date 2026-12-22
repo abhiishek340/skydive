@@ -256,9 +256,11 @@ class Config:
     # in order when the planner fails before its first token with a rate limit,
     # a server error, a timeout or a refused connection.
     fallback: list[str] = field(default_factory=list)
-    # Planner cost (models/costs.py): prices in USD per million tokens per
-    # "vendor:model" ([costs."vendor:model"] input = .., output = ..), a daily
-    # cap (0 = none) and the per-turn ledger in data_dir/costs.jsonl.
+    # Model cost (models/costs.py): prices in USD per million tokens per
+    # "vendor:model" ([costs."vendor:model"] input = .., output = ..; a Live
+    # backend by its name, e.g. "gemini-live:<model>"), a daily cap (0 = none)
+    # and the per-call ledger in data_dir/costs.jsonl (planner turns,
+    # structured decider calls, Live usage).
     costs: dict[str, dict[str, float]] = field(default_factory=dict)
     daily_budget_usd: float = 0.0
     cost_log: bool = True

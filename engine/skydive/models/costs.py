@@ -1,4 +1,4 @@
-"""Planner cost per task and a daily cap (M6, T6.6).
+"""Model cost per task and a daily cap (M6, T6.6; P-06).
 
 Prices are never guessed. A model's price comes from, in order:
 1. the user's config: `[costs."vendor:model"]` with `input` and `output` in USD
@@ -7,14 +7,21 @@ Prices are never guessed. A model's price comes from, in order:
    own pricing fields state it (models/catalog.py). Nothing is fetched here.
 Otherwise the price is unknown: tokens are still recorded, the cost is not.
 
-Every planner turn reports the tokens its provider counted to the ledger
-(data_dir/costs.jsonl, one line per turn: day, task, provider, tokens, USD or
-null). A task's cost is the sum of its turns; today's spend is the sum of
-today's lines. With `daily_budget_usd` > 0 a new task is refused once today's
-spend reaches it, and also when the planner's price is unknown (the cap could
+Every model call that states its tokens goes to the ledger
+(data_dir/costs.jsonl, one line per call: day, task, kind, provider, tokens,
+USD or null). `kind` is "planner" (a planner turn), "decider" (a structured
+decider's question set, run inside a task: `metering` names the task) or
+"live" (one Live mode usage report; the task is "<session>:live"). Lines
+written before P-06 have no kind: they are planner turns. A task's cost is
+the sum of its lines; today's spend is the sum of today's lines. With
+`daily_budget_usd` > 0 a new task or Live session is refused once today's
+spend reaches it, and also when its model's price is unknown (the cap could
 not be kept).
 
-Not metered yet: decider calls and Live mode (backlog).
+Not metered: the Decisions API (`openai:`, `jev:openrouter:`) and System One
+(`jev:`, `nemotron`) deciders, whose replies carry no token counts this code
+reads, and speech-to-text. A Live session is checked against the cap when it
+starts, not stopped when it crosses it.
 """
 
 from __future__ import annotations
@@ -24,6 +31,9 @@ import math
 import os
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -100,9 +110,17 @@ class CostMeter:
     def _day(self) -> str:
         return time.strftime("%Y-%m-%d", time.localtime(self._clock()))
 
-    def turn(self, task: str | None, provider: str, input_tokens: int | None, output_tokens: int | None) -> None:
+    def turn(
+        self,
+        task: str | None,
+        provider: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        *,
+        kind: str = "planner",
+    ) -> None:
         """`task`: a key unique across runs ("<session>:<task id>"): app sessions
-        number their tasks from 1."""
+        number their tasks from 1. `kind`: planner, decider or live."""
         if not input_tokens and not output_tokens:
             return
         tin, tout = int(input_tokens or 0), int(output_tokens or 0)
@@ -111,6 +129,7 @@ class CostMeter:
             "t": round(self._clock(), 3),
             "day": self._day(),
             "task": task,
+            "kind": kind,
             "provider": provider,
             "input_tokens": tin,
             "output_tokens": tout,
@@ -168,6 +187,41 @@ class CostMeter:
         spent = self.spent_today()
         if spent >= cap:
             raise BudgetExceeded(f"Today's model spend ${spent:.2f} reached the daily budget of ${cap:.2f}.")
+
+
+# The meter and task of the run in progress: set by `metering` around a task,
+# inherited by every asyncio task it starts, read by `report`.
+_running: ContextVar[tuple[CostMeter, str | None] | None] = ContextVar("skydive_cost_meter", default=None)
+
+
+@contextmanager
+def metering(meter: CostMeter | None, task: str | None) -> Iterator[None]:
+    """Charge `report` calls made inside to `task` on `meter` (None: nothing)."""
+    token = _running.set((meter, task) if meter is not None else None)
+    try:
+        yield
+    finally:
+        _running.reset(token)
+
+
+def report(provider: Any, input_tokens: int | None, output_tokens: int | None, *, kind: str) -> None:
+    """Record a model call's tokens for the run in progress, if it is metered.
+    `provider`: a spec string, or a provider (a router charges the one that
+    answered). Never raises: a ledger that cannot be written does not fail the
+    call that was already made."""
+    running = _running.get()
+    if running is None:
+        return
+    meter, task = running
+    name = provider if isinstance(provider, str) else getattr(getattr(provider, "active", provider), "name", None)
+    if not name:
+        return
+    try:
+        meter.turn(task, name, input_tokens, output_tokens, kind=kind)
+    except OSError as exc:
+        import sys
+
+        print(f"cost ledger write failed: {exc.strerror}", file=sys.stderr, flush=True)
 
 
 def describe(total: float | None, tin: int, tout: int) -> str:
