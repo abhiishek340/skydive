@@ -11,7 +11,8 @@ No model, no network, no screen capture. Four parts:
                carries, and where: the client's order cut at the budget
                (what a plain cap would do) against the ranked rows. A quarter
                of the requests name the row with another word ("remove" for
-               Delete) on purpose: ranking cannot help those.
+               Delete) on purpose: ranking helps those only through its small
+               table of related control words (P-13).
   ocr          Text recognition (T7.3, Apple Vision on this Mac) on FixtureApp
                rendered by its own --render mode (the real SwiftUI view,
                light and dark, at 2x and at 1x) and on synthetic labels from

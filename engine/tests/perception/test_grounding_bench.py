@@ -16,11 +16,12 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "bench" / "grounding.py"
 pytestmark = pytest.mark.skipif(not SCRIPT.exists(), reason="needs tools/bench/grounding.py")
 
-# Recorded 2026-12-21 (T7.6), seed 1, 400 cases: recall within the budget,
-# (client order cut at the budget, ranked).
+# Recorded 2026-12-22 (P-13, related words), seed 1, 400 cases: recall within
+# the budget, (client order cut at the budget, ranked). Before P-13 the ranked
+# recall at budget 20 was 0.953 in both layouts.
 RECORDED = {
-    "toolbar": {20: (0.743, 0.953), 40: (0.915, 1.0), 80: (0.99, 1.0)},
-    "viewer": {20: (0.268, 0.953), 40: (0.338, 1.0), 80: (0.395, 1.0)},
+    "toolbar": {20: (0.743, 1.0), 40: (0.915, 1.0), 80: (0.99, 1.0)},
+    "viewer": {20: (0.268, 1.0), 40: (0.338, 1.0), 80: (0.395, 1.0)},
 }
 
 

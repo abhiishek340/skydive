@@ -43,6 +43,32 @@ def test_near_words_and_accents_match():
     assert score(row(1, title="Inbox"), Request.of("archive")) == 0
 
 
+def test_related_words_match_but_less_than_the_same_word():
+    """P-13: a row the request names with another common word still scores,
+    below a row that carries the request's own word."""
+    remove = Request.of("remove this message")
+    assert score(row(1, title="Delete"), remove) > 0
+    assert score(row(1, title="Trash"), Request.of("put it in the bin")) > 0
+    assert score(row(1, title="Deleted Items"), Request.of("erase it")) > 0  # an inflected label
+    assert score(row(1, title="Reply"), Request.of("answer the sender")) > 0
+    assert score(row(1, title="Delete"), remove) < score(row(2, title="Remove"), remove)
+    assert score(row(1, title="Inbox"), remove) == 0
+    assert score(row(1, title="Delete"), Request.of("archive it")) == 0
+
+
+def test_a_named_kind_of_control_matches_the_clients_role_names():
+    req = Request.of("type in the subject field")
+    field = row(1, role="AXTextField", title="Subject")
+    label = row(2, role="AXStaticText", title="Subject")
+    assert score(field, req) > score(label, req)
+
+
+def test_a_related_word_keeps_its_row_at_a_small_budget():
+    els = big_table(extra=[row(97, title="Trash")])
+    assert 97 not in rank(els, Request.of("nothing matches"), budget=10).shown
+    assert 97 in rank(els, rank_texts("put it in the bin"), budget=10).shown
+
+
 def test_stop_words_score_nothing():
     assert score(row(1, title="The"), Request.of("open the mail")) == 0
 
