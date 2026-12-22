@@ -189,3 +189,24 @@ import Testing
         #expect(BrainLaunch.explain(logTail: "", port: 1).contains("brain.log"))
     }
 }
+
+// T10.5: the fallback planners become `serve --fallback` arguments, only for the app's own names.
+@Test func fallbackPlannersBecomeServeArguments() {
+    #expect(BrainLaunch.fallbackArguments(["OpenAI", "Anthropic"], primary: "OpenRouter")
+            == ["--fallback", "openai:gpt-6-luna", "--fallback", "anthropic:claude-haiku-5-5"])
+    // The chosen provider, Demo, unknown names, duplicates and a fourth one are left out.
+    #expect(BrainLaunch.fallbackArguments(["OpenRouter", "Demo", "--host 0.0.0.0", "OpenAI", "openai", "Gemini",
+                                           "DeepSeek", "Anthropic"], primary: "OpenRouter")
+            == ["--fallback", "openai:gpt-6-luna", "--fallback", "gemini:gemini-3.1-flash-lite",
+                "--fallback", "deepseek:deepseek-flash"])
+    #expect(BrainLaunch.fallbackArguments([], primary: "OpenAI").isEmpty)
+}
+
+// A fallback's company gets frames when it answers, so the disclosure names it.
+@Test func theDisclosureNamesFallbackCompanies() {
+    let without = Disclosure.recipients(provider: "OpenRouter", liveProvider: nil, openAIKey: false)
+    let with = Disclosure.recipients(provider: "OpenRouter", liveProvider: nil, openAIKey: false,
+                                     fallbacks: ["Anthropic", "Demo"])
+    #expect(with.count == without.count + 1)
+    #expect(with.contains { $0.contains("Anthropic") })
+}

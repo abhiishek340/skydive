@@ -60,11 +60,17 @@ public enum Disclosure {
     /// goes to the Live model's company and it is not named. OpenAI stays
     /// named with its key saved: the safety check still uses it.
     public static func recipients(provider: String, model: String? = nil, liveProvider: String?, openAIKey: Bool,
-                                  localBaseURL: String? = nil, voiceLocal: Bool = false) -> [String] {
+                                  localBaseURL: String? = nil, voiceLocal: Bool = false,
+                                  fallbacks: [String] = []) -> [String] {
         var out: [String] = []
         func add(_ name: String?) { if let name, !out.contains(name) { out.append(name) } }
         add(plannerName(provider: provider, model: model))
         if BrainLaunch.provider(named: provider).vendor == "ollama" { add(localServer(baseURL: localBaseURL)) }
+        // A fallback planner (T10.5) gets the same frames when it answers: named too.
+        for name in fallbacks where !BrainLaunch.provider(named: name).scripted {
+            add(plannerName(provider: name, model: nil))
+            if BrainLaunch.provider(named: name).vendor == "ollama" { add(localServer(baseURL: localBaseURL)) }
+        }
         if !voiceLocal, let live = liveProvider, let vendor = live.split(separator: ":").first {
             add(company(vendor: String(vendor)))
         }

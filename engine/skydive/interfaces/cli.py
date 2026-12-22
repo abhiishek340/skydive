@@ -156,6 +156,12 @@ def build_parser() -> argparse.ArgumentParser:
     lb.add_argument("--json", help="also copy results.json here")
     b.set_defaults(func=cmd_bench)
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
+    serve.add_argument(
+        "--fallback",
+        action="append",
+        metavar="SPEC",
+        help="a planner tried when the chosen one is busy or down (repeatable, in order; replaces the config's list)",
+    )
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument(

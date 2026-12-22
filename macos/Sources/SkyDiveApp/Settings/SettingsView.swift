@@ -184,6 +184,28 @@ struct SettingsView: View {
                 }
             }
             ChatGPTPlanRow(state: state)
+            fallbackRows
+        }
+    }
+
+    /// T10.5: planners tried in order when the chosen one is busy, rate-limited or down,
+    /// before it has written anything.
+    var fallbackRows: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("If the model is busy or down, try").font(T.body)
+            ForEach(BrainLaunch.providers.filter { !$0.scripted && $0.name != state.provider }, id: \.name) { p in
+                Toggle(isOn: Binding(get: { state.fallbackProviders.contains(p.name) }, set: { on in
+                    var list = state.fallbackProviders.filter { $0 != p.name }
+                    if on { list.append(p.name) }
+                    state.fallbackProviders = Array(list.prefix(3))
+                    state.brainSettingsChanged()
+                })) {
+                    Text("\(p.name) (\(p.defaultModel))").font(T.callout)
+                }
+                .disabled(!state.fallbackProviders.contains(p.name) && state.fallbackProviders.count >= 3)
+            }
+            Text("Tried in the order you turn them on, at most three, only before the model has written anything. Each needs its own key; frames then go to that company.")
+                .font(T.callout).foregroundStyle(P.ink2)
         }
     }
 

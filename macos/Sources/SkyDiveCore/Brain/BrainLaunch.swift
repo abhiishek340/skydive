@@ -58,6 +58,22 @@ public enum BrainLaunch {
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
 
+    /// Planners the brain tries, in order, when the chosen one is busy or down
+    /// (T10.5): `serve --fallback` arguments for the app's own provider names
+    /// only, so a stored value can never inject another flag. The chosen
+    /// provider, the scripted Demo and duplicates are left out; at most three.
+    public static func fallbackArguments(_ names: [String], primary: String) -> [String] {
+        var seen: Set<String> = [primary.lowercased()]
+        var out: [String] = []
+        for name in names {
+            guard let p = providers.first(where: { $0.name.lowercased() == name.lowercased() }), !p.scripted,
+                  seen.insert(p.name.lowercased()).inserted else { continue }
+            out += ["--fallback", "\(p.vendor):\(p.defaultModel)"]
+            if out.count == 6 { break }
+        }
+        return out
+    }
+
     /// Every Keychain account the app can store (Settings > Models > API keys).
     public static var keyAccounts: [String] { providers.compactMap(\.keyAccount) }
 

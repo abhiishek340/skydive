@@ -24,6 +24,8 @@ def config_from_args(args) -> Config:
         "stt_language": getattr(args, "stt_language", None),
         "runs_dir": getattr(args, "runs_dir", None),
         "pointer": getattr(args, "pointer", None),
+        # The app's fallback list (T10.5): only when given, so a config file's list stays otherwise.
+        "fallback": list(args.fallback) if getattr(args, "fallback", None) else None,
     }
     cfg = load_config(getattr(args, "config", None), overrides)
     from skydive.voice.stt import normalize_language

@@ -463,7 +463,15 @@ final class AppState: ObservableObject {
     /// The voice is set to stay on this Mac: the Whisper server or a speech
     /// model downloaded in Settings > Voice. Live, which streams the mic, stays off.
     var voiceKeptLocal: Bool { voiceLocal || !speechModel.isEmpty }
-    var brainArguments: [String] { BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments }
+    var brainArguments: [String] {
+        BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments
+            + BrainLaunch.fallbackArguments(fallbackProviders, primary: provider)
+    }
+
+    /// Planners to try when the chosen one is busy or down (T10.5), in order.
+    @Published var fallbackProviders: [String] = UserDefaults.standard.stringArray(forKey: "fallbackProviders") ?? [] {
+        didSet { defaults.set(fallbackProviders, forKey: "fallbackProviders") }
+    }
 
     /// What the connected brain says about its speech-to-text
     /// (`session.created.voice_local`); nil before it says so or for an older brain.
@@ -490,7 +498,7 @@ final class AppState: ObservableObject {
     func recipients(includeLive: Bool) -> [String] {
         Disclosure.recipients(provider: provider, model: model, liveProvider: includeLive ? LiveProviders.forApp(liveProvider) : nil,
                               openAIKey: KeychainStore.has(account: "OPENAI_API_KEY"), localBaseURL: localBaseURL,
-                              voiceLocal: voiceStaysLocal)
+                              voiceLocal: voiceStaysLocal, fallbacks: fallbackProviders)
     }
 
     /// Where the Local (Ollama) model runs, as the brain will read it.
@@ -575,7 +583,9 @@ final class AppState: ObservableObject {
     /// of that process only: the selected provider's, the Live model's, and
     /// OpenAI's (speech-to-text, safety checker). Read only for our own brain.
     var keyAccountsForBrain: [String] {
-        BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider))
+        let fallbackKeys = fallbackProviders.compactMap { BrainLaunch.provider(named: $0).keyAccount }
+        let accounts = BrainLaunch.brainKeyAccounts(provider: provider, liveProvider: LiveProviders.forApp(liveProvider))
+        return accounts + fallbackKeys.filter { !accounts.contains($0) }  // the fallbacks need their keys too
     }
 
     /// What to say when the app uses a brain it did not start.
