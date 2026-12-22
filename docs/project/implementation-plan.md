@@ -333,6 +333,18 @@ runtime checks, owner-only ACLs (#575, #632), the Codex trust check on Windows (
 
 ## M14 — Trusted distribution (P2)
 
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T14.1 | Release gated on CI: nothing is built from a tag whose commit is not on main or has no successful CI run | `tools/ci/release_gate.py` with tests; every build job in `release.yml` needs it; workflow lint passes |
+| T14.2 | Hashed installs for the AppImage and MSI brains: the DMG's hash lock, filtered per OS, `--require-hashes` from PyPI, the brain offline | Tests on the filter and the scripts; the locked wheels for Linux and Windows download and match their hashes |
+
+Blocked here:
+- Developer ID signing and notarization need the owner's Apple certificate and notary key, set in the `release`
+  environment; the workflow already uses them when present.
+- A signed SHA256SUMS and an update key in `system/update_keys.json` need a key the owner generates and keeps
+  offline.
+- A Homebrew tap and an install domain need a repository and a domain the owner creates.
+
 **Deliverables:**
 - Developer ID signing and notarization.
 - SHA256SUMS signed with an offline key.

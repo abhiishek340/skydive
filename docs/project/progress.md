@@ -31,7 +31,8 @@ is labeled **not run**.
 | M11 Automation layer | Done in part | T11.1–T11.4, T11.6; T11.5 deferred (P-26); T11.7 blocked (P-27) |
 | M12 Protocol v2 | Done, v2 itself awaits D-027 | T12.1–T12.3 (additive, in v1); T12.4 design review written, decision D-027 proposed |
 | M13 Windows and Linux parity | In part | T13.2, T13.3 (Windows, upstream #748 and #747); T13.1 waits on D-027; the rest needs real desktops, keys or decisions |
-| M14–M15 | Not started | |
+| M14 Trusted distribution | In part | T14.1 (release gated on CI), T14.2 (hashed AppImage and MSI installs); signing, keys, tap and domain need the owner |
+| M15 Ecosystem | Not started | |
 
 ## Log
 
@@ -1342,4 +1343,26 @@ and still read the 1 word outside it.
 **Not done or not measured:**
 - Neither Windows change has run on a real Windows desktop. CI's Windows runner has one monitor, and its e2e tests
   do not use element focus.
+
+### 2026-12-22 — M14 Trusted distribution, the parts that need no keys (T14.1, T14.2)
+
+**Done:**
+- **T14.1 Release gated on CI:** `release.yml` first checks that the tagged commit is on main and that a CI run on
+  exactly that commit succeeded (`tools/ci/release_gate.py`). Nothing is built otherwise.
+- **T14.2 Hashed AppImage and MSI installs:** both install the DMG's hash lock, filtered to their OS
+  (`dmg_brain.py requirements`), with `--require-hashes` from PyPI only. The brain itself is then installed offline.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Release tests (`engine/tests/release`) | **116 passed**, 12 skipped (Windows-only) |
+| Locked wheels, CPython 3.12, manylinux x86_64 and win_amd64 | 35 of 35 each downloaded and matched their hashes |
+| actionlint, zizmor, workflow policy | clean |
+
+**Not done or not measured:**
+- The MSI script change has not run: there is no PowerShell here, and CI's msi job needs repository variables that
+  are not set.
+- The release gate has not run on a real tag. No tag was pushed.
+- Signing, a signed SHA256SUMS, the update key, the tap and the domain need the owner (see the plan).
 
