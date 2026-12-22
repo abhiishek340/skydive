@@ -35,7 +35,11 @@ extension MainThreadTimingTests {
         let (s, overlay) = session()
         overlay.model.advance(pointer: .zero)
         var done: [(line: String, out: ExecOutcome, flying: Bool, at: Double)] = []
-        s.events.commandDone = { c, out in done.append((c.line, out, overlay.model.flight != nil, BuddyModel.now)) }
+        var queuedForLanding = -1
+        s.events.commandDone = { c, out in
+            done.append((c.line, out, overlay.model.flight != nil, BuddyModel.now))
+            queuedForLanding = overlay.model.landing.count
+        }
 
         let ready = BuddyModel.now
         s.queue = [WireCommand(cmdID: "c1", line: "click 900 500", frameSeq: 1, mode: "dry-run")]
@@ -47,7 +51,10 @@ extension MainThreadTimingTests {
         let first = try #require(done.first)
         #expect(first.out.ok && first.out.via == "dry-run")
         #expect(first.flying || Theme.Motion.reduce)
-        #expect(first.at < lands, "acted \(Int((first.at - ready) * 1000)) ms after ready; the flight lands at \(Int((lands - ready) * 1000)) ms")
+        // Not held for the landing: a held click waits in the model's landing
+        // queue, which only a frame step empties, and none ran (B-M10: this
+        // used to compare wall-clock times, which a stalled CI runner broke).
+        #expect(queuedForLanding == 0)
         #expect(first.out.planned.filter { $0.kind == .mouseDown }.count == 1)
         #expect(s.executor.postedCount == 0)
         print("flight dispatch: ready 0 ms, done \(Int((first.at - ready) * 1000)) ms, lands \(Int((lands - ready) * 1000)) ms")

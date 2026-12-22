@@ -1862,3 +1862,17 @@ the first line. Held keys were not affected (the client reports them, and each b
 | New Live tests (4) | a hold and its release form one batch; an unreleased hold goes at the end; a failure inside a hold stops the act; a held key is not batched |
 | Python: whole suite | **4091 passed**, 24 skipped |
 | Not tested | a drag in a real Live session (no Live model key on this machine) |
+
+### 2026-12-22 — Backlog B-M10: the flight dispatch test no longer compares wall-clock times
+
+**Done:** `FlightDispatchTests.clickRunsWhileTheCompanionIsStillFlying` checked that the click came before the
+flight's landing time by wall clock, which failed once on a stalled CI runner. A click held for the landing can
+only wait in the companion's landing queue, which only a frame step empties; the test runs no frame step before
+the click, and now checks that nothing was queued for the landing when the click finished, instead of the times.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `FlightDispatchTests` | passed 3 times in a row, and once with 20 busy loops on 10 cores |
+| Swift: whole suite | **546 passed** (216 + 288 + 42) |
