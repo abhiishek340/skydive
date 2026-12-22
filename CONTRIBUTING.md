@@ -1,48 +1,47 @@
 # Contributing to SkyDive
 
-SkyDive moves a real mouse and keyboard on people's computers and sends their screen to AI providers. Every change
-is judged first on whether it keeps that safe.
+SkyDive moves a real mouse and keyboard and sends screens to AI providers. Every change is judged first on whether
+it keeps that safe.
 
 ## Set up
 
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'
-.venv/bin/python -m pytest -q            # engine tests (offline)
-macos/scripts/test.sh                    # Swift tests (Command Line Tools are enough)
-make test-clients                        # Rust tests (rustup toolchain 1.98.1)
+.venv/bin/python -m pytest -q            # engine (offline)
+macos/scripts/test.sh                    # Swift (Command Line Tools are enough)
+make test-clients                        # Rust (rustup toolchain 1.98.1)
 ```
 
-Where things live and how they fit together: [`docs/guides/development.md`](docs/guides/development.md) and
+Layout and commands: [`docs/guides/development.md`](docs/guides/development.md). Design:
 [`docs/architecture/overview.md`](docs/architecture/overview.md).
 
 ## Ground rules
 
-1. **Offline tests.** No network, no real screen capture, no real input. Use the fake providers and deciders,
+1. **Offline tests.** No network, real capture or real input. Use fake providers and deciders,
    `httpx.MockTransport`, synthetic frames and `FixtureApp`.
-2. **Dry-run is the default.** Anything that injects input goes through the executor, the safety gate and the
-   kill switch. Nothing else posts events.
-3. **Safety changes fail closed.** A change to the safety gate, Private mode, session authentication or the
-   protocol comes with tests for the attack it closes. Relaxing a check needs a written decision in
+2. **Dry-run is the default.** Input goes only through the executor, the safety gate and the kill switch.
+3. **Safety changes fail closed.** Changes to the safety gate, Private mode, session auth or the protocol come with
+   tests for the attack they close. Relaxing a check needs a decision in
    [`docs/project/decisions.md`](docs/project/decisions.md).
 4. **No vendor SDKs.** Model adapters are thin `httpx` clients following `engine/skydive/models/providers/base.py`.
    Keys never appear in errors or logs.
-5. **Exact pins.** New dependencies are pinned to exact versions and justified in the pull request.
-6. **Protocol first.** Change `spec/skydive-protocol.v1.json`, then the engine, Swift and Rust, then run
+5. **Exact pins.** New dependencies are pinned exactly and justified in the pull request.
+6. **Protocol first.** Change `spec/skydive-protocol.v1.json`, then engine, Swift and Rust, then run
    `make test-protocol`.
-7. **No secrets** in code, tests, fixtures or history. No telemetry of any kind.
+7. **No secrets** in code, tests, fixtures or history. No telemetry.
 
 ## Adding things
 
-- **A model provider:** a module in `engine/skydive/models/providers/` exposing `create(model, config)`, its alias
-  in that package's `VENDORS`, a key variable in `engine/skydive/system/config.py`, and a mocked streaming test in
-  `engine/tests/models/`. OpenAI-compatible gateways should reuse `openai_compatible.py` instead of a new module.
-- **A decision backend:** implement the `Decider` protocol from `engine/skydive/models/deciders/base.py`, register
-  it in that package's `__init__.py`, and test it with a mocked transport.
-- **A client feature:** implement it in `macos/` and, where it applies, in `native/core`, and advertise it as a
-  capability in `session.create`.
+- **Model provider:** a module in `engine/skydive/models/providers/` with `create(model, config)`, its alias in
+  `VENDORS`, a key variable in `engine/skydive/system/config.py`, and a mocked streaming test in
+  `engine/tests/models/`. OpenAI-compatible gateways reuse `openai_compatible.py` or a preset instead.
+- **Decision backend:** implement `Decider` from `engine/skydive/models/deciders/base.py`, register it in that
+  package's `__init__.py`, test with a mocked transport.
+- **Client feature:** implement in `macos/` and, where it applies, `native/core`; advertise it as a capability in
+  `session.create`.
 
-## Before you open a pull request
+## Pull requests
 
-`make ci` runs everything CI runs: lint and format checks, the protocol schema, all three test suites, and the
-security scans. Describe what you changed, why, and how you tested it, including anything you could not test.
+Run `make ci` (lint, format, protocol schema, all three test suites, security scans). Say what changed, why, and how
+you tested it, including what you could not test.

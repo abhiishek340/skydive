@@ -2,79 +2,97 @@
 
 ## Tools
 
-| Tool | Version | Needed for |
+| Tool | Version | For |
 |---|---|---|
-| macOS | 14+ | The app; the engine also runs on Linux and Windows |
-| Command Line Tools | `xcode-select --install` | Swift build and tests (Xcode is not needed) |
+| macOS | 14+ | The app (the engine also runs on Linux and Windows) |
+| Command Line Tools | `xcode-select --install` | Swift build and tests (Xcode not needed) |
 | Python | 3.11+ (3.12 recommended; 3.12–3.13 for on-device speech) | The engine |
-| uv | recent | Fast virtual environments (pip also works) |
-| Rust | 1.98.1 via rustup, with `clippy` and `rustfmt` | The Windows and Linux clients |
+| uv | recent | Virtual environments (pip also works) |
+| Rust | 1.98.1 via rustup, with `clippy` and `rustfmt` | Windows and Linux clients |
 
 ## First build
 
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'
-.venv/bin/python -m pytest -q          # engine: offline, about 2,700 cases
-macos/scripts/test.sh                  # Swift: SkyDiveCore, SkyDiveDesktop, SkyDiveApp tests
-make test-clients                      # Rust: core, Windows and Linux crates
+.venv/bin/python -m pytest -q          # engine, offline
+macos/scripts/test.sh                  # Swift: SkyDiveCore, SkyDiveDesktop, SkyDiveApp
+make test-clients                      # Rust: core, Windows, Linux
 make app                               # macos/build/SkyDive.app with the engine from .venv
 ```
 
-`make app-stable` signs with a self-signed local identity so macOS keeps granted permissions across rebuilds.
+`make app-stable` signs with a local identity so macOS keeps permissions across rebuilds.
 
-## Everyday commands
+## Commands
 
 | Goal | Command |
 |---|---|
 | One engine test area | `.venv/bin/python -m pytest -q engine/tests/policy` |
 | One Swift suite | `macos/scripts/test.sh --filter SessionAuthTests` |
-| Protocol checks in all three languages | `make test-protocol` |
-| Type-check the Windows and Linux backends from macOS | `make check-windows`, `make check-linux` |
-| Lint and format | `uvx ruff@0.17.6 check .`, `uvx ruff@0.17.6 format .`, `cargo fmt --manifest-path native/Cargo.toml --all` |
+| Protocol checks, all three languages | `make test-protocol` |
+| Type-check Windows/Linux backends from macOS | `make check-windows`, `make check-linux` |
+| Format and safe lint fixes | `make fmt` |
 | Everything CI runs | `make ci` |
-| Safe demo without a key | `make demo` |
+| Safe demo, no key | `make demo` |
 | Environment check | `make doctor` |
-| Release bundle | `macos/scripts/bundle.sh` (release), `SKYDIVE_CONFIG=debug macos/scripts/bundle.sh` (debug) |
+| Engine on `ws://127.0.0.1:8765` | `make brain` |
+| App bundle | `macos/scripts/bundle.sh` (release), `SKYDIVE_CONFIG=debug macos/scripts/bundle.sh` (debug) |
+| Disk image with the engine inside | `make dmg`, then `make dmg-check` |
+| All targets | `make help` |
+
+## Layout
+
+```text
+engine/skydive/
+  agent/        planner runtime and prompts
+  gateway/      WebSocket hub, sessions, dispatch, session auth, routine replay
+  policy/       safety gate, kill switch, redaction, privacy rules
+  control/      command grammar, quick commands, drawing, link rules, input backends
+  perception/   capture, change gate, frame ring, element tables
+  models/       planner providers, deciders, model catalog, agent accounts
+  voice/        VAD, utterances, cloud and on-device speech-to-text
+  live/         realtime agent and backends
+  pointer/      optional pointer lane
+  storage/      tasks, routines, per-app notes
+  system/       configuration, platforms, clock, telemetry, updates
+  interfaces/   CLI, MCP server, Live benchmark
+engine/tests/   grouped like the package, plus support/ and fixtures/
+macos/          Swift package: SkyDiveCore, SkyDiveDesktop, SkyDiveApp, skydive-agent, FixtureApp
+native/         Rust workspace: core, windows, linux
+spec/           protocol schema shared by all three languages
+tools/          install, release, bench, CI and docs scripts
+docs/           guides, architecture, project plans
+```
 
 ## Where to put things
 
-- **Engine code** goes in the package that owns the concern (see
-  [../architecture/overview.md](../architecture/overview.md)). Use absolute imports (`from skydive.models.providers
-  import get_provider`).
-- **Engine tests** go in the matching `engine/tests/<area>/` folder. Shared helpers go in `engine/tests/support/`
-  and recorded inputs in `engine/tests/fixtures/`.
-- **Swift code** goes in the module and feature folder that owns it (`SkyDiveCore/Safety`,
-  `SkyDiveDesktop/Input`, `SkyDiveApp/Settings`, ...). `SkyDiveCore` stays free of AppKit and other system
-  frameworks so it can be unit-tested.
-- **Scripts** go in `tools/` (install, release, bench, ci). App-specific scripts live in `macos/scripts/`.
+- **Engine code:** the package that owns the concern ([../architecture/overview.md](../architecture/overview.md)).
+  Absolute imports (`from skydive.models.providers import get_provider`).
+- **Engine tests:** the matching `engine/tests/<area>/`. Shared helpers in `engine/tests/support/`, recorded inputs
+  in `engine/tests/fixtures/`.
+- **Swift code:** the module and feature folder that owns it (`SkyDiveCore/Safety`, `SkyDiveDesktop/Input`,
+  `SkyDiveApp/Settings`, ...). `SkyDiveCore` stays free of AppKit and other system frameworks so it is unit-testable.
+- **Scripts:** `tools/` (install, release, bench, ci, docs). App scripts in `macos/scripts/`.
 
 ## Rules for changes
 
-See [`CONTRIBUTING.md`](../../CONTRIBUTING.md). In short:
-- tests stay offline;
-- dry-run is the default;
-- safety changes fail closed and come with tests;
-- no vendor SDKs;
-- exact dependency pins;
-- protocol changes start in `spec/`;
-- no secrets, no telemetry.
+See [`CONTRIBUTING.md`](../../CONTRIBUTING.md): offline tests, dry-run default, safety changes fail closed with tests,
+no vendor SDKs, exact pins, protocol changes start in `spec/`, no secrets, no telemetry.
 
 ## Branches and commits
 
-- Work on feature branches named `skydive/<milestone>-<topic>`; `skydive/develop` stays green.
+- Feature branches: `skydive/<milestone>-<topic>`. `skydive/develop` stays green.
 - Commit messages say what changed and why, and name finding IDs (`S-04`) and plan tasks (`T2.1`).
 - Record real test results in [../project/progress.md](../project/progress.md).
 
-## Reviewing changes from the original project
+## Upstream contributions
 
-This repository carries no upstream history or remote
-([../project/decisions.md](../project/decisions.md), D-015). Review upstream pull requests in a separate scratch
-clone, and bring changes in as described in D-006:
-- **Their own commit:** where the change applies as is, it lands as the contributor's own commit;
-- **Re-implemented:** otherwise it is re-implemented with `Co-authored-by:` credit.
+This repository carries no upstream history or remote ([../project/decisions.md](../project/decisions.md), D-015).
+Review upstream pull requests in a separate scratch clone and bring changes in per D-006:
+- **Applies as is:** lands as the contributor's own commit.
+- **Otherwise:** re-implemented with `Co-authored-by:` credit.
 
-Either way, the contribution is credited in [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).
+Either way, credit it in [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).
 
 ```bash
 git clone https://github.com/walidboulanouar/freefall /tmp/freefall-upstream
@@ -85,7 +103,7 @@ git -C /tmp/freefall-upstream fetch origin '+refs/pull/*/head:refs/upstream-pr/*
 
 | Symptom | Fix |
 |---|---|
-| Permissions stop working after a rebuild | Ad-hoc signatures change every build: use `make app-stable` |
-| The app cannot find its engine | Run `make app` from the repository root, then Retry; the log is `~/Library/Logs/SkyDive/brain.log` |
+| Permissions lost after a rebuild | Ad-hoc signatures change each build: use `make app-stable` |
+| App cannot find its engine | Run `make app` from the repository root, then Retry. Log: `~/Library/Logs/SkyDive/brain.log` |
 | `~/.skydive` refused as shared | `chmod 700 ~/.skydive` |
-| "brain could not prove it is the one SkyDive started" | Another program holds port 8765; quit it, or restart it with `skydive serve` |
+| "brain could not prove it is the one SkyDive started" | Another program holds port 8765: quit it, or restart it with `skydive serve` |
