@@ -27,7 +27,7 @@ is labeled **not run**.
 | M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
-| M10 Native app quality and UX | In progress | Plan: T10.1–T10.7 |
+| M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
 | M11–M15 | Not started | |
 
 ## Log
@@ -1201,4 +1201,42 @@ and still read the 1 word outside it.
   mock transports. Barge-in levels and hands-free timing are untuned on hardware (P-21).
 - The Windows and Linux clients have none of the new voice features (P-19); languages beyond English and Spanish
   are not covered (P-20); no realtime audio streaming (P-22).
+
+### 2026-12-22 — M10 Native app quality and UX (T10.1–T10.7)
+
+**Done:**
+- **T10.1 History without typed text at rest:** steps were already masked on disk; task notes and the ending's
+  reason are masked now, and an older history file is cleaned when it loads.
+- **T10.2 Receipts view** (#144): the brain sends `task.receipt` to clients with the `receipts` capability; History
+  shows the receipt and exports one Markdown file. No pictures (P-25).
+- **T10.3 Diagnostics bundle** (#153; approach from upstream #394, credited): `skydive doctor --bundle [PATH]` and
+  Save Diagnostics in the app write exactly five redacted entries; canary key, typed text and screen text never
+  reach them (tested); a real run on this Mac wrote the five entries.
+- **T10.4 Clear error reporting:** the popover keeps the last problem in full, selectable, with Copy and Dismiss.
+- **T10.5 Fallback planners in Settings:** up to three, passed as `serve --fallback` from the app's own provider
+  table, with their keys; their companies are named in the disclosure, so a new one asks for consent first.
+- **T10.6 Localization scaffold** (#159; D-025): the popover's fixed text in Spanish and French from a Swift table;
+  tests catch missing translations and untranslated popover strings.
+- **T10.7, in part:** SkyDiveCore builds in Swift 6 language mode (one data race found and fixed in the update
+  check). The other modules and the AppState split are not done (P-24).
+- **M7, M8 and M9 are on `main`** at `b389186`, fast-forwarded after a CI run on that commit passed every job
+  (after several reruns of macOS jobs that were cancelled before they started).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3922 passed**, 24 skipped; ruff clean |
+| Swift (`macos/scripts/test.sh`) | **520 passed** (200 + 280 + 40) |
+| Protocol spec: brain, Swift, Rust | passed |
+| Rust: spec, `brain_e2e` (7); clippy, fmt | passed; clean |
+| mypy gate | 0 errors in the gated packages; 119 elsewhere (unchanged) |
+| Leak scan, gitleaks (M10 commits) | clean |
+| No test writes into the real home | `~/.skydive` holds only the older `tasks.sqlite` |
+
+**Not done or not measured:**
+- The new views (receipt, last problem, fallback list, hands-free switch) were built and unit-tested, not checked by
+  screenshot.
+- P-23 (translation review and coverage), P-24 (Swift 6 for the other modules, AppState split), P-25 (receipt
+  pictures).
 

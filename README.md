@@ -103,6 +103,7 @@ Engine only, no app:
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'      # add ,voice for the microphone; ,local-stt for on-device speech
 .venv/bin/skydive doctor                                  # permissions, keys and models, with fixes
+.venv/bin/skydive doctor --bundle                         # a redacted diagnostics zip for a bug report
 .venv/bin/skydive run --provider fake:demo --decider local --text "show me a dry run"   # no key, no network
 ```
 
@@ -207,8 +208,12 @@ skydive notes add Mail "Sign emails with 'Best, Sam'"             # instructions
   on screen: a different name blocks the send (even with confirmations off) and a match is shown on the
   confirmation. When the safety model is unsure which element "this" means, SkyDive asks before acting on it.
 - **How a task ended:** every task ends with a status and a reason in plain words (done, waiting for your answer,
-  not verified, out of turns, timed out, stopped, stuck, failed), shown in History, and a receipt in the run log:
-  each action with the policy's verdict and its result, the confirmations and the done check, typed text masked.
+  not verified, out of turns, timed out, stopped, stuck, failed), shown in History, and a receipt: each action with
+  the policy's verdict and its result, the confirmations and the done check, typed text masked. History shows it and
+  exports it as one Markdown file.
+- **Bug reports:** Save Diagnostics (the menu-bar icon's right-click menu, or `skydive doctor --bundle`) writes one
+  zip of versions, the doctor report, permissions, the brain log's last 200 lines and the last run's timings, with
+  keys redacted and typed text masked. Nothing is uploaded.
 - **Never-touch apps:** apps listed in `never_touch` are blacked out of every frame and never get input, in any
   mode. A whole-screen session from a client that cannot black them out (the Windows and Linux clients today) is
   refused while the list is set; Private mode still works for any other app.

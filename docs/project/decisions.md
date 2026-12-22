@@ -316,3 +316,14 @@ the first SkyDive commit on top of `736c837`.
 - **Trade-off.** No early start on long requests, and the wake word (on by default) makes casual use stricter. The
   user can turn the wake word off; the addressed check stays.
 
+## D-025 — Interface translations live in a Swift table for now (Accepted 2026-12-22)
+
+- **Context.** #159 proposes a String Catalog. The app is built with SwiftPM and assembled by `bundle.sh`; a SwiftPM
+  resource bundle would need packaging changes, and its generated accessor stops the app when the bundle is not
+  where it looks inside a signed `.app`.
+- **Decision.** Translations are a table in SkyDiveCore keyed by the English text (`L("...")`), English as source and
+  fallback, chosen from the system's preferred languages. Tests fail on a missing translation or on a covered view
+  showing a string that is not in the table.
+- **Trade-off.** No Xcode tooling for translators; moving to a String Catalog later means copying the table. No
+  packaging risk now.
+

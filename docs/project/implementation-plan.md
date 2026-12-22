@@ -253,13 +253,13 @@ leaks no canary key or typed text; Swift and Python suites pass.
 
 | Task | Description | Acceptance criteria |
 |---|---|---|
-| T10.1 | History without plaintext typed text: step lines are masked before they are stored, and history files written before are masked when loaded | A typed canary never reaches history.json; older files are cleaned on load |
-| T10.2 | Receipts view (#144): the brain sends each finished run's receipt (`task.receipt`, capability-gated); History shows it and exports one Markdown file | Receipt decoded, shown and exported; typed text masked; older brains still work |
-| T10.3 | Diagnostics bundle (#153; idea from upstream #394): `skydive doctor --bundle [PATH]` writes a zip of versions, doctor output, permissions, the brain log tail and the last run's timings, redacted; the app's Help menu saves one | Exact entries; canary key and typed text absent; nothing uploaded |
-| T10.4 | Clear error reporting: the popover keeps the last problem in full (the overlay shows 40 characters), with a copy button | Full message shown and copyable; cleared on the next success |
-| T10.5 | Settings for the fallback chain: an ordered list of planners in Settings > Models, passed to the brain the app starts | Saved, validated, reaches the brain's config |
-| T10.6 | Localization scaffold (#159): a String Catalog for the app, English source, Spanish and French for the menu-bar popover and onboarding; a test fails on a missing translation | Catalog loads; two languages complete for the covered views; test catches gaps |
-| T10.7 | Swift 6 language mode and strict concurrency for the core module, and the history and voice state moved out of `AppState` into stores | Core builds in Swift 6 mode with no data-race diagnostics; suites pass |
+| T10.1 ✅ | History without plaintext typed text: step lines are masked before they are stored, and history files written before are masked when loaded | A typed canary never reaches history.json; older files are cleaned on load |
+| T10.2 ✅ | Receipts view (#144): the brain sends each finished run's receipt (`task.receipt`, capability-gated); History shows it and exports one Markdown file | Receipt decoded, shown and exported; typed text masked; older brains still work |
+| T10.3 ✅ | Diagnostics bundle (#153; idea from upstream #394): `skydive doctor --bundle [PATH]` writes a zip of versions, doctor output, permissions, the brain log tail and the last run's timings, redacted; the app's Help menu saves one | Exact entries; canary key and typed text absent; nothing uploaded |
+| T10.4 ✅ | Clear error reporting: the popover keeps the last problem in full (the overlay shows 40 characters), with a copy button | Full message shown and copyable; cleared on the next success |
+| T10.5 ✅ | Settings for the fallback chain: an ordered list of planners in Settings > Models, passed to the brain the app starts | Saved, validated, reaches the brain's config |
+| T10.6 ✅ | Localization scaffold (#159): a String Catalog for the app, English source, Spanish and French for the menu-bar popover and onboarding; a test fails on a missing translation | Catalog loads; two languages complete for the covered views; test catches gaps |
+| T10.7 ✅ (partly) | Swift 6 language mode and strict concurrency for the core module, and the history and voice state moved out of `AppState` into stores (done: the core module; not done: the other modules and the AppState split, P-24) | Core builds in Swift 6 mode with no data-race diagnostics; suites pass |
 
 ## M11 — Automation layer (P2)
 

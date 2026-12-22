@@ -58,7 +58,7 @@ flowchart LR
 | Input | `control/` backends (CLI mode) | `SkyDiveDesktop/Input/` | `native/*/src/` |
 | Overlay and drawing | `control/drawing.py` (lines) | `SkyDiveDesktop/Overlay/` | not yet |
 | Engine launch and updates | `system/updates.py` | `SkyDiveCore/Brain/`, `SkyDiveCore/Updates/` | packaging scripts |
-| UI | — | `SkyDiveApp/` (MenuBar, Onboarding, Settings, State) | terminal |
+| UI | — | `SkyDiveApp/` (MenuBar, Onboarding, Settings, State); interface text in `SkyDiveCore/Localization` | terminal |
 
 ## Engine package map
 
