@@ -85,6 +85,7 @@ import Testing
         b.install = BrainLaunch.Install(python: Self.python, root: Self.root)
         b.logURL = scratch("brain.log")
         b.baseEnvironment = Self.env.filter { !$0.key.hasSuffix("_API_KEY") }  // Keychain is the only way in
+        b.baseEnvironment["SKYDIVE_DATA_DIR"] = BrainProcessTests.scratchDataDir()  // never the user's ~/.skydive
         defer { b.stop() }
         let port = BrainProcessTests().freePort()
         let jpeg = try fixtureJPEG()

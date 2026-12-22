@@ -19,6 +19,14 @@ import Testing
         FileManager.default.temporaryDirectory.appendingPathComponent("skydive-test-\(name)-\(UUID().uuidString).log")
     }
 
+    /// A fresh data folder for one test brain: its audit log, cost ledger and
+    /// session token never land in the user's ~/.skydive.
+    static func scratchDataDir() -> String {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("skydive-test-data-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.path
+    }
+
     func freePort() -> Int {
         for _ in 0..<20 {
             let p = Int.random(in: 20000...40000)
@@ -34,6 +42,7 @@ import Testing
         b.install = BrainLaunch.Install(python: Self.venvPython, root: Self.root)
         b.logURL = scratchLog(name)
         b.baseEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasSuffix("_API_KEY") }
+        b.baseEnvironment["SKYDIVE_DATA_DIR"] = Self.scratchDataDir()
         return b
     }
 
