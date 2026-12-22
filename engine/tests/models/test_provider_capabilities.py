@@ -25,7 +25,7 @@ def test_every_adapter_reports_capabilities(vendor):
 
 def test_what_adapters_declare():
     assert capabilities_of(build("vercel")).tools
-    assert not capabilities_of(build("anthropic")).tools
+    assert capabilities_of(build("anthropic")).tools
     assert capabilities_of(build("deepseek")).coordinate_space == "norm1000"
     assert capabilities_of(build("gemini")).audio_in
     assert (
