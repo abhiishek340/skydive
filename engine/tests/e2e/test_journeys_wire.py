@@ -1,0 +1,223 @@
+"""Critical user journeys over the real wire, the parts the Rust client core
+cannot drive (native/core/tests/journeys.rs has the rest): History receipts,
+confirmations as History records them, and Live mode with the fake live
+backend. The brain is the real Hub on a loopback port with the session
+handshake; the client speaks spec/skydive-protocol.v1.json and every frame,
+both ways, is validated against it (support/protocol_client.py). The scripted
+planner and the scripted live model need no network and no key.
+"""
+
+from __future__ import annotations
+
+import array
+import asyncio
+import math
+
+import pytest
+from protocol_client import brain, session
+
+from skydive.system.config import Config
+
+# The fixture app's accessibility tree (a search field, a Search button, results).
+FIXTURE = [
+    dict(role="AXStaticText", value="Fixture", x=907, y=526, w=54, h=20),
+    dict(role="AXTextField", placeholder="Search", id="search-field", x=907, y=558, w=259, h=20),
+    dict(role="AXButton", label="Search", id="search-button", x=1172, y=558, w=57, h=20),
+    dict(role="AXStaticText", id="result-label", value="Results for Jev", x=907, y=590, w=120, h=15),
+    dict(role="AXButton", title="Jev result 1", id="result-1", x=907, y=612, w=90, h=16),
+    dict(role="AXButton", title="Jev result 2", id="result-2", x=907, y=632, w=90, h=16),
+    dict(role="AXButton", title="Jev result 3", id="result-3", x=907, y=652, w=90, h=16),
+]
+
+
+@pytest.fixture
+def script(tmp_path, monkeypatch):
+    """Point the scripted planner at a reply file (one reply per turn, `---` between)."""
+
+    def write(text: str) -> None:
+        path = tmp_path / "script.txt"
+        path.write_text(text, encoding="utf-8")
+        monkeypatch.setenv("SKYDIVE_FAKE_SCRIPT_FILE", str(path))
+
+    return write
+
+
+def config(tmp_path, **kw) -> Config:
+    return Config(
+        **{"provider": "fake:scripted", "decider": "fake", "stt": "fake:search", "data_dir": str(tmp_path), **kw}
+    )
+
+
+async def receipt(c, task_id) -> dict:
+    """The task's receipt for History, whether it came before or after its last task.updated."""
+    for r in c.seen("task.receipt"):
+        if r["task_id"] == task_id:
+            return r["receipt"]
+    return (await c.until("task.receipt", task_id=task_id))["receipt"]
+
+
+async def ended(c, title: str) -> dict:
+    """Read until the task titled `title` is done or stopped; returns it."""
+    while True:
+        t = await c.until("task.updated", title=title)
+        if t["state"] in ("done", "stopped"):
+            return t
+
+
+# ------------------------------------------------------------------ receipts
+
+
+def test_typed_request_ends_done_and_history_gets_a_receipt(tmp_path, script):
+    """Typed request -> planned lines -> each acknowledged -> done, then a
+    receipt for History that says what ran, with the typed text masked."""
+    script('click 640 400\ntype "my private note"\ndone "typed the note"\n')
+
+    async def run():
+        async with brain(config(tmp_path)) as (_, url, token):
+            async with session(url, token, capabilities=["receipts"]) as c:
+                await c.send("input.text.append", text="fill in my note")
+                await c.until("task.updated", title="fill in my note", state="active")
+                t = await ended(c, "fill in my note")
+                got = await receipt(c, t["task_id"])
+                await c.until("computer.label.updated", label="Listening")
+                return c, t, got
+
+    c, t, got = asyncio.run(run())
+    assert t["state"] == "done" and t["ending"] == {"status": "done", "reason": "Done: typed the note"}
+    assert [a["line"] for a in c.acked if not a["line"].startswith("done ")] == [
+        "click 640 400",
+        'type "my private note"',
+    ]
+    assert all(a["mode"] == "dry-run" for a in c.acked)
+    assert got["request"] == "fill in my note" and got["mode"] == "dry-run"
+    assert got["status"] == "done" and got["planner"] == "fake:scripted"
+    assert got["commands"] >= 2
+    lines = [line["line"] for line in got["lines"]]
+    assert "click 640 400" in lines
+    assert "my private note" not in str(got), "History never keeps what was typed"
+    assert got["confirmations"] == {"asked": 0, "approved": 0}
+    labels = [d["label"] for d in c.seen("computer.label.updated")]
+    assert labels[-1] == "Listening" and "Thinking" in labels
+
+
+@pytest.mark.parametrize("approve", [False, True])
+def test_a_risky_press_asks_and_history_records_the_answer(tmp_path, script, approve):
+    """In Private mode on a target app, pressing Send asks first. No: the
+    press never reaches the client and the task stops. Yes: it runs. The
+    receipt counts the question and the answer."""
+    script('press #1\n---\ndone "sent"\n')
+    send = dict(n=1, role="AXButton", title="Send", id="send-button", x=600, y=300, w=80, h=30)
+
+    async def run():
+        cfg = config(tmp_path)
+        async with brain(cfg) as (_, url, token):
+            async with session(
+                url,
+                token,
+                mode="background",
+                capabilities=["receipts", "ax.elements"],
+                approve=approve,
+                create={"target_app": "FixtureApp"},
+            ) as c:
+                await c.send("ax.elements", table="t1", frame_seq=c.seq, frame=list(c.size), elements=[send])
+                await asyncio.sleep(0.05)
+                await c.send("input.text.append", text="send the message")
+                t = await ended(c, "send the message")
+                return c, t, await receipt(c, t["task_id"])
+
+    c, t, got = asyncio.run(run())
+    assert len(c.asked) >= 1 and 'button "Send"' in c.asked[0]["summary"]
+    presses = [a for a in c.acked if a["line"] == "press #1"]
+    assert got["confirmations"]["asked"] >= 1
+    if approve:
+        assert t["state"] == "done", t
+        assert len(presses) == 1 and presses[0]["mode"] == "background"
+        assert presses[0]["element"] == {"table": "t1", "n": 1}
+        assert got["confirmations"]["approved"] >= 1 and got["status"] == "done"
+    else:
+        assert t["state"] == "stopped" and t["ending"]["status"] != "done", t
+        assert presses == [], "a no is a no: nothing went to the app"
+        assert got["confirmations"]["approved"] == 0
+        asked = [line for line in got["lines"] if line.get("asked")]
+        assert asked and asked[0]["approved"] is False and asked[0]["result"].startswith("denied"), asked
+
+
+# ---------------------------------------------------------------------- Live
+
+
+def tone(seconds: float, rate: int = 24000) -> bytes:
+    n = int(seconds * rate)
+    return array.array("h", (int(0.3 * 32767 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(n))).tobytes()
+
+
+def silence(seconds: float, rate: int = 24000) -> bytes:
+    return b"\0" * (int(seconds * rate) * 2)
+
+
+LIVE_SCRIPT = [
+    # Utterance 1: "search for Jev".
+    [
+        ("find", {"target": "search field"}),
+        ("act", {"lines": ['click @"search field"', 'type "Jev"', "press enter"]}),
+    ],
+    # Utterance 2: "open the second result, then check it opened".
+    [
+        ("act", {"lines": ['click @"second result"']}),
+        ("check", {"question": "Is the second result opened?"}),
+    ],
+]
+
+
+def test_live_mode_acts_finds_and_checks_with_the_fake_live_backend(tmp_path, monkeypatch):
+    """Live on: the user speaks twice; the live model's find, act and check
+    tools run through the real resolver (the client's accessibility tree),
+    the safety gate and the client; Esc twice ends Live."""
+    import skydive.live.fake as fake_live
+
+    monkeypatch.setattr(fake_live, "FIXTURE_SCRIPT", LIVE_SCRIPT)
+
+    async def run():
+        cfg = config(tmp_path, grounder="", live_provider="fake:fixture")
+        async with brain(cfg) as (hub, url, token):
+            async with session(url, token, capabilities=["ax.query", "live"], elements=FIXTURE) as c:
+                await c.send("live.start")
+                state = await c.until("live.state", on=True)
+                backend = next(iter(hub.sessions)).live.backend
+                # Two utterances, each followed by a pause, sent like a mic in 40 ms chunks.
+                for chunk in (tone(0.5), silence(0.5), tone(0.5), silence(0.5)):
+                    for i in range(0, len(chunk), 1920):
+                        await c.audio(chunk[i : i + 1920])
+                    await asyncio.sleep(0.02)
+                async with asyncio.timeout(15):
+                    while len(backend.results) < 4:
+                        try:
+                            await c.next(0.1)
+                        except TimeoutError:
+                            pass
+                results = list(backend.results)
+                await c.send("computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                off = await c.until("live.state", on=False)
+                return c, state, off, results
+
+    c, state, off, results = asyncio.run(run())
+    assert state["provider"] == "fake:fixture" and state["audio_rate"] == 24000
+    assert off == {"on": False, "provider": "fake:fixture"}
+    heard = [d["text"] for d in c.seen("live.transcript") if d["role"] == "user"]
+    assert heard[:2] == ["(utterance 1)", "(utterance 2)"]
+    # What the live model got back from each tool.
+    names = [name for name, _ in results]
+    assert sorted(names) == ["act", "act", "check", "find"], results
+    # The check went out with the second act, in the same turn: it answers
+    # only once that act has run (it used to answer first, from the old screen).
+    assert names.index("check") > max(i for i, n in enumerate(names) if n == "act"), results
+    found = next(r for n, r in results if n == "find")
+    act1, act2 = (r for n, r in results if n == "act")
+    checked = next(r for n, r in results if n == "check")
+    assert found["found"] and found["via"] == "ax", found
+    assert act1["ok"] and act1["done"][0].startswith("click 1036 568"), act1  # the search field's centre
+    assert act2["ok"] and act2["done"][0].startswith("click 952 640"), act2  # the second result's centre
+    assert checked["ok"] and checked["answer"] in ("yes", "no"), checked
+    # What the client saw: the resolved lines, in dry-run, each acknowledged.
+    lines = [a["line"] for a in c.acked]
+    assert lines[:4] == ["click 1036 568", 'type "Jev"', "press enter", "click 952 640"], lines
+    assert all(a["mode"] == "dry-run" for a in c.acked)

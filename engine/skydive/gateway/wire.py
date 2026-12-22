@@ -285,6 +285,16 @@ class MissingKey(ValueError):
         super().__init__(f"No key for {name}. Add it in Settings > Models, or set {env}.")
 
 
+class ModelUnavailable(ValueError):
+    """The chosen planner or safety model cannot be set up: a spec without a
+    model, an unknown safety model, a provider's own setting that does not
+    hold (code `task`). Says which model and why, instead of the generic
+    bad_event a ValueError gets."""
+
+    def __init__(self, spec: str, exc: BaseException):
+        super().__init__(f"Cannot use the model {spec}: {exc}")
+
+
 SCRIPTED_VENDORS = {"fake"}
 
 

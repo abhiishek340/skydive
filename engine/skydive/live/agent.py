@@ -693,7 +693,11 @@ class LiveAgent:
         return {"ok": not any("denied" in o or "error" in o or "not drawn" in o for o in out), "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
-        acted = self.last_act_t
+        # Tool calls run side by side: a check sent with an act in the same
+        # turn ("click Send", then "is it sent?") must see the screen after
+        # that act, so it waits for the acts already running or queued.
+        async with self.act_lock:
+            acted = self.last_act_t
         if acted is not None:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > acted + 0.15, timeout=1.2)

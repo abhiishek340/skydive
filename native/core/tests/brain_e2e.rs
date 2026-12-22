@@ -3,13 +3,14 @@
 //! this machine is captured or touched.
 //!
 //! Runs when SKYDIVE_PYTHON points at a Python with the brain installed
-//! (`make test-clients` sets it); skipped otherwise.
+//! (`make test-clients` sets it); skipped otherwise. The user journeys,
+//! one by one, are in journeys.rs.
 
-use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+mod common;
+
 use std::time::{Duration, Instant};
 
+use common::{brain, scripted};
 use skydive_client_core::fakes;
 use skydive_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use skydive_client_core::protocol::{BrainEvent, Mode};
@@ -21,84 +22,6 @@ const APP: TargetBinding = TargetBinding {
     pid: 4242,
     start_time: 1,
 };
-
-struct FakeBrain {
-    token: String,
-    child: Child,
-    url: String,
-}
-
-impl Drop for FakeBrain {
-    fn drop(&mut self) {
-        drop(self.child.stdin.take()); // the script exits when stdin closes
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline {
-            if let Ok(Some(_)) = self.child.try_wait() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn repo() -> PathBuf {
-    // No canonicalize: on Windows it yields a \\?\ path some tools reject.
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
-}
-
-fn brain() -> Option<FakeBrain> {
-    brain_with(None)
-}
-
-/// The fake brain; with `script`, the scripted model replies with it (one
-/// reply per turn, separated by a line `---`) instead of the demo.
-fn brain_with(script: Option<(&str, &str)>) -> Option<FakeBrain> {
-    let Ok(python) = std::env::var("SKYDIVE_PYTHON") else {
-        eprintln!("skipped: set SKYDIVE_PYTHON to a Python with the brain installed");
-        return None;
-    };
-    let root = repo();
-    let data = root.join(".scratch/fake-brain");
-    std::fs::create_dir_all(&data).unwrap();
-    let mut cmd = Command::new(python);
-    cmd.arg(root.join("native/scripts/fake_brain.py"))
-        .arg("--data-dir")
-        .arg(&data);
-    if let Some((name, text)) = script {
-        let path = data.join(format!("{name}.txt"));
-        std::fs::write(&path, text).unwrap();
-        cmd.arg("--provider")
-            .arg("fake:scripted")
-            .env("SKYDIVE_FAKE_SCRIPT_FILE", &path);
-    }
-    let mut child = cmd
-        .current_dir(&root)
-        .env_remove("OPENAI_API_KEY")
-        .env_remove("ANTHROPIC_API_KEY")
-        .env_remove("GEMINI_API_KEY")
-        .env_remove("OPENROUTER_API_KEY")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("start the fake brain");
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let (port, token) = line
-        .trim()
-        .strip_prefix("PORT ")
-        .and_then(|rest| rest.split_once(" TOKEN "))
-        .unwrap_or_else(|| panic!("fake brain said {line:?}"));
-    Some(FakeBrain {
-        token: token.to_string(),
-        child,
-        url: format!("ws://127.0.0.1:{port}/v1/session"),
-    })
-}
 
 fn run_demo(c: &mut Client<WsTransport>) {
     c.capture_once().unwrap();
@@ -296,7 +219,7 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
 fn guide_ink_lines_from_the_real_brain_are_acknowledged() {
     let script = "circle 640 360 40\narrow 100 100 600 340\nhighlight 600 330 80 60\nclear\n\
                   say \"The blue button is in the middle.\"\n";
-    let Some(b) = brain_with(Some(("guide-ink", script))) else {
+    let Some(b) = scripted(script) else {
         return;
     };
     let (backends, h) = fakes::backends(None);

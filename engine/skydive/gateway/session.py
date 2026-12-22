@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard, TypeVar
 
 from PIL import Image
 
@@ -59,6 +59,7 @@ from skydive.gateway.wire import (
     NO_OVERLAY_HINT,
     DryRunOnly,
     MissingKey,
+    ModelUnavailable,
     OpenConfirm,
     SessionBrain,
     WireGate,
@@ -181,6 +182,8 @@ async def report_failure(emit: Callable[..., Awaitable[None]], exc: BaseExceptio
         await emit("error", code="dry_run_only", message=redact(str(exc)))
     elif isinstance(exc, MissingKey):
         await emit("error", code="missing_key", message=redact(str(exc)))
+    elif isinstance(exc, ModelUnavailable):
+        await emit("error", code="task", message=redact(str(exc))[:300])
     elif isinstance(exc, DeciderRequired):
         await emit("error", code="decider_required", message=str(exc))
     elif isinstance(exc, BudgetExceeded):
@@ -195,6 +198,21 @@ async def report_failure(emit: Callable[..., Awaitable[None]], exc: BaseExceptio
 def log(line: str) -> None:
     """One line on stderr: the app keeps the brain's stderr as brain.log."""
     print(line, file=sys.stderr, flush=True)
+
+
+_M = TypeVar("_M")
+
+
+def _model(build: Callable[[str, Config], _M], spec: str, cfg: Config) -> _M:
+    """A planner or decider from its spec; a setting that does not hold
+    (ValueError) becomes ModelUnavailable, so the user hears which model and
+    why. A missing key keeps its own code."""
+    try:
+        return build(spec, cfg)
+    except (MissingKey, DryRunOnly, ModelUnavailable):
+        raise
+    except ValueError as exc:
+        raise ModelUnavailable(spec, exc) from exc
 
 
 def failure_message(result: RunResult) -> str:
@@ -949,7 +967,7 @@ class Session:
         cfg = self.cfg
         decision: Decider | None
         if model is None:
-            decision = get_decider(decider or cfg.decider, cfg)
+            decision = _model(get_decider, decider or cfg.decider, cfg)
         else:
             try:
                 decision = get_decider(decider or cfg.decider, cfg)
@@ -962,7 +980,7 @@ class Session:
         guide = self.mode == "guide"
         b = SessionBrain(
             # With a fallback chain the router wraps the planner (router.py).
-            provider=model or (get_planner if cfg.fallback else get_provider)(provider or cfg.provider, cfg),
+            provider=model or _model(get_planner if cfg.fallback else get_provider, provider or cfg.provider, cfg),
             decider=decision,
             ring=self.ring,
             executor=sink,
