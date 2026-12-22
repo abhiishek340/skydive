@@ -112,6 +112,12 @@ public final class Executor {
         NSRunningApplication(processIdentifier: pid).map { RunningAppInfo(name: $0.localizedName, bundleID: $0.bundleIdentifier) }
     }
 
+    /// Whether `app` is on the user's never-touch list.
+    func isNeverTouch(_ app: RunningAppInfo?) -> Bool {
+        guard !neverTouch.isEmpty, let app else { return false }
+        return neverTouch.matches(app)
+    }
+
     /// Why `planned` may not run because it would reach a never-touch app, or
     /// nil: a press, release or scroll at a point over one of its windows
     /// (Background also checks the process the events are aimed at), or keys
@@ -119,7 +125,7 @@ public final class Executor {
     /// so a held button can be let go; a plain move only hovers.
     func neverTouchRefusal(_ planned: [OSEvent]) -> String? {
         guard !neverTouch.isEmpty, mode == .drive || mode == .background else { return nil }
-        func barred(_ app: RunningAppInfo?) -> Bool { app.map { neverTouch.matches(name: $0.name, bundleID: $0.bundleID) } ?? false }
+        let barred = isNeverTouch
         for e in planned where e.kind == .mouseDown || e.kind == .scroll || e.kind == .mouseUp {
             guard let x = e.x, let y = e.y else { continue }
             let p = CGPoint(x: x, y: y)
@@ -246,6 +252,19 @@ public final class Executor {
     // MARK: - Execute
 
     public func execute(_ cmd: Command, mapping: Mapping?) -> ExecOutcome {
+        // Points and ink: the overlay draws them, in every mode. The session
+        // runs these on the main thread, so they read and write no executor
+        // state (held input, the pending Cmd+A) that a command still running
+        // on the input queue may be changing; they plan no input either.
+        if cmd.isShow {
+            if cmd.element != nil {  // only executeElement acts on table ids
+                return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
+            }
+            let cursor: CGPoint? = cmd.point.flatMap { p in
+                mapping.map { m in let g = m.toGlobal(Double(p.x), Double(p.y)); return CGPoint(x: g.x, y: g.y) }
+            }
+            return ExecOutcome(ok: true, via: "overlay", postedAt: clock.now(), cursor: cursor)
+        }
         let selection = selectedAll
         selectedAll = nil
         // Guide never acts: refused before planning, so nothing is posted or held.
@@ -267,9 +286,6 @@ public final class Executor {
         }
         let cursor: CGPoint? = cmd.point.flatMap { p in
             mapping.map { m in let g = m.toGlobal(Double(p.x), Double(p.y)); return CGPoint(x: g.x, y: g.y) }
-        }
-        if cmd.isShow {  // points and ink: the overlay draws them, in every mode
-            return ExecOutcome(ok: true, via: "overlay", postedAt: clock.now(), cursor: cursor)
         }
         if let why = neverTouchRefusal(planned) {
             return ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor)
@@ -374,7 +390,11 @@ public final class Executor {
             usleep(useconds_t(max(0, ms)) * 1000)
             return ExecOutcome(ok: true, via: "noop", postedAt: clock.now(), planned: planned)
         case .inspect:
+            // A read is no input, but what it returns (labels, values) would
+            // leave a never-touch app all the same: refused like input.
+            if let p = cursor, isNeverTouch(appAt(p)) { return fail(NeverTouchList.refusal) }
             guard let p = cursor, let pid = targetPID(at: p) else { return fail("no_target_app") }
+            if isNeverTouch(appOf(pid)) { return fail(NeverTouchList.refusal) }
             let node = AXNode.application(pid: pid).element(at: p)
             return ExecOutcome(ok: true, via: "ax-read", postedAt: clock.now(), observed: node?.summary ?? [:], planned: planned, cursor: cursor)
         default:

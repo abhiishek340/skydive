@@ -222,6 +222,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             c.onError = onError
             c.onLog = onLog
+            // One display's stream ending ends the composed capture.
+            c.onStreamDied = { [weak self] why in self?.streamDied(why, logged: true) }  // the child logged it
             made.append(c)
         }
         stopLock.withLock { children = made }
@@ -479,8 +481,31 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     private var _bound: ProcessIdentity?
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
-        onError?("capture stopped: \(error.localizedDescription)")
+        streamDied("capture stopped: \(error.localizedDescription)")
     }
+
+    /// ScreenCaptureKit ended the stream on its own (a display went away, the
+    /// system revoked capture, the capture service restarted): no more frames
+    /// come. Stop for good, so nothing of this capture runs on, and tell the
+    /// session (`onStreamDied`), which marks itself not capturing and drops
+    /// the frame mappings so no pointer line is aimed with a frozen frame.
+    /// Only the first report counts; a stop asked for first reports nothing.
+    /// Any thread (ScreenCaptureKit's delegate queue).
+    func streamDied(_ why: String, logged: Bool = false) {
+        let first = stopLock.withLock { () -> Bool in
+            guard !_stopped, !_died else { return false }
+            _died = true
+            return true
+        }
+        guard first else { return }
+        stop()
+        if !logged { onError?(why) }
+        onStreamDied?(why)
+    }
+
+    /// Called once, on any thread, when the stream ended on its own (`streamDied`).
+    public var onStreamDied: ((String) -> Void)?
+    private var _died = false  // behind stopLock
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sb.isValid, let pb = sb.imageBuffer else { return }

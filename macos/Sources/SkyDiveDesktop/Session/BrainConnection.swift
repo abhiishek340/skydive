@@ -9,6 +9,9 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public var onMedia: ((MediaFrame) -> Void)?
     public var onOpen: (() -> Void)?
     public var onClose: ((String) -> Void)?
+    /// The socket of the current connect. Main queue only, like `isOpen`:
+    /// URLSession reports on its own queue, and those reports hop to main
+    /// before they change either (`closed`, `opened`).
     var task: URLSessionWebSocketTask?
     /// Made by `connect` and invalidated by `close`. A URLSession keeps its
     /// delegate (this connection) until it is invalidated, so without that
@@ -50,52 +53,74 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
         guard let text = try? env.encoded() else { return }
         sentEvents += 1
         sentTap?(env)
-        task?.send(.string(text)) { [weak self] err in
-            if let err { self?.closed("send failed: \(err.localizedDescription)") }
+        let t = task
+        t?.send(.string(text)) { [weak self] err in
+            if let err, let t { self?.closed("send failed: \(err.localizedDescription)", task: t) }
         }
     }
 
     public func send(media: MediaFrame) {
         if onlyEventTypes != nil { return }
         sentFrames += 1
-        task?.send(.data(media.encoded())) { [weak self] err in
-            if let err { self?.closed("send failed: \(err.localizedDescription)") }
+        let t = task
+        t?.send(.data(media.encoded())) { [weak self] err in
+            if let err, let t { self?.closed("send failed: \(err.localizedDescription)", task: t) }
         }
     }
 
+    /// Main queue: `connect`. Keeps receiving on that one socket.
     func receive() {
-        task?.receive { [weak self] result in
+        guard let t = task else { return }
+        receive(on: t)
+    }
+
+    /// Any queue: the next message on `t`, then the one after.
+    private func receive(on t: URLSessionWebSocketTask) {
+        t.receive { [weak self] result in
             guard let self else { return }
             switch result {
             case .failure(let e):
-                self.closed(e.localizedDescription)
+                self.closed(e.localizedDescription, task: t)
             case .success(let msg):
                 if case .string(let s) = msg, let env = try? Envelope.decode(s) {
                     DispatchQueue.main.async { self.onEvent?(env) }
                 } else if case .data(let d) = msg, let m = try? MediaFrame.decode(d) {
                     DispatchQueue.main.async { self.onMedia?(m) }
                 }
-                self.receive()
+                self.receive(on: t)
             }
         }
     }
 
-    func closed(_ why: String) {
-        guard isOpen || task != nil else { return }
-        isOpen = false
-        task = nil
-        DispatchQueue.main.async { self.onClose?(why) }
+    /// Socket `t` ended. Any queue: the state changes on main, and only if
+    /// `t` is still the current socket (a late report from a socket a
+    /// reconnect replaced must not close the new one).
+    func closed(_ why: String, task t: URLSessionWebSocketTask) {
+        Self.onMain {
+            guard self.task === t else { return }
+            self.isOpen = false
+            self.task = nil
+            self.onClose?(why)
+        }
     }
 
     public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        isOpen = true
-        DispatchQueue.main.async { self.onOpen?() }
+        Self.onMain {
+            guard self.task === webSocketTask else { return }
+            self.isOpen = true
+            self.onOpen?()
+        }
+    }
+
+    /// Runs `body` on the main thread: now when already there, else next.
+    static func onMain(_ body: @escaping () -> Void) {
+        if Thread.isMainThread { body() } else { DispatchQueue.main.async(execute: body) }
     }
 
     public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                            didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
     {
         let r = reason.map { String(decoding: $0, as: UTF8.self) } ?? ""
-        closed("closed (\(closeCode.rawValue))\(r.isEmpty ? "" : ": " + r)")
+        closed("closed (\(closeCode.rawValue))\(r.isEmpty ? "" : ": " + r)", task: webSocketTask)
     }
 }

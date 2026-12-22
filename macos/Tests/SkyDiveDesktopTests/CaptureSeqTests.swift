@@ -20,6 +20,7 @@ import Testing
         let s = ClientSession(config: cfg)
         let dummy = URLSession(configuration: .ephemeral)
             .webSocketTask(with: URL(string: "ws://127.0.0.1:1/v1/session")!)
+        s.connection.task = dummy  // never resumed: the open below is the only report
         s.connection.urlSession(URLSession.shared, webSocketTask: dummy, didOpenWithProtocol: nil)
         return s
     }

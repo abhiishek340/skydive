@@ -15,8 +15,16 @@ public enum AXSearch {
     /// instance the capture is bound to (pid plus start time) when there is
     /// one, else the target by name, bundle id or pid; nil when it is not
     /// running. Never another app then, not even the frontmost one. Only a
-    /// session without a target falls back to the frontmost app.
-    public static func app(target: String?, bound: ProcessIdentity? = nil) -> NSRunningApplication? {
+    /// session without a target falls back to the frontmost app. An app on
+    /// the user's never-touch list is never read, whichever way it was found
+    /// (the frontmost app may be one): nil then, so nothing of it leaves.
+    public static func app(target: String?, bound: ProcessIdentity? = nil,
+                           neverTouch: NeverTouchList = NeverTouchList()) -> NSRunningApplication? {
+        guard let a = resolve(target: target, bound: bound) else { return nil }
+        return neverTouch.matches(name: a.localizedName, bundleID: a.bundleIdentifier) ? nil : a
+    }
+
+    private static func resolve(target: String?, bound: ProcessIdentity?) -> NSRunningApplication? {
         if let t = target {
             if let b = bound {
                 guard ProcessIdentity.stillBound(b, current: ProcessIdentity.of(b.pid)) else { return nil }

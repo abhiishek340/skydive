@@ -214,6 +214,7 @@ public final class ClientSession {
         executor.targetBrowser = browser
         simulation.targetBrowser = browser
         if let s = config.speech { setSpeech(s, key: config.speechKey) }
+        work.setSpecific(key: Self.workKey, value: ObjectIdentifier(self))
     }
 
     /// Swap the voice (Settings > Voice changed): stops the old one first.
@@ -375,6 +376,9 @@ public final class ClientSession {
                 if e.contains("target app exited") { self?.capturing = false }
             }
         }
+        c.onStreamDied = { [weak self, weak c] _ in
+            DispatchQueue.main.async { if let c { self?.captureStreamDied(c) } }
+        }
         capturer = c
         capturing = true
         Task {
@@ -411,8 +415,33 @@ public final class ClientSession {
         events.error(ErrorEvent(code: "capture_start", message: message))
     }
 
-    /// False when target-app capture refused (app not on screen yet) or the
-    /// bound process exited.
+    /// The capture stream ended on its own (ScreenCaptureKit stopped it):
+    /// no frame comes any more, so this session is no longer capturing and
+    /// holds no frame mapping. A pointer line then gets `no_frame_mapping`
+    /// instead of being aimed with the last frame, which may no longer match
+    /// the screen. The user sees why; capture starts again shortly (and, in
+    /// Private mode, also when an app launches or the Space changes).
+    func captureStreamDied(_ source: ScreenCapturer) {
+        guard capturer === source, !stopped else { return }
+        capturing = false
+        latest = nil
+        frames.removeAll()
+        let message = "Screen capture stopped. Trying again."
+        events.log("capture stream ended; pointer lines wait for a new frame")
+        lastCaptureFailure = nil
+        overlay?.model.showError(message)
+        events.error(ErrorEvent(code: "capture_stopped", message: message))
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.captureRetryDelay) { [weak self] in
+            guard let self, !self.stopped, self.connection.isOpen, !self.capturing, self.capturer === source else { return }
+            self.events.log("capture: restarting after the stream ended")
+            self.startCapture()
+        }
+    }
+
+    static let captureRetryDelay = 1.0
+
+    /// False when target-app capture refused (app not on screen yet), the
+    /// bound process exited, or the stream ended on its own.
     var capturing = false
     var appObservers: [NSObjectProtocol] = []
 
@@ -582,9 +611,10 @@ public final class ClientSession {
         let target = Self.axTarget(configured: config.targetApp, asked: q.app)
         let bound = config.isPrivate ? capturer?.bound : nil
         let mapping = latest
+        let neverTouch = neverTouch
         let t0 = Date()
         axWork.async { [weak self] in
-            let app = AXSearch.app(target: target, bound: bound)
+            let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
             let (name, els) = AXSearch.elements(of: app, mapping: mapping)
             let wins = AXSearch.windowRects(of: app, mapping: mapping)
             DispatchQueue.main.async {
@@ -673,9 +703,10 @@ public final class ClientSession {
         }
         readingElements = true
         let target = config.targetApp
+        let neverTouch = neverTouch
         axWork.async { [weak self] in
             let t0 = Date()
-            let app = AXSearch.app(target: target, bound: bound)
+            let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
             let (entries, truncated) = ElementReader.table(of: app, mapping: mapping)
             let ms = Date().timeIntervalSince(t0) * 1000
             DispatchQueue.main.async {
@@ -730,7 +761,7 @@ public final class ClientSession {
         // command may have made stale, however late the read arrives.
         if AXPermission.trusted, !readingFocus {
             readingFocus = true
-            let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound)
+            let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound, neverTouch: neverTouch)
             let after = lastRanCmd
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let f = AXSearch.focus(of: app)
@@ -1327,17 +1358,57 @@ public final class ClientSession {
     }
 
     /// Release held keys and buttons if the process dies with them down.
+    /// Main thread. A signal handler may not take locks, allocate or make
+    /// events, and must not race the input queue: SIGINT, SIGTERM and SIGHUP
+    /// are caught as dispatch sources on the main queue instead, which
+    /// release on the input queue (`releaseForExit`) and then let the signal
+    /// end the process as before. `exit` releases the same way.
     func installCrashRelease() {
         ClientSession.current = self
-        atexit { ClientSession.current?.executor.releaseAll() }
-        for sig in [SIGINT, SIGTERM, SIGHUP] {
-            signal(sig) { s in
-                ClientSession.current?.executor.releaseAll()
-                signal(s, SIG_DFL)
-                raise(s)
+        Self.installExitRelease()
+    }
+
+    /// Installed once per process, however many sessions start.
+    static func installExitRelease() {
+        guard signalSources.isEmpty else { return }
+        atexit { ClientSession.current?.releaseForExit() }
+        signalSources = [SIGINT, SIGTERM, SIGHUP].map { sig in
+            signal(sig, SIG_IGN)  // the source gets it; the default action would end the process first
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler {
+                ClientSession.current?.releaseForExit()
+                signal(sig, SIG_DFL)
+                raise(sig)  // ends the process the way the signal would have (no atexit)
             }
+            source.resume()
+            return source
         }
     }
+
+    nonisolated(unsafe) static var signalSources: [DispatchSourceSignal] = []  // main thread only
+
+    /// How long the process waits, when it ends, for a command stuck on the
+    /// input queue (a hung app's accessibility call) before it ends anyway.
+    static let exitReleaseWait = DispatchTimeInterval.seconds(2)
+
+    /// Lets go of held keys and buttons on the input queue, after the command
+    /// running there, so the release never races it. Called while the process
+    /// ends, from any thread; on the input queue itself it releases right away.
+    func releaseForExit() {
+        if DispatchQueue.getSpecific(key: Self.workKey) == ObjectIdentifier(self) {
+            _ = executor.releaseAll()
+            return
+        }
+        let done = DispatchSemaphore(value: 0)
+        work.async { [executor] in
+            _ = executor.releaseAll()
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + Self.exitReleaseWait)
+    }
+
+    /// Marks `work` as this session's input queue (`releaseForExit`).
+    static let workKey = DispatchSpecificKey<ObjectIdentifier>()
 
     nonisolated(unsafe) static weak var current: ClientSession?
 }

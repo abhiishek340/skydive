@@ -133,6 +133,10 @@ public final class OpenAISpeech: SpeechEngine {
     private var queue: [String] = []
     private var worker: Task<Void, Never>?
     private var generation = 0
+    /// Held while a chunk is checked and handed to the player, and while
+    /// `stop` moves to a new generation. Recursive, and apart from `lock`,
+    /// so a player callback may still ask `speaking` (or even stop).
+    private let playLock = NSRecursiveLock()
 
     public init(key: String, voice: String = "alloy", rate: Double = 0.5, sink: PCMSink = VoicePlayer(),
                 fallback: SpeechEngine? = nil, fetch: @escaping Fetch = OpenAISpeech.urlSessionFetch) {
@@ -169,6 +173,8 @@ public final class OpenAISpeech: SpeechEngine {
     }
 
     public func stop() {
+        playLock.lock()
+        defer { playLock.unlock() }
         lock.lock()
         generation += 1
         queue.removeAll()
@@ -207,6 +213,21 @@ public final class OpenAISpeech: SpeechEngine {
         return gen == generation && !Task.isCancelled
     }
 
+    /// Plays a chunk on the main thread, where `stop` runs, and only if no
+    /// stop came since this line started: the check and the play hold the
+    /// `playLock`, which `stop` takes to move on, so nothing plays after Esc, even a chunk
+    /// that was on its way when the user pressed it. The player is only ever
+    /// touched on main (it flushes there too). In order: main runs them FIFO.
+    func play(_ chunk: Data, _ gen: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.playLock.lock()
+            defer { self.playLock.unlock() }
+            guard self.isGeneration(gen) else { return }
+            self.sink.play(chunk)
+        }
+    }
+
     /// One line at a time; each line's audio is scheduled while it streams,
     /// so the player starts on the first chunk and lines stay in order.
     func drain(_ gen: Int) async {
@@ -218,14 +239,14 @@ public final class OpenAISpeech: SpeechEngine {
                     guard current(gen) else { return }
                     pending.append(bytes)
                     while pending.count >= Self.chunkBytes {
-                        sink.play(pending.prefix(Self.chunkBytes))
+                        play(Data(pending.prefix(Self.chunkBytes)), gen)
                         pending.removeFirst(Self.chunkBytes)
                         played = true
                     }
                 }
                 guard current(gen) else { return }
                 let even = pending.count - pending.count % 2
-                if even > 0 { sink.play(pending.prefix(even)); played = true }
+                if even > 0 { play(Data(pending.prefix(even)), gen); played = true }
             } catch {
                 guard current(gen) else { return }
                 onError?("cloud voice failed: \(Self.describe(error)); using the on-device voice")

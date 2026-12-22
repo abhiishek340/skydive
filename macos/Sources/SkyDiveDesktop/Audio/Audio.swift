@@ -167,6 +167,16 @@ public final class MicStreamer {
 
     public init() {}
 
+    public enum MicError: Error, LocalizedError, Equatable {
+        case noInput
+        public var errorDescription: String? { "No microphone is available. Connect one or pick another in Settings." }
+    }
+
+    /// A tap needs a real format: a sample rate and at least one channel.
+    static func usableInput(sampleRate: Double, channels: AVAudioChannelCount) -> Bool {
+        sampleRate.isFinite && sampleRate > 0 && channels > 0
+    }
+
     public static var permission: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
 
     public func start() throws {
@@ -178,6 +188,12 @@ public final class MicStreamer {
                                      &id, UInt32(MemoryLayout<UInt32>.size))
         }
         let fmt = input.outputFormat(forBus: 0)
+        // No input device (or one that vanished): a 0 Hz or 0-channel format.
+        // installTap raises an Objective-C exception on it, which Swift cannot
+        // catch and which ends the app; refuse with an error instead.
+        guard Self.usableInput(sampleRate: fmt.sampleRate, channels: fmt.channelCount) else {
+            throw MicError.noInput
+        }
         work.sync {
             converter = PCMConverter(from: fmt)
             accepting = true

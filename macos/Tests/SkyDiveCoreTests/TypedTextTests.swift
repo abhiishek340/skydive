@@ -18,7 +18,46 @@ import Testing
         #expect(TypedText.hidesText(line))
     }
 
-    @Test(arguments: ["click 712 116", "press cmd+t", #"say "done""#, #"open "Safari""#, "typed nothing here"])
+    /// Every spelling the parser runs as `type` (its `write` alias, `type:`
+    /// with or without a space, the call form, no space before the quote).
+    @Test(arguments: [
+        #"write "hunter2-Zq9Zq9""#,
+        "write: hunter2-Zq9Zq9",
+        #"WRITE "hunter2-Zq9Zq9""#,
+        "type:hunter2-Zq9Zq9",
+        #"type:"hunter2-Zq9Zq9""#,
+        #"type("hunter2-Zq9Zq9")"#,
+        #"type"hunter2-Zq9Zq9""#,
+        #"write #3 "hunter2-Zq9Zq9""#,
+        #"type#3 "hunter2-Zq9Zq9""#,
+        "- write hunter2-Zq9Zq9",
+        "`type hunter2-Zq9Zq9`",
+        "type it's hunter2-Zq9Zq9",
+        "type 'it's hunter2-Zq9Zq9'",
+        #"type "hunter2" then "Zq9Zq9" "#,
+    ])
+    func everyTypeSpellingIsMasked(_ line: String) {
+        #expect(CommandParser.parse(line).map { if case .command(let c) = $0.result { c.verb == "type" } else { false } } == true,
+                "the parser runs it as type")
+        let out = TypedText.masked(line)
+        #expect(!out.contains("hunter2") && !out.contains("Zq9Zq9") && out.contains(TypedText.placeholder), "\(out)")
+    }
+
+    /// history.json is rewritten only when masking changes something, so
+    /// masking twice must change nothing more.
+    @Test(arguments: [#"type #3 "x""#, "write it", #"type "x" failed"#, #"type "x" into Mail"#, #"type("x")"#, "instant: write: x (ok)"])
+    func maskingIsIdempotent(_ line: String) {
+        let once = TypedText.masked(line)
+        #expect(TypedText.masked(once) == once && !TypedText.hidesText(once))
+    }
+
+    @Test func aRefusedOverlongTypeLineIsMaskedToo() {
+        let line = "write " + String(repeating: "s3cret", count: 400)
+        #expect(CommandParser.parse(line)?.command == nil)
+        #expect(!TypedText.masked(line).contains("s3cret"))
+    }
+
+    @Test(arguments: ["click 712 116", "press cmd+t", #"say "done""#, #"open "Safari""#, "typed nothing here", "rewrite the intro", "prototype 2", "writer's block"])
     func otherLinesAreUnchanged(_ line: String) {
         #expect(TypedText.masked(line) == line && !TypedText.hidesText(line))
     }
