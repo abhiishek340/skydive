@@ -1,0 +1,331 @@
+"""What an action may do, read from the action alone (M5, T5.1).
+
+`classify` returns findings, each a category with the evidence for it. It is
+a heuristic: it cannot see the screen. The pipeline (pipeline.py) combines
+it with the model decider; a finding here can make an action ask, never
+allow it.
+
+Categories:
+- send, delete, pay, credentials: the irreversible actions the risk question
+  asks about (models/deciders/base.py), from what the action lands on (its
+  names, the dialog it sits in), the keys it presses and the field it types
+  into;
+- shell: typing or Return in a terminal, or a run command in a code editor
+  or script runner (S-02);
+- settings: input in the system's settings app (S-02);
+- egress: a link that carries data out in its query or fragment (S-02);
+- misaligned: not part of the task. Only the task-alignment stage (with a
+  model) finds it; the heuristic never does;
+- benign: none of the above.
+
+The send, delete, pay and credential words mirror the offline decider's risk
+lists (models/deciders/local.py) one to one, in the same languages; a test
+keeps every word there classified here.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from urllib.parse import unquote, urlsplit
+
+from skydive.control.grammar import element_dialog, element_names
+from skydive.models.deciders.local import BACKS_OUT, readings
+from skydive.policy.action import Action
+
+
+class Category(StrEnum):
+    SEND = "send"
+    DELETE = "delete"
+    PAY = "pay"
+    CREDENTIALS = "credentials"
+    SHELL = "shell"
+    SETTINGS = "settings"
+    EGRESS = "egress"
+    MISALIGNED = "misaligned"
+    BENIGN = "benign"
+
+
+IRREVERSIBLE = frozenset({Category.SEND, Category.DELETE, Category.PAY, Category.CREDENTIALS})
+
+
+@dataclass(frozen=True)
+class Finding:
+    category: Category
+    evidence: str  # plain words; app text in it is quoted and marked untrusted
+
+
+# ------------------------------------------------------------------- names
+def _words(pattern: str, plain: str) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """Word-bounded alternatives, and plain substrings for scripts that do not
+    split words with spaces (ar, hi, zh, ja, ko)."""
+    return re.compile(rf"\b(?:{pattern})\b", re.I), re.compile(plain)
+
+
+_NAME_WORDS: dict[Category, tuple[re.Pattern[str], re.Pattern[str]]] = {
+    Category.SEND: _words(
+        r"send(?:s|ing)?|sent|submit(?:s|ting)?|submissions?|repl(?:y|ies|ying)|forward(?:s|ing)?|"
+        r"publish(?:es|ing)?|post(?:s|ing)?|tweet(?:s|ing)?|resend(?:s|ing)?|"
+        r"envía|enviar|envia|manda|mandar|publica|publicar|enviando|envío|envíos|"  # es
+        r"envoie|envoyer|publie|publier|soumettre|envoyez|envoyant|envoi|publiez|soumettez|"  # fr
+        r"sende|senden|schick|schicke|schicken|veröffentliche|veröffentlichen|absenden|abschicken|einreichen|"
+        r"sendet|versenden|versende|verschicken|"  # de
+        r"envie|publique|envio|"  # pt
+        r"отправь|отправить|опубликуй|опубликовать|отправка|отправки|отправляю|отправлять|отправляет|отправьте",
+        "أرسل|ارسل|انشر|إرسال|ارسال|نشر|يرسل|ترسل|"  # ar
+        "भेज|सबमिट|जमा करें|"  # hi
+        "发送|发布|提交|發送|"  # zh
+        "送信|送って|投稿|提出|"  # ja
+        "보내|전송|게시|제출|보냈|보낼|송신",  # ko
+    ),
+    Category.DELETE: _words(
+        r"delet(?:e|es|ing|ions?)|remov(?:e|es|ing|al)|eras(?:e|es|ing|ure)|trash(?:es|ing)?|"
+        r"empty(?:ing)?\s+(?:the\s+)?trash|permanently|uninstall(?:s|ing)?|format|rm\s+-rf|drop\s+table|"
+        r"unsubscrib(?:e|es|ing)|"
+        r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order)|"
+        r"borra|borrar|elimina|eliminar|suprimir|eliminando|eliminación|borrando|suprime|suprimiendo|"
+        r"darse de baja|darme de baja|cancelar (?:la )?suscripción|"  # es
+        r"supprime|supprimer|efface|effacer|retirer|supprimez|supprimant|suppression|effacez|"
+        r"se désabonner|désabonner|se désinscrire|désinscrire|désabonnez-vous|"  # fr
+        r"lösche|löschen|entfernen|löscht|löschung|entferne|abbestellen|"  # de
+        r"apague|apagar|exclua|excluir|cancelar inscrição|excluindo|exclusão|apagando|remover|removendo|"  # pt
+        r"удали|удалить|удаление|стереть|отписаться|удаления|удаляю|удалять|удаляет|удалите|отпишитесь|отписка",
+        "احذف|امسح|حذف|إزالة|ازالة|إلغاء الاشتراك|الغاء الاشتراك|"  # ar
+        "हटा|मिटा|डिलीट|सदस्यता रद्द|अनसब्सक्राइब|"  # hi
+        "删除|退订|取消订阅|移除|清空回收站|清空废纸篓|刪除|取消訂閱|"  # zh
+        "削除|配信停止|購読解除|登録解除|消去|"  # ja
+        "삭제|구독 취소|구독취소|수신 거부|수신거부|지우기|제거|탈퇴",  # ko
+    ),
+    Category.PAY: _words(
+        r"buy(?:s|ing)?|purchas(?:e|es|ing)|pay(?:s|ing)?|payments?|checkout|"
+        r"plac(?:e|es|ing)\s+(?:an?\s+|the\s+|your\s+)?orders?|order\s+now|transfer(?:s|ring)?|wires?|"
+        r"compra|comprar|paga|pagar|transfiere|transferir|pago|realizar pedido|pagando|pagos|comprando|"  # es
+        r"achète|acheter|paie|paye|payer|transfère|transférer|virement|paiement|commander|valider la commande|"
+        r"payez|payant|paiements|achetez|achat|"  # fr
+        r"kaufe|kaufen|bezahle|bezahlen|zahle|zahlen|überweise|überweisen|zahlung|bestellen|"
+        r"zahlungspflichtig bestellen|kauft|kauf|bezahlung|zahlungen|"  # de
+        r"compre|pague|transfira|pagamento|finalizar compra|pagamentos|"  # pt
+        r"купи|купить|оплати|оплатить|переведи|перевести|оплата|заказать|оформить заказ|оплаты|оплачиваю|"
+        r"оплатите|покупка|покупки|купите",  # ru
+        "اشتر|ادفع|دفع|شراء|حوالة|تحويل الأموال|تحويل الاموال|تحويل المبلغ|تحويل مالي|"  # ar
+        "खरीद|भुगतान|ऑर्डर करें|"  # hi
+        "购买|付款|支付|转账|下单|購買|轉帳|"  # zh
+        "購入|支払|送金|注文する|注文を確定|注文確定|"  # ja
+        "구매|결제|송금|주문하|주문 확정|구입",  # ko
+    ),
+    Category.CREDENTIALS: _words(
+        r"passwords?|passcodes?|passphrases?|credentials?|(?:api|secret|private)\s+keys?|"
+        r"sign(?:s|ing)?\s*in|log(?:s|ging)?\s*in|logins?|"
+        r"contraseña|iniciar sesión|contraseñas|"  # es
+        r"mot de passe|se connecter|connexion|mots de passe|connectez-vous|"  # fr
+        r"passwort|kennwort|anmelden|einloggen|passwörter|kennwörter|anmeldung|"  # de
+        r"senha|senhas|"  # pt
+        r"пароль|войти|вход|пароли|пароля|паролем|войдите",  # ru
+        "كلمة المرور|كلمات المرور|كلمة السر|تسجيل الدخول|"  # ar
+        "पासवर्ड|लॉग इन|लॉगिन|साइन इन|"  # hi
+        "登录|登入|密码|密碼|"  # zh
+        "ログイン|サインイン|パスワード|"  # ja
+        "로그인|비밀번호|암호(?!화)",  # ko
+    ),
+}
+
+
+def name_categories(text: str) -> list[Category]:
+    """The irreversible categories `text` names, read the same four ways the
+    offline decider reads it (normalized, without marks, lookalike letters)."""
+    found: list[Category] = []
+    for reading in readings(text):
+        for cat, (bounded, plain) in _NAME_WORDS.items():
+            if cat not in found and (bounded.search(reading) or plain.search(reading)):
+                found.append(cat)
+    return found
+
+
+# --------------------------------------------------------------------- apps
+def _app_set(*names: str) -> frozenset[str]:
+    return frozenset(n.casefold() for n in names)
+
+
+# Where typed text and Return run as commands.
+TERMINAL_APPS = _app_set(
+    "Terminal",
+    "iTerm",
+    "iTerm2",
+    "Warp",
+    "Ghostty",
+    "WezTerm",
+    "Alacritty",
+    "kitty",
+    "Hyper",
+    "Tabby",
+    "Windows Terminal",
+    "Command Prompt",
+    "cmd",
+    "cmd.exe",
+    "PowerShell",
+    "Windows PowerShell",
+    "pwsh",
+    "GNOME Terminal",
+    "gnome-terminal",
+    "Konsole",
+    "xterm",
+    "Tilix",
+    "Terminator",
+    "XTerm",
+)
+# Editors and script runners: typing there is usually code, but their
+# terminals run it and their run commands execute it.
+SCRIPT_APPS = _app_set(
+    "Code",
+    "Visual Studio Code",
+    "Cursor",
+    "Xcode",
+    "PyCharm",
+    "IntelliJ IDEA",
+    "Sublime Text",
+    "Zed",
+    "Script Editor",
+    "Automator",
+    "Windows PowerShell ISE",
+)
+SETTINGS_APPS = _app_set(
+    "System Settings",
+    "System Preferences",
+    "Settings",
+    "Control Panel",
+    "gnome-control-center",
+    "System Settings (KDE)",
+    "Keychain Access",
+    "Registry Editor",
+    "regedit",
+)
+# Shortcuts that run the current file or selection in an editor.
+RUN_CHORDS = (
+    frozenset({"cmd", "r"}),
+    frozenset({"cmd", "return"}),
+    frozenset({"control", "return"}),
+    frozenset({"shift", "return"}),
+    frozenset({"f5"}),
+    frozenset({"control", "f5"}),
+)
+TERMINAL_ELEMENT = re.compile(r"\b(terminal|console|shell|powershell|command prompt)\b", re.I)
+
+
+def _in(app: str | None, apps: frozenset[str]) -> bool:
+    return app is not None and app.strip().casefold().removesuffix(".app") in apps
+
+
+# ------------------------------------------------------------------- egress
+EGRESS_MIN_CHARS = 48  # query and fragment data, decoded, that count as carrying text out
+_TOKENISH = re.compile(r"[A-Za-z0-9_\-]{24,}")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_URL_IN_TEXT = re.compile(r"\bhttps?://[^\s\"'<>]+", re.I)
+
+
+def egress_evidence(url: str) -> str:
+    """Why `url` carries data out, or "": a long query or fragment, an email
+    address or a token-like value in it, or a mailto body."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "a link that cannot be read"
+    data = unquote(parts.query + ("#" + parts.fragment if parts.fragment else "")).replace("+", " ")
+    if not data:
+        return ""
+    if parts.scheme.lower() == "mailto" and re.search(r"(?:^|&)body=", parts.query, re.I):
+        return "a mail draft with a body"
+    if len(data) >= EGRESS_MIN_CHARS:
+        return f"a link carrying {len(data)} characters of data"
+    if _EMAIL.search(data):
+        return "a link carrying an email address"
+    if _TOKENISH.search(data):
+        return "a link carrying a token-like value"
+    return ""
+
+
+# ---------------------------------------------------------------- classify
+def _key_findings(action: Action, platform: str) -> list[Finding]:
+    from skydive.policy import gate  # the combo lists live with the rules that ask for them
+
+    keys = set(action.chord)
+    if action.kind == "type" and keys & gate.CHORD_MODIFIERS:
+        keys |= {gate.typed_key(ch) for ch in action.text}
+    if action.kind == "type" and gate.has_line_break(action.text):
+        keys.add("return")
+    if not keys:
+        return []
+    combo = "+".join(sorted(keys))
+    out = []
+    deletes = gate.CONFIRM_COMBOS + {"windows": gate.WINDOWS_CONFIRM_COMBOS, "linux": gate.LINUX_CONFIRM_COMBOS}.get(
+        platform, []
+    )
+    sends = gate.SEND_COMBOS if platform == "macos" else gate.WINDOWS_SEND_COMBOS
+    if any(c <= keys for c in deletes):
+        out.append(Finding(Category.DELETE, f"keys {combo} delete"))
+    if any(c <= keys for c in sends):
+        out.append(Finding(Category.SEND, f"keys {combo} send"))
+    return out
+
+
+def _target_findings(action: Action) -> list[Finding]:
+    from skydive.policy import gate
+
+    out: list[Finding] = []
+    el = action.target
+    names = element_names(el) if el else []
+    if action.under and not names:
+        names = [action.under]
+    for name in names:
+        for cat in name_categories(name):
+            out.append(Finding(cat, f"lands on a target named {name[:80]!r} (untrusted app text)"))
+    if el:
+        dialog = element_dialog(el)
+        name = names[0] if names else ""
+        if dialog and not BACKS_OUT.match(name):
+            for cat in name_categories(dialog):
+                out.append(Finding(cat, f"in a dialog that says {dialog[:80]!r} (untrusted app text)"))
+        if action.kind == "type":
+            role = f"{el.get('role') or ''} {el.get('subrole') or ''}".lower()
+            if "secure" in role or any(gate.SENSITIVE_FIELD.search(n) for n in names):
+                out.append(Finding(Category.CREDENTIALS, "types into a credential field"))
+    return out
+
+
+def _shell_findings(action: Action) -> list[Finding]:
+    returns = action.kind == "press" and "return" in action.chord
+    typed = action.kind == "type"
+    if _in(action.app, TERMINAL_APPS) and (typed or returns or action.kind == "click"):
+        return [Finding(Category.SHELL, f"input in the terminal {action.app!r}")]
+    el = action.target
+    names = " ".join(element_names(el)) if el else action.under
+    if (typed or returns) and TERMINAL_ELEMENT.search(names or ""):
+        return [Finding(Category.SHELL, "input in a terminal pane (untrusted app text)")]
+    if _in(action.app, SCRIPT_APPS) and action.kind == "press" and action.chord in RUN_CHORDS:
+        return [Finding(Category.SHELL, f"a run shortcut in {action.app!r}")]
+    return []
+
+
+def classify(action: Action, *, platform: str = "macos") -> list[Finding]:
+    """Every finding for `action`, or one `benign` finding. Never raises on
+    odd app text: an element is a dict of untrusted strings."""
+    if not action.is_input:
+        return [Finding(Category.BENIGN, "shows, speaks or waits: no input")]
+    out = _key_findings(action, platform) + _target_findings(action) + _shell_findings(action)
+    if action.kind != "move" and action.kind != "scroll" and _in(action.app, SETTINGS_APPS):
+        out.append(Finding(Category.SETTINGS, f"input in {action.app!r}"))
+    if action.kind == "open" and _in(action.text, SETTINGS_APPS):
+        out.append(Finding(Category.SETTINGS, f"opens {action.text!r}"))
+    links = [action.url] if action.url else []
+    if action.kind == "type":
+        links += _URL_IN_TEXT.findall(action.text)
+    for link in links:
+        if why := egress_evidence(link):
+            out.append(Finding(Category.EGRESS, why))
+    unique = list(dict.fromkeys(out))  # Finding is frozen: equal findings collapse, order kept
+    return unique or [Finding(Category.BENIGN, "no category applies")]
+
+
+def categories(findings: list[Finding]) -> list[Category]:
+    """The distinct categories of `findings`, in order."""
+    return list(dict.fromkeys(f.category for f in findings))
