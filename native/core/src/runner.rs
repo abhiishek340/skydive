@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use crate::backend::Backends;
 use crate::fakes;
-use crate::privacy::{CaptureScope, TargetBinding, private_display};
-use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode, TaskUpdated};
+use crate::privacy::{CaptureScope, TargetBinding, WindowInfo, private_display};
+use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode, TaskUpdated};
 use crate::session::{Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
@@ -129,6 +129,30 @@ pub fn main(client_name: &str, real: fn() -> Result<Backends, String>) -> i32 {
     }))
 }
 
+/// The display Private mode captures: the one showing most of the bound
+/// app's top window. On Windows a window that is on no display is an error.
+/// Elsewhere display 1 stands in until the window shows (B-R3): an X11
+/// window counts as on screen only once it has painted after the redirect,
+/// and the portal stream is one display.
+fn select_private_display(
+    windows_host: bool,
+    target: TargetBinding,
+    displays: &[DisplayInfo],
+    windows: &[WindowInfo],
+    name: &str,
+) -> Result<u32, String> {
+    match displays {
+        [] if windows_host => Err("no display".into()),
+        [] => Ok(1),
+        [only] => Ok(only.id),
+        many => match private_display(target, many, windows) {
+            Some(id) => Ok(id),
+            None if windows_host => Err(format!("no visible window of {name:?} on any display")),
+            None => Ok(many[0].id),
+        },
+    }
+}
+
 /// What an OS binary adds to [`run`]: the real Private-mode target and the
 /// user-input monitor (low-level hooks on Windows).
 pub struct RunHooks {
@@ -181,16 +205,13 @@ pub fn run_with_output(
     cfg.mode = a.mode;
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
-        let display = if cfg.platform.as_deref() == Some("windows") {
-            match backends.capture.displays().as_slice() {
-                [] => return Err("no display".into()),
-                [only] => only.id,
-                displays => private_display(hooks.target, displays, &backends.capture.windows())
-                    .ok_or_else(|| format!("no visible window of {name:?} on any display"))?,
-            }
-        } else {
-            1
-        };
+        let display = select_private_display(
+            cfg.platform.as_deref() == Some("windows"),
+            hooks.target,
+            &backends.capture.displays(),
+            &backends.capture.windows(),
+            name,
+        )?;
         cfg.scope = CaptureScope::Private {
             display,
             binding: hooks.target,
@@ -294,6 +315,42 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn private_mode_picks_the_display_showing_the_app_on_every_platform() {
+        let app = TargetBinding { pid: 42, start_time: 1 };
+        let display = |id, x| DisplayInfo {
+            id,
+            width_pt: 1280.0,
+            height_pt: 800.0,
+            scale: 1.0,
+            origin: [x, 0.0],
+        };
+        let two = [display(1, 0.0), display(2, 1280.0)];
+        let on_second = [WindowInfo {
+            owner: app,
+            rect: [1400.0, 100.0, 600.0, 400.0],
+            on_screen: true,
+        }];
+        let not_painted = [WindowInfo {
+            owner: app,
+            rect: [1400.0, 100.0, 600.0, 400.0],
+            on_screen: false,
+        }];
+        for windows_host in [true, false] {
+            // B-R3: Linux followed display 1 even with the app on display 2.
+            assert_eq!(
+                select_private_display(windows_host, app, &two, &on_second, "App"),
+                Ok(2)
+            );
+            assert_eq!(select_private_display(windows_host, app, &two[..1], &[], "App"), Ok(1));
+        }
+        // Not shown yet: Windows refuses, Linux starts on display 1 as before.
+        assert!(select_private_display(true, app, &two, &not_painted, "App").is_err());
+        assert_eq!(select_private_display(false, app, &two, &not_painted, "App"), Ok(1));
+        assert!(select_private_display(true, app, &[], &[], "App").is_err());
+        assert_eq!(select_private_display(false, app, &[], &[], "App"), Ok(1));
     }
 
     #[test]

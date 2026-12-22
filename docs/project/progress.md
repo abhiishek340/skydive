@@ -1491,3 +1491,25 @@ documentation of `MOUSEINPUT.mouseData`; neither CI end-to-end test scrolls.
 **Not done:** the clients still draw nothing (B-R5 stays open for M13). The first show line of a session is still
 sent, because only its result tells the brain.
 
+### 2026-12-22 — Backlog B-R3: the Linux Private-mode display
+
+**Done:**
+- Linux Private mode always captured display 1. It now picks the display showing most of the bound app's top window,
+  as Windows does (`runner::select_private_display`). Until the window shows (an X11 window counts as on screen only
+  once it has painted after the redirect; the portal stream is one display) it starts on display 1 as before,
+  where Windows refuses.
+- `guide_ink_lines_from_the_real_brain_are_acknowledged` now expects B-R5's behaviour: the first ink line and the
+  say line reach this overlay-less client, the rest stop at the brain. It failed at the B-R5 commit alone.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Rust: whole workspace | **150 passed**; clippy (host and the Windows target) and fmt clean |
+
+**Not measured:**
+- No Linux desktop with two monitors was used: the choice is unit-tested with listed displays and windows.
+- `private_background_demo_with_the_real_brain_stays_on_the_target` (real brain) timed out twice in 16 runs, both
+  times the first run after Python files changed, and passed 14 times, also on main's Rust code with the new brain.
+  It sets its capture scope itself, so B-R3 is not involved. The cause is not found (likely the brain's cold start).
+
