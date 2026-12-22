@@ -1103,11 +1103,6 @@ class Session:
             return
         self.queue_next()
 
-    async def cancel_queue(self, reason: str) -> None:
-        """A stop: the waiting requests never start."""
-        self._drop_queue(reason)
-        await self.publish_tasks()
-
     def _drop_queue(self, reason: str) -> None:
         while self.queue:
             task_id = self.queue.popleft().task_id

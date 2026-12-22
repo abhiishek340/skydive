@@ -26,7 +26,6 @@ PRICES: dict[str, dict[str, float]] = {
     "gemini-3.1-flash-lite": dict(in_text=0.25, in_audio=0.50, in_image=0.25, out_text=1.50, out_audio=1.50),
     "gpt-6-luna": dict(in_text=0.10, in_audio=0.10, in_image=0.10, out_text=0.50, out_audio=0.50),
 }
-DECISIONS_PER_M_INPUT = 0.10  # OpenAI Decisions API, output free
 STT_PER_MIN = {"gpt-4o-mini-transcribe": 0.003, "gpt-4o-transcribe": 0.006}
 
 

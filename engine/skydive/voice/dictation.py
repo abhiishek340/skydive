@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import re
 
-MAX_DICTATION_CHARS = 2000  # one press; longer text is refused, not cut
-
 _MARKS_EN = [
     ("new paragraph", "\n\n"),
     ("new line", "\n"),

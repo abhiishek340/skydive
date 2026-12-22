@@ -20,8 +20,7 @@ class FrameRing:
         self._frames: deque[Frame] = deque(maxlen=size)
         self._lock = threading.Lock()
         self._seq = 0
-        self.last_changed_t: float | None = None
-        # Counts frames marked changed. Unlike last_changed_t it never ties
+        # Counts frames marked changed. Unlike a capture time it never ties
         # with a clock reading taken just before (coarse clocks on Windows).
         self.changes = 0
         self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
@@ -32,7 +31,6 @@ class FrameRing:
             frame.seq = self._seq
             self._frames.append(frame)
             if frame.changed:
-                self.last_changed_t = frame.t
                 self.changes += 1
         self.notify()
         return frame
@@ -59,14 +57,6 @@ class FrameRing:
     @property
     def seq(self) -> int:
         return self._seq
-
-    def changed_after(self, t: float) -> Frame | None:
-        """First kept frame marked changed with capture time > t."""
-        with self._lock:
-            for f in self._frames:
-                if f.changed and f.t > t:
-                    return f
-        return None
 
     async def wait_for(self, predicate: Callable[[Frame], bool], timeout: float, poll: float = 0.25) -> Frame | None:
         """The first kept frame matching `predicate`, waiting up to `timeout`.

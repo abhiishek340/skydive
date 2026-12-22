@@ -32,7 +32,6 @@ from skydive.perception.ranking import fold
 TEXT_ID_BASE = 1001
 MAX_TEXT_ROWS = 60
 MIN_CONFIDENCE = 0.3
-DEFAULT_MIN_ELEMENTS = 10
 
 
 @dataclass(frozen=True)
@@ -168,7 +167,3 @@ class TextCache:
             self._rows = text_rows(boxes, elements, width, height)
             self._key = key
         return self._rows
-
-
-def is_text_row(el: object) -> bool:
-    return isinstance(el, dict) and el.get("source") == "text"

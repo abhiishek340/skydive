@@ -131,7 +131,6 @@ class LiveMetrics:
     tool_calls: list[dict] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     decisions: int = 0
-    decision_tokens: int = 0
     interrupts: int = 0
     errors: list[str] = field(default_factory=list)
     speech_events: list[tuple[float, bool]] = field(default_factory=list)

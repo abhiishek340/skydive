@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from skydive.models.costs import CostMeter
     from skydive.perception.elements import ElementStore, ElementTable
     from skydive.perception.ocr import TextCache
-    from skydive.pointer import Pointer, PointResult
+    from skydive.pointer import Pointer
     from skydive.storage.app_notes import AppNotes
 
 
@@ -157,7 +157,6 @@ class BrainState:
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
-        self.last_point: PointResult | None = None  # PointResult of the last `point` line
         self._inspected = False  # guide: this turn asked to inspect, so another turn follows
         self._showed = False  # guide: this turn had a line that was not refused
         self._refused_turn = False  # background: a global shortcut was refused, skip the rest of the turn

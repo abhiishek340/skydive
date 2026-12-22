@@ -581,7 +581,6 @@ class Dispatcher(BrainState):
             first_press_ms=result.first_press_ms,
             lines=result.lines,
         )
-        self.last_point = result
         self._finish_timing(timing)
 
     def _report(self, cmd: Command, events: list[OSEvent], verdict: Verdict, timing: ActionTiming) -> None:

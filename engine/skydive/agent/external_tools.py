@@ -25,7 +25,6 @@ The ideas of upstream PRs #471 (stdio tools through the gate) and #474
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -226,13 +225,3 @@ class ExternalTools:
     async def close(self) -> None:
         for server in self._servers.values():
             await server.close()
-
-
-def parse_arguments(raw: str) -> dict:
-    """A `use` line's JSON object argument. Raises ValueError."""
-    if not raw.strip():
-        return {}
-    value = json.loads(raw)
-    if not isinstance(value, dict):
-        raise ValueError("tool arguments must be a JSON object")
-    return value

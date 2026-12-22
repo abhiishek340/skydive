@@ -564,7 +564,6 @@ def _doctor(args: argparse.Namespace) -> int:
         "vercel",
         "openai-compatible",
         "typesafe",
-        "deepgram",
     ):
         src = cfg.api_key_source(vendor)
         status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"

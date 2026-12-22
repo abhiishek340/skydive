@@ -21,8 +21,6 @@ from __future__ import annotations
 import time
 from dataclasses import asdict, dataclass, field
 
-CLOCKS = ("observation", "transport", "inference", "dispatch", "app_response", "feedback")
-
 
 class SessionClock:
     """Seconds since session start on the monotonic clock."""

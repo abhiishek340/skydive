@@ -80,8 +80,6 @@ class OpenAIRealtimeBackend:
         self._crops_since_full = 0
         self._seq = 0
         self.frames_sent = 0
-        self.reconnects = 0
-        self._last_audio = 0
 
     def url(self) -> str:
         return self.base_url.replace("https://", "wss://", 1) + "/realtime?" + urlencode({"model": self.model})
