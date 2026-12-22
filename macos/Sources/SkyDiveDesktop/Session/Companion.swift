@@ -116,7 +116,7 @@ public final class LaunchAtLogin {
         if let lastError { return lastError }
         switch service.state {
         case .needsApproval: return "Approve SkyDive in System Settings > General > Login Items."
-        case .unavailable: return "Available once SkyDive runs as an app from its bundle."
+        case .unavailable: return "Works once SkyDive runs as an app."
         default: return nil
         }
     }
@@ -129,7 +129,7 @@ public final class LaunchAtLogin {
             if !on, isOn { try service.unregister() }
             return true
         } catch {
-            lastError = on ? "Could not turn on launch at login." : "Could not turn off launch at login."
+            lastError = on ? "Couldn't turn on Open at login." : "Couldn't turn off Open at login."
             return false
         }
     }

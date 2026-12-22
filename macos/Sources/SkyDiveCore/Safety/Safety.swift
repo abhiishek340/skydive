@@ -181,7 +181,7 @@ public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
         switch self {
         case .sensitive: return "Sensitive"
         case .standard: return "Standard"
-        case .assistive: return "Assistive"
+        case .assistive: return "Assistive device"
         }
     }
 
@@ -189,7 +189,7 @@ public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
         switch self {
         case .sensitive: return "The smallest pointer move stops a task."
         case .standard: return "A short pointer move stops a task."
-        case .assistive: return "For gamepad, head and other assistive pointers: drift is ignored, a deliberate move still stops a task."
+        case .assistive: return "For head pointers and gamepads. Drift is ignored; a deliberate move stops a task."
         }
     }
 

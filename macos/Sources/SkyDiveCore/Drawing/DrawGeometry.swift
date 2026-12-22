@@ -360,7 +360,7 @@ public struct DrawBoard: Equatable, Sendable {
         return items.remove(at: i)
     }
 
-    /// Every drawing on `window`, e.g. the menu's "Erase drawings in this window".
+    /// Every drawing on `window`, e.g. the menu's "Erase in This Window".
     @discardableResult
     public mutating func dismiss(window: UInt32) -> [DrawItem] {
         let hit = items.filter { $0.window == window }

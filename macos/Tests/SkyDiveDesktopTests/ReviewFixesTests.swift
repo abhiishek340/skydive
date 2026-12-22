@@ -131,7 +131,7 @@ import Testing
 
         s.captureStreamDied(source)
         #expect(!s.capturing && s.latest == nil && s.frames.isEmpty)
-        #expect(errors == [ErrorEvent(code: "capture_stopped", message: "Screen capture stopped. Trying again.")])
+        #expect(errors == [ErrorEvent(code: "capture_stopped", message: "Screen capture stopped. Retrying")])
 
         s.queue = [WireCommand(cmdID: "after", line: "click 10 10", mode: "dry-run"),
                    WireCommand(cmdID: "after-seq", line: "click 10 10", frameSeq: 7, mode: "dry-run")]

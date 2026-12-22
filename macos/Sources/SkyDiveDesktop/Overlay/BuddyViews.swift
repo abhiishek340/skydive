@@ -150,21 +150,23 @@ public struct LabelPill: View {
     }
 
     public var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Circle().fill(state.dot).frame(width: 6, height: 6)
                 .opacity(state == .listening ? 0.55 + 0.45 * cos(2 * .pi * time / 1.2) : 1)
-            labelText
+            CappedWidth(max: PillMetrics.textMax) { labelText }
             Button(action: onStop) {
                 ZStack {
                     Circle().fill(Theme.Palette.ink.opacity(0.10))
                     RoundedRectangle(cornerRadius: 1.5).fill(Theme.Palette.ink).frame(width: 7, height: 7)
                 }
                 .frame(width: 18, height: 18)
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .help("Stop (Esc Esc)")
             .accessibilityLabel("Stop task")
         }
-        .padding(.leading, 10)
+        .padding(.leading, 12)
         .padding(.trailing, 4)
         .frame(height: 26)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
@@ -174,7 +176,7 @@ public struct LabelPill: View {
     }
 
     @ViewBuilder var labelText: some View {
-        let t = Text(text).font(Theme.Typography.label).foregroundStyle(Theme.Palette.ink)
+        let t = Text(text).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink).lineLimit(1)
         if state == .thinking && !Theme.Motion.reduce {
             let phase = time.truncatingRemainder(dividingBy: 1.1) / 1.1
             t.overlay(
@@ -190,7 +192,21 @@ public struct LabelPill: View {
     }
 }
 
-/// Countdown ring + summary + Cancel / Now. Replaces the label pill.
+/// Type and widths shared by the two pills.
+enum PillMetrics {
+    /// The state word, the summary and the pill buttons.
+    static let text = Theme.Typography.headline
+    /// The countdown number inside the ring.
+    static let ring = Theme.Typography.caption.weight(.semibold).monospacedDigit()
+    /// A long word or summary is cut with "…" here instead of stretching the pill.
+    static let textMax: CGFloat = 220
+}
+
+/// Countdown ring + summary + Cancel / Allow. Replaces the label pill.
+///
+/// Nothing happens when the ring runs out: the time-out answers no. So the
+/// button says "Allow", never "Now" (which reads as "it goes ahead anyway"),
+/// and the seconds appear once, in the ring.
 public struct ConfirmPill: View {
     public let summary: String
     public let remaining: Double
@@ -218,42 +234,63 @@ public struct ConfirmPill: View {
                 Circle().trim(from: 0, to: total > 0 ? remaining / total : 0)
                     .stroke(Theme.Palette.hold, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Text("\(secs)").font(Theme.Typography.monoStrong).foregroundStyle(Theme.Palette.ink)
+                Text("\(secs)").font(PillMetrics.ring).foregroundStyle(Theme.Palette.ink)
             }
             .frame(width: 22, height: 22)
-            Text(summary).font(Theme.Typography.label).foregroundStyle(Theme.Palette.ink).lineLimit(1)
-            Text("in \(secs) s").font(Theme.Typography.callout.monospacedDigit()).foregroundStyle(Theme.Palette.ink2)
-            Rectangle().fill(Theme.Palette.hairlineStrong).frame(width: 0.5, height: 18)
+            CappedWidth(max: PillMetrics.textMax) {
+                Text(summary).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink).lineLimit(1)
+            }
+            .padding(.trailing, 4)
             Button("Cancel", action: onCancel)
-                .buttonStyle(PillTextButton(color: Theme.Palette.ink, filled: true))
+                .buttonStyle(PillTextButton(color: Theme.Palette.ink, fill: Theme.Palette.ink.opacity(0.07)))
                 .keyboardShortcut(.cancelAction)
-            Button("Now", action: onApprove)
-                .buttonStyle(PillTextButton(color: Theme.Palette.accent, filled: false))
+                .help("Cancel (Esc)")
+            Button("Allow", action: onApprove)
+                .buttonStyle(PillTextButton(color: Theme.Chrome.Palette.accentText, fill: Theme.Palette.accentSoft))
                 .keyboardShortcut(.defaultAction)
+                .help("Allow (Return)")
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 6)
+        .padding(.horizontal, 6)
         .frame(height: 34)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("SkyDive wants to \(summary.lowercased()) in \(secs) seconds")
+        .accessibilityLabel("SkyDive asks to \(summary.lowercased()). \(secs) seconds to decide")
         .accessibilityAction(named: "Cancel", onCancel)
-        .accessibilityAction(named: "Do it now", onApprove)
+        .accessibilityAction(named: "Allow", onApprove)
     }
 }
 
 struct PillTextButton: ButtonStyle {
     let color: Color
-    let filled: Bool
+    let fill: Color
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.Typography.label)
+            .font(PillMetrics.text)
             .foregroundStyle(color)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .frame(height: 22)
-            .background(Capsule().fill(filled ? Theme.Palette.ink.opacity(configuration.isPressed ? 0.14 : 0.07) : .clear))
+            .background(Capsule().fill(fill).opacity(configuration.isPressed ? 0.6 : 1))
             .contentShape(Capsule())
+    }
+}
+
+/// Shows its one child at its natural width up to `max`, then proposes `max`
+/// so a one-line Text truncates with "…" (a plain `.frame(maxWidth:)` inside
+/// a `.fixedSize()` pill would let the text overflow instead).
+struct CappedWidth: Layout {
+    let max: CGFloat
+    init(max: CGFloat) { self.max = max }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let natural = child.sizeThatFits(.unspecified)
+        let w = Swift.min(natural.width, max, proposal.width ?? .infinity)
+        return child.sizeThatFits(ProposedViewSize(width: w, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

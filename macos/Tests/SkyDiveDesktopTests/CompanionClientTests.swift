@@ -178,10 +178,10 @@ final class FakeInputs: AudioInputListing {
         fake.state = .off
         fake.fail = true
         #expect(!l.set(true))
-        #expect(l.note == "Could not turn on launch at login.")
+        #expect(l.note == "Couldn't turn on Open at login.")
         fake.state = .unavailable
         fake.fail = false
-        #expect(LaunchAtLogin(service: fake).note?.contains("bundle") == true)
+        #expect(LaunchAtLogin(service: fake).note == "Works once SkyDive runs as an app.")
     }
 
     @Test func microphoneComesFromTheFakeList() {

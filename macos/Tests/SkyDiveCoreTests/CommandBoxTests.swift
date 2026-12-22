@@ -85,12 +85,12 @@ private let right = CGRect(x: 832, y: 950, width: 680, height: 32)
     #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: open, systemHeld: false)?
         .contains("is your stop shortcut") == true)
     #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: nil, systemHeld: true)?
-        .contains("switches the keyboard input source") == true)
+        .contains("switches input sources") == true)
     #expect(CommandBox.openShortcutProblem(open: open, talk: talk, stop: nil, systemHeld: false, registered: false)?
         .contains("already used by another app") == true)
     // Every note says where to fix it.
     #expect(CommandBox.openShortcutProblem(open: open, talk: open, stop: nil, systemHeld: false)?
-        .contains("Settings > Shortcuts") == true)
+        .contains("Settings > General") == true)
 }
 
 @Test func everySkyDiveShortcutNeedsItsOwnKeys() {

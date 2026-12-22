@@ -60,9 +60,9 @@ public enum AgentCLI: String, CaseIterable, Sendable {
     /// The card's one line under "Signed in on this Mac".
     public var cardLine: String {
         switch self {
-        case .codex: return "Your ChatGPT plan through the Codex CLI. No API key."
+        case .codex: return "No API key needed"
         case .claude: return "Anthropic lets only its own apps use a Claude plan. Add an Anthropic API key instead."
-        case .antigravity: return "SkyDive cannot use Antigravity yet. A Gemini API key works today."
+        case .antigravity: return "Use a Gemini key"
         }
     }
 

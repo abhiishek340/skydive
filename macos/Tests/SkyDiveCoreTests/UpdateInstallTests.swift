@@ -101,7 +101,7 @@ import Testing
         #expect(UpdateInstall.trust(running: tampered, candidate: adhoc, manifestTeamID: nil) == .refuse(UpdateInstall.runningBroken))
         #expect(UpdateInstall.trust(running: tampered, candidate: team, manifestTeamID: "ABCDE12345")
             == .refuse(UpdateInstall.runningBroken))
-        #expect(UpdateInstall.runningBroken == "Your installed SkyDive's signature does not verify; reinstall from the releases page.")
+        #expect(UpdateInstall.runningBroken == "This copy of SkyDive fails its signature check. Reinstall it from the releases page.")
     }
 
     // MARK: swap and rollback

@@ -169,7 +169,7 @@ public final class MicStreamer {
 
     public enum MicError: Error, LocalizedError, Equatable {
         case noInput
-        public var errorDescription: String? { "No microphone is available. Connect one or pick another in Settings." }
+        public var errorDescription: String? { "No microphone. Connect one, or choose another in Settings." }
     }
 
     /// A tap needs a real format: a sample rate and at least one channel.

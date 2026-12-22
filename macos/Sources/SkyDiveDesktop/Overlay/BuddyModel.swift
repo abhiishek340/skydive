@@ -165,7 +165,7 @@ public final class BuddyModel: ObservableObject {
     public func requestConfirm(id: String, summary: String, countdown: Double) {
         confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: Self.now)
         set(state: .waiting, text: "Waiting for you")
-        Announcer.shared.announce("SkyDive wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
+        Announcer.shared.announce("SkyDive asks to \(summary.lowercased()). Allow or cancel within \(Int(countdown)) seconds", high: true)
     }
 
     public func answerConfirm(_ approved: Bool) {

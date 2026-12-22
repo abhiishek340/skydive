@@ -64,14 +64,14 @@ public final class DrawingStore: ObservableObject {
         if byUser { onEvent?(DrawEvent(kind: .cleared, ids: names, byUser: true)) }
     }
 
-    /// A click on a drawing, its close button or "Erase this drawing".
+    /// A click on a drawing, its close button or "Erase".
     public func dismiss(id: String, byUser: Bool = true) {
         guard let it = board.dismiss(id: id) else { return }
         forget(id)
         onEvent?(DrawEvent(kind: .dismissed, ids: it.name.map { [$0] } ?? [], byUser: byUser))
     }
 
-    /// "Erase drawings in this window", or the window closed.
+    /// "Erase in This Window", or the window closed.
     public func dismiss(window: UInt32, byUser: Bool) {
         let gone = board.dismiss(window: window)
         guard !gone.isEmpty else { return }
@@ -354,11 +354,11 @@ public final class DrawOverlayController {
 
     func menu(for id: String, event: NSEvent, in panel: DrawPanel) {
         let m = NSMenu(title: "Drawing")
-        m.addItem(BlockMenuItem("Erase this drawing") { [weak self] in self?.store.dismiss(id: id) })
+        m.addItem(BlockMenuItem("Erase") { [weak self] in self?.store.dismiss(id: id) })
         if let w = store.items.first(where: { $0.id == id })?.window {
-            m.addItem(BlockMenuItem("Erase drawings in this window") { [weak self] in self?.store.dismiss(window: w, byUser: true) })
+            m.addItem(BlockMenuItem("Erase in This Window") { [weak self] in self?.store.dismiss(window: w, byUser: true) })
         }
-        m.addItem(BlockMenuItem("Erase all drawings") { [weak self] in self?.store.clear(byUser: true) })
+        m.addItem(BlockMenuItem("Erase All") { [weak self] in self?.store.clear(byUser: true) })
         if let v = panel.contentView { NSMenu.popUpContextMenu(m, with: event, for: v) }
     }
 

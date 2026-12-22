@@ -71,10 +71,10 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
 
     /// Why the brain would refuse this name, or nil.
     public func nameProblem(_ name: String) -> String? {
-        if Self.key(name).isEmpty { return "Give the routine a name." }
-        if name.unicodeScalars.count > Self.maxNameLength { return "Use at most \(Self.maxNameLength) characters." }
-        if !Self.printable(name) { return "Use letters, digits, punctuation and spaces only." }
-        if routine(named: name) != nil { return "A routine with this name is already saved." }
+        if Self.key(name).isEmpty { return "Enter a name." }
+        if name.unicodeScalars.count > Self.maxNameLength { return "Up to \(Self.maxNameLength) characters." }
+        if !Self.printable(name) { return "Letters, digits, punctuation and spaces only." }
+        if routine(named: name) != nil { return "That name is taken." }
         return nil
     }
 
@@ -102,7 +102,7 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
     public mutating func save(name: String, plan: RoutinePlan) -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let why = nameProblem(name) { return why }
-        if routines.count >= Self.maxRoutines { return "At most \(Self.maxRoutines) routines can be saved. Delete one first." }
+        if routines.count >= Self.maxRoutines { return "Up to \(Self.maxRoutines) routines. Delete one first." }
         routines.append(NamedRoutine(name: name, plan: plan))
         return nil
     }
@@ -121,7 +121,7 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
         var s = s
         s.routine = r.name
         if schedules.contains(where: { Self.key($0.routine) == Self.key(r.name) && $0.hour == s.hour && $0.minute == s.minute && $0.weekdays == s.weekdays }) {
-            return "This routine already runs at that time."
+            return "Already scheduled at that time."
         }
         schedules.append(s)
         return nil

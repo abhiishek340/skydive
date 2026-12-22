@@ -136,9 +136,9 @@ public enum BrainLaunch {
     /// in the app are not pushed to it.
     public static func externalBrainNote(brainURL: String, provider name: String, keySaved: Bool) -> String {
         let p = provider(named: name)
-        var note = "Using the brain already running at \(brainURL)."
+        var note = "Using the brain at \(brainURL)."
         if let account = p.keyAccount, keySaved {
-            note += " Your \(p.name) key is saved in SkyDive, but this brain was started outside the app and uses its own environment (\(account))."
+            note += " It was started outside SkyDive, so it uses its own \(account), not your saved \(p.name) key."
         }
         return note
     }
@@ -365,7 +365,7 @@ public enum BrainLaunch {
     }
 
     public static let notInstalledMessage =
-        "SkyDive could not find its brain. In the SkyDive folder, run: make app"
+        "SkyDive can't find its brain. In the SkyDive folder, run: make app"
 
     /// Turn the tail of the brain's log into one plain sentence. `bundled`:
     /// the brain shipped inside the app, so the fix is a fresh download, not
@@ -374,24 +374,24 @@ public enum BrainLaunch {
         let t = logTail
         if bundled && (t.contains("No module named") || t.contains("ModuleNotFoundError")
             || t.contains("Library not loaded") || t.contains("code signature")) {
-            return "SkyDive's built-in brain is damaged. Download SkyDive again and replace the app."
+            return "SkyDive's brain is damaged. Download SkyDive again."
         }
         if t.contains("No module named") || t.contains("ModuleNotFoundError") {
-            return "The brain's Python setup is incomplete. In the SkyDive folder, run: make app"
+            return "The brain's setup is incomplete. In the SkyDive folder, run: make app"
         }
         if t.contains("already in use") || t.contains("Address already in use") || t.contains("Errno 48") {
-            return "Port \(port) is taken by another program. Quit it, or change the brain URL in Settings."
+            return "Port \(port) is in use by another app. Quit it, or change the brain address in Settings."
         }
         if t.contains("must be private") {
-            return "The folder ~/.skydive is shared with other users. Run: chmod 700 ~/.skydive"
+            return "~/.skydive is open to other users. Run: chmod 700 ~/.skydive"
         }
         if t.contains("requires a different Python") || t.contains("SyntaxError") {
-            return "The brain needs Python 3.11 or newer. Run: make app"
+            return "The brain needs Python 3.11 or later. Run: make app"
         }
         let last = t.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
         if let last, !last.isEmpty {
             return "The brain stopped: \(last.prefix(160))"
         }
-        return "The brain did not start. See ~/Library/Logs/SkyDive/brain.log"
+        return "The brain didn't start. See ~/Library/Logs/SkyDive/brain.log"
     }
 }

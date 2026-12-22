@@ -82,7 +82,7 @@ public enum UpdateCheck {
         var error: String?
     }
 
-    public static let unreadable = "SkyDive could not read the update check's answer. Try again later."
+    public static let unreadable = "Couldn't read the update check. Try again later."
 
     /// Parse the one JSON object `update check|download --json` prints. Any
     /// surprise is a plain failure, and an offer that is not strictly newer
@@ -95,14 +95,14 @@ public enum UpdateCheck {
         let releases = raw.releases_url.flatMap(URL.init(string:))
         switch raw.status {
         case "up_to_date": return .upToDate(raw.message ?? "SkyDive is up to date.")
-        case "no_key": return .noKey(raw.message ?? "This build cannot verify updates.", releasesURL: releases)
-        case "no_build": return .noBuild(raw.message ?? "There is no build for this Mac.")
+        case "no_key": return .noKey(raw.message ?? "This build can't verify updates.", releasesURL: releases)
+        case "no_build": return .noBuild(raw.message ?? "No build for this Mac yet.")
         case "error": return .failed(raw.error ?? unreadable, releases: releases)
         case "available", "downloaded":
             guard let v = raw.version, let tag = raw.tag, let asset = raw.asset, tag == "v" + v,
                   asset.size > 0, asset.sha256.count == 64 else { return .failed(unreadable, releases: releases) }
             guard isNewer(v, than: current) else {
-                return .failed("The update would not be newer than \(current), so it was refused.", releases: releases)
+                return .failed("Refused: the update is not newer than \(current).", releases: releases)
             }
             let offer = Offer(current: current, version: v, tag: tag, notesURL: raw.notes_url.flatMap(URL.init(string:)),
                               releasesURL: releases, asset: asset, path: raw.path)
@@ -177,7 +177,7 @@ public enum UpdateCheck {
         case waitForTask(String)
     }
 
-    public static let stopTaskFirst = "Stop the current task first. SkyDive restarts to install the update."
+    public static let stopTaskFirst = "Stop the current task first. SkyDive restarts to update."
 
     /// Restarting stops the brain and the session: never while a task runs.
     public static func installGate(taskRunning: Bool) -> InstallGate {
@@ -259,7 +259,7 @@ public enum UpdateCheck {
 
         public func check(current: String, timeout: TimeInterval = 60) -> Outcome {
             guard let d = run(UpdateCheck.checkArguments(current: current), timeout: timeout) else {
-                return .failed("The update check did not finish. Try again later.", releases: nil)
+                return .failed("The update check didn't finish. Try again later.", releases: nil)
             }
             return UpdateCheck.parse(d, current: current)
         }
@@ -268,7 +268,7 @@ public enum UpdateCheck {
                              progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }) -> Outcome {
             guard let d = run(UpdateCheck.downloadArguments(current: current, to: dir), timeout: timeout,
                               progress: progress) else {
-                return .failed("The download did not finish. Try again later.", releases: nil)
+                return .failed("The download didn't finish. Try again later.", releases: nil)
             }
             return UpdateCheck.parse(d, current: current)
         }

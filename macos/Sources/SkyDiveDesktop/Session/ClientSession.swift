@@ -128,7 +128,7 @@ public final class ClientSession {
     public private(set) var sessionID: String?
     /// The nonce sent in session.create while the brain's proof is awaited.
     private(set) var authNonce: String?
-    public static let unverifiedBrain = "The brain on this port could not prove it is the one SkyDive started, so nothing was sent to it. Quit any other brain using the port, or restart it with `skydive serve`."
+    public static let unverifiedBrain = "Another brain is on this port and couldn't prove it's SkyDive's, so nothing was sent. Quit it, or restart it with `skydive serve`."
     public private(set) var busy = false
     public private(set) var stopped = false
     private var planning = false
@@ -283,7 +283,7 @@ public final class ClientSession {
             }
             if !t.start() {
                 if config.mode == .drive {
-                    events.disconnected("Drive requires Input Monitoring")
+                    events.disconnected("Drive needs Input Monitoring")
                     return
                 }
                 events.log("input tap unavailable; user takeover detection is off")
@@ -401,11 +401,11 @@ public final class ClientSession {
         let cause = error as NSError
         let message: String
         if !permitted {
-            message = "Check Screen Recording permission"
+            message = "Allow Screen Recording"
         } else if cause.domain == "SkyDive", cause.code == 2 {
             message = source.options.targetApp == nil ? "Choose an app to share" : "Show the shared app's window"
         } else {
-            message = "Screen capture failed. Try reconnecting."
+            message = "Screen capture failed. Try reconnecting"
         }
         events.log("capture failed: \(cause.domain) (\(cause.code))")
         // Launching any app can trigger a retry in Private mode.
@@ -426,7 +426,7 @@ public final class ClientSession {
         capturing = false
         latest = nil
         frames.removeAll()
-        let message = "Screen capture stopped. Trying again."
+        let message = "Screen capture stopped. Retrying"
         events.log("capture stream ended; pointer lines wait for a new frame")
         lastCaptureFailure = nil
         overlay?.model.showError(message)
@@ -601,8 +601,8 @@ public final class ClientSession {
     /// Dry-run post nothing).
     static func takeoverOffNote(mode: InputMode) -> String? {
         guard mode == .background else { return nil }
-        return "Input Monitoring is off for SkyDive, so pressing Esc twice or using your mouse or keyboard "
-            + "will not stop it while it works in the background. Use Stop, or allow Input Monitoring."
+        return "Input Monitoring is off, so Esc twice and your mouse or keyboard can't stop background work. "
+            + "Use Stop, or allow Input Monitoring."
     }
 
     func answerAX(_ q: AXQuery) {

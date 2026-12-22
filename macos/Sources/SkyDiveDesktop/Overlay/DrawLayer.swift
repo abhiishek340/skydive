@@ -372,7 +372,7 @@ enum DrawRenderer {
     }
 }
 
-/// A small capsule button on the answer card.
+/// A small icon button on the answer card (`title` adds a word after the symbol).
 struct CardButton: View {
     let title: String?
     let symbol: String
@@ -443,12 +443,12 @@ struct AnswerCard: View {
                 Text("SkyDive").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink2)
                 Spacer()
                 // Plain SwiftUI taps (no AppKit buttons): the same in the panel and in offscreen renders.
-                CardButton(title: copied ? "Copied" : "Copy", symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy the answer") {
+                CardButton(title: nil, symbol: copied ? "checkmark" : "doc.on.doc", help: copied ? "Copied" : "Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(AnswerBlock.plain(text), forType: .string)
                     copied = true
                 }
-                CardButton(title: nil, symbol: "xmark", help: "Dismiss the answer (Esc)", action: onClose)
+                CardButton(title: nil, symbol: "xmark", help: "Dismiss (Esc)", action: onClose)
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -457,7 +457,7 @@ struct AnswerCard: View {
                 blocks
                 ScrollView(.vertical) { blocks }
             }
-            .frame(maxHeight: DrawMetrics.answerMaxHeight - 40)
+            .frame(maxHeight: DrawMetrics.answerMaxHeight - 40, alignment: .top)
         }
         .frame(width: DrawMetrics.answerWidth, alignment: .leading)
         .floatingSurface(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))

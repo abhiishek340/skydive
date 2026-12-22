@@ -22,7 +22,7 @@ import SkyDiveCore
         session.captureStartFailed(source, error: refused, permitted: false)
         session.captureStartFailed(source, error: refused, permitted: false)
         #expect(!session.capturing)
-        #expect(errors == [ErrorEvent(code: "capture_start", message: "Check Screen Recording permission")])
+        #expect(errors == [ErrorEvent(code: "capture_start", message: "Allow Screen Recording")])
         session.captureStartFailed(source, error: refused, permitted: true)
         #expect(errors.last?.message == "Show the shared app's window")
         #expect(!logs.joined().contains("PrivateTestTarget"))
@@ -40,7 +40,7 @@ import SkyDiveCore
         session.events.error = { errors.append($0.message) }
         session.captureStartFailed(source, error: NSError(domain: "SkyDive", code: 2), permitted: true)
         session.captureStartFailed(source, error: NSError(domain: "Different", code: 2), permitted: true)
-        #expect(errors == ["Choose an app to share", "Screen capture failed. Try reconnecting."])
+        #expect(errors == ["Choose an app to share", "Screen capture failed. Try reconnecting"])
         #expect(session.configCapture().mode == .app && session.configCapture().targetApp == nil)
     }
 

@@ -111,7 +111,7 @@ import Testing
             guard case .failed(let why, _) = UpdateCheck.parse(Self.json("available", version: v), current: "0.2.0") else {
                 Issue.record("expected refusal for \(v)"); continue
             }
-            #expect(why.contains("not be newer"))
+            #expect(why.contains("not newer"))
         }
     }
 

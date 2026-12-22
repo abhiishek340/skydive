@@ -97,7 +97,7 @@ public struct BuddySheetView: View {
                         .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .topLeading)
                         .padding(10)
                     }
-                    .frame(width: 150)
+                    .frame(width: 184)
                     .background(Theme.Palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(Theme.Palette.hairline, lineWidth: 0.5))
@@ -106,5 +106,49 @@ public struct BuddySheetView: View {
             .padding(16)
             .background(Theme.Palette.surfaceSunken)
         }
+    }
+}
+
+/// The overlay's cards and pills over three backgrounds (a light window, a
+/// dark one, a bright photo-like gradient), for design review: contrast,
+/// the "SkyDive" header that keeps a note from passing for a system alert,
+/// and long text that must cut with "…" instead of stretching a pill.
+public struct CardSheetView: View {
+    public init() {}
+
+    static let answer = """
+        ## Next meeting
+        **Design review** at 3 pm with Sam and Jev, in the Kitehouse room.
+        - Bring the onboarding screens
+        - 30 minutes
+        """
+
+    public var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            column(Color(white: 0.97)) {
+                NoteCard(text: "Click Send when the draft looks right.", icon: "hand.point.up.left.fill", accent: Theme.Palette.accent)
+                    .frame(width: DrawMetrics.cardWidth)
+                ConfirmPill(summary: "Press Search", remaining: 2.2, total: 3, onApprove: {}, onCancel: {})
+                LabelPill(state: .working, text: "Typing in Search", time: 0, onStop: {})
+            }
+            column(Color(red: 0.11, green: 0.12, blue: 0.15)) {
+                ConfirmPill(summary: "Send the weekly report to everyone on the Design team list", remaining: 4.6, total: 5,
+                            onApprove: {}, onCancel: {})
+                LabelPill(state: .error, text: "Blocked by Notification Center and another app", time: 0, onStop: {})
+                LabelPill(state: .waiting, text: "Waiting for you", time: 0, onStop: {})
+            }
+            column(LinearGradient(colors: [Color(red: 0.98, green: 0.55, blue: 0.25), Color(red: 0.20, green: 0.45, blue: 0.85)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)) {
+                AnswerCard(text: Self.answer, icon: nil, accent: Theme.Palette.accent)
+                    .fixedSize(horizontal: false, vertical: true)  // as DrawLayerContent places it
+            }
+        }
+    }
+
+    func column<B: View, C: View>(_ background: B, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 20) { content() }
+            .padding(28)
+            .frame(width: 460, height: 320, alignment: .topLeading)
+            .background(background)
     }
 }

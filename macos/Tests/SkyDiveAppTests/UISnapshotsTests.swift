@@ -262,6 +262,7 @@ final class SnapshotHarness {
             render(CompanionScene(state: st, label: label, bubble: bubble, confirm: confirm, time: t), "companion-\(name)", dark)
         }
         render(BuddySheetView(), "companion-states", dark)
+        render(CardSheetView(), "companion-cards", dark)
     }
 
     // MARK: - Rendering

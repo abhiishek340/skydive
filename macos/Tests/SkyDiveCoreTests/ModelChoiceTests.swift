@@ -7,7 +7,7 @@ import Testing
     let noKeys: (String) -> Bool = { _ in false }
 
     @Test func demoSaysPlainlyThatItNeverActs() {
-        #expect(ModelChoice.demoNotice.contains("Demo model"))
+        #expect(ModelChoice.demoNotice.hasPrefix("Demo"))
         #expect(ModelChoice.demoNotice.contains("never clicks or types"))
         #expect(ModelChoice.needsRealModel(provider: "Demo", keySaved: { _ in true }))
     }
@@ -15,7 +15,7 @@ import Testing
     @Test func demoWithCodexSignedInOffersTheChatGPTPlan() {
         let offer = ModelChoice.offer(provider: "Demo", chatgpt: .chatgpt, keySaved: noKeys)
         #expect(offer?.provider == ChatGPTPlan.providerName)
-        #expect(offer?.title == "Use my ChatGPT plan")
+        #expect(offer?.title == "Use ChatGPT Plan")
         #expect(offer?.note.contains("never clicks or types") == true)
     }
 
@@ -24,7 +24,7 @@ import Testing
             let offer = ModelChoice.offer(provider: "Demo", chatgpt: state, keySaved: noKeys)
             #expect(offer != nil, "\(state)")
             #expect(offer?.provider == nil, "\(state)")
-            #expect(offer?.title == "Pick a real model", "\(state)")
+            #expect(offer?.title == "Choose Model…", "\(state)")
         }
     }
 
@@ -37,14 +37,16 @@ import Testing
     @Test func missingKeyWithCodexSignedInOffersTheChatGPTPlan() {
         let offer = ModelChoice.offer(provider: "OpenAI", chatgpt: .chatgpt, keySaved: noKeys)
         #expect(offer?.provider == ChatGPTPlan.providerName)
-        #expect(offer?.note.contains("OpenAI needs a key") == true)
+        #expect(offer?.note.contains("OpenAI needs an API key") == true)
     }
 
-    @Test func missingKeyWithoutCodexPointsAtSettings() {
+    /// No other model is ready: the button adds the key (it opens Settings > Agent).
+    @Test func missingKeyWithoutCodexOffersToAddTheKey() {
         let offer = ModelChoice.offer(provider: "OpenAI", chatgpt: .signedOut, keySaved: noKeys)
         #expect(offer != nil)
         #expect(offer?.provider == nil)
-        #expect(offer?.note.contains("Settings > Models") == true)
+        #expect(offer?.title == "Add Key…")
+        #expect(offer?.note == "OpenAI needs an API key.")
     }
 
     @Test func aWorkingModelGetsNoOffer() {

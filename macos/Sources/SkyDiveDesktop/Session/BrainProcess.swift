@@ -174,7 +174,7 @@ public final class BrainProcess {
         do {
             try p.run()
         } catch {
-            return .failed("Could not start the brain (\(cmd.executable)): \(error.localizedDescription)")
+            return .failed("Couldn't start the brain (\(cmd.executable)): \(error.localizedDescription)")
         }
         // A brain that already exited (a bad interpreter, an import error) is
         // reported by the wait below; the write must not end this app.

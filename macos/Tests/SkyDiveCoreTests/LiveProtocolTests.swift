@@ -60,8 +60,8 @@ import Testing
         #expect(SpeechModelState.removalError(succeeded: false, output: ["error " + why]) == why)
         #expect(SpeechModelState.removalError(succeeded: false, output: ["Traceback", "error " + why, "noise"]) == why)
         // An older brain, or a crash, prints no reason: still say it failed.
-        #expect(SpeechModelState.removalError(succeeded: false, output: []) == "The speech model could not be removed.")
-        #expect(SpeechModelState.removalError(succeeded: false, output: ["error"]) == "The speech model could not be removed.")
+        #expect(SpeechModelState.removalError(succeeded: false, output: []) == "Couldn't remove the speech model.")
+        #expect(SpeechModelState.removalError(succeeded: false, output: ["error"]) == "Couldn't remove the speech model.")
     }
 
     @Test func sessionCreateAdvertisesLiveCapabilities() throws {
