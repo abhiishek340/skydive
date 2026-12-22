@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::frame_gate::{self, PixelLayout};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -14,6 +15,22 @@ use crate::protocol::{AxElement, DisplayInfo, Mode};
 /// 1280x800 JPEG: white, a blue button-sized block in the middle.
 pub const FIXTURE_JPEG: &[u8] = include_bytes!("../fixtures/frame.jpg");
 pub const FIXTURE_SIZE: [u32; 2] = [1280, 800];
+
+/// RGB pixels like the fixture (white, a blue block in the middle), at
+/// FIXTURE_SIZE: what the fake screen shows for the change gate.
+pub fn fixture_pixels() -> Vec<u8> {
+    let [w, h] = FIXTURE_SIZE.map(|v| v as usize);
+    let mut rgb = vec![255u8; w * h * 3];
+    for y in 370..430 {
+        for x in 560..720 {
+            rgb[(y * w + x) * 3..][..3].copy_from_slice(&[0x2f, 0x6f, 0xeb]);
+        }
+    }
+    rgb
+}
+
+/// Where the fake's changing screen differs from one grab to the next.
+pub const FAKE_CHANGE_RECT: [u32; 4] = [16, 16, 32, 32];
 
 pub struct FakeCapture {
     pub display: DisplayInfo,
@@ -24,6 +41,16 @@ pub struct FakeCapture {
     pub grabs: Rc<RefCell<u32>>,
     /// The next this many grabs fail (a transient capture error).
     pub fail_grabs: Rc<RefCell<u32>>,
+    /// RGB pixels (FIXTURE_SIZE) every grab shows from now on. None, the
+    /// default: a changing screen, a square at FAKE_CHANGE_RECT flips between
+    /// black and white on every grab, so every frame is a change.
+    pub screen: Rc<RefCell<Option<Vec<u8>>>>,
+    /// Frames encoded (the JPEG is always the fixture's).
+    pub encodes: Rc<RefCell<u32>>,
+    /// The next this many encodes fail.
+    pub fail_encodes: Rc<RefCell<u32>>,
+    /// The fixture picture the changing screen draws on.
+    changing: Vec<u8>,
 }
 
 impl FakeCapture {
@@ -40,6 +67,10 @@ impl FakeCapture {
             owner: None,
             grabs: Rc::new(RefCell::new(0)),
             fail_grabs: Rc::new(RefCell::new(0)),
+            screen: Rc::new(RefCell::new(None)),
+            encodes: Rc::new(RefCell::new(0)),
+            fail_encodes: Rc::new(RefCell::new(0)),
+            changing: fixture_pixels(),
         }
     }
 }
@@ -75,11 +106,34 @@ impl Capture for FakeCapture {
         // The fixture stands in for whatever the plan allows; Private-mode
         // frames report the owner the test set.
         let owner = if plan.keep.is_some() { self.owner } else { None };
+        let [w, h] = FIXTURE_SIZE.map(|v| v as usize);
+        let screen = self.screen.borrow();
+        let pixels = match screen.as_ref() {
+            Some(fixed) => fixed,
+            None => {
+                let shade = if *self.grabs.borrow() % 2 == 0 { 0 } else { 255 };
+                let [x, y, sw, sh] = FAKE_CHANGE_RECT.map(|v| v as usize);
+                for row in y..y + sh {
+                    self.changing[(row * w + x) * 3..(row * w + x + sw) * 3].fill(shade);
+                }
+                &self.changing
+            }
+        };
+        let (encodes, fail) = (self.encodes.clone(), self.fail_encodes.clone());
         Ok(Frame {
-            jpeg: FIXTURE_JPEG.to_vec(),
             width: FIXTURE_SIZE[0],
             height: FIXTURE_SIZE[1],
             owner,
+            grid: frame_gate::grid(pixels, w, h, w * 3, PixelLayout::Rgb24),
+            encoder: Box::new(move || {
+                *encodes.borrow_mut() += 1;
+                let mut fail = fail.borrow_mut();
+                if *fail > 0 {
+                    *fail -= 1;
+                    return Err("jpeg: encoder busy (fake)".into());
+                }
+                Ok(FIXTURE_JPEG.to_vec())
+            }),
         })
     }
 }
@@ -205,6 +259,9 @@ pub struct FakeHandles {
     pub windows: Rc<RefCell<Vec<WindowInfo>>>,
     pub grabs: Rc<RefCell<u32>>,
     pub fail_grabs: Rc<RefCell<u32>>,
+    pub screen: Rc<RefCell<Option<Vec<u8>>>>,
+    pub encodes: Rc<RefCell<u32>>,
+    pub fail_encodes: Rc<RefCell<u32>>,
     pub fail_reads: Rc<RefCell<u32>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
@@ -238,6 +295,9 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         windows: capture.windows.clone(),
         grabs: capture.grabs.clone(),
         fail_grabs: capture.fail_grabs.clone(),
+        screen: capture.screen.clone(),
+        encodes: capture.encodes.clone(),
+        fail_encodes: capture.fail_encodes.clone(),
         fail_reads: ax.fail_reads.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

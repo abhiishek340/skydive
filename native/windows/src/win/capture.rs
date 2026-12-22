@@ -318,13 +318,17 @@ impl WinCapture {
         self.streams.get_mut(&hwnd).unwrap().latest(d3d)
     }
 
+    /// The frame `img` sends: scaled down and sampled for the change gate
+    /// now, encoded (WIC, on this thread) only if the session sends it.
     fn encode(&self, img: Bgra, owner: Option<TargetBinding>) -> Result<Frame, String> {
         let img = frame::downscale(img, frame::MAX_WIDTH);
+        let jpeg = self.jpeg.clone();
         Ok(Frame {
-            jpeg: self.jpeg.encode(&img)?,
             width: img.width,
             height: img.height,
             owner,
+            grid: img.grid(),
+            encoder: Box::new(move || jpeg.encode(&img)),
         })
     }
 }

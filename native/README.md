@@ -4,7 +4,7 @@ Rust workspace with three crates:
 
 | Crate | Path | Role |
 |---|---|---|
-| `skydive-client-core` | `core/` | OS-neutral client: protocol types, command lines, coordinate mapping, safety (mode gate, Esc-Esc, takeover), Private-mode guard, element tables, the session state machine and fake backends for tests |
+| `skydive-client-core` | `core/` | OS-neutral client: protocol types, command lines, coordinate mapping, safety (mode gate, Esc-Esc, takeover), Private-mode guard, element tables, the frame change gate (only changed frames and a 1 s heartbeat are encoded and sent, with `changed_rect`), the session state machine and fake backends for tests |
 | `skydive-windows` | `windows/` | Windows backends: Windows.Graphics.Capture, UI Automation, `SendInput` and per-window messages, low-level hooks; MSI packaging |
 | `skydive-linux` | `linux/` | Linux backends: X11 (capture, XTest, XInput2), AT-SPI, the ScreenCast/RemoteDesktop/GlobalShortcuts portals and optional PipeWire; AppImage packaging |
 

@@ -98,7 +98,7 @@ fn xvfb_end_to_end() {
         "the other app shows in a full-screen frame"
     );
     let frame = full.grab(1, &plan).unwrap();
-    assert_eq!(&frame.jpeg[..2], &[0xff, 0xd8]);
+    assert_eq!(&frame.encode().unwrap()[..2], &[0xff, 0xd8]);
 
     // 3. Private mode: only the target's own pixels, even where the other
     //    window covers it; black everywhere else.

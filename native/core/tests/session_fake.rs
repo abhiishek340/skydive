@@ -375,10 +375,9 @@ fn windows_private_session_announces_the_selected_display_before_the_first_frame
     let mut brain = Brain(brain_end);
     brain.say("session.created", json!({"session": "s_1", "brain": "test"}));
     let (mut backends, h) = fakes::backends(Some(APP));
-    backends.capture = Box::new(Screens(fakes::FakeCapture {
-        owner: Some(APP),
-        ..Default::default()
-    }));
+    let mut capture = fakes::FakeCapture::new();
+    capture.owner = Some(APP);
+    backends.capture = Box::new(Screens(capture));
     let mut cfg = ClientConfig::new("skydive-windows/0.1");
     cfg.scope = CaptureScope::Private {
         display: 7,
@@ -1046,4 +1045,133 @@ fn queries_get_no_elements_after_esc_twice_or_a_tripped_guard() {
     c.pump(T).unwrap();
     assert_eq!(brain.expect("ax.result"), empty);
     assert_eq!(h.ax_reads.borrow().len(), reads, "nothing read after the guard tripped");
+}
+
+// The change gate (frame_gate, as the macOS client's FrameGate): unchanged
+// frames are neither encoded nor sent until the heartbeat, which says `[]`.
+
+/// The next frame's `changed_rect`, or None when nothing was sent.
+fn next_rect(c: &mut Client<MemTransport>, brain: &mut Brain) -> Option<Value> {
+    if !c.capture_once().unwrap() {
+        assert!(brain.idle(), "nothing is sent for a skipped frame");
+        return None;
+    }
+    brain.expect("media");
+    let meta = brain.expect("media.frame.meta");
+    while !brain.idle() {} // the element table, in Private mode
+    Some(meta["changed_rect"].clone())
+}
+
+#[test]
+fn a_static_screen_is_encoded_and_sent_only_on_the_heartbeat() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    *h.screen.borrow_mut() = Some(fakes::fixture_pixels());
+    c.cfg.heartbeat = Duration::from_millis(300);
+    assert_eq!(
+        next_rect(&mut c, &mut brain),
+        Some(json!([0, 0, 1280, 800])),
+        "the first frame"
+    );
+    for _ in 0..3 {
+        assert_eq!(next_rect(&mut c, &mut brain), None);
+    }
+    assert_eq!(
+        (*h.grabs.borrow(), *h.encodes.borrow()),
+        (4, 1),
+        "skipped frames are not encoded"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        next_rect(&mut c, &mut brain),
+        Some(json!([])),
+        "a heartbeat: same picture"
+    );
+    assert_eq!(
+        next_rect(&mut c, &mut brain),
+        None,
+        "the heartbeat counts from that frame"
+    );
+    assert_eq!(*h.encodes.borrow(), 2);
+}
+
+#[test]
+fn a_change_goes_out_at_once_with_its_rect_in_frame_pixels() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let mut pixels = fakes::fixture_pixels();
+    *h.screen.borrow_mut() = Some(pixels.clone());
+    assert!(next_rect(&mut c, &mut brain).is_some());
+    assert_eq!(next_rect(&mut c, &mut brain), None);
+    // A few dark characters typed at (100..130, 600..612) of the 1280 x 800 frame.
+    for y in 600..612 {
+        pixels[(y * 1280 + 100) * 3..(y * 1280 + 130) * 3].fill(20);
+    }
+    *h.screen.borrow_mut() = Some(pixels);
+    let rect: Vec<i64> = serde_json::from_value(next_rect(&mut c, &mut brain).unwrap()).unwrap();
+    let [x, y, w, hh] = rect[..] else { panic!("{rect:?}") };
+    assert!(
+        x <= 100 && x + w >= 128 && y <= 600 && y + hh >= 610,
+        "{rect:?} covers the text"
+    );
+    assert!(w <= 40 && hh <= 20, "{rect:?} stays small");
+    assert_eq!(next_rect(&mut c, &mut brain), None, "nothing changed since");
+}
+
+#[test]
+fn the_default_fake_screen_changes_on_every_grab() {
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    assert!(next_rect(&mut c, &mut brain).is_some());
+    let [x, y, w, hh] = fakes::FAKE_CHANGE_RECT.map(i64::from);
+    for _ in 0..3 {
+        let rect: Vec<i64> = serde_json::from_value(next_rect(&mut c, &mut brain).unwrap()).unwrap();
+        assert!(rect[0] <= x && rect[1] <= y && rect[0] + rect[2] >= x + w && rect[1] + rect[3] >= y + hh);
+        assert!(rect[2] < 2 * w && rect[3] < 2 * hh, "{rect:?}");
+    }
+}
+
+#[test]
+fn a_change_whose_frame_failed_to_encode_is_covered_by_the_next_frame() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    let mut pixels = fakes::fixture_pixels();
+    *h.screen.borrow_mut() = Some(pixels.clone());
+    assert!(next_rect(&mut c, &mut brain).is_some());
+    pixels[..1280 * 3 * 20].fill(0);
+    *h.screen.borrow_mut() = Some(pixels);
+    *h.fail_encodes.borrow_mut() = 1;
+    assert_eq!(next_rect(&mut c, &mut brain), None, "the change failed to go out");
+    assert!(
+        c.log.iter().any(|l| l.starts_with("frame encoding failed (1/5)")),
+        "{:?}",
+        c.log
+    );
+    // The same picture again: retried at once, as a change of the whole frame.
+    assert_eq!(next_rect(&mut c, &mut brain), Some(json!([0, 0, 1280, 800])));
+    assert_eq!(next_rect(&mut c, &mut brain), None);
+}
+
+#[test]
+fn frames_that_keep_failing_to_encode_still_end_the_run() {
+    let (mut c, _brain, h) = session(Mode::DryRun, false);
+    c.cfg.heartbeat = Duration::ZERO; // every grab is offered
+    *h.fail_encodes.borrow_mut() = u32::MAX;
+    for _ in 0..skydive_client_core::session::RETRY_BUDGET {
+        assert!(!c.capture_once().unwrap());
+    }
+    let err = c.capture_once().unwrap_err();
+    assert!(
+        err.starts_with("frame encoding failed 6 times in a row: jpeg: encoder busy"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_new_capture_region_starts_with_a_whole_frame_change() {
+    // Private mode follows the target's window; moved, the same pixels show
+    // another part of the screen, so they are not "unchanged".
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    *h.screen.borrow_mut() = Some(fakes::fixture_pixels());
+    assert_eq!(next_rect(&mut c, &mut brain), Some(json!([0, 0, 1280, 800])));
+    assert_eq!(next_rect(&mut c, &mut brain), None);
+    h.windows.borrow_mut()[0].rect = [150.0, 120.0, 800.0, 500.0];
+    assert_eq!(next_rect(&mut c, &mut brain), Some(json!([0, 0, 1280, 800])));
+    assert_eq!(next_rect(&mut c, &mut brain), None);
 }

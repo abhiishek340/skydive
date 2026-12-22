@@ -54,7 +54,7 @@ flowchart LR
 | Session authentication | `gateway/auth.py` | `SkyDiveCore/Protocol/SessionAuth.swift`, `SkyDiveDesktop/Session/` | `native/core/src/auth.rs` |
 | Command grammar | `control/grammar.py` | `SkyDiveCore/Commands/` | `native/core/src/lines.rs` |
 | Safety | `policy/` | `SkyDiveCore/Safety/`, `SkyDiveDesktop/Input/` | `native/core/src/safety.rs` |
-| Capture | `perception/` (CLI mode) | `SkyDiveDesktop/Capture/` | `native/windows/src/win/capture.rs`, `native/linux/src/` |
+| Capture | `perception/` (CLI mode) | `SkyDiveDesktop/Capture/` | `native/windows/src/win/capture.rs`, `native/linux/src/`; change gate `native/core/src/frame_gate.rs` |
 | Input | `control/` backends (CLI mode) | `SkyDiveDesktop/Input/` | `native/*/src/` |
 | Overlay and drawing | `control/drawing.py` (lines) | `SkyDiveDesktop/Overlay/` | not yet |
 | Engine launch and updates | `system/updates.py` | `SkyDiveCore/Brain/`, `SkyDiveCore/Updates/` | packaging scripts |

@@ -18,6 +18,8 @@ use crate::frame::{Bgra, to_bgr24};
 /// Same quality as the macOS client's frames.
 pub const QUALITY: f32 = 0.7;
 
+/// Cheap to clone: one more reference to the same WIC factory.
+#[derive(Clone)]
 pub struct Jpeg {
     factory: IWICImagingFactory,
 }

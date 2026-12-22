@@ -1,6 +1,6 @@
 //! Per-command and per-frame timing of the OS-neutral planning: the capture
-//! plan, the element table, and a command line parsed and planned into input
-//! events. Ignored by default; run in release on any OS:
+//! plan, the element table, a command line parsed and planned into input
+//! events, and the frame change gate's sampling. Ignored by default; run in release on any OS:
 //!
 //! cargo test --release --locked --manifest-path native/Cargo.toml -p skydive-client-core \
 //!     --test command_bench -- --ignored --nocapture --test-threads=1
@@ -123,5 +123,28 @@ fn command_path_timings() {
                     .map(|v| v.len())
             })
             .collect::<Vec<_>>()
+    });
+}
+
+#[test]
+#[ignore = "timing harness; run in release with --ignored --nocapture"]
+fn frame_gate_timings() {
+    use skydive_client_core::frame_gate::{self, DeliveryGate, PixelLayout};
+    // What a skipped frame costs after its grab: the 256 x 160 luma grid of
+    // the largest frame the clients send, and the gate's comparison.
+    let (w, h) = (1920usize, 1200usize);
+    let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i * 31 % 251) as u8).collect();
+    let bgra: Vec<u8> = (0..w * h * 4).map(|i| (i * 31 % 251) as u8).collect();
+    time("frame_gate grid, 1920x1200 RGB (Linux)", 2_000, || {
+        frame_gate::grid(&rgb, w, h, w * 3, PixelLayout::Rgb24)
+    });
+    time("frame_gate grid, 1920x1200 BGRA (Windows)", 2_000, || {
+        frame_gate::grid(&bgra, w, h, w * 4, PixelLayout::Bgra32)
+    });
+    let grid = frame_gate::grid(&rgb, w, h, w * 3, PixelLayout::Rgb24);
+    let mut gate = DeliveryGate::new();
+    gate.offer(&grid, w as u32, h as u32, false);
+    time("delivery gate offer, unchanged frame", 20_000, || {
+        gate.offer(&grid, w as u32, h as u32, false)
     });
 }

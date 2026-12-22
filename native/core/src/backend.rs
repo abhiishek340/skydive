@@ -5,15 +5,37 @@ use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
 
-/// One encoded frame.
-#[derive(Debug, Clone)]
+/// Encodes a grabbed frame's pixels as JPEG.
+pub type Encoder = Box<dyn FnOnce() -> Result<Vec<u8>, String>>;
+
+/// One grabbed frame, sampled but not encoded yet: the session encodes only
+/// the frames its change gate sends (`frame_gate`).
 pub struct Frame {
-    pub jpeg: Vec<u8>,
     pub width: u32,
     pub height: u32,
     /// The process the pixels came from: Some(binding) for a Private-mode
     /// frame built only from that process's windows, None for full screen.
     pub owner: Option<TargetBinding>,
+    /// `frame_gate::grid` of exactly the pixels `encoder` encodes.
+    pub grid: Vec<u8>,
+    pub encoder: Encoder,
+}
+
+impl Frame {
+    /// The JPEG of this frame.
+    pub fn encode(self) -> Result<Vec<u8>, String> {
+        (self.encoder)()
+    }
+}
+
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frame")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
 }
 
 pub trait Capture {
@@ -23,6 +45,7 @@ pub trait Capture {
     /// Top-level windows with their owning process (for Private mode).
     fn windows(&self) -> Vec<WindowInfo>;
     /// Capture what `plan` allows: its region, masked to `plan.keep` when set.
+    /// Samples the change grid now and leaves the JPEG to `Frame::encoder`.
     /// Windows: Windows.Graphics.Capture (per window in Private mode).
     /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String>;

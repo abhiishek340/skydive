@@ -164,9 +164,14 @@ impl Capture for RecordingCapture {
         self.inner.windows()
     }
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
-        let f = self.inner.grab(display, plan)?;
-        assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8], "a JPEG");
+        let mut f = self.inner.grab(display, plan)?;
         self.frames.borrow_mut().push((f.owner, f.width, f.height));
+        let encode = f.encoder;
+        f.encoder = Box::new(move || {
+            let jpeg = encode()?;
+            assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "a JPEG");
+            Ok(jpeg)
+        });
         Ok(f)
     }
 }
@@ -344,9 +349,13 @@ fn full_screen_capture_sends_the_primary_display() {
     let plan = privacy::plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &[]).unwrap();
     let f = b.capture.grab(1, &plan).unwrap();
     eprintln!("capture e2e: frame {}x{}", f.width, f.height);
-    assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8]);
     assert_eq!(f.owner, None);
     assert!(f.width as f64 <= bounds[2] && f.width <= 1920 && f.height > 0);
+    assert_eq!(
+        f.grid.len(),
+        skydive_client_core::frame_gate::COLS * skydive_client_core::frame_gate::ROWS
+    );
+    assert_eq!(&f.encode().unwrap()[..2], &[0xFF, 0xD8]);
 }
 
 #[test]

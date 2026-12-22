@@ -91,6 +91,12 @@ pub const FAKE_TARGET: TargetBinding = TargetBinding {
     start_time: 1,
 };
 const TASK_TIMEOUT: &str = "timed out before the task ended";
+/// How often a running task samples the screen: the macOS client's 4 fps
+/// cap. Only frames that changed, or a heartbeat (ClientConfig::heartbeat),
+/// are encoded and sent (Client::capture_once).
+pub const FRAME_INTERVAL: Duration = Duration::from_millis(250);
+/// The longest one read from the brain waits.
+const POLL: Duration = Duration::from_millis(100);
 
 /// The binaries' exit code for a run: 0 when the task finished (or there was
 /// no task, only a connection check), 1 with the reason on stderr otherwise.
@@ -279,15 +285,18 @@ fn wait_for_task<T: Transport>(
 ) -> Result<(), String> {
     let mut last_frame = Duration::ZERO;
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             break;
         }
+        // Wake for the next frame on time instead of up to a poll late.
+        let next_frame = (last_frame + FRAME_INTERVAL).saturating_sub(now);
         c.poll_user()?;
         if c.stopped() {
             return Ok(());
         }
-        let event = c.pump(remaining.min(Duration::from_millis(100)))?;
+        let event = c.pump(remaining.min(POLL).min(next_frame))?;
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }
@@ -303,7 +312,7 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        if now.saturating_sub(last_frame) >= Duration::from_secs(1) {
+        if now.saturating_sub(last_frame) >= FRAME_INTERVAL {
             c.capture_once()?;
             last_frame = elapsed();
         }
@@ -395,6 +404,54 @@ mod tests {
         check(&["stopped"], 2, Err("task stopped".into()), 1);
         check(&["active"], 1, Err(TASK_TIMEOUT.into()), 1);
         check(&["active", "done"], 2, Ok(()), 2);
+    }
+
+    /// Frames grabbed, encoded and sent per minute while a task runs, on a
+    /// static and on a changing fake screen. Real time (it measures the
+    /// runner's cadence and the heartbeat): run with
+    /// `cargo test -p skydive-client-core --lib frames_per_minute -- --ignored --nocapture`;
+    /// SKYDIVE_FRAME_BENCH_SECONDS shortens it (default 60).
+    #[test]
+    #[ignore]
+    fn frames_per_minute() {
+        use crate::protocol::{encode, ev};
+        use crate::transport::{Incoming, mem_pair};
+        use serde_json::json;
+
+        let secs = std::env::var("SKYDIVE_FRAME_BENCH_SECONDS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(60);
+        for screen in ["static", "changing"] {
+            let (transport, mut brain) = mem_pair();
+            let (backends, h) = fakes::backends(None);
+            if screen == "static" {
+                *h.screen.borrow_mut() = Some(fakes::fixture_pixels());
+            }
+            let mut c = Client::new(ClientConfig::new("bench"), transport, backends);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            let start = Instant::now();
+            c.capture_once().unwrap();
+            let outcome = wait_for_task(&mut c, Duration::from_secs(secs), || start.elapsed());
+            assert_eq!(outcome, Err(TASK_TIMEOUT.into()));
+            let took = start.elapsed().as_secs_f64();
+            let mut sent = 0u32;
+            while let Ok(Some(m)) = brain.recv(Duration::ZERO) {
+                sent += matches!(m, Incoming::Binary(_)) as u32;
+            }
+            let (grabs, encodes) = (*h.grabs.borrow(), *h.encodes.borrow());
+            assert_eq!(encodes, sent, "every encoded frame went out");
+            let per_min = |n: u32| n as f64 * 60.0 / took;
+            println!(
+                "{screen}: {took:.1}s, grabbed {grabs} ({:.1}/min), encoded and sent {sent} ({:.1}/min)",
+                per_min(grabs),
+                per_min(sent)
+            );
+        }
     }
 
     #[test]

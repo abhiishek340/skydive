@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends};
+use crate::frame_gate::{self, DeliveryGate};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -35,6 +36,9 @@ pub struct ClientConfig {
     /// carries a proof, and nothing is acted on or streamed until the brain
     /// proves it back. None: a brain without a known token (no handshake).
     pub session_token: Option<String>,
+    /// A frame that did not change still goes out this often, with
+    /// `changed_rect: []` (frame_gate::HEARTBEAT, as the macOS client).
+    pub heartbeat: Duration,
 }
 
 impl ClientConfig {
@@ -47,6 +51,7 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             session_token: None,
+            heartbeat: frame_gate::HEARTBEAT,
         }
     }
 }
@@ -90,6 +95,12 @@ pub struct Client<T: Transport> {
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
     guard: FrameGuard,
+    /// Which grabbed frames go out, and their `changed_rect`.
+    gate: DeliveryGate,
+    /// The region and size the gate's samples are of: another starts over.
+    gate_geometry: Option<([f64; 4], [u32; 2])>,
+    /// When the last frame went out (the heartbeat counts from it).
+    last_sent: Option<Instant>,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
     table_serial: u32,
@@ -105,8 +116,10 @@ pub struct Client<T: Transport> {
     /// the user's input takes over, as in Drive, because their keys may now
     /// land in the target app.
     focus_taken: bool,
-    /// Capture and accessibility reads that failed in a row (see RETRY_BUDGET).
+    /// Capture, frame encoding and accessibility reads that failed in a row
+    /// (see RETRY_BUDGET).
     capture_failures: u32,
+    encode_failures: u32,
     ax_failures: u32,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
@@ -133,6 +146,9 @@ impl<T: Transport> Client<T> {
             seq: 0,
             frames: VecDeque::new(),
             guard,
+            gate: DeliveryGate::new(),
+            gate_geometry: None,
+            last_sent: None,
             tables: VecDeque::new(),
             last_table: None,
             table_serial: 0,
@@ -143,6 +159,7 @@ impl<T: Transport> Client<T> {
             stopped: false,
             focus_taken: false,
             capture_failures: 0,
+            encode_failures: 0,
             ax_failures: 0,
             monitor: None,
             log: Vec::new(),
@@ -231,8 +248,15 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
-    /// Capture and send one frame if the scope allows it, then the target's
-    /// element table (Private mode). Returns whether a frame was sent.
+    /// Capture one frame if the scope allows it and send it when it changed
+    /// or the heartbeat is due, then the target's element table (Private
+    /// mode). Returns whether a frame was sent.
+    ///
+    /// As the macOS client: a changed frame goes out with the changed region
+    /// (frame pixels) as `changed_rect`, an unchanged one only once the
+    /// heartbeat is due, with `[]`; frames in between are not encoded. A
+    /// change whose frame failed to go out is retried with the next frame and
+    /// reported as the whole frame (frame_gate::DeliveryGate).
     pub fn capture_once(&mut self) -> Result<bool, String> {
         if self.stopped || self.guard.tripped().is_some() {
             return Ok(false);
@@ -276,19 +300,42 @@ impl<T: Transport> Client<T> {
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
             return Ok(false);
         }
+        let size = [frame.width, frame.height];
+        // A new region or frame size starts a fresh baseline, as the macOS
+        // client does on a region switch: its first frame is all change.
+        if self.gate_geometry != Some((plan.region, size)) {
+            self.gate.reset();
+            self.gate_geometry = Some((plan.region, size));
+        }
+        let due = self.last_sent.is_none_or(|t| t.elapsed() >= self.cfg.heartbeat);
+        let Some(offer) = self.gate.offer(&frame.grid, size[0], size[1], due) else {
+            return Ok(false); // unchanged, heartbeat not due: not encoded
+        };
+        let jpeg = match frame.encode() {
+            Ok(jpeg) => {
+                self.encode_failures = 0;
+                jpeg
+            }
+            Err(e) => {
+                self.gate.delivered(&offer, false);
+                retry(&mut self.encode_failures, &mut self.log, "frame encoding", e)?;
+                return Ok(false);
+            }
+        };
+        self.gate.delivered(&offer, true);
+        self.last_sent = Some(Instant::now());
         self.seq += 1;
         let seq = self.seq;
-        let size = [frame.width, frame.height];
         self.t
-            .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &frame.jpeg))?;
+            .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &jpeg))?;
         let private = plan.keep.is_some();
         let meta = FrameMeta {
             seq,
-            width: frame.width,
-            height: frame.height,
+            width: size[0],
+            height: size[1],
             display,
-            scale: frame.width as f64 / plan.region[2],
-            changed_rect: None,
+            scale: size[0] as f64 / plan.region[2],
+            changed_rect: Some(offer.rect),
             region: private.then_some(plan.region),
             windows: plan.windows,
             captured: Some(captured),

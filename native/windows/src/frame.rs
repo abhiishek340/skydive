@@ -16,6 +16,18 @@ pub struct Bgra {
 pub const MAX_WIDTH: u32 = 1920;
 
 impl Bgra {
+    /// The change gate's luma samples of this image (frame_gate::grid).
+    pub fn grid(&self) -> Vec<u8> {
+        let w = self.width as usize;
+        skydive_client_core::frame_gate::grid(
+            &self.data,
+            w,
+            self.height as usize,
+            w * 4,
+            skydive_client_core::frame_gate::PixelLayout::Bgra32,
+        )
+    }
+
     pub fn black(width: u32, height: u32) -> Bgra {
         let mut data = vec![0u8; width as usize * height as usize * 4];
         for px in data.chunks_exact_mut(4) {

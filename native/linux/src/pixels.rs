@@ -2,6 +2,10 @@
 //! that only the target's windows are pasted on (Private mode), downscaling
 //! and JPEG. Pure, so it is tested on any OS.
 
+use skydive_client_core::backend::Frame;
+use skydive_client_core::frame_gate::{self, PixelLayout};
+use skydive_client_core::privacy::TargetBinding;
+
 /// How one pixel is laid out in the source image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PixelFormat {
@@ -181,6 +185,20 @@ impl Canvas {
             width: w as u32,
             height: h as u32,
             rgb,
+        }
+    }
+
+    /// The frame this canvas sends: scaled to MAX_FRAME_WIDTH and sampled for
+    /// the change gate now, encoded only if the session sends it.
+    pub fn into_frame(self, owner: Option<TargetBinding>) -> Frame {
+        let canvas = self.fit_width(MAX_FRAME_WIDTH);
+        let (w, h) = (canvas.width as usize, canvas.height as usize);
+        Frame {
+            width: canvas.width,
+            height: canvas.height,
+            owner,
+            grid: frame_gate::grid(&canvas.rgb, w, h, w * 3, PixelLayout::Rgb24),
+            encoder: Box::new(move || canvas.jpeg(JPEG_QUALITY)),
         }
     }
 
