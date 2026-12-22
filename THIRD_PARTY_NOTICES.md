@@ -40,6 +40,8 @@ that brought them in:
 | Ideas: MCP clients cannot override the decider (@yokshith09); non-loopback `--host` needs an opt-in (@TinkeringDao) | — |
 | Idea: a stop or a takeover wins over an in-flight completion check, and a takeover forgets the planned field (upstream #495; written for SkyDive) | @Theskr142 |
 | Idea: check the recipient before a send against strict header fields, with accent and possessive matching (upstream #188; re-implemented so it only adds caution) | @giampaolocasolla |
+| Ideas: voice fails closed on incomplete decisions (upstream #445); no whole-utterance copy between partials (upstream #674); written for SkyDive | @Theskr142 |
+| Discrete multichannel microphones keep their first channel instead of converting to silence (upstream #713) | @jiangjiangshishi123 |
 
 ## Bundled or linked dependencies
 
