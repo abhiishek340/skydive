@@ -17,7 +17,7 @@ from uuid import uuid4
 
 import httpx
 
-from skydive.models.deciders.base import Answer, Question
+from skydive.models.deciders.base import Answer, MalformedDecision, Question
 from skydive.models.deciders.structured import answers, levels, validate
 from skydive.system.types import Frame
 
@@ -110,8 +110,18 @@ class JevDecider:
                 json=body,
                 headers={"Authorization": f"Bearer {key}"},
             )
-            response.raise_for_status()
+        # An error status or an unusable reply fails closed: the safety gate
+        # asks instead of falling back to the offline check. No body or URL.
+        if response.status_code >= 400:
+            raise MalformedDecision(f"System One server answered HTTP {response.status_code}")
+        try:
             return systemone_answers(questions, response.json(), self.name, start)
+        except json.JSONDecodeError:
+            raise MalformedDecision("System One reply is not JSON") from None
+        except RecursionError:
+            raise MalformedDecision("System One reply is not usable") from None
+        except ValueError as exc:
+            raise MalformedDecision(str(exc)) from None
 
 
 def create(model: str, config: Config) -> JevDecider:

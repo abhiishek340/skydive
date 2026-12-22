@@ -8,8 +8,8 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 from skydive.models.costs import report
-from skydive.models.deciders.base import Answer, Question
-from skydive.models.providers.base import Message, Provider
+from skydive.models.deciders.base import Answer, MalformedDecision, Question
+from skydive.models.providers.base import Message, Provider, ProviderError
 from skydive.system.types import Frame
 
 if TYPE_CHECKING:
@@ -135,17 +135,31 @@ class StructuredDecider:
             ],
         }
         messages = [Message("system", _PROMPT), Message("user", json.dumps(payload))]
-        chunks = [
-            chunk
-            async for chunk in self.provider.stream(messages, images=images, max_tokens=max(800, 128 * len(questions)))
-        ]
+        try:
+            chunks = [
+                chunk
+                async for chunk in self.provider.stream(
+                    messages, images=images, max_tokens=max(800, 128 * len(questions))
+                )
+            ]
+        except ProviderError as exc:
+            # The provider answered with an error status: fail closed, like a
+            # malformed reply. No status (unreachable, protocol) stays a failure.
+            if exc.status is not None and exc.status >= 400:
+                raise MalformedDecision(f"Decision provider answered HTTP {exc.status}") from None
+            raise
         timing = getattr(self.provider, "timing", None)
         if timing is not None:
             report(self.provider, timing.input_tokens, timing.output_tokens, kind="decider")
         raw = "".join(chunks).strip()
         if raw.startswith("```") and raw.endswith("```"):
             raw = raw[3:-3].removeprefix("json").strip()
-        return answers(questions, _rows(raw), self.name, start)
+        try:
+            return answers(questions, _rows(raw), self.name, start)
+        except ValueError as exc:
+            # It answered, with nothing usable: the safety gate asks instead of
+            # falling back to the offline check. The messages are fixed text.
+            raise MalformedDecision(str(exc)) from None
 
 
 def create(spec_rest: str, config: Config) -> StructuredDecider:
