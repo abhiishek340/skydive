@@ -61,13 +61,20 @@ def place(rect: Box, size: tuple[int, int], frame: tuple[int, int], taken: Itera
     return next((b for b in boxes if not any(_overlaps(b, t) for t in taken)), boxes[-1])
 
 
-def draw_marks(jpeg: bytes, rows: Iterable[tuple[int, dict]]) -> bytes:
+def draw_marks(
+    jpeg: bytes,
+    rows: Iterable[tuple[int, dict]],
+    *,
+    size: int | None = None,
+    placed: list[tuple[int, Box]] | None = None,
+) -> bytes:
     """A copy of `jpeg` with each row's outline and number. Rows are
-    (number, element) with rects in the frame's pixels."""
+    (number, element) with rects in the frame's pixels. `size`: the badge
+    text size (default badge_size); `placed` collects (number, badge box)."""
     with Image.open(BytesIO(jpeg)) as src:
         im = src.convert("RGB")
     draw = ImageDraw.Draw(im)
-    font = _font(badge_size(im.height))
+    font = _font(size or badge_size(im.height))
     pad = max(2, int(font.size) // 5) if isinstance(font, ImageFont.FreeTypeFont) else 2
     taken: list[Box] = []
     for n, el in rows:
@@ -79,6 +86,8 @@ def draw_marks(jpeg: bytes, rows: Iterable[tuple[int, dict]]) -> bytes:
         size = (r - l + 2 * pad, b - t + 2 * pad)
         box = place((x0, y0, x1 + 1, y1 + 1), size, im.size, taken)
         taken.append(box)
+        if placed is not None:
+            placed.append((n, box))
         draw.rectangle(box, fill=MARK)
         draw.text((box[0] + pad - l, box[1] + pad - t), label, fill=TEXT, font=font)
     out = BytesIO()
