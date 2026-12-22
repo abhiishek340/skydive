@@ -72,7 +72,7 @@ def test_which_deciders_see_the_screen():
         ("press return", {"targets": [TEXT_FIELD]}, True),
         ("press space", {"targets": [TEXT_FIELD]}, True),
         ('open "https://example.com"', {}, True),
-        ('open "mailto:a@b.co"', {}, True),
+        ('open "mailto:a@example.com"', {}, True),
         ("press return", {"targets": [SEARCH_FIELD]}, False),
         ('type "hello"', {}, False),
         ("scroll 5 5 0 300", {}, False),
@@ -210,7 +210,8 @@ def test_the_cli_refuses_live_without_a_model(tmp_path, monkeypatch, capsys):
 
     cfg = Config(provider="ollama:llava", decider="local", data_dir=str(tmp_path), runs_dir=str(tmp_path))
     monkeypatch.setattr(args_cmd, "load_config", lambda *_a, **_k: cfg)
-    code = cli.main(["run", "--live", "--yes-live", "--no-tap", "--text", "archive the newest email"])
+    # No --no-tap: Windows refuses that first. The decider check comes before the input monitor starts.
+    code = cli.main(["run", "--live", "--yes-live", "--text", "archive the newest email"])
     out = capsys.readouterr().out
     assert code == 2 and "refusing --live" in out and "cannot see the screen" in out
     assert "capture:" not in out  # refused before the screen was captured
