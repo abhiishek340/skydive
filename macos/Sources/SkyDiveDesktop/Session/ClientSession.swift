@@ -860,7 +860,10 @@ public final class ClientSession {
     /// A `say` line: the bubble, and the voice unless Live is talking itself.
     func say(_ text: String) {
         overlay?.model.say(text)
-        if live == nil, !stopped { speaker?.speak(text) }
+        if live == nil, !stopped {
+            // Sentence by sentence (T9.7): the first one starts at once; stop drops the rest.
+            for sentence in Sentences.split(text) { speaker?.speak(sentence) }
+        }
         events.say(text)
     }
 
