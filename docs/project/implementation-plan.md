@@ -158,13 +158,13 @@ from it.
 
 | Task | Description | Acceptance criteria |
 |---|---|---|
-| T6.1 | `ProviderCapabilities` (vision, tools, coordinate space, context, streaming, audio) read the same way for every adapter | Every adapter reports capabilities; the planner reads them from one place |
-| T6.2 | One shared conformance test for every adapter (streams text, marks timing, scrubbed `ProviderError` on HTTP errors, flags truncation) | Every adapter in `VENDORS` passes it with mocked HTTP |
-| T6.3 | `openai_responses.py` on the shared `_http` client (#656, #433) | Pooled client, same SSE reader as the other adapters |
-| T6.4 | Declarative OpenAI-compatible presets: a gateway is a table row (base URL, key env, headers, payload extras, coordinate space), not a module | OpenRouter and DeepSeek become presets with unchanged behaviour; new presets need no code |
-| T6.5 | Fallback chain on 429, 5xx and timeouts before the first token (#137) | Proven with mocked failures; never after a token streamed |
-| T6.6 | Cost meter per task and a daily cap (#152). Prices come only from the user's config or the public catalog | Cost recorded per task; a task past the cap is refused; no invented prices |
-| T6.7 | Native tool-call mode next to the line grammar: command tools for providers that declare tools; tool calls become lines and pass the same parser and gate | Opt-in; tool calls and text lines reach the gate identically |
+| T6.1 ✅ | `ProviderCapabilities` (vision, tools, coordinate space, context, streaming, audio) read the same way for every adapter | Every adapter reports capabilities; the planner reads them from one place |
+| T6.2 ✅ | One shared conformance test for every adapter (streams text, marks timing, scrubbed `ProviderError` on HTTP errors, flags truncation) | Every adapter in `VENDORS` passes it with mocked HTTP |
+| T6.3 ✅ | `openai_responses.py` on the shared `_http` client (#656, #433) | Pooled client, same SSE reader as the other adapters |
+| T6.4 ✅ | Declarative OpenAI-compatible presets: a gateway is a table row (base URL, key env, headers, payload extras, coordinate space), not a module | OpenRouter and DeepSeek become presets with unchanged behaviour; new presets need no code |
+| T6.5 ✅ | Fallback chain on 429, 5xx and timeouts before the first token (#137) | Proven with mocked failures; never after a token streamed |
+| T6.6 ✅ | Cost meter per task and a daily cap (#152). Prices come only from the user's config or the public catalog | Cost recorded per task; a task past the cap is refused; no invented prices |
+| T6.7 ✅ | Native tool-call mode next to the line grammar: command tools for providers that declare tools; tool calls become lines and pass the same parser and gate | Opt-in; tool calls and text lines reach the gate identically |
 
 ## M7 — Perception and grounding (P1)
 

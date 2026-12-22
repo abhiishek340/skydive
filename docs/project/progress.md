@@ -23,7 +23,8 @@ is labeled **not run**.
 | M3 Critical correctness fixes | In progress | T3.1–T3.10 done (T3.10: 12 of 14 upstream fixes; #250 and #322 in the backlog) |
 | M4 Core decomposition and typing | Done | T4.1–T4.6 done; mypy gate on `agent`, `policy`, `models/providers`, `gateway` in CI |
 | M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
-| M6–M15 | Not started | |
+| M6 Model router | Done | T6.1–T6.7 |
+| M7–M15 | Not started | |
 
 ## Log
 
@@ -986,4 +987,38 @@ backlog item P-05.
 - P-03: audit log retention;
 - P-04: an app name for `skydive run`;
 - P-05: the measured false positives.
+
+### 2026-12-21 — M6 Model router (T6.1–T6.7)
+
+Before M6, M5 was pushed after two fixes on its own line:
+- **`48a82db`** fixed the M5 tests that the Windows CI and the leak scan caught: an undeclared brain host, and
+  `a@b.co` test addresses.
+- **`bc95eb8`, D-019:** the owner accepted pillow CVE-2026-137940 (no fixed release; `ImageMath` is never called)
+  as a single audit ignore until a fix ships (S-17).
+
+| Task | What landed |
+|---|---|
+| T6.1 | `ProviderCapabilities` (vision, tools, coordinate space, streaming, audio, context) built by `capabilities_of` from what adapters declare. The brain keeps it as `caps`. Context and prices are never guessed. |
+| T6.2 | One conformance test. Every adapter in `VENDORS` has the Provider shape. All 14 HTTP vendor names stream text, mark their clocks and usage, report a cut-off without raising, turn HTTP 503 into a scrubbed `ProviderError`, and send the key in a header, never the URL. |
+| T6.3 | `openai_responses.py` on the shared `_http` client and SSE reader (#656, #433). |
+| T6.4 | OpenAI-compatible gateways are presets. OpenRouter and DeepSeek send exactly what they did before, and their modules are gone. Any other gateway is a `[presets.<name>]` table, with the usual URL checks; a working-folder config cannot add one. No vendor URLs were added from memory. |
+| T6.5 | A `fallback` chain on 429, 5xx, timeouts and refused connections, before the first token only (#137). `ProviderError` carries the HTTP status. A chain that mixes coordinate spaces is refused; fallbacks without a key are left out. |
+| T6.6 | Cost meter (#152). Every planner turn's tokens go to `data_dir/costs.jsonl`, charged to the provider that answered. The task gets a "cost:" note. Prices come from `[costs]` or the cached OpenRouter catalog's own pricing, else they are unknown. `daily_budget_usd` refuses new tasks past the cap, or when the planner's price is unknown. |
+| T6.7 | Native tool calls next to the line grammar, opt-in (`tool_calls`). The tool-call path moved into the shared OpenAI-compatible adapter. Calls become the lines they stand for (keys and element numbers bare; anything else quoted and refused). The same turn as tool calls and as text reaches the gate as identical lines. |
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3584 passed**, 24 skipped; ruff clean |
+| mypy gate | 0 errors in the gated packages; 117 elsewhere (unchanged) |
+| Rust end-to-end against the real brain (`brain_e2e`) | 7 passed |
+| No test writes into the real home | `~/.skydive/costs.jsonl` and `~/.skydive/audit` stayed absent across the suite |
+
+**Not done or not measured:**
+- No latency bench was run for M6. The planner path changes only when a fallback chain, a cost ledger or tool
+  calls are configured.
+- The OpenRouter pricing parse follows its public `pricing.prompt` and `pricing.completion` fields (USD per
+  token). It was tested against sample data, not a live fetch.
+- Follow-ups: P-06 (decider and Live cost not metered), P-07 (tool calls for Anthropic, Gemini and Responses).
 

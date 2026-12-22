@@ -110,8 +110,8 @@ uv pip install --python .venv/bin/python -e '.[dev]'      # add ,voice for the m
 
 Settings are read in this order, later sources winning: built-in defaults → `~/.config/skydive/config.toml` →
 `./skydive.toml` → `SKYDIVE_*` environment variables → command-line flags. A `./skydive.toml` in the working folder
-can never change keys, endpoints, the model, the safety settings or logging; it can only add per-app rules
-(`app_policy`), never remove one.
+can never change keys, endpoints, the model, fallbacks, presets, prices, the budget, the safety settings or logging;
+it can only add per-app rules (`app_policy`), never remove one.
 
 ```toml
 # ~/.config/skydive/config.toml
@@ -123,6 +123,18 @@ stt      = "parakeet:v3"                  # speech-to-text; on-device models kee
 stt_language = "fr"                       # optional language hint
 confirmations = true                      # ask before sending, deleting, paying, entering credentials
 audit_log = true                          # hash-chained log of every safety decision (skydive audit verify)
+
+fallback = ["openrouter:google/gemini-3.1-flash-lite"]  # tried on 429, 5xx or timeout, before any reply
+daily_budget_usd = 5                      # refuse new tasks past today's planner spend (0 = no cap)
+tool_calls = false                        # true: offer commands as native tools to planners that take them
+
+[costs."anthropic:claude-haiku-5.5"]      # USD per million tokens; OpenRouter's catalog supplies its own
+input = 1.0
+output = 5.0
+
+[presets.mygateway]                       # any OpenAI-compatible gateway, no code: --provider mygateway:<model>
+base_url = "https://gateway.example.com/v1"
+key_env = "MYGATEWAY_API_KEY"
 
 [app_policy.Mail]                         # per-app rules: they only tighten
 ask = ["send", "delete"]                  # send, delete, pay, credentials, shell, settings, egress,
