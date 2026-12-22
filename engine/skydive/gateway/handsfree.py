@@ -174,5 +174,13 @@ class HandsFree:
             return
         if s.guard_tripped():
             return
-        await s.start(text, user=True)  # spoken by the user
+        try:
+            await s.start(text, user=True)  # spoken by the user
+        except Exception as exc:
+            # Say why, as push to talk does, and keep listening: one request
+            # that cannot start (no key, busy, a dry-run-only model) is not
+            # a broken microphone.
+            await s.emit("voice.heard", started=False, reason="not started")
+            await s.voice.failed(exc, "Speech recognized. Task did not start.")
+            return
         await s.emit("voice.heard", started=True)

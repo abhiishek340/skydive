@@ -114,8 +114,15 @@ class Watchers:
         await self._publish(w)
 
     async def close(self) -> None:
+        """Cancel every watch, even when telling the client about one fails."""
+        failure: Exception | None = None
         for watch_id in list(self.watches):
-            await self.cancel(watch_id)
+            try:
+                await self.cancel(watch_id)
+            except Exception as exc:
+                failure = failure or exc
+        if failure is not None:
+            raise failure
 
     async def _publish(self, w: Watch) -> None:
         if "watchers" in getattr(self.s, "capabilities", ()):

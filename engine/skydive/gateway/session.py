@@ -18,11 +18,11 @@ import time
 import unicodedata
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import AsyncExitStack, suppress
 from dataclasses import asdict
 from io import BytesIO
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
 
 from PIL import Image
 
@@ -65,7 +65,7 @@ from skydive.gateway.wire import (
     WireSink,
     scripted,
 )
-from skydive.models.costs import CostMeter, metering
+from skydive.models.costs import BudgetExceeded, CostMeter, metering
 from skydive.models.costs import describe as describe_cost
 from skydive.models.deciders import Question, get_decider
 from skydive.models.deciders.base import Decider
@@ -146,6 +146,50 @@ def _point(value: object) -> dict[str, float] | None:
 
 
 MAX_QUEUED = 5  # requests waiting behind the running task (T11.1)
+
+
+class Queued(NamedTuple):
+    """A request waiting behind the running task (T11.1)."""
+
+    task_id: int
+    text: str
+    mode: str | None  # its own mode, for that task only
+    pointer: dict[str, float] | None = None  # push to talk: where its spoken "click" lands
+    scheduled: bool = False  # a scheduled routine run: counted once it starts (T11.3)
+
+
+# What the client hears when the work of one of its events fails: the receive
+# loop (hub.py) and work started in the background from it say the same.
+BAD_EVENT = (
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    RecursionError,
+    OverflowError,
+    SyntaxError,
+    struct.error,
+    OSError,
+)
+
+
+async def report_failure(emit: Callable[..., Awaitable[None]], exc: BaseException) -> bool:
+    """Send the error event for a client event whose work failed. False, and
+    nothing sent, when the receive loop does not answer it with one (a
+    closed socket, a bug)."""
+    if isinstance(exc, DryRunOnly):
+        await emit("error", code="dry_run_only", message=redact(str(exc)))
+    elif isinstance(exc, MissingKey):
+        await emit("error", code="missing_key", message=redact(str(exc)))
+    elif isinstance(exc, DeciderRequired):
+        await emit("error", code="decider_required", message=str(exc))
+    elif isinstance(exc, BudgetExceeded):
+        await emit("error", code="budget", message=str(exc))
+    elif isinstance(exc, BAD_EVENT):
+        await emit("error", code="bad_event", message="Invalid event or busy session")
+    else:
+        return False
+    return True
 
 
 def log(line: str) -> None:
@@ -232,6 +276,7 @@ class Session:
         tools: ExternalTools | None = None,
     ) -> None:
         self.ws = ws
+        self.closed = False  # close() began: nothing more is sent to the client
         self.tools = tools  # the brain's external MCP tools (T11.6), shared by its sessions
         self.audit = audit  # the brain's audit log (policy/audit.py), shared by its sessions
         self.meter = meter  # model cost and the daily cap (models/costs.py), shared too
@@ -243,7 +288,11 @@ class Session:
         self.task_service = TaskService()
         self.voice = VoiceService(self)
         self.live_service = LiveService(self)
-        self.mode = "dry-run"
+        self.session_mode = "dry-run"  # `mode` between tasks (session.create, set_mode)
+        # A mode given for the running task alone (run_task, a scheduled dry
+        # run, a queued request): `mode` until that task ends.
+        self.task_mode: str | None = None
+        self._mode_job: asyncio.Task[Any] | None = None  # the task task_mode belongs to
         self.modes = {"dry-run"}
         self.consent = False
         self.serial = 0
@@ -324,10 +373,9 @@ class Session:
         self.handsfree = HandsFree(self)
         # Watches: "tell me when ..." (T11.4).
         self.watchers = Watchers(self)
-        # Requests waiting behind the running task (T11.1): (task id, text, mode).
-        self.queue: deque[tuple[int, str, str | None]] = deque()
+        # Requests waiting behind the running task (T11.1).
+        self.queue: deque[Queued] = deque()
         self.queue_paused = False  # after a failed task: the rest wait for the user
-        self.request_pointer: dict[str, float] | None = None  # {x, y} global points sent with the current request
         self.telemetry: Telemetry | None = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
             from skydive.system.telemetry import Telemetry
@@ -335,6 +383,26 @@ class Session:
             self.telemetry = Telemetry(cfg.runs_path, self.clock, session_id=self.id)
 
     # ------------------------------------------------------- services' state
+    @property
+    def mode(self) -> str:
+        """The mode lines run in: the running task's own mode, else the session's."""
+        return self.task_mode or self.session_mode
+
+    @mode.setter
+    def mode(self, value: str) -> None:
+        self.session_mode = value
+
+    def _task_mode_for(self, job: asyncio.Task[Any]) -> None:
+        """`task_mode` holds until `job` ends, however it ends (even
+        cancelled before its first step, when no `finally` in it runs)."""
+        self._mode_job = job
+        job.add_done_callback(self._task_mode_over)
+
+    def _task_mode_over(self, job: object) -> None:
+        if self._mode_job is job:
+            self.task_mode = None
+            self._mode_job = None
+
     @property
     def tasks(self) -> TaskStore:
         """The task store the brain writes to (TaskService.store)."""
@@ -351,7 +419,7 @@ class Session:
 
     # -------------------------------------------------------------- transport
     async def emit(self, kind: str, **data: Any) -> None:
-        if self.ws is not None:
+        if self.ws is not None and not self.closed:
             await self.ws.send(
                 json.dumps(
                     dict(
@@ -367,7 +435,7 @@ class Session:
 
     async def emit_media(self, kind: int, payload: bytes) -> None:
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""
-        if self.ws is not None and payload:
+        if self.ws is not None and not self.closed and payload:
             self.media_seq += 1
             await self.ws.send(HEADER.pack(kind, self.clock.now(), self.media_seq) + payload)
 
@@ -406,7 +474,7 @@ class Session:
         if "secure" in role.lower() or "password" in role.lower():
             await self.emit("error", code="dictation", message="Dictation never types into a password field")
             return
-        if self.job and not self.job.done():
+        if self.turn_busy():  # a task, a Live act or a stop holds the turn
             await self.emit("error", code="busy", message="Still working: dictate when the task ends")
             return
         self.start_instant("Dictation", instant.Intent("type", text=typed), user=True)
@@ -649,7 +717,6 @@ class Session:
         await self.voice.end(_point(d.get("pointer")), dictation=d.get("dictation") is True)
 
     async def _on_text(self, d: Event, _kind: str) -> None:
-        self.request_pointer = _point(d.get("pointer"))
         replay = d.get("replay", False)
         if not isinstance(replay, bool):
             raise ValueError("invalid replay flag")
@@ -666,7 +733,7 @@ class Session:
             return
         # Typed by the user, unless it is a History replay: a replayed
         # title may be model text, so it never becomes a user task.
-        await self.start(d["text"], user=not replay)
+        await self.start(d["text"], user=not replay, pointer=_point(d.get("pointer")))
 
     async def start_scheduled(self, name: str) -> None:
         """A scheduled routine run (T11.3): refused while the screen is locked or
@@ -676,11 +743,20 @@ class Session:
         if why := schedule_refusal(self.state, newest.t if newest else None, self.clock.now()):
             await self.emit("error", code="scheduled_skipped", message=f"Scheduled “{name[:60]}” skipped: {why}"[:300])
             return
-        runs = ScheduledRuns(self.cfg.data_dir)
-        first = runs.count(name) == 0
-        await self.start(name, mode="dry-run" if first else None, user=True)
-        runs.record(name)
-        if first:
+        first = ScheduledRuns(self.cfg.data_dir).count(name) == 0
+        view = await self.start(name, mode="dry-run" if first else None, user=True)
+        waiting = next((i for i, q in enumerate(self.queue) if q.task_id == view.get("task_id")), None)
+        if waiting is not None:
+            # Queued behind the running task: it counts once it starts
+            # (a stop or a dismissal before then never ran it).
+            self.queue[waiting] = self.queue[waiting]._replace(scheduled=True)
+            return
+        await self._scheduled_started(name, first)
+
+    async def _scheduled_started(self, name: str, dry_run: bool) -> None:
+        """A scheduled run started: it counts toward "the first one is a dry run"."""
+        ScheduledRuns(self.cfg.data_dir).record(name)
+        if dry_run:
             await self.emit("say", text=f"The first scheduled run of “{name[:60]}” is a dry run. Check it in History.")
 
     async def _on_client_state(self, d: Event, _kind: str) -> None:
@@ -695,8 +771,13 @@ class Session:
         if "drive_consent" in d:
             self.consent = d["drive_consent"] is True
             if not self.consent and self.mode == "drive":
-                await self.stop()
-                self.mode = "dry-run"
+                # Out of Drive at once; the task winds down in the background
+                # (its last acknowledgements come through this loop).
+                if self.task_mode == "drive":
+                    self.task_mode = None
+                if self.session_mode == "drive":
+                    self.session_mode = "dry-run"
+                self.stop_soon()
 
     async def _on_command_results(self, d: Event, _kind: str) -> None:
         for r in d["results"]:
@@ -708,9 +789,13 @@ class Session:
             self.resolve(d["confirm_id"], d["approved"] is True)
 
     async def _on_input_nack(self, d: Event, _kind: str) -> None:
-        await self.stop()
-        if d.get("scope") == "escape":
-            await self.live_stop()  # Esc twice ends the live session too
+        escape = d.get("scope") == "escape"
+
+        async def then() -> None:
+            if escape:
+                await self.live_stop()  # Esc twice ends the live session too
+
+        self.stop_soon(then())
 
     async def _on_routines(self, d: Event, _kind: str) -> None:
         if "routines" not in self.capabilities:
@@ -779,19 +864,24 @@ class Session:
                 return
             self.tasks.waiting.discard(key)
             if kind == "task.activate":
-                await self.start(waiting[1], mode=waiting[2], user=True, queued=key)
+                await self._start_queued(waiting)
             else:
                 ts.close(key, dismissed=kind == "task.dismiss")
                 await self.publish_tasks()
             return
+
+        async def then() -> None:
+            if kind == "task.activate":
+                # Re-activation keeps the task's origin: a model-added task stays "model".
+                await self.start(task.title, key=key, user=key in ts.user_tasks)
+            else:
+                ts.close(key, dismissed=kind == "task.dismiss")
+                await self.publish_tasks()
+
         if ts.current == key or (kind == "task.activate" and self.job and not self.job.done()):
-            await self.stop()
-        if kind == "task.activate":
-            # Re-activation keeps the task's origin: a model-added task stays "model".
-            await self.start(task.title, key=key, user=key in ts.user_tasks)
-        else:
-            ts.close(key, dismissed=kind == "task.dismiss")
-            await self.publish_tasks()
+            self.stop_soon(then())
+            return
+        await then()
 
     def draw_event(self, d: Event) -> None:
         """`draw.event` from the client: the user cleared or dismissed drawings,
@@ -939,18 +1029,19 @@ class Session:
 
     # --------------------------------------------------------------- the turn
     # ---------------------------------------------------------- request queue
-    async def enqueue(self, text: str, mode: str | None) -> dict:
+    async def enqueue(self, text: str, mode: str | None, pointer: dict[str, float] | None = None) -> dict:
         """A request while a task runs (T11.1): it waits, in order, as a queued
-        task the client lists. At most MAX_QUEUED wait."""
+        task the client lists, with its own mode and push-to-talk pointer.
+        At most MAX_QUEUED wait."""
         if not text.strip():
             raise ValueError("empty task")
         if len(self.queue) >= MAX_QUEUED:
             raise ValueError(f"{MAX_QUEUED} requests are already waiting: try again when one has run")
-        self.validate_mode(mode or self.mode)
+        self.validate_mode(mode or self.session_mode)
         t = self.tasks.add(text, activate=False)
         self.task_service.user_tasks.add(t.id)
         self.tasks.waiting.add(t.id)
-        self.queue.append((t.id, text, mode))
+        self.queue.append(Queued(t.id, text, mode, pointer))
         await self.publish_tasks()
         return self.describe(t)
 
@@ -968,16 +1059,23 @@ class Session:
                 await asyncio.gather(job, return_exceptions=True)
             if not self.queue or self.queue_paused or self.turn_busy():
                 return
-            task_id, text, mode = self.queue.popleft()
-            self.tasks.waiting.discard(task_id)
+            entry = self.queue.popleft()
+            self.tasks.waiting.discard(entry.task_id)
             try:
-                await self.start(text, mode=mode, user=True, queued=task_id)
+                await self._start_queued(entry)
             except Exception as exc:
-                self.task_service.fail(task_id, f"Not started: {redact(str(exc))}"[:300], status="error")
+                self.task_service.fail(entry.task_id, f"Not started: {redact(str(exc))}"[:300], status="error")
                 await self.publish_tasks()
                 self.queue_next()
 
         self._in_background(next_one())
+
+    async def _start_queued(self, entry: Queued) -> dict:
+        """Start a waiting request now, as its own user task."""
+        view = await self.start(entry.text, mode=entry.mode, user=True, queued=entry.task_id, pointer=entry.pointer)
+        if entry.scheduled:
+            await self._scheduled_started(entry.text, entry.mode == "dry-run")
+        return view
 
     def after_task(self, t: Task) -> None:
         """A task ended: a failure pauses the queue, otherwise the next request starts."""
@@ -989,13 +1087,16 @@ class Session:
 
     async def cancel_queue(self, reason: str) -> None:
         """A stop: the waiting requests never start."""
+        self._drop_queue(reason)
+        await self.publish_tasks()
+
+    def _drop_queue(self, reason: str) -> None:
         while self.queue:
-            task_id, _, _ = self.queue.popleft()
+            task_id = self.queue.popleft().task_id
             self.tasks.waiting.discard(task_id)
             self.task_service.fail(task_id, reason, status="stopped")
             self.tasks.done(task_id)
         self.queue_paused = False
-        await self.publish_tasks()
 
     def turn_busy(self) -> bool:
         """True while a planner task or a Live `act` owns the single turn."""
@@ -1021,26 +1122,31 @@ class Session:
         key: int | None = None,
         user: bool = False,
         queued: int | None = None,
+        pointer: dict[str, float] | None = None,
     ) -> dict:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not.
 
         A user's new request while a task runs waits in the queue (T11.1);
-        `queued` is its task id when the queue starts it."""
+        `queued` is its task id when the queue starts it.
+
+        `mode` is this task's own: the session's mode is back when it ends.
+        `pointer` is where the request was made (push to talk, {x, y} global
+        points): where an instant "click" lands, for this request only."""
         if user and key is None and provider is None and queued is None and (cond := watch_condition(text)):
             return await self.watchers.start(cond)  # a watch tells, never acts, and needs no turn (T11.4)
         if user and key is None and provider is None and queued is None and self.turn_busy() and not self.stopping:
-            return await self.enqueue(text, mode)
+            return await self.enqueue(text, mode, pointer)
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
-        self.validate_mode(mode or self.mode)
+        self.validate_mode(mode or self.session_mode)
         routine = None
         if user and key is None and provider is None:
             routine = routines.match(self.routines, text)
             if routine and (
-                not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
+                not self.private_capture or routine.target != self.target_app or (mode or self.session_mode) == "guide"
             ):
                 raise ValueError("share the routine's target app in an acting mode or dry-run")
         # Instant commands ("scroll down", "next tab", ...) run without a model.
@@ -1049,20 +1155,19 @@ class Session:
         if routine is None and key is None and provider is None:
             intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
             if intent is not None:
-                return self.start_instant(text, intent, mode, decider, user=user, queued=queued)
+                return self.start_instant(text, intent, mode, decider, user=user, queued=queued, pointer=pointer)
         self.require_key(provider or self.cfg.provider)
         if self.meter is not None and routine is None:
             self.meter.check_budget(provider or self.cfg.provider)  # BudgetExceeded: the hub says why
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
-        if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
+        if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.session_mode):
             raise DryRunOnly()
-        previous = self.mode
-        self.mode = mode or self.mode
+        self.task_mode, self._mode_job = mode, None  # the brain is built in the task's mode
         try:
             b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None)
         except Exception:
-            self.mode = previous
+            self.task_mode = None
             raise
         t = self.task_service.begin(text, key=key or queued, user=user)
         b.cost_task = f"{self.id}:{t.id}"
@@ -1072,6 +1177,7 @@ class Session:
         if not routine and user and target and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, target)
         self.job = asyncio.create_task(self.plan(b, t, routine))
+        self._task_mode_for(self.job)
         return self.describe(t)
 
     async def fresh(self) -> None:
@@ -1097,6 +1203,7 @@ class Session:
         self.task_service.end(t.id)
         await self.publish_tasks(t.id, candidate)
         await self.label("Listening")
+        self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
         self.after_task(t)
 
     async def _run_plan(self, b: SessionBrain, t: Task, routine: Routine | None) -> tuple[SessionBrain, RunResult]:
@@ -1195,23 +1302,27 @@ class Session:
         decider: str | None = None,
         user: bool = False,
         queued: int | None = None,
+        pointer: dict[str, float] | None = None,
     ) -> dict:
-        """Run an instant command as a task of its own (engine/skydive/control/quick_commands.py)."""
-        self.mode = mode or self.mode
+        """Run an instant command as a task of its own (engine/skydive/control/quick_commands.py),
+        in `mode` for this task only."""
+        self.task_mode, self._mode_job = mode, None
         t = self.task_service.begin(text, key=queued, user=user)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider))
+        self.job = asyncio.create_task(self.run_instant(t, intent, decider, pointer))
+        self._task_mode_for(self.job)
         return self.describe(t)
 
-    def pointer_px(self, frame: Frame) -> tuple[int, int] | None:
+    def pointer_px(self, frame: Frame, pointer: dict[str, float] | None) -> tuple[int, int] | None:
         """The pointer sent with this request (push to talk), in `frame`
         pixels, or None: typed text carries none, so its scrolls land at the
         frame centre and a typed "click" asks the user to point and say it."""
-        p = self.request_pointer
-        return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
+        return instant.pointer_in_frame(pointer["x"], pointer["y"], frame, self.displays) if pointer else None
 
-    async def run_instant(self, t: Task, intent: instant.Intent, decider: str | None = None) -> None:
+    async def run_instant(
+        self, t: Task, intent: instant.Intent, decider: str | None = None, pointer: dict[str, float] | None = None
+    ) -> None:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         try:
@@ -1220,7 +1331,7 @@ class Session:
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: SkyDive needs Screen Recording to act.")
-                lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame, pointer))
                 if intent.kind == "undo":
                     lines = self.undo_lines(lines)
                 b = self.brain(decider=decider, model=NoModel(), instant=True)
@@ -1249,6 +1360,7 @@ class Session:
         self.task_service.end(t.id)
         await self.publish_tasks()
         await self.label("Listening")
+        self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
         self.after_task(t)
 
     def undo_lines(self, plain: list[str]) -> list[str]:
@@ -1396,6 +1508,7 @@ class Session:
                     # the app replaces its "Inserting" note.
                     await self.emit("error", code="insert", message="Insert did not run")
                 await self.label("Listening")
+                self.queue_next()  # a request made meanwhile waited for this turn
 
         job = self.job = asyncio.create_task(run())
         return job
@@ -1408,20 +1521,30 @@ class Session:
         task is marked stopped, `stopping` is cleared and the client still hears
         "Paused", from a task of its own because a cancelled caller cannot await.
         """
+        await self._wind_down(self._begin_stop(), notify)
+
+    def _begin_stop(self) -> list[asyncio.Task[Any]]:
+        """The part of a stop that takes effect at once: the turn is busy,
+        the waiting requests never start (T11.1) and the running jobs are
+        cancelled, all before anything is sent (a closed socket must not keep
+        them running). Returns the jobs to wait for."""
         self.stopping = True
+        self._drop_queue("Not started: you stopped")
+        self.voice.reset()
+        if self.live is not None:
+            self.live.cancel_tools()
+        self.fresh_after = self.clock.now()
+        cancelled: list[asyncio.Task[Any]] = []
+        # Cancel both before waiting so the planner cannot send another
+        # command while the speech recognizer closes.
+        for job in (self.voice.transcription, self.job):
+            if job and not job.done() and job != asyncio.current_task():
+                job.cancel()
+                cancelled.append(job)
+        return cancelled
+
+    async def _wind_down(self, cancelled: list[asyncio.Task[Any]], notify: bool) -> None:
         try:
-            await self.cancel_queue("Not started: you stopped")  # T11.1
-            self.voice.reset()
-            if self.live is not None:
-                self.live.cancel_tools()
-            self.fresh_after = self.clock.now()
-            cancelled: list[asyncio.Task[Any]] = []
-            for job in (self.voice.transcription, self.job):
-                if job and not job.done() and job != asyncio.current_task():
-                    job.cancel()
-                    cancelled.append(job)
-            # Cancel both before waiting so the planner cannot send another
-            # command while the speech recognizer closes.
             await asyncio.gather(*cancelled, return_exceptions=True)
         except asyncio.CancelledError:
             self._end_stop()
@@ -1431,6 +1554,36 @@ class Session:
         self._end_stop()
         if notify:
             await self._announce_stopped()
+        else:
+            await self.publish_tasks()
+
+    def stop_soon(self, then: Coroutine[Any, Any, Any] | None = None) -> None:
+        """Stop from the receive loop without waiting there: the cancelled
+        task may wait for acknowledgements only that loop reads (`release
+        mouse`). The jobs are cancelled now and the turn stays busy until
+        they have ended; `then` runs after that."""
+        cancelled = self._begin_stop()
+
+        async def run() -> None:
+            try:
+                await self._wind_down(cancelled, True)
+                if then is not None:
+                    await then
+            except Exception as exc:
+                await self._report(exc)
+            finally:
+                if then is not None:
+                    then.close()  # never started when the stop failed; a no-op otherwise
+
+        self._in_background(run())
+
+    async def _report(self, exc: Exception) -> None:
+        """Background work for a client event failed: tell the client as the
+        receive loop would (hub.py), or log it."""
+        with suppress(Exception):  # the client may be gone
+            if await report_failure(self.emit, exc):
+                return
+        log(f"background work failed: {redact(f'{type(exc).__name__}: {exc}')}"[:300])
 
     def _end_stop(self) -> None:
         self.task_service.stop_current()
@@ -1447,20 +1600,27 @@ class Session:
         task.add_done_callback(self._background.discard)
 
     async def close(self) -> None:
-        async with AsyncExitStack() as cleanup:
-            if self.telemetry:
-                cleanup.callback(self.telemetry.close)
-            cleanup.callback(self.tasks.close)
-            if self.capture:
-                cleanup.callback(self.capture.stop)
-            cleanup.push_async_callback(self.live_stop, notify=False)
-            cleanup.push_async_callback(self.handsfree.stop, "session closed", False)
-            cleanup.push_async_callback(self.watchers.close)
-            if self.warming and not self.warming.done():
-                self.warming.cancel()  # a half-started app-server is closed by shared_client
-                with suppress(asyncio.CancelledError):
-                    await self.warming
-            await self.stop(False)
+        """Release everything the session holds. The client is gone or going:
+        nothing more is sent to it (a send on a closed socket would raise
+        before the jobs are cancelled), and nothing raises out of here."""
+        self.closed = True
+        try:
+            async with AsyncExitStack() as cleanup:
+                if self.telemetry:
+                    cleanup.callback(self.telemetry.close)
+                cleanup.callback(self.tasks.close)
+                if self.capture:
+                    cleanup.callback(self.capture.stop)
+                cleanup.push_async_callback(self.live_stop, notify=False)
+                cleanup.push_async_callback(self.handsfree.stop, "session closed", False)
+                cleanup.push_async_callback(self.watchers.close)
+                if self.warming and not self.warming.done():
+                    self.warming.cancel()  # a half-started app-server is closed by shared_client
+                    with suppress(asyncio.CancelledError):
+                        await self.warming
+                await self.stop(False)
+        except Exception as exc:
+            log(f"session close: {redact(f'{type(exc).__name__}: {exc}')}"[:300])
 
     # ---------------------------------------------- control channel (MCP ops)
     async def call(self, op: object, **args: Any) -> Any:
@@ -1475,7 +1635,7 @@ class Session:
         """A local session (no app) captures the screen itself, from the first
         operation that needs a frame."""
         if op == "run_task":
-            self.validate_mode(args.get("mode") or self.mode)
+            self.validate_mode(args.get("mode") or self.session_mode)
         if op in ("observe", "run_task", "act", "decide") and not self.capture:
             from skydive.perception.backends import make_backend
             from skydive.perception.capturer import Capturer
@@ -1551,6 +1711,7 @@ class Session:
             raise ValueError("interrupted") from None
         finally:
             await self.label("Listening")
+            self.queue_next()  # a request made meanwhile waited for this turn
 
     async def _op_decide(self, **args: Any) -> list[dict]:
         # The newest frames go to the decider's model: the menu bar shows

@@ -55,6 +55,10 @@ def test_stop_cancels_the_planner_before_waiting_for_speech_cleanup(monkeypatch,
             await transcribing.wait()
             nack = {"scope": scope, "cmd_ids": [], "released": ["shift"] if scope == "user-input" else []}
             await session.receive(json.dumps({"type": "computer.input.nack", "data": nack}))
+            # The stop winds down in the background (it must not block the
+            # acknowledgements the receive loop reads); the jobs are cancelled now.
+            while session.turn_busy():
+                await asyncio.sleep(0)
 
             assert not commands
             assert session.job.done() and session.voice.transcription.done()

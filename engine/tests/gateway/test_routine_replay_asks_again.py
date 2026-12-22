@@ -11,7 +11,7 @@ import json
 
 import pytest
 from test_routine_steps import BUTTON, FIELD
-from test_routines import app
+from test_routines import app, until_idle
 
 from skydive.models.providers.fake import FakeProvider
 from skydive.storage.routines import Routine
@@ -104,6 +104,7 @@ def test_esc_twice_during_a_replay_stops_before_the_next_step(tmp_path, monkeypa
             await asyncio.wait_for(client.blocked.wait(), 2)
             assert client.lines == ['type #1 "Jev"']
             await client.receive("computer.input.nack", scope="escape", cmd_ids=[], released=[])
+            await until_idle(client.session)
             assert client.session.job.cancelled()
             await asyncio.sleep(0.05)
             assert client.lines == ['type #1 "Jev"']  # the press never went out

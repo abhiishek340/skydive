@@ -113,12 +113,11 @@ class VoiceService:
             await emit("error", code="audio_empty", message="No audio: hold the talk keys")
             return
         # Where a spoken "click" lands: the pointer when the talk keys were
-        # released (instant commands).
-        self.s.request_pointer = pointer
-        self.transcription = asyncio.create_task(self.listen(bytes(self.buffer), dictation))
+        # released (instant commands), for this request only.
+        self.transcription = asyncio.create_task(self.listen(bytes(self.buffer), dictation, pointer))
         self.buffer.clear()
 
-    async def listen(self, pcm: bytes, dictation: bool = False) -> None:
+    async def listen(self, pcm: bytes, dictation: bool = False, pointer: dict[str, float] | None = None) -> None:
         s = self.s
         failure = None
         try:
@@ -147,7 +146,7 @@ class VoiceService:
                 await s.dictate(text)  # typed into the focused field, never planned (T9.6)
                 return
             if not s.guard_tripped():
-                await s.start(text, user=True)  # spoken by the user
+                await s.start(text, user=True, pointer=pointer)  # spoken by the user
         except Exception as exc:
             await self.failed(exc, failure)
 

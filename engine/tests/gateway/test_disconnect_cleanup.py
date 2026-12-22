@@ -2,7 +2,6 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import pytest
 from websockets.exceptions import ConnectionClosedOK
 
 from skydive.gateway.session import Session
@@ -38,8 +37,7 @@ def test_cleanup_finishes_even_when_the_backend_close_fails():
         session.capture = SimpleNamespace(stop=Mock())
         session.telemetry = SimpleNamespace(close=Mock())
 
-        with pytest.raises(RuntimeError, match="close failed"):
-            await session.close()
+        await session.close()  # logged, never raised: the hub's cleanup goes on
 
         session.capture.stop.assert_called_once()
         session.telemetry.close.assert_called_once()

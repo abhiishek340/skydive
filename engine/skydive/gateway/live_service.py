@@ -49,6 +49,9 @@ class LiveService:
         agent = await self._make(spec, speak)
         self.agent = agent
         s.voice.reset()
+        if s.voice.busy() and s.voice.transcription is not None:
+            # A push to talk still being transcribed would start a task beside Live.
+            s.voice.transcription.cancel()
         backend = agent.backend
         await s.emit("live.state", on=True, provider=backend.name, fps=backend.max_fps, audio_rate=AUDIO_RATE)
         await s.label("Listening")
@@ -134,3 +137,4 @@ class LiveService:
                 await s.label("Listening")
         finally:
             s.acting = False
+            s.queue_next()  # a request made during the act waited for this turn

@@ -15,7 +15,6 @@ import logging
 import os
 import secrets
 import stat
-import struct
 import sys
 import tempfile
 from collections.abc import Callable
@@ -30,14 +29,11 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 
 from skydive.agent.external_tools import ExternalTools
 from skydive.gateway.auth import Authenticator, AuthError, new_token, remove_token, write_token
-from skydive.gateway.session import Session
+from skydive.gateway.session import Session, report_failure
 from skydive.gateway.session import log as brain_log
-from skydive.gateway.wire import DryRunOnly, MissingKey
-from skydive.models.costs import BudgetExceeded, CostMeter
+from skydive.models.costs import CostMeter
 from skydive.policy.audit import AuditLog
-from skydive.policy.gate import DeciderRequired
 from skydive.policy.never_touch import NeverTouchRefused
-from skydive.policy.redaction import redact
 from skydive.system.config import Config
 
 
@@ -98,30 +94,9 @@ class Hub:
             async for msg in ws:
                 try:
                     await s.receive(msg)
-                except DryRunOnly as exc:
-                    await s.emit("error", code="dry_run_only", message=redact(str(exc)))
-                except MissingKey as exc:
-                    await s.emit("error", code="missing_key", message=redact(str(exc)))
-                except DeciderRequired as exc:
-                    await s.emit("error", code="decider_required", message=str(exc))
-                except BudgetExceeded as exc:
-                    await s.emit("error", code="budget", message=str(exc))
-                except (
-                    ValueError,
-                    TypeError,
-                    KeyError,
-                    AttributeError,
-                    RecursionError,
-                    OverflowError,
-                    SyntaxError,
-                    struct.error,
-                    OSError,
-                ):
-                    await s.emit(
-                        "error",
-                        code="bad_event",
-                        message="Invalid event or busy session",
-                    )
+                except Exception as exc:
+                    if not await report_failure(s.emit, exc):
+                        raise
         except AuthError as exc:
             brain_log(f"refused a session: {exc}")
             await ws.close(1008, f"authentication failed: {exc}")

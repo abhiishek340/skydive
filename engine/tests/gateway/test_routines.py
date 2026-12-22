@@ -84,6 +84,17 @@ class App:
         return self.data("task.updated")[-1]
 
 
+async def until_idle(session, timeout=2):
+    """A stop from the receive loop winds down in the background (it must not
+    block the acknowledgements that loop reads): wait until it has."""
+
+    async def idle():
+        while session.turn_busy():
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(idle(), timeout)
+
+
 @asynccontextmanager
 async def app(tmp_path, monkeypatch, *, mode="dry-run", enabled=True):
     def unexpected(*args):
@@ -190,6 +201,7 @@ def test_escape_and_busy_during_replay(tmp_path, monkeypatch, waiting):
             await client.receive("computer.input.nack", scope="escape", cmd_ids=[], released=[])
             # ...and the stop cancels it before it ever starts.
             assert not client.session.queue
+            await until_idle(client.session)
             assert client.session.job.cancelled() and not client.session.pending
             assert client.data("task.updated")[-1]["state"] == "stopped"
             assert client.lines == ([] if waiting == "confirmation" else ["press #3"])
