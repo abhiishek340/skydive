@@ -4,6 +4,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
+from brain_host import as_brain_host
 from test_brain import make
 
 from skydive.agent.undo import UndoJournal, undo_keys
@@ -108,7 +109,8 @@ def test_undo_phrases(text):
 # --------------------------------------------------------------- the brain
 
 
-def test_the_brain_records_what_ran_and_not_what_was_denied_or_simulated():
+def test_the_brain_records_what_ran_and_not_what_was_denied_or_simulated(monkeypatch):
+    as_brain_host(monkeypatch, "macos")  # cmd+delete is a delete shortcut on a macOS brain
     brain, _, _, _ = make(
         ['type "hello"\npress cmd+delete\n', 'done "ok"\n'],
         decider=FakeDecider({"risk": 0, "step_done": 0.9}),

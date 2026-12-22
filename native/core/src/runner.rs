@@ -271,7 +271,7 @@ fn wait_for_task<T: Transport>(
         if let Some(BrainEvent::TaskUpdated(t)) = event {
             match t.state.as_str() {
                 "done" => return Ok(()),
-                "stopped" => return Err(stop_message(&t).into()),
+                "stopped" => return Err(stop_message(&t)),
                 _ => {}
             }
         }
