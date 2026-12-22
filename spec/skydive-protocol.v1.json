@@ -201,9 +201,10 @@
       "properties": {
         "text": {"type": "string"},
         "routine_only": {"type": "boolean", "description": "Explicit Run button. Reject if the named routine is absent. Never treat the name as a new planner prompt."},
-        "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."}
+        "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
+        "scheduled": {"type": "boolean", "description": "Only with routine_only: a run the client started on a schedule (T11.3). The brain refuses it while the screen is locked or not shared, and makes the first scheduled run of each routine a dry run."}
       },
-      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}]
+      "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "run weekly report", "routine_only": true, "scheduled": true}]
     },
     "RoutineStep": {
       "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",
@@ -315,6 +316,7 @@
         "pointer": {"type": "object", "required": ["x", "y"], "additionalProperties": false,
                     "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
         "drive_consent": {"type": "boolean"},
+        "screen_locked": {"type": "boolean", "description": "The screen is locked or the session is inactive: scheduled runs are refused (T11.3)."},
         "ax_focus": {"type": "object", "required": ["role", "title"], "additionalProperties": false,
                      "description": "The focused element of the target app (the frontmost app without a target): what Space or Return would press. title is its name (title, description, placeholder, help, else its nearest named ancestor); context is the title and text of the dialog around it. Never a value.",
                      "properties": {"role": {"type": "string"}, "title": {"type": "string"}, "context": {"type": "string"}, "after_cmd": {"type": "string", "description": "cmd_id of the last command the client had run when it read this focus; the brain ignores a focus read that a later focus-moving command may have made stale."}}}

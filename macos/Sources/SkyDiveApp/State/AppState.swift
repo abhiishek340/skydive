@@ -1070,6 +1070,25 @@ final class AppState: ObservableObject {
         handsFreeObservers = []
     }
 
+    /// Reports the screen lock to the brain, which refuses scheduled runs while it is locked (T11.3).
+    var lockObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    func observeScreenLock() {
+        let dist = DistributedNotificationCenter.default()
+        let ws = NSWorkspace.shared.notificationCenter
+        let pairs: [(NotificationCenter, Notification.Name, Bool)] = [
+            (dist, Notification.Name("com.apple.screenIsLocked"), true),
+            (dist, Notification.Name("com.apple.screenIsUnlocked"), false),
+            (ws, NSWorkspace.sessionDidResignActiveNotification, true),
+            (ws, NSWorkspace.sessionDidBecomeActiveNotification, false),
+        ]
+        for (center, name, locked) in pairs {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.session?.screenLocked = locked }
+            }
+            lockObservers.append((center, token))
+        }
+    }
+
     /// Hands-free turns off when the screen locks or sleeps, or the Mac sleeps.
     func observeHandsFreeEnds() {
         let ws = NSWorkspace.shared.notificationCenter

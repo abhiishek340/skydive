@@ -400,6 +400,8 @@ public struct InputTextAppend: Codable, Equatable, Sendable {
     public var text: String
     public var replay: Bool?
     public var routine_only: Bool? = nil
+    /// A run started on a schedule (T11.3); only with routine_only.
+    public var scheduled: Bool? = nil
     public init(text: String, replay: Bool? = nil) {
         self.text = text
         self.replay = replay
@@ -449,6 +451,8 @@ public struct ClientState: Codable, Equatable, Sendable {
     public var frontmost_app: String?
     public var pointer: Point
     public var ax_focus: Focus?
+    /// The screen is locked or the session inactive: scheduled runs are refused (T11.3).
+    public var screen_locked: Bool?
     public init(held: [String], frontmostApp: String?, pointerX: Double, pointerY: Double, axFocus: (role: String, title: String)? = nil,
                 focusContext: String? = nil, focusAfterCmd: String? = nil) {
         self.held = held

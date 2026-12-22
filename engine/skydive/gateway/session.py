@@ -38,6 +38,8 @@ from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
 from skydive.gateway import routine_runner as routines
 from skydive.gateway.handsfree import HandsFree
 from skydive.gateway.live_service import LiveService, LiveStartError
+from skydive.gateway.schedules import ScheduledRuns
+from skydive.gateway.schedules import refusal as schedule_refusal
 from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older imports)
     GUIDE_HISTORY,
     HISTORY_END,
@@ -641,9 +643,30 @@ class Session:
             required and (replay or not routines.match(self.routines, d["text"], exact=True))
         ):
             raise ValueError("unknown routine")
+        scheduled = d.get("scheduled", False)
+        if not isinstance(scheduled, bool) or (scheduled and not required):
+            raise ValueError("scheduled is only for an explicit routine run")
+        if scheduled:
+            await self.start_scheduled(d["text"])
+            return
         # Typed by the user, unless it is a History replay: a replayed
         # title may be model text, so it never becomes a user task.
         await self.start(d["text"], user=not replay)
+
+    async def start_scheduled(self, name: str) -> None:
+        """A scheduled routine run (T11.3): refused while the screen is locked or
+        not shared; the first one of each routine is a dry run, whatever the
+        session's mode."""
+        newest = self.ring.newest()
+        if why := schedule_refusal(self.state, newest.t if newest else None, self.clock.now()):
+            await self.emit("error", code="scheduled_skipped", message=f"Scheduled “{name[:60]}” skipped: {why}"[:300])
+            return
+        runs = ScheduledRuns(self.cfg.data_dir)
+        first = runs.count(name) == 0
+        await self.start(name, mode="dry-run" if first else None, user=True)
+        runs.record(name)
+        if first:
+            await self.emit("say", text=f"The first scheduled run of “{name[:60]}” is a dry run. Check it in History.")
 
     async def _on_client_state(self, d: Event, _kind: str) -> None:
         held = d.get("held", [])

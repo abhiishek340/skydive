@@ -226,6 +226,8 @@ public final class ClientSession {
     public func stopSpeaking() { speaker?.stop() }
     /// A spoken reply is playing (barge-in, T9.8).
     public var speaking: Bool { speaker?.speaking ?? false }
+    /// The screen is locked or the session inactive (T11.3): reported in client.state.
+    public var screenLocked = false
 
     /// One Esc: stop talking and wipe the drawings (the brain hears it).
     /// Esc twice still stops everything.
@@ -705,9 +707,10 @@ public final class ClientSession {
             }
         }
         let focus = lastFocus
-        let s = ClientState(held: executor.held.names, frontmostApp: frontName, pointerX: p.x.rounded(), pointerY: p.y.rounded(),
+        var s = ClientState(held: executor.held.names, frontmostApp: frontName, pointerX: p.x.rounded(), pointerY: p.y.rounded(),
                             axFocus: focus.map { ($0.role, $0.title) }, focusContext: focus?.context,
                             focusAfterCmd: lastFocusAfter)
+        s.screen_locked = screenLocked ? true : nil
         // Only on change, and the pointer only coarsely, to keep traffic low.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
