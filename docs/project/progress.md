@@ -29,7 +29,7 @@ is labeled **not run**.
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
 | M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
 | M11 Automation layer | Done in part | T11.1–T11.4, T11.6; T11.5 deferred (P-26); T11.7 blocked (P-27) |
-| M12 Protocol v2 | In progress | Plan: T12.1–T12.4 (additive parts first) |
+| M12 Protocol v2 | Done, v2 itself awaits D-027 | T12.1–T12.3 (additive, in v1); T12.4 design review written, decision D-027 proposed |
 | M13–M15 | Not started | |
 
 ## Log
@@ -1275,4 +1275,41 @@ and still read the 1 word outside it.
 - No real MCP server from the ecosystem was run (the test server is a minimal FastMCP one); watches and schedules were
   tested with fakes and stubs, not with a real model or a real schedule.
 - P-26 to P-30.
+
+### 2026-12-22 — M12 Protocol v2 (T12.1–T12.4)
+
+**Done:**
+- **M10, M11 and T12.1 are on `main`** at `b7a073e`. Two Windows-only test failures came up first and were fixed: a
+  file-mode check that Windows cannot make, and a path compared with backslashes.
+- **T12.1 Closed error enum:** `error.code` in the spec lists the 22 codes the brain sends; a test scans the brain's
+  source for every code and fails on one the spec does not list.
+- **T12.2 Generated wire types:** `tools/protocol/wire_types.py` generates Swift (`Wire.swift`) and Rust (`wire.rs`)
+  types for every brain-to-client payload from the spec. It stops on any schema form it does not handle. Tests:
+  - the checked-in files must equal what the spec generates;
+  - every brain example must round-trip through the generated types;
+  - every field a hand-written type keeps must hold the same value there.
+- **T12.3 Typed actions:** every `computer.commands` line carries `action`:
+  - the verb and its kind;
+  - the gate's categories;
+  - whether the user approved it;
+  - fast path and risk, when they apply.
+
+  It is additive in v1. The line stays the instruction, and clients go by the line (spec/README.md).
+- **T12.4 Design review:** `docs/architecture/protocol-v2.md`. Decision D-027 is proposed, not accepted: build the
+  breaking part of v2 with M13. No v2 code was written.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Python | **3980 passed**, 24 skipped; ruff clean |
+| Swift (`macos/scripts/test.sh`) | **527 passed** (200 + 285 + 42) |
+| Protocol spec and generated types: brain, Swift, Rust | passed |
+| Rust: whole workspace (spec, wire, `brain_e2e` and the rest) | **144 passed**; clippy, fmt clean |
+| mypy gate | 0 errors in the gated packages; 119 elsewhere (unchanged) |
+| Leak scan | clean |
+
+**Not done or not measured:**
+- Nothing decodes with the generated types yet; the hand-written types stay in use until v2 (D-027).
+- No client shows or uses `action` yet; it is decoded on macOS, Windows and Linux.
 

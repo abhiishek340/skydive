@@ -338,3 +338,18 @@ the first SkyDive commit on top of `736c837`.
 - **Trade-off.** More questions than an allow-all design; the `trusted` list is the user's explicit way out for
   read-only tools.
 
+## D-027 — Protocol v2 is built with M13, not before (Proposed 2026-12-22; needs owner sign-off)
+
+- **Context.** T12.1–T12.3 put the additive parts of v2 into v1: a closed error list, generated types checked
+  against the hand-written ones, and a typed `action` on every command line. The session handshake was already
+  required (D-014). What is left is breaking: typed actions as the only form, so the clients' own safety checks
+  move from parsed lines to typed fields, and v1 is retired after one release. Design review:
+  `docs/architecture/protocol-v2.md`.
+- **Proposal.** Option (b): keep v1 with additive fields now; build `/v2/session`, the typed command schema, the v1
+  adapter and the client-check parity tests as the first task of M13, while the Windows and Linux clients are
+  reworked; the macOS client follows in the same milestone; `/v1/session` goes one release after all three clients
+  ship v2. Auth stays inside `session.create`; v2 does not accept `--allow-unauthenticated`.
+- **Alternatives.** (a) v2 now, rewriting the client checks before M13 changes them again; (c) no v2, keeping the
+  line authoritative and the typed fields descriptive for good.
+- **Trade-off.** Clients keep parsing the grammar for one more milestone; in exchange the safety-critical client
+  checks are rewritten once.
