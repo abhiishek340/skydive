@@ -382,8 +382,14 @@ impl Capture for PortalCapture {
             plan.region[3],
         ];
         let r = pixels::to_canvas(region, [0.0, 0.0, bounds[2], bounds[3]], [f.width, f.height]);
-        let mut canvas = Canvas::black(r[2].max(1) as u32, r[3].max(1) as u32);
-        canvas.paste(&full.rgb, full.width, full.height, -r[0], -r[1], [0, 0, r[2], r[3]]);
+        // The whole buffer is the usual case: that paste would copy it unchanged.
+        let canvas = if r == [0, 0, f.width as i64, f.height as i64] && f.width > 0 && f.height > 0 {
+            full
+        } else {
+            let mut canvas = Canvas::black(r[2].max(1) as u32, r[3].max(1) as u32);
+            canvas.paste(&full.rgb, full.width, full.height, -r[0], -r[1], [0, 0, r[2], r[3]]);
+            canvas
+        };
         let owner = match (plan.keep.is_some(), self.target) {
             (false, _) => None,
             // The compositor streams only the picked window.

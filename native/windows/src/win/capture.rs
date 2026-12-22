@@ -371,9 +371,10 @@ impl Capture for WinCapture {
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         self.refresh_monitors();
         let Some(keep) = &plan.keep else {
-            // Full screen: the monitor, cropped to the plan's region.
+            // Full screen: the monitor, cropped to the plan's region and
+            // scaled down in one pass (`encode` then has nothing to scale).
             let (img, rect) = self.monitor_stream(display)?;
-            let img = frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)?;
+            let img = frame::crop_fit(img, [rect[0] as f64, rect[1] as f64], plan.region, frame::MAX_WIDTH)?;
             return self.encode(img, None);
         };
         // Private mode: only the bound instance's own windows, each from its

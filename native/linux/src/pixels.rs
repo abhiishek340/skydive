@@ -47,6 +47,16 @@ fn channel(pixel: u32, mask: u32) -> u8 {
     }
 }
 
+/// Where a channel sits when it is one whole byte of the pixel (the usual
+/// 8-bit layouts): its byte index. `channel` then reads exactly that byte.
+fn byte_index(mask: u32, bytes: usize, lsb_first: bool) -> Option<usize> {
+    let shift = mask.trailing_zeros() as usize;
+    if mask == 0 || shift % 8 != 0 || mask >> shift != 0xff || shift / 8 >= bytes {
+        return None;
+    }
+    Some(if lsb_first { shift / 8 } else { bytes - 1 - shift / 8 })
+}
+
 /// Rows of `stride` bytes to tightly packed RGB.
 pub fn to_rgb(data: &[u8], width: u32, height: u32, stride: usize, f: PixelFormat) -> Result<Vec<u8>, String> {
     let bytes = match f.bits_per_pixel {
@@ -58,20 +68,43 @@ pub fn to_rgb(data: &[u8], width: u32, height: u32, stride: usize, f: PixelForma
     if stride < w * bytes || data.len() < stride * h.saturating_sub(1) + w * bytes {
         return Err("short image".into());
     }
-    let mut out = Vec::with_capacity(w * h * 3);
-    for y in 0..h {
-        let row = &data[y * stride..y * stride + w * bytes];
-        for px in row.chunks_exact(bytes) {
-            let mut v = 0u32;
-            for (i, b) in px.iter().enumerate() {
-                let shift = if f.lsb_first { 8 * i } else { 8 * (bytes - 1 - i) };
-                v |= (*b as u32) << shift;
+    let mut out = vec![0u8; w * h * 3];
+    if w == 0 {
+        return Ok(out);
+    }
+    let rows = out.chunks_exact_mut(w * 3).zip(data.chunks(stride));
+    let index = |mask| byte_index(mask, bytes, f.lsb_first);
+    match (index(f.red_mask), index(f.green_mask), index(f.blue_mask), bytes) {
+        // Byte channels (BGRX, RGBX and their kin): a byte shuffle per pixel.
+        (Some(r), Some(g), Some(b), 4) => {
+            for (dst, src) in rows {
+                for (to, px) in dst.chunks_exact_mut(3).zip(src[..w * 4].chunks_exact(4)) {
+                    to.copy_from_slice(&[px[r], px[g], px[b]]);
+                }
             }
-            out.extend_from_slice(&[
-                channel(v, f.red_mask),
-                channel(v, f.green_mask),
-                channel(v, f.blue_mask),
-            ]);
+        }
+        (Some(r), Some(g), Some(b), _) => {
+            for (dst, src) in rows {
+                for (to, px) in dst.chunks_exact_mut(3).zip(src[..w * 3].chunks_exact(3)) {
+                    to.copy_from_slice(&[px[r], px[g], px[b]]);
+                }
+            }
+        }
+        _ => {
+            for (dst, src) in rows {
+                for (to, px) in dst.chunks_exact_mut(3).zip(src[..w * bytes].chunks_exact(bytes)) {
+                    let mut v = 0u32;
+                    for (i, b) in px.iter().enumerate() {
+                        let shift = if f.lsb_first { 8 * i } else { 8 * (bytes - 1 - i) };
+                        v |= (*b as u32) << shift;
+                    }
+                    to.copy_from_slice(&[
+                        channel(v, f.red_mask),
+                        channel(v, f.green_mask),
+                        channel(v, f.blue_mask),
+                    ]);
+                }
+            }
         }
     }
     Ok(out)
@@ -123,31 +156,27 @@ impl Canvas {
     }
 
     /// Box-average down by an integer factor so the width is at most `max_w`.
+    /// Works in place: output row `y` is written only after source rows
+    /// `y*k..y*k+k` are read, and it lies before every later source row.
     pub fn fit_width(self, max_w: u32) -> Canvas {
         if self.width <= max_w || max_w == 0 {
             return self;
         }
         let k = self.width.div_ceil(max_w) as usize;
-        let (w, h) = (self.width as usize / k, self.height as usize / k);
-        let mut rgb = vec![0u8; w * h * 3];
+        let (sw, w, h) = (self.width as usize, self.width as usize / k, self.height as usize / k);
+        let mut rgb = self.rgb;
+        let mut row = vec![0u8; w * 3];
         for y in 0..h {
-            for x in 0..w {
-                let mut sum = [0u32; 3];
-                for yy in 0..k {
-                    let row = (y * k + yy) * self.width as usize;
-                    for xx in 0..k {
-                        let p = (row + x * k + xx) * 3;
-                        for (s, v) in sum.iter_mut().zip(&self.rgb[p..p + 3]) {
-                            *s += *v as u32;
-                        }
-                    }
-                }
-                let d = (y * w + x) * 3;
-                for (out, s) in rgb[d..d + 3].iter_mut().zip(sum) {
-                    *out = (s / (k * k) as u32) as u8;
-                }
+            let src = &rgb[y * k * sw * 3..(y + 1) * k * sw * 3];
+            match k {
+                2 => box_row::<2>(src, sw, &mut row),
+                3 => box_row::<3>(src, sw, &mut row),
+                4 => box_row::<4>(src, sw, &mut row),
+                _ => box_row_any(src, sw, k, &mut row),
             }
+            rgb[y * w * 3..(y + 1) * w * 3].copy_from_slice(&row);
         }
+        rgb.truncate(w * h * 3);
         Canvas {
             width: w as u32,
             height: h as u32,
@@ -165,6 +194,43 @@ impl Canvas {
             .encode(&self.rgb, w, h, jpeg_encoder::ColorType::Rgb)
             .map_err(|e| format!("jpeg: {e}"))?;
         Ok(out)
+    }
+}
+
+/// One output row of a `K`x`K` box average: `src` holds `K` source rows of
+/// `sw` RGB pixels, `out` the output row (`sw / K` pixels).
+fn box_row<const K: usize>(src: &[u8], sw: usize, out: &mut [u8]) {
+    let rows: [&[u8]; K] = std::array::from_fn(|i| &src[i * sw * 3..(i + 1) * sw * 3]);
+    for (x, to) in out.chunks_exact_mut(3).enumerate() {
+        let mut sum = [0u32; 3];
+        for r in &rows {
+            let block = &r[x * K * 3..(x + 1) * K * 3];
+            for px in block.chunks_exact(3) {
+                for c in 0..3 {
+                    sum[c] += px[c] as u32;
+                }
+            }
+        }
+        for c in 0..3 {
+            to[c] = (sum[c] / (K * K) as u32) as u8;
+        }
+    }
+}
+
+fn box_row_any(src: &[u8], sw: usize, k: usize, out: &mut [u8]) {
+    for (x, to) in out.chunks_exact_mut(3).enumerate() {
+        let mut sum = [0u32; 3];
+        for yy in 0..k {
+            let block = &src[(yy * sw + x * k) * 3..(yy * sw + (x + 1) * k) * 3];
+            for px in block.chunks_exact(3) {
+                for c in 0..3 {
+                    sum[c] += px[c] as u32;
+                }
+            }
+        }
+        for c in 0..3 {
+            to[c] = (sum[c] / (k * k) as u32) as u8;
+        }
     }
 }
 
@@ -243,6 +309,155 @@ mod tests {
         assert_eq!(lit, vec![5, 6, 9, 10]);
         assert_eq!(c.paste(&white, 3, 3, 10, 10, [0, 0, 4, 4]), 0, "outside the canvas");
         assert_eq!(c.paste(&white[..5], 3, 3, 0, 0, [0, 0, 4, 4]), 0, "short source");
+    }
+
+    /// The pixel-by-pixel conversion `to_rgb` replaced: every channel through
+    /// `channel`. The byte shuffles must give the same bytes.
+    fn to_rgb_per_pixel(data: &[u8], w: usize, h: usize, stride: usize, f: PixelFormat) -> Vec<u8> {
+        let bytes = f.bits_per_pixel as usize / 8;
+        let mut out = Vec::new();
+        for y in 0..h {
+            for px in data[y * stride..y * stride + w * bytes].chunks_exact(bytes) {
+                let mut v = 0u32;
+                for (i, b) in px.iter().enumerate() {
+                    let shift = if f.lsb_first { 8 * i } else { 8 * (bytes - 1 - i) };
+                    v |= (*b as u32) << shift;
+                }
+                out.extend_from_slice(&[
+                    channel(v, f.red_mask),
+                    channel(v, f.green_mask),
+                    channel(v, f.blue_mask),
+                ]);
+            }
+        }
+        out
+    }
+
+    /// The per-pixel box average `fit_width` replaced.
+    fn fit_width_per_pixel(c: &Canvas, max_w: u32) -> Canvas {
+        if c.width <= max_w || max_w == 0 {
+            return c.clone();
+        }
+        let k = c.width.div_ceil(max_w) as usize;
+        let (w, h) = (c.width as usize / k, c.height as usize / k);
+        let mut rgb = vec![0u8; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                let mut sum = [0u32; 3];
+                for yy in 0..k {
+                    let row = (y * k + yy) * c.width as usize;
+                    for xx in 0..k {
+                        let p = (row + x * k + xx) * 3;
+                        for (s, v) in sum.iter_mut().zip(&c.rgb[p..p + 3]) {
+                            *s += *v as u32;
+                        }
+                    }
+                }
+                let d = (y * w + x) * 3;
+                for (out, s) in rgb[d..d + 3].iter_mut().zip(sum) {
+                    *out = (s / (k * k) as u32) as u8;
+                }
+            }
+        }
+        Canvas {
+            width: w as u32,
+            height: h as u32,
+            rgb,
+        }
+    }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn bytes(&mut self, n: usize) -> Vec<u8> {
+            (0..n).map(|_| self.next() as u8).collect()
+        }
+    }
+
+    #[test]
+    fn to_rgb_matches_the_per_pixel_conversion() {
+        let lsb = |bits_per_pixel, red_mask, green_mask, blue_mask| PixelFormat {
+            bits_per_pixel,
+            red_mask,
+            green_mask,
+            blue_mask,
+            lsb_first: true,
+        };
+        let msb = |f: PixelFormat| PixelFormat { lsb_first: false, ..f };
+        let formats = [
+            PixelFormat::BGRX,
+            PixelFormat::RGBX,
+            msb(PixelFormat::BGRX),
+            msb(PixelFormat::RGBX),
+            lsb(32, 0xff00_0000, 0x00ff_0000, 0x0000_ff00), // RGBX read MSB-first as LSB
+            lsb(24, 0xff_0000, 0xff00, 0xff),
+            msb(lsb(24, 0xff_0000, 0xff00, 0xff)),
+            lsb(24, 0xff00_0000, 0xff00, 0xff),             // a channel past the pixel
+            lsb(32, 0xf800, 0x07e0, 0x1f),                  // RGB565 in 32 bits
+            lsb(32, 0x3ff0_0000, 0x000f_fc00, 0x0000_03ff), // 10-bit channels
+            lsb(32, 0x0ff0_0000, 0x0000_ff00, 0),           // a nibble-aligned and a missing channel
+        ];
+        let mut r = Rng(0x2545_f491_4f6c_dd1d);
+        for f in formats {
+            let bytes = f.bits_per_pixel as usize / 8;
+            for (w, h, pad) in [(1, 1, 0), (7, 5, 3), (33, 9, 0), (64, 3, 12), (0, 4, 4)] {
+                let stride = w * bytes + pad;
+                // The last row may end right after its pixels.
+                let data = r.bytes((stride * h).saturating_sub(pad));
+                assert_eq!(
+                    to_rgb(&data, w as u32, h as u32, stride, f).unwrap(),
+                    to_rgb_per_pixel(&data, w, h, stride, f),
+                    "{f:?} {w}x{h}+{pad}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fit_width_matches_the_per_pixel_average() {
+        let mut r = Rng(0x9e37_79b9_7f4a_7c15);
+        // k = 2, 3, 4 (the unrolled rows) and 5, 7 (any k), uneven heights
+        // and widths, all-255 sums, and frames already narrow enough.
+        let cases = [
+            (2560, 1600, MAX_FRAME_WIDTH),
+            (97, 31, 49),
+            (97, 31, 33),
+            (97, 31, 25),
+            (97, 31, 20),
+            (97, 31, 14),
+            (5, 3, 4),
+            (3, 1, 1),
+            (8, 4, 8),
+            (8, 4, 0),
+        ];
+        for (w, h, max) in cases {
+            let c = Canvas {
+                width: w,
+                height: h,
+                rgb: r.bytes(w as usize * h as usize * 3),
+            };
+            assert_eq!(
+                c.clone().fit_width(max),
+                fit_width_per_pixel(&c, max),
+                "{w}x{h} to {max}"
+            );
+            let white = Canvas {
+                rgb: vec![255; c.rgb.len()],
+                ..c
+            };
+            assert_eq!(
+                white.clone().fit_width(max),
+                fit_width_per_pixel(&white, max),
+                "white {w}x{h}"
+            );
+        }
     }
 
     #[test]

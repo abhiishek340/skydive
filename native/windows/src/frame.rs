@@ -37,6 +37,7 @@ impl Bgra {
         Ok(Bgra { width, height, data })
     }
 
+    #[cfg(test)]
     fn px(&self, x: u32, y: u32) -> &[u8] {
         let i = (y as usize * self.width as usize + x as usize) * 4;
         &self.data[i..i + 4]
@@ -51,11 +52,15 @@ fn clamp_rect(r: [f64; 4], w: u32, h: u32) -> Option<[u32; 4]> {
     (x1 > x0 && y1 > y0).then_some([x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32])
 }
 
+fn crop_rect(src: &Bgra, origin: [f64; 2], region: [f64; 4]) -> Result<[u32; 4], String> {
+    let local = [region[0] - origin[0], region[1] - origin[1], region[2], region[3]];
+    Ok(clamp_rect(local, src.width, src.height).ok_or("capture: region outside the display")?)
+}
+
 /// The part of `src` (whose top-left pixel is at global `origin`) inside
 /// `region` (global pixels).
 pub fn crop(src: &Bgra, origin: [f64; 2], region: [f64; 4]) -> Result<Bgra, String> {
-    let local = [region[0] - origin[0], region[1] - origin[1], region[2], region[3]];
-    let [x, y, w, h] = clamp_rect(local, src.width, src.height).ok_or("capture: region outside the display")?;
+    let [x, y, w, h] = crop_rect(src, origin, region)?;
     let mut data = Vec::with_capacity(w as usize * h as usize * 4);
     for row in y..y + h {
         let start = (row as usize * src.width as usize + x as usize) * 4;
@@ -66,6 +71,54 @@ pub fn crop(src: &Bgra, origin: [f64; 2], region: [f64; 4]) -> Result<Bgra, Stri
         height: h,
         data,
     })
+}
+
+/// `downscale(crop(src, origin, region)?, max_width)` without copying the
+/// crop first when it is scaled down anyway.
+pub fn crop_fit(src: &Bgra, origin: [f64; 2], region: [f64; 4], max_width: u32) -> Result<Bgra, String> {
+    let [x, y, w, h] = crop_rect(src, origin, region)?;
+    if w <= max_width {
+        return crop(src, origin, region);
+    }
+    let view = View {
+        data: &src.data,
+        stride: src.width as usize * 4,
+        left: x as usize * 4,
+        top: y as usize,
+        width: w,
+        height: h,
+    };
+    Ok(scale(&view, max_width))
+}
+
+/// A rectangle of a `Bgra` image, read in place.
+struct View<'a> {
+    data: &'a [u8],
+    /// Bytes per row of `data`.
+    stride: usize,
+    /// Byte offset of the rectangle in each row, and its first row.
+    left: usize,
+    top: usize,
+    width: u32,
+    height: u32,
+}
+
+impl View<'_> {
+    fn of(image: &Bgra) -> View<'_> {
+        View {
+            data: &image.data,
+            stride: image.width as usize * 4,
+            left: 0,
+            top: 0,
+            width: image.width,
+            height: image.height,
+        }
+    }
+
+    fn row(&self, y: usize) -> &[u8] {
+        let start = (self.top + y) * self.stride + self.left;
+        &self.data[start..start + self.width as usize * 4]
+    }
 }
 
 /// One captured window of the target: its pixels and where they sit
@@ -112,8 +165,9 @@ pub fn composite(region: [f64; 4], layers: &[Layer]) -> Bgra {
                 let d = (oy as usize * w as usize + ox as usize) * 4;
                 let src = &l.image.data[s..s + bytes];
                 let dst = &mut out.data[d..d + bytes];
+                // The frame stays opaque: alpha is 255 from `black` on.
                 for (to, from) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-                    to[..3].copy_from_slice(&from[..3]); // keep the frame opaque
+                    to.copy_from_slice(&[from[0], from[1], from[2], 255]);
                 }
             }
             ox += len;
@@ -122,35 +176,49 @@ pub fn composite(region: [f64; 4], layers: &[Layer]) -> Bgra {
     out
 }
 
+/// Largest box (pixels averaged into one) the fast path takes: its sums fit
+/// 16 bits (`255 * 256`) and `reciprocal` divides them exactly.
+const MAX_FAST_BOX: usize = 256;
+
+/// `m` with `(s * m) >> 24 == s / n` for every sum of `n` bytes
+/// (`s <= 255 * n`), `1 <= n <= MAX_FAST_BOX`: `s * m / 2^24` overshoots
+/// `s / n` by less than `255 * n / 2^24`, under `1 / n` while
+/// `255 * n * n < 2^24`, so never past the next whole number; and
+/// `s * m <= 255 * 2^24 + 255 * n` fits a u32.
+fn reciprocal(n: usize) -> u32 {
+    debug_assert!((1..=MAX_FAST_BOX).contains(&n));
+    (1u32 << 24) / n as u32 + 1
+}
+
 /// Scale down to at most `max_width` wide (box filter), keeping the aspect.
+/// Output pixel `(x, y)` averages source columns `x*W/w .. (x+1)*W/w` of rows
+/// `y*H/h .. (y+1)*H/h` (at least one of each), rounding down.
 pub fn downscale(src: Bgra, max_width: u32) -> Bgra {
     if src.width <= max_width {
         return src;
     }
+    scale(&View::of(&src), max_width)
+}
+
+/// `downscale` of a rectangle wider than `max_width`.
+fn scale(src: &View, max_width: u32) -> Bgra {
     let w = max_width;
     let h = ((src.height as u64 * w as u64) / src.width as u64).max(1) as u32;
+    let span = |i: u32, from: u32, to: u32| {
+        let a = i as u64 * from as u64 / to as u64;
+        let b = ((i as u64 + 1) * from as u64 / to as u64).max(a + 1);
+        (a as usize, b as usize)
+    };
+    let cols: Vec<(usize, usize)> = (0..w).map(|x| span(x, src.width, w)).collect();
+    let rows: Vec<(usize, usize)> = (0..h).map(|y| span(y, src.height, h)).collect();
+    let widest = cols.iter().map(|(a, b)| b - a).max().unwrap_or(1);
+    let tallest = rows.iter().map(|(a, b)| b - a).max().unwrap_or(1);
     let mut data = vec![0u8; w as usize * h as usize * 4];
-    for y in 0..h {
-        let y0 = y as u64 * src.height as u64 / h as u64;
-        let y1 = ((y as u64 + 1) * src.height as u64 / h as u64).max(y0 + 1);
-        for x in 0..w {
-            let x0 = x as u64 * src.width as u64 / w as u64;
-            let x1 = ((x as u64 + 1) * src.width as u64 / w as u64).max(x0 + 1);
-            let mut acc = [0u64; 4];
-            for sy in y0..y1 {
-                for sx in x0..x1 {
-                    let p = src.px(sx as u32, sy as u32);
-                    for c in 0..4 {
-                        acc[c] += p[c] as u64;
-                    }
-                }
-            }
-            let n = (y1 - y0) * (x1 - x0);
-            let i = (y as usize * w as usize + x as usize) * 4;
-            for c in 0..4 {
-                data[i + c] = (acc[c] / n) as u8;
-            }
-        }
+    let ow = w as usize * 4;
+    if widest * tallest <= MAX_FAST_BOX {
+        box_fast(src, &cols, &rows, &mut data, ow);
+    } else {
+        box_exact(src, &cols, &rows, &mut data, ow);
     }
     Bgra {
         width: w,
@@ -159,16 +227,105 @@ pub fn downscale(src: Bgra, max_width: u32) -> Bgra {
     }
 }
 
+/// Small boxes (every case but tiny `max_width`s): per output row, its source
+/// rows summed per channel in 16 bits (vectorized; a sum of at most 256
+/// bytes fits), the columns of each output pixel added, then a multiply per
+/// channel divides. Boxes at most two columns wide (any source up to twice
+/// `max_width`) take their column sums from the sums of each column and its
+/// right neighbour, so each output pixel is one 8-byte copy.
+fn box_fast(src: &View, cols: &[(usize, usize)], rows: &[(usize, usize)], out: &mut [u8], ow: usize) {
+    if ow == 0 {
+        return;
+    }
+    let sw = src.width as usize * 4;
+    let pairs = cols.iter().all(|(a, b)| b - a <= 2);
+    // Column sums, a zero pixel, then (pairs) each column plus the next.
+    let mut sums = vec![0u16; if pairs { 2 * sw + 4 } else { sw }];
+    let start: Vec<usize> = cols
+        .iter()
+        .map(|&(a, b)| if pairs && b - a == 2 { sw + 4 + a * 4 } else { a * 4 })
+        .collect();
+    let mut boxsum = vec![0u16; ow];
+    // Per row height (one or two of them): each output channel's reciprocal.
+    let mut recips: Vec<(usize, Vec<u32>)> = Vec::new();
+    for (dst, &(y0, y1)) in out.chunks_exact_mut(ow).zip(rows) {
+        let colsum = &mut sums[..sw];
+        let mut src_rows = (y0..y1).map(|y| src.row(y));
+        if let Some(first) = src_rows.next() {
+            for (acc, v) in colsum.iter_mut().zip(first) {
+                *acc = *v as u16;
+            }
+        }
+        for row in src_rows {
+            for (acc, v) in colsum.iter_mut().zip(row) {
+                *acc += *v as u16;
+            }
+        }
+        if pairs {
+            let (single, pair) = sums.split_at_mut(sw + 4);
+            for ((p, a), b) in pair.iter_mut().zip(&single[..sw]).zip(&single[4..]) {
+                *p = a + b;
+            }
+            for (b, &i) in boxsum.chunks_exact_mut(4).zip(&start) {
+                b.copy_from_slice(&sums[i..i + 4]);
+            }
+        } else {
+            for (b, (&i, &(x0, x1))) in boxsum.chunks_exact_mut(4).zip(start.iter().zip(cols)) {
+                let lanes =
+                    |p: &[u16]| u64::from(p[0]) | u64::from(p[1]) << 16 | u64::from(p[2]) << 32 | u64::from(p[3]) << 48;
+                let acc: u64 = sums[i..i + (x1 - x0) * 4].chunks_exact(4).map(lanes).sum();
+                b.copy_from_slice(&[acc as u16, (acc >> 16) as u16, (acc >> 32) as u16, (acc >> 48) as u16]);
+            }
+        }
+        let ny = y1 - y0;
+        let at = match recips.iter().position(|(n, _)| *n == ny) {
+            Some(i) => i,
+            None => {
+                let m = cols.iter().flat_map(|(a, b)| [reciprocal(ny * (b - a)); 4]);
+                recips.push((ny, m.collect()));
+                recips.len() - 1
+            }
+        };
+        for ((o, s), m) in dst.iter_mut().zip(&boxsum).zip(&recips[at].1) {
+            *o = ((*s as u32 * m) >> 24) as u8;
+        }
+    }
+}
+
+/// Any box size: sums in u64 and a division per channel.
+fn box_exact(src: &View, cols: &[(usize, usize)], rows: &[(usize, usize)], out: &mut [u8], ow: usize) {
+    if ow == 0 {
+        return;
+    }
+    for (dst, &(y0, y1)) in out.chunks_exact_mut(ow).zip(rows) {
+        for (px, &(x0, x1)) in dst.chunks_exact_mut(4).zip(cols) {
+            let mut acc = [0u64; 4];
+            for row in (y0..y1).map(|y| src.row(y)) {
+                for p in row[x0 * 4..x1 * 4].chunks_exact(4) {
+                    for c in 0..4 {
+                        acc[c] += p[c] as u64;
+                    }
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u64;
+            for c in 0..4 {
+                px[c] = (acc[c] / n) as u8;
+            }
+        }
+    }
+}
+
 /// 24-bit BGR rows (GUID_WICPixelFormat24bppBGR), each padded to 4 bytes.
 /// Returns the stride and the buffer.
 pub fn to_bgr24(src: &Bgra) -> (u32, Vec<u8>) {
     let stride = (src.width as usize * 3).div_ceil(4) * 4;
     let mut out = vec![0u8; stride * src.height as usize];
-    for y in 0..src.height as usize {
-        for x in 0..src.width as usize {
-            let s = (y * src.width as usize + x) * 4;
-            let d = y * stride + x * 3;
-            out[d..d + 3].copy_from_slice(&src.data[s..s + 3]);
+    let row = src.width as usize * 4;
+    if row > 0 {
+        for (dst, src) in out.chunks_exact_mut(stride).zip(src.data.chunks_exact(row)) {
+            for (to, from) in dst.chunks_exact_mut(3).zip(src.chunks_exact(4)) {
+                to.copy_from_slice(&from[..3]);
+            }
         }
     }
     (stride as u32, out)
@@ -396,6 +553,130 @@ mod tests {
         assert_eq!(downscale(b.clone(), 1920), b, "small frames untouched");
     }
 
+    /// The per-pixel box filter `downscale` replaced. The row sums must give
+    /// the same bytes.
+    fn downscale_per_pixel(src: Bgra, max_width: u32) -> Bgra {
+        if src.width <= max_width {
+            return src;
+        }
+        let w = max_width;
+        let h = ((src.height as u64 * w as u64) / src.width as u64).max(1) as u32;
+        let mut data = vec![0u8; w as usize * h as usize * 4];
+        for y in 0..h {
+            let y0 = y as u64 * src.height as u64 / h as u64;
+            let y1 = ((y as u64 + 1) * src.height as u64 / h as u64).max(y0 + 1);
+            for x in 0..w {
+                let x0 = x as u64 * src.width as u64 / w as u64;
+                let x1 = ((x as u64 + 1) * src.width as u64 / w as u64).max(x0 + 1);
+                let mut acc = [0u64; 4];
+                for sy in y0..y1 {
+                    for sx in x0..x1 {
+                        let p = src.px(sx as u32, sy as u32);
+                        for c in 0..4 {
+                            acc[c] += p[c] as u64;
+                        }
+                    }
+                }
+                let n = (y1 - y0) * (x1 - x0);
+                let i = (y as usize * w as usize + x as usize) * 4;
+                for c in 0..4 {
+                    data[i + c] = (acc[c] / n) as u8;
+                }
+            }
+        }
+        Bgra {
+            width: w,
+            height: h,
+            data,
+        }
+    }
+
+    #[test]
+    fn the_reciprocal_divides_every_box_sum_exactly() {
+        for n in 1..=MAX_FAST_BOX {
+            let m = reciprocal(n);
+            for s in 0..=255 * n as u32 {
+                assert_eq!((s * m) >> 24, s / n as u32, "{s} / {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn downscale_matches_the_per_pixel_filter() {
+        let mut r = Rng(0x2545_f491_4f6c_dd1d);
+        let mut image = |w: u32, h: u32| Bgra {
+            width: w,
+            height: h,
+            data: (0..w * h * 4).map(|_| r.next() as u8).collect(),
+        };
+        // A display to MAX_WIDTH and the other box widths (2, 2-3) at
+        // smaller sizes, odd sizes,
+        // boxes past the fast path (tiny widths), and extremes.
+        let cases = [
+            (2560, 1600, MAX_WIDTH),
+            (960, 540, 480),
+            (1280, 720, 480),
+            (1921, 7, MAX_WIDTH),
+            (255, 255, 255),
+            (255, 255, 0),
+        ];
+        for (w, h, max) in cases {
+            let src = image(w, h);
+            assert_eq!(
+                downscale(src.clone(), max),
+                downscale_per_pixel(src, max),
+                "{w}x{h} to {max}"
+            );
+        }
+        let mut r = Rng(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..400 {
+            let (w, h) = (2 + r.next() as u32 % 90, 1 + r.next() as u32 % 70);
+            let max = r.next() as u32 % w;
+            let src = Bgra {
+                width: w,
+                height: h,
+                data: (0..w * h * 4).map(|_| r.next() as u8).collect(),
+            };
+            assert_eq!(
+                downscale(src.clone(), max),
+                downscale_per_pixel(src, max),
+                "{w}x{h} to {max}"
+            );
+        }
+        // All 255: the largest sums, in the fast path and past it.
+        for (w, h, max) in [(512, 512, 32), (512, 512, 31), (300, 9, 1)] {
+            let src = solid(w, h, [255, 255, 255]);
+            assert_eq!(
+                downscale(src.clone(), max),
+                downscale_per_pixel(src, max),
+                "{w}x{h} to {max}"
+            );
+        }
+    }
+
+    #[test]
+    fn crop_fit_is_crop_then_downscale() {
+        let mut r = Rng(0x51_7cc1_b727_220a);
+        let src = Bgra {
+            width: 300,
+            height: 120,
+            data: (0..300 * 120 * 4).map(|_| r.next() as u8).collect(),
+        };
+        let origin = [-40.0, 10.0];
+        for region in [
+            [-40.0, 10.0, 300.0, 120.0], // the whole display
+            [-25.5, 21.0, 211.0, 77.25], // inside, fractional
+            [-100.0, 0.0, 500.0, 500.0], // larger than the display
+            [200.0, 100.0, 50.0, 50.0],  // the bottom-right corner
+        ] {
+            for max in [0, 1, 7, 64, 150, 299, 300] {
+                let expected = crop(&src, origin, region).map(|c| downscale(c, max));
+                assert_eq!(crop_fit(&src, origin, region, max), expected, "{region:?} to {max}");
+            }
+        }
+        assert!(crop_fit(&src, origin, [1000.0, 0.0, 5.0, 5.0], 64).is_err());
+    }
+
     #[test]
     fn a_moved_or_removed_monitor_is_reported() {
         let primary = (1, [0, 0, 2560, 1440]);
@@ -419,5 +700,24 @@ mod tests {
         assert_eq!(stride, 12);
         assert_eq!(&buf[..9], &[1, 2, 3, 1, 2, 3, 1, 2, 3]);
         assert_eq!(buf.len(), 24);
+        // Every row width modulo 4, against a pixel-by-pixel copy.
+        let mut r = Rng(7);
+        for w in 0..9u32 {
+            let src = Bgra {
+                width: w,
+                height: 3,
+                data: (0..w * 3 * 4).map(|_| r.next() as u8).collect(),
+            };
+            let (stride, buf) = to_bgr24(&src);
+            let mut expected = vec![0u8; stride as usize * 3];
+            for y in 0..3 {
+                for x in 0..w as usize {
+                    let s = (y * w as usize + x) * 4;
+                    let d = y * stride as usize + x * 3;
+                    expected[d..d + 3].copy_from_slice(&src.data[s..s + 3]);
+                }
+            }
+            assert_eq!(buf, expected, "width {w}");
+        }
     }
 }
