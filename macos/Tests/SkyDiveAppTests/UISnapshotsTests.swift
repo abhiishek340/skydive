@@ -182,11 +182,29 @@ final class SnapshotHarness {
         }
     }
 
+    /// The Settings window as the app shows it (toolbar tabs), one shot per
+    /// tab; `-open` shots expand the collapsed groups and turn on spoken
+    /// replies; the sheets render on their own.
     func settings(_ dark: Bool) {
-        for pane in SettingsView.Pane.allCases {
-            let s = state()
-            render(SettingsView(state: s, pane: pane), "settings-\(pane.rawValue.lowercased())", dark, .window())
+        var speech = SpeechInstall()  // one model downloaded, one downloading, the rest not
+        for m in LocalSpeechModel.all { speech.status(line: "\(m.id) \(m.id == "whisper:small" ? "ready" : "missing")") }
+        if speech.begin(LocalSpeechModel.defaultID) { speech.install(line: "progress 0.42") }
+        for tab in SettingsTab.allCases {
+            for open in [false, true] where !open || tab != .privacy {
+                let s = state { s in
+                    s.settingsTab = tab
+                    s.keyIsSaved = { $0 == "OPENAI_API_KEY" }  // the selected provider's key is saved
+                    s.brainTuning = BrainTuning(neverTouch: ["1Password", "com.example.bank"])
+                    if open { s.voiceOn = true }
+                }
+                let controller = SettingsTabController(state: s, snapshot: true, expanded: open, speechPreview: speech)
+                renderController(controller, "settings-\(tab.rawValue)\(open ? "-open" : "")", dark, .settings)
+            }
         }
+        let keys = state { s in s.keyIsSaved = { $0 == "OPENAI_API_KEY" || $0 == "ANTHROPIC_API_KEY" } }
+        render(APIKeysSheet(state: keys), "settings-sheet-keys", dark)
+        render(MemorySheet(state: state()), "settings-sheet-memory", dark)
+        render(AppNotesSheet(state: state(), notes: AppNotesModel()), "settings-sheet-notes", dark)
         render(DisclosureView(state: state { s in s.consent = Disclosure.Consent() }), "disclosure", dark, .window(title: "What SkyDive sends", fullSize: false))
     }
 
@@ -275,18 +293,25 @@ final class SnapshotHarness {
     /// SkyDive may capture its own windows without Screen Recording.
     /// How the screen sits on the desktop. `.window` mirrors AppWindows.make;
     /// `.plain` is a borderless surface (popover, sheet, companion).
-    enum Chrome { case plain, window(title: String? = nil, fullSize: Bool = true) }
+    /// `.settings` is the Settings window (toolbar tabs, AppWindows.make("settings")).
+    enum Chrome { case plain, window(title: String? = nil, fullSize: Bool = true), settings }
 
     func render<V: View>(_ view: V, _ name: String, _ dark: Bool, _ chrome: Chrome = .plain) {
+        guard only.isEmpty || only.contains(where: { name.contains($0) }) else { return }
+        renderController(NSHostingController(rootView: view.environment(\.uiSnapshot, true)), name, dark, chrome)
+    }
+
+    func renderController(_ controller: NSViewController, _ name: String, _ dark: Bool, _ chrome: Chrome = .plain) {
         guard only.isEmpty || only.contains(where: { name.contains($0) }) else { return }
         let file = "\(name)-\(dark ? "dark" : "light").png"
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         NSApplication.shared.appearance = appearance
-        let controller = NSHostingController(rootView: view.environment(\.uiSnapshot, true))
         let w = OffscreenWindow(contentViewController: controller)
         w.isReleasedWhenClosed = false
         w.appearance = appearance
-        if case .window(let title, let fullSize) = chrome {
+        if case .settings = chrome {
+            SettingsTabs.style(w)
+        } else if case .window(let title, let fullSize) = chrome {
             w.styleMask = fullSize ? [.titled, .closable, .miniaturizable, .fullSizeContentView] : [.titled, .closable, .miniaturizable]
             w.title = title ?? "SkyDive"
             w.titlebarAppearsTransparent = fullSize
@@ -308,6 +333,9 @@ final class SnapshotHarness {
             w.contentView?.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.06))
         }
+        (controller as? SettingsTabController)?.fitWindow(animated: false)
+        w.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
         guard w.frame.width >= 10, w.frame.height >= 10, !w.frame.intersects(NSScreen.screens.reduce(.null) { $0.union($1.frame) }) else {
             failures.append("\(file): window \(w.frame) is empty or on screen")
             return

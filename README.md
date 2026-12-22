@@ -45,7 +45,7 @@ uv pip install --python .venv/bin/python -e '.[dev]'   # add ,voice for the micr
 ## Use
 
 **App:** hold ⌃Space and speak, or type in the menu-bar popover. Pick Dry-run, Background, Drive or Guide in the
-popover. Settings > Privacy: whole screen or Private mode (one app), and **Share all displays** (off by default).
+popover. Settings > Privacy > Share: This Display (default), All Displays, or One App (Private mode).
 
 **Terminal:**
 
@@ -229,8 +229,8 @@ Any setting also works as `SKYDIVE_<KEY>` (lists comma-separated; tables not sup
 
 </details>
 
-- **App:** Settings > Models > Brain tuning sets `act_min_confidence`, `context_tokens`, `compact_at` (config file
-  wins until turned on). Settings > Privacy > Never touch adds to `never_touch`. Changes restart the engine.
+- **App:** `act_min_confidence`, `context_tokens` and `compact_at` come from the config file (or the defaults);
+  the app no longer sets them. Settings > Privacy > Never Touch adds to `never_touch`. Changes restart the engine.
 - **`skydive serve` flags:** `--act-min-confidence`, `--context-tokens`, `--compact-at`, `--never-touch APP` and
   `--fallback SPEC` (both repeatable), `--pointer`.
 
@@ -267,8 +267,8 @@ Pick one; the text of your request still goes to your model.
   `stt = "parakeet:v3"`. Also `canary:180m-flash`, `whisper:small`, `whisper:turbo`.
 - **Local Whisper server** (whisper.cpp): run
   `whisper-server --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions -l auto -m <model.bin>`,
-  then `--stt whisper-local` (or the app's **Voice stays on this Mac** toggle). Loopback only: any other host is
-  refused. Other port: `SKYDIVE_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:<port>/v1`.
+  then `--stt whisper-local` (in the app: `defaults write ai.skydive.app voiceLocal -bool YES`). Loopback only:
+  any other host is refused. Other port: `SKYDIVE_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:<port>/v1`.
 
 `skydive doctor` checks either. Live mode stays off while voice is local, because it streams your voice.
 

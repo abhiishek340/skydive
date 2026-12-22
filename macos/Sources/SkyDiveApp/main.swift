@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
+        state.showSettings = { [weak self] in self?.show("settings") }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
@@ -385,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 enum AppWindows {
     static func make(_ name: String, state: AppState, historySelection: String? = nil,
                      onboardingDone: @escaping () -> Void = {}) -> NSWindow {
+        if name == "settings" { return SettingsTabs.window(state: state) }  // toolbar tabs
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         var title = "SkyDive"
@@ -397,10 +399,6 @@ enum AppWindows {
                                         .init(consentCovered: state.disclosureAccepted,
                                               permissionsGranted: PermissionsModel.allGranted))
             view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
-            style.insert(.fullSizeContentView)
-        case "settings":
-            view = AnyView(SettingsView(state: state))
-            title = "Settings"
             style.insert(.fullSizeContentView)
         case "history":
             view = AnyView(HistoryView(state: state, selection: historySelection))
@@ -420,7 +418,7 @@ enum AppWindows {
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
         }
-        if name == "settings" || name == "history" {
+        if name == "history" {
             // Quiet chrome like the mock: no visible title, content runs under the bar.
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true

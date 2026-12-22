@@ -113,70 +113,70 @@ final class SpeechModels: ObservableObject {
     }
 }
 
-/// Settings > Voice: who turns speech into text.
-struct SpeechRecognitionSection: View {
+/// Settings > Voice > Speech to Text: Cloud, then each on-device model, as
+/// rows (embed them in a `Form` section or a stack). Each row's trailing
+/// control: In use, Use, Download, or progress with Cancel. Remove is in a
+/// downloaded model's context menu. Onboarding can use the same list.
+struct SpeechModelList: View {
     @ObservedObject var state: AppState
-    @StateObject private var models = SpeechModels()
-    @Environment(\.uiSnapshot) private var snapshot
+    @ObservedObject var models: SpeechModels
 
     var body: some View {
-        Section(header: FormHeader("Speech recognition")) {
-            Picker("Understand speech with", selection: $state.speechModel) {
-                Text("Cloud").tag("")
-                ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
-                    Text($0.name + " (on this Mac)").tag($0.id)
-                }
-            }
-            Text(note).font(T.callout).foregroundStyle(P.ink2)
+        row(name: "Cloud", detail: nil, inUse: state.speechModel.isEmpty) {
+            Button("Use") { state.speechModel = "" }
         }
-        .onAppear { if !snapshot { models.refresh() } }
-        Section(header: FormHeader("Models on this Mac")) {
-            if models.available {
-                if models.needsRuntime {
-                    Text("On-device speech is not part of this brain. SkyDive.dmg includes it; for a source install with Python 3.12 or 3.13, run in the SkyDive folder: make app")
-                        .font(T.callout).foregroundStyle(P.ink2)
-                }
-                ForEach(LocalSpeechModel.all) { row($0) }
+        if models.available && !models.needsRuntime {
+            ForEach(LocalSpeechModel.all) { m in modelRow(m) }
+        } else {
+            Text("On-device speech needs the SkyDive app build.")
+                .font(T.secondary).foregroundStyle(P.secondaryText)
+                .help(models.needsRuntime
+                      ? "This brain has no on-device speech. SkyDive.dmg includes it; from source (Python 3.12 or 3.13), run make app in the SkyDive folder."
+                      : "Needs Python 3.12 or 3.13: install Python 3.13, delete the .venv folder in the SkyDive folder, then run make app.")
+        }
+    }
+
+    func row<Trailing: View>(name: String, detail: String?, inUse: Bool, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: Theme.Space.s) {
+            Text(name)
+            if let detail { Text(detail).font(T.secondary).foregroundStyle(P.secondaryText) }
+            Spacer(minLength: Theme.Space.s)
+            if inUse {
+                Label("In Use", systemImage: "checkmark").font(T.secondary).foregroundStyle(P.successText)
             } else {
-                Text("On-device speech needs Python 3.12 or 3.13. Install Python 3.13, delete the .venv folder in the SkyDive folder, then run: make app")
-                    .font(T.callout).foregroundStyle(P.ink2)
+                trailing()
             }
         }
     }
 
-    func row(_ m: LocalSpeechModel) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                Text(m.name)
-                Text(m.size).font(T.caption).foregroundStyle(P.ink3)
-                Spacer()
-                switch models.state(m.id) {
-                case .checking, .unavailable: ProgressView().controlSize(.small)
-                case .missing, .failed:
-                    Button("Download") { models.install(m.id) { state.speechModel = m.id } }
-                        .disabled(models.working != nil || models.needsRuntime)
-                case .downloading(let p):
-                    ProgressView(value: p).frame(width: 110)
-                    Text("\(Int(p * 100)) %").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
-                    Button("Cancel") { models.cancel() }
-                case .ready:
-                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.success) }
-                    Button("Remove") {
-                        if state.speechModel == m.id { state.speechModel = "" }
-                        models.remove(m.id)
-                    }
+    @ViewBuilder func modelRow(_ m: LocalSpeechModel) -> some View {
+        let s = models.state(m.id)
+        row(name: m.name, detail: m.size, inUse: s == .ready && state.speechModel == m.id) {
+            switch s {
+            case .checking, .unavailable:
+                ProgressView().controlSize(.small)
+            case .missing, .failed:
+                Button("Download") { models.install(m.id) { state.speechModel = m.id } }
                     .disabled(models.working != nil)
-                }
+            case .downloading(let p):
+                ProgressView(value: p).frame(width: 80).accessibilityLabel("Downloading \(m.name)")
+                Text("\(Int(p * 100))%").font(T.mono.monospacedDigit()).foregroundStyle(P.secondaryText)
+                Button("Cancel") { models.cancel() }
+            case .ready:
+                Button("Use") { state.speechModel = m.id }
             }
-            Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
-            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
         }
-    }
-
-    var note: String {
-        state.speechModel.isEmpty
-            ? "Your voice goes to a cloud service. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
-            : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
+        .help(m.note)
+        .contextMenu {
+            if s == .ready {
+                Button("Remove Download") {
+                    if state.speechModel == m.id { state.speechModel = "" }
+                    models.remove(m.id)
+                }
+                .disabled(models.working != nil)
+            }
+        }
+        if case .failed(let why) = s { errorLine(why) }
+        if let why = models.removalErrors[m.id] { errorLine(why) }
     }
 }

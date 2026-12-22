@@ -194,6 +194,8 @@ final class AppState: ObservableObject {
     /// Ask before sending, deleting, paying or entering credentials (default
     /// on). Off: SkyDive never asks. Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
+    /// Settings > Privacy > Safety "Time to decide". A stored value outside
+    /// the three choices (1 to 10 s were allowed before) is kept and listed.
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -207,8 +209,21 @@ final class AppState: ObservableObject {
     }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
-    @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
-    /// Applied like the other capture settings: a fresh session picks it up
+
+    /// Settings > General > Companion: `showBuddy` and `followCursor` as one choice.
+    var companionPresence: CompanionPresence {
+        get { !showBuddy ? .hidden : followCursor ? .followsPointer : .staysPut }
+        set {
+            switch newValue {
+            case .followsPointer: showBuddy = true; followCursor = true
+            case .staysPut: showBuddy = true; followCursor = false
+            case .hidden: showBuddy = false  // following is kept for when it shows again
+            }
+        }
+    }
+    /// SkyDive's own windows in the frames. No control (off: the more private
+    /// choice); the settings migration resets a stored `true` once. Applied
+    /// like the other capture settings: a fresh session picks it up
     /// (capture.includeOwnWindows and the overlay's capture visibility).
     @Published var letModelSeeSkyDive: Bool {
         didSet {
@@ -216,17 +231,19 @@ final class AppState: ObservableObject {
             captureChanged(oldValue != letModelSeeSkyDive)
         }
     }
-    /// Settings > Privacy: every display in each frame (T7.5), off by default.
-    /// Whole-screen sharing only; Private mode shares one app.
+    /// Settings > Privacy > Share "All displays": every display in each frame
+    /// (T7.5), off by default. Whole-screen sharing only; Private mode shares one app.
     @Published var shareAllDisplays: Bool {
         didSet {
             defaults.set(shareAllDisplays, forKey: "shareAllDisplays")
             captureChanged(oldValue != shareAllDisplays)
         }
     }
-    /// Drawings (Settings > General): the model may draw on screen, sees its
-    /// own drawings in the frames (on by default, so it can check them), and
-    /// the companion glides at this speed.
+    /// Drawings: the model may draw on screen, sees its own drawings in the
+    /// frames (on by default, so it can check them), and the companion glides
+    /// at this speed. No controls: the defaults apply, and a value stored by
+    /// an earlier version stays honoured (drawings stay dismissable with Esc,
+    /// a click, or the drawing's Erase menu).
     @Published var drawingOn: Bool {
         didSet { defaults.set(drawingOn, forKey: "drawingOn"); overlay.drawing.store.setPaused(!drawingOn) }
     }
@@ -265,8 +282,10 @@ final class AppState: ObservableObject {
     /// Shows the disclosure window (set by the app delegate).
     var showDisclosure: () -> Void = {}
 
+    /// Start the local brain when nothing answers at a local address. No
+    /// control: on by default; `defaults write ai.skydive.app autoStartBrain -bool NO` turns it off.
     @Published var autoStartBrain: Bool { didSet { defaults.set(autoStartBrain, forKey: "autoStartBrain") } }
-    /// Settings > Startup: check GitHub for a signed newer release once a day.
+    /// Settings > General "Check for updates automatically": check GitHub for a signed newer release once a day.
     /// Off by default: until it is on, or the user clicks "Check for Updates...",
     /// SkyDive makes no update request. It only tells; it never downloads by itself.
     @Published var updateDaily: Bool { didSet { defaults.set(updateDaily, forKey: "updateDailyCheck") } }
@@ -276,7 +295,9 @@ final class AppState: ObservableObject {
     var brainHealth: (Bool) -> Void = { _ in }
     /// The popover's "Download…" on the update note (set by the app delegate).
     var openUpdate: () -> Void = {}
-    /// "Voice stays on this Mac": speech-to-text on a local Whisper server (README: Voice that stays on your Mac).
+    /// Speech-to-text on a local Whisper server (README: Voice that stays on
+    /// your Mac). No control: off by default, and a stored `true` stays
+    /// honoured. Downloaded speech models (Settings > Voice) cover the same need.
     @Published var voiceLocal: Bool { didSet { defaults.set(voiceLocal, forKey: "voiceLocal") } }
     /// Spoken language, ISO 639-1 ("" = detect).
     @Published var voiceLanguage: String { didSet { defaults.set(voiceLanguage, forKey: "voiceLanguage") } }
@@ -322,14 +343,26 @@ final class AppState: ObservableObject {
         testVoice?.speak(text)
     }
 
-    /// Opens onboarding again (Settings > General). Set by the app delegate.
+    /// Opens onboarding again (Settings > General "Set Up Again…"). Set by the app delegate.
     var runOnboarding: () -> Void = {}
+
+    /// The Settings tab shown (and the one the next open shows).
+    @Published var settingsTab: SettingsTab = .general
+    /// Shows the Settings window (set by the app delegate).
+    var showSettings: () -> Void = {}
+
+    /// Opens Settings on `tab`: notices use it instead of naming a path.
+    func openSettings(tab: SettingsTab) {
+        settingsTab = tab
+        showSettings()
+    }
 
     /// Shortcuts, microphone and memory (one JSON value in UserDefaults).
     @Published var companion: CompanionSettings {
         didSet {
             companion.save(to: defaults)
-            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open {
+            if companion.talk != oldValue.talk || companion.stop != oldValue.stop || companion.open != oldValue.open
+                || companion.dictate != oldValue.dictate {
                 shortcutsChanged?()
             }
             if companion.memoryEnabled != oldValue.memoryEnabled { sendMemory() }
@@ -438,6 +471,7 @@ final class AppState: ObservableObject {
         self.loginItem = loginItem
         self.microphones = microphones
         let d = store
+        Self.simplifySettings(d)  // before anything is read
         // Not ⌃Space on a Mac where macOS switches the input source on it: the
         // default, and a saved ⌃Space once (the popover says so). Sample and
         // self-test settings keep the plain default.
@@ -460,7 +494,6 @@ final class AppState: ObservableObject {
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
-        speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeSkyDive = d.bool(forKey: "seeSkyDive")
         shareAllDisplays = d.bool(forKey: "shareAllDisplays")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
@@ -483,6 +516,10 @@ final class AppState: ObservableObject {
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
         brainTuning = BrainTuning.load(from: d)
+        // From this store, like every other setting (never the user's own
+        // settings when a test or `--self-test` passes its own).
+        fallbackProviders = d.stringArray(forKey: "fallbackProviders") ?? []
+        handsFreeWakeWord = d.object(forKey: "handsFreeWakeWord") as? Bool ?? true
         tasks = HistoryStore.load()
         // Before the set existed a plain flag was stored. An old `true`
         // counts as accepted for the current recipients (Live off): turning
@@ -498,6 +535,28 @@ final class AppState: ObservableObject {
         Theme.Buddy.speed = cursorSpeed  // didSet does not run in init
         overlay.drawing.setVisibleToModel(drawingsVisible)
         if !drawingOn { overlay.drawing.store.setPaused(true) }
+    }
+
+    /// Settings simplified (one time, on the first launch of this version):
+    /// the controls for ask-when-unsure, the context window, compaction and
+    /// "Let the model see SkyDive" are gone, so a value stored for them could
+    /// no longer be seen or changed. Ask when unsure, the context window and
+    /// compaction go back to the brain's own settings (a stored "never ask"
+    /// would otherwise stay hidden); SkyDive's own windows leave the frames
+    /// again (the more private choice). The never-touch list is never
+    /// touched. The dead `speed` value is dropped.
+    static let simplifiedSettingsKey = "settingsSimplified"
+
+    static func simplifySettings(_ d: UserDefaults) {
+        guard !d.bool(forKey: simplifiedSettingsKey) else { return }
+        var t = BrainTuning.load(from: d)
+        t.actMinConfidence = nil
+        t.contextTokens = nil
+        t.compactAt = nil
+        t.save(to: d)
+        d.set(false, forKey: "seeSkyDive")
+        d.removeObject(forKey: "speed")
+        d.set(true, forKey: simplifiedSettingsKey)
     }
 
     /// macOS's own shortcut table and enabled keyboards (read-only preferences).
@@ -542,7 +601,7 @@ final class AppState: ObservableObject {
     var tuningRestartDelay: TimeInterval = 0.8
 
     /// Planners to try when the chosen one is busy or down (T10.5), in order.
-    @Published var fallbackProviders: [String] = UserDefaults.standard.stringArray(forKey: "fallbackProviders") ?? [] {
+    @Published var fallbackProviders: [String] = [] {
         didSet { defaults.set(fallbackProviders, forKey: "fallbackProviders") }
     }
 
@@ -586,9 +645,18 @@ final class AppState: ObservableObject {
                                   configText: try? String(contentsOf: config, encoding: .utf8))
     }
 
-    /// Who receives per-app notes (the planner only), named like the disclosure.
-    var notesRecipient: String? {
-        Disclosure.notesRecipient(provider: provider, model: model, localBaseURL: localBaseURL)
+    /// Who receives per-app notes: the planner, and each fallback planner
+    /// (the brain hands a fallback the same prompt when it answers), named
+    /// like the disclosure. Empty: they stay on this Mac.
+    var notesRecipients: [String] {
+        var out: [String] = []
+        let planners = [(provider, Optional(model))] + fallbackProviders.map { ($0, String?.none) }
+        for (name, m) in planners where !BrainLaunch.provider(named: name).scripted {
+            if let r = Disclosure.notesRecipient(provider: name, model: m, localBaseURL: localBaseURL), !out.contains(r) {
+                out.append(r)
+            }
+        }
+        return out
     }
 
     var disclosureText: String {
@@ -619,7 +687,40 @@ final class AppState: ObservableObject {
 
     /// A capture change takes effect on a fresh session.
     func captureChanged(_ changed: Bool) {
-        guard changed, session != nil else { return }
+        guard changed, session != nil, !holdingCaptureChanges else { return }
+        connect()
+    }
+    private var holdingCaptureChanges = false
+
+    /// Settings > Privacy > Share: `captureMode` and `shareAllDisplays` as one
+    /// choice. A change reconnects once (a fresh session picks it up).
+    var shareScope: ShareScope {
+        get { captureMode == .app ? .oneApp : shareAllDisplays ? .allDisplays : .thisDisplay }
+        set {
+            let before = shareScope
+            holdingCaptureChanges = true
+            switch newValue {
+            case .oneApp: captureMode = .app  // all displays only applies to the whole screen
+            case .thisDisplay, .allDisplays:
+                shareAllDisplays = newValue == .allDisplays
+                captureMode = .screen
+            }
+            holdingCaptureChanges = false
+            captureChanged(shareScope != before)
+        }
+    }
+
+    /// "Time to decide" choices: 3, 5 and 10 s, plus a stored value that is
+    /// none of them, so nothing changes without the user choosing it.
+    static func countdownChoices(current: Int) -> [Int] {
+        let standard = [3, 5, 10]
+        return standard.contains(current) ? standard : (standard + [current]).sorted()
+    }
+
+    /// Settings > Agent > Advanced "Brain address" was edited: reconnect when
+    /// SkyDive is (or was trying to be) connected; otherwise the next connect uses it.
+    func brainAddressChanged() {
+        guard session != nil || status != .off else { return }
         connect()
     }
 
@@ -672,7 +773,7 @@ final class AppState: ObservableObject {
     var missingKey: String? {
         let p = BrainLaunch.provider(named: provider)
         guard let account = p.keyAccount, !KeychainStore.has(account: account) else { return nil }
-        return "\(p.name) needs a key. Paste it in Settings > Models."
+        return "\(p.name) needs an API key."
     }
 
     /// This session's running task; a record left "active" by an earlier
@@ -721,7 +822,7 @@ final class AppState: ObservableObject {
             return
         }
         guard let url = BrainLaunch.sessionURL(brainURL) else {
-            let why = "Enter a valid ws:// or wss:// address in Settings > Brain."
+            let why = "The brain address is not a ws:// or wss:// address (Settings > Agent > Advanced)."
             status = .unreachable(why)
             brainNote = why
             failPending(why)
@@ -1097,8 +1198,14 @@ final class AppState: ObservableObject {
     /// What hands-free is doing, or why it turned off, for the popover.
     @Published var handsFreeNote: String?
     /// Only utterances that start with "SkyDive" count (stricter; on by default).
-    @Published var handsFreeWakeWord: Bool = UserDefaults.standard.object(forKey: "handsFreeWakeWord") as? Bool ?? true {
-        didSet { defaults.set(handsFreeWakeWord, forKey: "handsFreeWakeWord") }
+    @Published var handsFreeWakeWord: Bool = true {
+        didSet {
+            defaults.set(handsFreeWakeWord, forKey: "handsFreeWakeWord")
+            // While hands-free is on, the brain applies it at once.
+            guard handsFree, handsFreeWakeWord != oldValue, let session, status == .connected else { return }
+            session.setHandsFree(true, wakeWord: handsFreeWakeWord, cloudOK: handsFreeCloudOK)
+            handsFreeNote = handsFreeWakeWord ? "Listening for “SkyDive, …”" : "Listening"
+        }
     }
     /// The user accepted that room audio goes to the cloud speech service (this time on).
     var handsFreeCloudOK = false

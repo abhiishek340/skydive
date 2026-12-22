@@ -3,7 +3,7 @@ import SkyDiveDesktop
 import SkyDiveCore
 import SwiftUI
 
-/// "Use my ChatGPT plan" for Settings and onboarding. Off by default: it is
+/// The ChatGPT plan provider for Settings > Agent and onboarding. Off by default: it is
 /// on only while the provider is ChatGPT plan, which the user picks.
 extension AppState {
     var useChatGPTPlan: Bool { provider == ChatGPTPlan.providerName }
@@ -33,7 +33,7 @@ extension AppState {
     }
 
     /// The offer's button. Returns false when there is nothing to switch to
-    /// (the caller opens Settings > Models). A new company gets the
+    /// (the caller opens Settings > Agent). A new company gets the
     /// disclosure again before any frame goes to it (connect() waits for it).
     @discardableResult
     func acceptModelOffer() -> Bool {
@@ -123,29 +123,5 @@ extension AppState {
         if p.isRunning { p.terminate(); return .unknown }
         let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         return ChatGPTPlan.classify(exitCode: p.terminationStatus, output: text)
-    }
-}
-
-/// The option row: toggle, one-line explanation, detected state.
-struct ChatGPTPlanRow: View {
-    @ObservedObject var state: AppState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(get: { state.useChatGPTPlan }, set: { state.setUseChatGPTPlan($0) })) {
-                Text("Use my ChatGPT plan")
-            }
-            .disabled(!state.useChatGPTPlan && !state.chatgptSignIn.usable)
-            .accessibilityHint(ChatGPTPlan.explainer)
-            Text(ChatGPTPlan.explainer).font(T.callout).foregroundStyle(P.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                Image(systemName: state.chatgptSignIn.usable ? "checkmark.circle.fill" : "info.circle")
-                    .foregroundStyle(state.chatgptSignIn.usable ? P.success : P.ink3).font(.system(size: 11))
-                Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.ink3)
-                Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
-            }
-        }
-        .onAppear { if state.chatgptSignIn == .unchecked { state.checkChatGPTPlan() } }
     }
 }
