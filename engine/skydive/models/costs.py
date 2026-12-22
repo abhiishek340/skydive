@@ -2,7 +2,9 @@
 
 Prices are never guessed. A model's price comes from, in order:
 1. the user's config: `[costs."vendor:model"]` with `input` and `output` in USD
-   per million tokens;
+   per million tokens. Specs are compared in one canonical form (`canonical`):
+   a price under `claude:x` counts for `anthropic:x`, the name a provider
+   reports, and the other way round;
 2. the OpenRouter catalog the engine already cached (`skydive models`), whose
    own pricing fields state it (models/catalog.py). Nothing is fetched here.
 Otherwise the price is unknown: tokens are still recorded, the cost is not.
@@ -62,9 +64,42 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
+# Vendor aliases the provider registry accepts, to the name the provider
+# reports (providers/__init__.py VENDORS and each adapter's `name`).
+_VENDOR_NAMES = {
+    "claude": "anthropic",
+    "google": "gemini",
+    "openai-responses": "openai",
+    "realtime": "openai-realtime",
+    "codex": "chatgpt",
+}
+_GEMINI_VENDORS = ("gemini", "gemini-live", "gemini-computer-use")
+
+
+def canonical(spec: str) -> str:
+    """`spec` as the provider names itself: "claude:x" -> "anthropic:x",
+    "google:models/x" -> "gemini:x", "codex:" -> "chatgpt:default". The cap
+    check prices the spec as typed and the ledger prices the provider's name;
+    both go through here so one price serves both."""
+    vendor, sep, model = spec.partition(":")
+    if not sep:
+        return spec
+    vendor, model = vendor.strip().lower(), model.strip()
+    vendor = _VENDOR_NAMES.get(vendor, vendor)
+    if vendor in _GEMINI_VENDORS:
+        model = model.removeprefix("models/")
+    elif vendor == "chatgpt" and model in ("", "default"):
+        model = "default"
+    return f"{vendor}:{model}"
+
+
 def price_for(spec: str, config: Config) -> Rate | None:
     """The price of provider `spec` ("vendor:model"), or None when no source states it."""
+    spec = canonical(spec)
     row = config.costs.get(spec)
+    if row is None:
+        # A table set without checked_costs (tests, code) may hold an alias.
+        row = next((r for key, r in reversed(config.costs.items()) if canonical(key) == spec), None)
     if isinstance(row, dict):
         rin, rout = _number(row.get("input")), _number(row.get("output"))
         if rin is not None and rout is not None:
@@ -81,7 +116,9 @@ def price_for(spec: str, config: Config) -> Rate | None:
 
 
 def checked_costs(value: Any) -> dict[str, dict[str, float]]:
-    """The `[costs]` table: "vendor:model" -> {input, output} USD per million tokens."""
+    """The `[costs]` table: "vendor:model" -> {input, output} USD per million
+    tokens, keyed by the canonical spec so a later config layer's alias
+    overrides an earlier one's name."""
     if not isinstance(value, dict):
         raise ValueError(f"config 'costs' must be a table of models, got {value!r}")
     out: dict[str, dict[str, float]] = {}
@@ -93,7 +130,10 @@ def checked_costs(value: Any) -> dict[str, dict[str, float]]:
         rin, rout = _number(row["input"]), _number(row["output"])
         if rin is None or rout is None:
             raise ValueError(f"config 'costs.\"{spec}\"' prices must be numbers of at least 0")
-        out[spec] = {"input": rin, "output": rout}
+        key = canonical(spec)
+        if key in out:
+            raise ValueError(f"config 'costs' prices {key} twice (as {spec!r} and another name for it)")
+        out[key] = {"input": rin, "output": rout}
     return out
 
 
