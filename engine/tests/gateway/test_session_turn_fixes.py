@@ -407,7 +407,9 @@ def test_a_stop_from_the_receive_loop_does_not_wait_there(trigger):
             await s.receive(event("computer.command.results", results=[{"cmd_id": s.cmd_id, "ok": True}]))
             await settle(100)
             if trigger == "activate":
-                s.ring.push(Frame(b"\xff\xd8jpeg", 640, 400, s.clock.now()))  # the fresh frame a restart waits for
+                # The fresh frame a restart waits for: stamped after the stop, as a real client's
+                # next frame is (Windows' monotonic clock ticks every ~16 ms, so "now" can equal it).
+                s.ring.push(Frame(b"\xff\xd8jpeg", 640, 400, s.clock.now() + 0.05))
                 assert await until(lambda: script.started == ["running task"]), script.started
                 script.finish("running task")
                 await settle()
