@@ -676,6 +676,18 @@ public struct NamedRoutine: Codable, Equatable, Sendable {
     }
 }
 
+/// input.audio.end: the talk (or dictation) keys were released.
+public struct InputAudioEnd: Codable, Equatable, Sendable {
+    /// Where the pointer was, in global points: a spoken "click" lands there.
+    public var pointer: ClientState.Point?
+    /// The dictation keys (T9.6): the words are typed, never planned.
+    public var dictation: Bool?
+    public init(pointer: ClientState.Point?, dictation: Bool? = nil) {
+        self.pointer = pointer
+        self.dictation = dictation
+    }
+}
+
 /// How a task ended (T8.2): done, asked, or one of the ways it did not
 /// finish, with the brain's reason in plain words.
 public struct TaskEnding: Codable, Equatable, Sendable {

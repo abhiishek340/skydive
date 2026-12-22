@@ -82,8 +82,9 @@ class VoiceService:
     def busy(self) -> bool:
         return self.transcription is not None and not self.transcription.done()
 
-    async def end(self, pointer: dict[str, float] | None) -> None:
-        """input.audio.end: the talk keys were released."""
+    async def end(self, pointer: dict[str, float] | None, dictation: bool = False) -> None:
+        """input.audio.end: the talk keys were released. `dictation`: the
+        dictation keys were (T9.6): the words are typed, never planned."""
         emit = self.s.emit
         if self.invalid:
             # The client shows Thinking on release: say why nothing starts.
@@ -113,10 +114,10 @@ class VoiceService:
         # Where a spoken "click" lands: the pointer when the talk keys were
         # released (instant commands).
         self.s.request_pointer = pointer
-        self.transcription = asyncio.create_task(self.listen(bytes(self.buffer)))
+        self.transcription = asyncio.create_task(self.listen(bytes(self.buffer), dictation))
         self.buffer.clear()
 
-    async def listen(self, pcm: bytes) -> None:
+    async def listen(self, pcm: bytes, dictation: bool = False) -> None:
         s = self.s
         failure = None
         try:
@@ -137,6 +138,10 @@ class VoiceService:
                 return
             if await s.answer_by_voice(text):
                 return  # a confirmation was open: the transcript was its answer, or none (T9.5)
+            if dictation:
+                failure = "Speech recognized. Nothing was typed."
+                await s.dictate(text)  # typed into the focused field, never planned (T9.6)
+                return
             if not s.guard_tripped():
                 await s.start(text, user=True)  # spoken by the user
         except Exception as exc:

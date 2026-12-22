@@ -72,7 +72,9 @@ from skydive.system.clock import SessionClock
 from skydive.system.config import Config, split_spec
 from skydive.system.keys import key_vendor
 from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
+from skydive.system.telemetry import mask_typed
 from skydive.system.types import Frame
+from skydive.voice.dictation import tidy
 from skydive.voice.stt import voice_stays_local
 from skydive.voice.utterance import yes_or_no
 
@@ -351,6 +353,29 @@ class Session:
         finally:
             self.pending.pop(key, None)
 
+    async def dictate(self, text: str) -> None:
+        """A dictation press (T9.6): the tidied words typed into the focused
+        field as one `type` line through the gate and the mode, like an
+        instant command; never planned. A line break in it asks before it is
+        typed (the gate's rule: Return can send). Refused into a password
+        field. The task is titled "Dictation": the words stay out of History."""
+        typed = tidy(text, getattr(self.cfg, "stt_language", ""))
+        if not typed:
+            await self.emit("error", code="dictation", message="No words to type")
+            return
+        if len(typed) > MAX_TYPE_CHARS:
+            await self.emit("error", code="dictation", message="Too long to type at once: say it in parts")
+            return
+        focus = self.state.get("ax_focus")
+        role = str(focus.get("role", "")) if isinstance(focus, dict) else ""
+        if "secure" in role.lower() or "password" in role.lower():
+            await self.emit("error", code="dictation", message="Dictation never types into a password field")
+            return
+        if self.job and not self.job.done():
+            await self.emit("error", code="busy", message="Still working: dictate when the task ends")
+            return
+        self.start_instant("Dictation", instant.Intent("type", text=typed), user=True)
+
     async def answer_by_voice(self, text: str) -> bool:
         """A transcript while a confirmation is open (T9.5): a spoken yes or
         no answers it and the client closes its prompt; anything else is no
@@ -584,7 +609,7 @@ class Session:
                 self.ring.notify()
 
     async def _on_audio_end(self, d: Event, _kind: str) -> None:
-        await self.voice.end(_point(d.get("pointer")))
+        await self.voice.end(_point(d.get("pointer")), dictation=d.get("dictation") is True)
 
     async def _on_text(self, d: Event, _kind: str) -> None:
         self.request_pointer = _point(d.get("pointer"))
@@ -1035,7 +1060,8 @@ class Session:
                     b.journal = None  # the undo itself is not a step to undo
                 await self.publish_tasks()
                 await b.raw(lines)
-            self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
+            # Typed text is masked: History never keeps what was typed (dictation included).
+            self.tasks.note("instant: " + mask_typed("; ".join(b.confirmed)), t.id)
             if why := self._instant_failure(b, lines):
                 self.task_service.stopped.add(t.id)
                 message = f"“{t.title[:80]}” did not run: {why}"[:300]

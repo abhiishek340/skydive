@@ -920,6 +920,16 @@ final class AppState: ObservableObject {
         overlay.model.set(state: .idle)
     }
 
+    /// The press in progress is dictation (T9.6): its words are typed, never planned.
+    var dictating = false
+
+    /// Hold the dictation shortcut: like push to talk, but the words are typed.
+    func startDictating() {
+        guard !listening, !live else { return }
+        startListening()
+        dictating = listening
+    }
+
     /// Push to talk: hold ⌃Space. In Live mode the mic is already open.
     func startListening() {
         session?.stopSpeaking()  // the talk shortcut silences SkyDive at once
@@ -947,7 +957,8 @@ final class AppState: ObservableObject {
         guard listening, !live else { return }
         mic.stop()
         listening = false
-        session?.endAudio()
+        session?.endAudio(dictation: dictating)
+        dictating = false
         overlay.model.set(state: .thinking)
     }
 

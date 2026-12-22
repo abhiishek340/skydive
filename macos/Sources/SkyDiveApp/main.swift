@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let popover = NSPopover()
     var windows: [String: NSWindow] = [:]
     var hotkey: Hotkey?
+    var dictateHotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
@@ -183,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         hotkey = nil
         stopHotkey = nil
         openHotkey = nil
+        dictateHotkey = nil
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
@@ -190,6 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                        down: { [weak self] in self?.state.startListening() },
                        up: { [weak self] in self?.state.stopListening() })
         if h.registered { hotkey = h } else { taken.append(talk.display) }
+        if let dictate = state.companion.dictate {
+            // Dictation (T9.6): hold to type what you say into the focused field.
+            let d = Hotkey(id: 4, keyCode: UInt32(dictate.keyCode), modifiers: dictate.carbonModifiers,
+                           down: { [weak self] in self?.state.startDictating() },
+                           up: { [weak self] in self?.state.stopListening() })
+            if d.registered { dictateHotkey = d } else { taken.append(dictate.display) }
+        }
         if let stop = state.companion.stop {
             let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
                            down: { [weak self] in self?.state.stop() }, up: {})

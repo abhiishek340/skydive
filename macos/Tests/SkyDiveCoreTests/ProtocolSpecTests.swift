@@ -37,6 +37,7 @@ import Testing
         "FrameDisplay": { _ = try JSONDecoder().decode(FrameDisplay.self, from: $0) },
         "TaskEnding": { _ = try JSONDecoder().decode(TaskEnding.self, from: $0) },
         "ConfirmClosed": { _ = try JSONDecoder().decode(ConfirmClosed.self, from: $0) },
+        "InputAudioEnd": { _ = try JSONDecoder().decode(InputAudioEnd.self, from: $0) },
         "LiveStart": { _ = try JSONDecoder().decode(LiveStart.self, from: $0) },
         "AXElementInfo": { _ = try JSONDecoder().decode(AXElementInfo.self, from: $0) },
         "AXResult": { _ = try JSONDecoder().decode(AXResult.self, from: $0) },
@@ -94,6 +95,8 @@ import Testing
         let meta = FrameMeta(seq: 1, width: 2, height: 3, display: 1, scale: 2, changedRect: [], region: [0, 0, 1, 1], windows: 1,
                              captured: 0.5)
         #expect(try keys(meta).isSubset(of: known("FrameMeta")))
+        let end = InputAudioEnd(pointer: ClientState.Point(x: 1, y: 2), dictation: true)
+        #expect(try keys(end) == known("InputAudioEnd"))
         let el = AXElementInfo(role: "AXButton", title: "Go", x: 1, y: 2, w: 3, h: 4, n: 1, enabled: false,
                                help: "Go there", ancestor: "Toolbar", dialog: "Delete it?")
         #expect(try keys(AXElements(table: "t", frameSeq: 1, frame: [2, 3], elements: [el], truncated: true)).isSubset(of: known("AXElements")))

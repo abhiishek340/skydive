@@ -228,3 +228,16 @@ import Testing
         #expect(MemoryStore.statedPreference(in: "open Safari") == nil)
     }
 }
+
+// T9.6: the dictation shortcut is off by default, saved when set, and never clashes.
+@Test func theDictationShortcutIsOffByDefaultAndSaved() throws {
+    #expect(CompanionSettings().dictate == nil)
+    var s = CompanionSettings()
+    s.dictate = Shortcut("control+option+d")!
+    let back = try JSONDecoder().decode(CompanionSettings.self, from: JSONEncoder().encode(s))
+    #expect(back.dictate == s.dictate)
+    // One equal to the talk shortcut is dropped on load.
+    s.dictate = s.talk
+    let clash = try JSONDecoder().decode(CompanionSettings.self, from: JSONEncoder().encode(s))
+    #expect(clash.dictate == nil)
+}
