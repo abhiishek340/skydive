@@ -179,3 +179,16 @@ private func step(_ id: String, _ line: String) -> Step {
     TaskBook.attach(TaskReceipt(taskID: "3", receipt: r.receipt), session: "s_b", in: &tasks)
     #expect(tasks.count == 1)
 }
+
+// T11.1: a queued request is listed as waiting, never as a finished (failed) recent task.
+@Test func queuedRequestsAreWaitingNotRecent() {
+    var tasks: [TaskRecord] = []
+    let now = Date(timeIntervalSince1970: 1000)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "first"), session: "s_a", mode: "drive", in: &tasks, now: now)
+    TaskBook.update(TaskUpdated(taskID: "2", state: "queued", title: "second"), session: "s_a", mode: "drive", in: &tasks, now: now)
+    TaskBook.update(TaskUpdated(taskID: "3", state: "queued", title: "third"), session: "s_a", mode: "drive", in: &tasks, now: now)
+    let queued = tasks.filter { $0.state == "queued" }
+    #expect(queued.count == 2)
+    #expect(!tasks.filter { $0.state != "active" && $0.state != "queued" }.contains { $0.state == "queued" })
+    #expect(Array(queued.reversed()).map(\.title) == ["second", "third"])  // oldest first
+}

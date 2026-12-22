@@ -184,9 +184,12 @@ def test_escape_and_busy_during_replay(tmp_path, monkeypatch, waiting):
             await client.register(send_plan())
             await client.receive("input.text.append", text="run weekly report")
             await asyncio.wait_for(client.blocked.wait(), 2)
-            with pytest.raises(ValueError, match="busy"):
-                await client.session.start("run weekly report", user=True)
+            # A second request while the replay runs waits in the queue (T11.1)...
+            queued = await client.session.start("run weekly report", user=True)
+            assert queued["state"] == "queued"
             await client.receive("computer.input.nack", scope="escape", cmd_ids=[], released=[])
+            # ...and the stop cancels it before it ever starts.
+            assert not client.session.queue
             assert client.session.job.cancelled() and not client.session.pending
             assert client.data("task.updated")[-1]["state"] == "stopped"
             assert client.lines == ([] if waiting == "confirmation" else ["press #3"])

@@ -603,7 +603,18 @@ final class AppState: ObservableObject {
     }
 
     var current: TaskRecord? { tasks.first { $0.state == "active" } }
-    var recent: [TaskRecord] { Array(tasks.filter { $0.state != "active" }.prefix(3)) }
+    var recent: [TaskRecord] { Array(tasks.filter { $0.state != "active" && $0.state != "queued" }.prefix(3)) }
+    /// This session's requests waiting behind the running task (T11.1), oldest first.
+    var waiting: [TaskRecord] {
+        let prefix = TaskBook.run(session: brainSession, task: "")
+        return tasks.filter { $0.state == "queued" && ($0.run?.hasPrefix(prefix) ?? false) }.reversed()
+    }
+
+    /// Drop a waiting request before it starts.
+    func dropWaiting(_ t: TaskRecord) {
+        guard let id = t.run?.split(separator: "/").last.map(String.init) else { return }
+        session?.taskAction(EventType.taskDismiss, id: id)
+    }
 
     // MARK: - Session
 

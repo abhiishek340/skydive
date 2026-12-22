@@ -47,6 +47,9 @@ class TaskStore:
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
         self.session = session
+        # Requests the user queued behind the running task (T11.1): listed to
+        # the planner as waiting, so it never starts them early.
+        self.waiting: set[int] = set()
 
     def close(self) -> None:
         self.db.close()
@@ -142,6 +145,8 @@ class TaskStore:
     def summary(self) -> str:
         lines = []
         for t in self.list():
-            if t.status != "done":
+            if t.id in self.waiting:
+                lines.append(f"#{t.id} [waiting: runs after this task; do not start it] {t.title}")
+            elif t.status != "done":
                 lines.append(f"#{t.id} [{t.status}] {t.title}")
         return "\n".join(lines) if lines else "none"

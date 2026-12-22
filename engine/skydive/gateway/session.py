@@ -132,6 +132,9 @@ def _point(value: object) -> dict[str, float] | None:
     return {"x": float(x), "y": float(y)}
 
 
+MAX_QUEUED = 5  # requests waiting behind the running task (T11.1)
+
+
 def log(line: str) -> None:
     """One line on stderr: the app keeps the brain's stderr as brain.log."""
     print(line, file=sys.stderr, flush=True)
@@ -297,6 +300,9 @@ class Session:
         self.open_confirm: OpenConfirm | None = None
         # Hands-free listening (T9.8), off until the app turns it on.
         self.handsfree = HandsFree(self)
+        # Requests waiting behind the running task (T11.1): (task id, text, mode).
+        self.queue: deque[tuple[int, str, str | None]] = deque()
+        self.queue_paused = False  # after a failed task: the rest wait for the user
         self.request_pointer: dict[str, float] | None = None  # {x, y} global points sent with the current request
         self.telemetry: Telemetry | None = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
@@ -715,6 +721,21 @@ class Session:
         if not (task := self.tasks.get(key)):
             raise ValueError("unknown task")
         ts = self.task_service
+        waiting = next((q for q in self.queue if q[0] == key), None)
+        if waiting is not None:
+            # A queued request (T11.1): activating it while a task runs moves it
+            # first in line; while idle it starts now; dismissing drops it.
+            self.queue.remove(waiting)
+            if kind == "task.activate" and self.turn_busy():
+                self.queue.appendleft(waiting)
+                return
+            self.tasks.waiting.discard(key)
+            if kind == "task.activate":
+                await self.start(waiting[1], mode=waiting[2], user=True, queued=key)
+            else:
+                ts.close(key, dismissed=kind == "task.dismiss")
+                await self.publish_tasks()
+            return
         if ts.current == key or (kind == "task.activate" and self.job and not self.job.done()):
             await self.stop()
         if kind == "task.activate":
@@ -866,6 +887,65 @@ class Session:
             )
 
     # --------------------------------------------------------------- the turn
+    # ---------------------------------------------------------- request queue
+    async def enqueue(self, text: str, mode: str | None) -> dict:
+        """A request while a task runs (T11.1): it waits, in order, as a queued
+        task the client lists. At most MAX_QUEUED wait."""
+        if not text.strip():
+            raise ValueError("empty task")
+        if len(self.queue) >= MAX_QUEUED:
+            raise ValueError(f"{MAX_QUEUED} requests are already waiting: try again when one has run")
+        self.validate_mode(mode or self.mode)
+        t = self.tasks.add(text, activate=False)
+        self.task_service.user_tasks.add(t.id)
+        self.tasks.waiting.add(t.id)
+        self.queue.append((t.id, text, mode))
+        await self.publish_tasks()
+        return self.describe(t)
+
+    def queue_next(self) -> None:
+        """After a task ends: start the next waiting request, once the turn is
+        free. Not after a task that failed: the rest stay queued (and are
+        started from the task list) so nothing runs on a screen the user has
+        not looked at."""
+        if not self.queue or self.queue_paused:
+            return
+        job = self.job
+
+        async def next_one() -> None:
+            if job is not None:
+                await asyncio.gather(job, return_exceptions=True)
+            if not self.queue or self.queue_paused or self.turn_busy():
+                return
+            task_id, text, mode = self.queue.popleft()
+            self.tasks.waiting.discard(task_id)
+            try:
+                await self.start(text, mode=mode, user=True, queued=task_id)
+            except Exception as exc:
+                self.task_service.fail(task_id, f"Not started: {redact(str(exc))}"[:300], status="error")
+                await self.publish_tasks()
+                self.queue_next()
+
+        self._in_background(next_one())
+
+    def after_task(self, t: Task) -> None:
+        """A task ended: a failure pauses the queue, otherwise the next request starts."""
+        ending = self.task_service.endings.get(t.id, {})
+        if ending.get("status") not in (None, "done", "asked") and self.queue:
+            self.queue_paused = True  # start them from the task list once you have looked
+            return
+        self.queue_next()
+
+    async def cancel_queue(self, reason: str) -> None:
+        """A stop: the waiting requests never start."""
+        while self.queue:
+            task_id, _, _ = self.queue.popleft()
+            self.tasks.waiting.discard(task_id)
+            self.task_service.fail(task_id, reason, status="stopped")
+            self.tasks.done(task_id)
+        self.queue_paused = False
+        await self.publish_tasks()
+
     def turn_busy(self) -> bool:
         """True while a planner task or a Live `act` owns the single turn."""
         return self.stopping or self.acting or (self.job is not None and not self.job.done())
@@ -889,10 +969,16 @@ class Session:
         decider: str | None = None,
         key: int | None = None,
         user: bool = False,
+        queued: int | None = None,
     ) -> dict:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
-        remember them. Live delegation, MCP clients and model-added tasks are not."""
+        remember them. Live delegation, MCP clients and model-added tasks are not.
+
+        A user's new request while a task runs waits in the queue (T11.1);
+        `queued` is its task id when the queue starts it."""
+        if user and key is None and provider is None and queued is None and self.turn_busy() and not self.stopping:
+            return await self.enqueue(text, mode)
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
@@ -910,7 +996,7 @@ class Session:
         if routine is None and key is None and provider is None:
             intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
             if intent is not None:
-                return self.start_instant(text, intent, mode, decider, user=user)
+                return self.start_instant(text, intent, mode, decider, user=user, queued=queued)
         self.require_key(provider or self.cfg.provider)
         if self.meter is not None and routine is None:
             self.meter.check_budget(provider or self.cfg.provider)  # BudgetExceeded: the hub says why
@@ -925,7 +1011,7 @@ class Session:
         except Exception:
             self.mode = previous
             raise
-        t = self.task_service.begin(text, key=key, user=user)
+        t = self.task_service.begin(text, key=key or queued, user=user)
         b.cost_task = f"{self.id}:{t.id}"
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
@@ -958,6 +1044,7 @@ class Session:
         self.task_service.end(t.id)
         await self.publish_tasks(t.id, candidate)
         await self.label("Listening")
+        self.after_task(t)
 
     async def _run_plan(self, b: SessionBrain, t: Task, routine: Routine | None) -> tuple[SessionBrain, RunResult]:
         """Run the task: its routine first when it has one, the planner for
@@ -1047,11 +1134,17 @@ class Session:
     }
 
     def start_instant(
-        self, text: str, intent: instant.Intent, mode: str | None = None, decider: str | None = None, user: bool = False
+        self,
+        text: str,
+        intent: instant.Intent,
+        mode: str | None = None,
+        decider: str | None = None,
+        user: bool = False,
+        queued: int | None = None,
     ) -> dict:
         """Run an instant command as a task of its own (engine/skydive/control/quick_commands.py)."""
         self.mode = mode or self.mode
-        t = self.task_service.begin(text, user=user)
+        t = self.task_service.begin(text, key=queued, user=user)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
@@ -1100,6 +1193,7 @@ class Session:
         self.task_service.end(t.id)
         await self.publish_tasks()
         await self.label("Listening")
+        self.after_task(t)
 
     def undo_lines(self, plain: list[str]) -> list[str]:
         """The lines "undo" runs (T8.5): the journal's decision, or `plain`
@@ -1234,6 +1328,7 @@ class Session:
         """
         self.stopping = True
         try:
+            await self.cancel_queue("Not started: you stopped")  # T11.1
             self.voice.reset()
             if self.live is not None:
                 self.live.cancel_tools()

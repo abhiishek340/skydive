@@ -41,6 +41,9 @@ struct PopoverView: View {
                 Divider().overlay(P.hairline)
                 now(t).padding(14)
             }
+            if !state.waiting.isEmpty {
+                next.padding(.horizontal, 14).padding(.bottom, 10)
+            }
             Divider().overlay(P.hairline)
             recent.padding(14)
             Divider().overlay(P.hairline)
@@ -279,6 +282,22 @@ struct PopoverView: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+    }
+
+    /// Requests waiting behind the running task (T11.1), in order.
+    var next: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(text: L("Next"))
+            ForEach(state.waiting) { t in
+                HStack(spacing: 6) {
+                    Text(t.title).font(T.body).foregroundStyle(P.ink2).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button(L("Remove")) { state.dropWaiting(t) }.buttonStyle(LinkButton())
+                }
+                .frame(height: 22)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     func now(_ t: TaskRecord) -> some View {

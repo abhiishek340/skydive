@@ -17,9 +17,9 @@ public enum Strings {
     public static let keys: [String] = [
         "Answer", "Ask SkyDive to do something", "Change", "Connecting", "Copy", "Dismiss", "Download…",
         "Hands-free", "Hands-free listening", "History", "Hold", "Insert", "Later", "Listening",
-        "Listening and watching", "Live", "Live mode", "Not connected", "Not reachable", "Now",
+        "Listening and watching", "Live", "Live mode", "Next", "Not connected", "Not reachable", "Now",
         "Nothing yet. Ask for something above.", "OK", "Other models", "Quit", "Ready", "Recent", "Retry",
-        "See all", "Settings", "Stop", "Stop listening", "Stop task", "Talk", "Talk while it watches and acts",
+        "Remove", "See all", "Settings", "Stop", "Stop listening", "Stop task", "Talk", "Talk while it watches and acts",
         "Talk without a key", "to talk from any app",
     ]
 
@@ -30,7 +30,8 @@ public enum Strings {
             "Hands-free": "Manos libres", "Hands-free listening": "Escucha manos libres", "History": "Historial",
             "Hold": "Mantén", "Insert": "Insertar", "Later": "Más tarde", "Listening": "Escuchando",
             "Listening and watching": "Escuchando y mirando", "Live": "En vivo", "Live mode": "Modo en vivo",
-            "Not connected": "Sin conexión", "Not reachable": "No disponible", "Now": "Ahora",
+            "Next": "Después", "Not connected": "Sin conexión", "Not reachable": "No disponible", "Now": "Ahora",
+            "Remove": "Quitar",
             "Nothing yet. Ask for something above.": "Nada todavía. Pide algo arriba.", "OK": "OK",
             "Other models": "Otros modelos", "Quit": "Salir", "Ready": "Listo", "Recent": "Recientes",
             "Retry": "Reintentar", "See all": "Ver todo", "Settings": "Ajustes", "Stop": "Detener",
@@ -44,7 +45,8 @@ public enum Strings {
             "Download…": "Télécharger…", "Hands-free": "Mains libres", "Hands-free listening": "Écoute mains libres",
             "History": "Historique", "Hold": "Maintenez", "Insert": "Insérer", "Later": "Plus tard",
             "Listening": "À l’écoute", "Listening and watching": "Écoute et observe", "Live": "En direct",
-            "Live mode": "Mode en direct", "Not connected": "Non connecté", "Not reachable": "Injoignable",
+            "Live mode": "Mode en direct", "Next": "Ensuite", "Not connected": "Non connecté",
+            "Not reachable": "Injoignable", "Remove": "Retirer",
             "Now": "Maintenant", "Nothing yet. Ask for something above.": "Rien pour l’instant. Demandez quelque chose ci-dessus.",
             "OK": "OK", "Other models": "Autres modèles", "Quit": "Quitter", "Ready": "Prêt", "Recent": "Récents",
             "Retry": "Réessayer", "See all": "Tout voir", "Settings": "Réglages", "Stop": "Arrêter",
