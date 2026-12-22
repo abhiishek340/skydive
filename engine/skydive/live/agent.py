@@ -48,6 +48,7 @@ Tools:
     type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); SkyDive locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
+  To drag: move @"from", hold mouse, move @"to", release mouse, all in one act.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).
@@ -228,6 +229,15 @@ def act_failed(status: str) -> bool:
         kind = outcome.split()[1].rstrip(",") if len(outcome.split()) > 1 else ""
         return kind not in {"done", "pressed"}
     return outcome.startswith(_ACT_FAIL)
+
+
+def _mouse_hold(line: str, verb: str) -> bool:
+    """`hold mouse` (verb "hold") or a release that lets the button go
+    (`release mouse` or `release all`, verb "release")."""
+    cmd = parse_line(line)
+    if not isinstance(cmd, Command) or cmd.verb != verb:
+        return False
+    return cmd.args.get("key") == "mouse" or (verb == "release" and cmd.args.get("key") == "all")
 
 
 class LiveAgent:
@@ -610,17 +620,31 @@ class LiveAgent:
         if not lines:
             return {"ok": False, "error": "no lines"}
         done: list[str] = []
+        # Lines run one batch each, so each sees the screen the last one left.
+        # A mouse hold is the exception (B-P8): every batch lets go of the
+        # button when it ends, so `hold mouse` through its `release` goes as
+        # one batch, resolved before it runs. A hold the lines never release
+        # is let go at the end of the act, as before.
+        holding: list[str] = []
         async with self.act_lock:
-            for line in lines[:12]:
+            todo = list(lines[:12])
+            for i, line in enumerate(todo):
                 resolved, err = await self._resolve_line(line.strip())
                 if err or resolved is None:
                     return {"ok": False, "done": done, "error": err or "could not resolve the line"}
-                out = await self.s.live_act([resolved])
-                status = out[-1] if out else "no result"
-                done.append(status)
+                if holding or _mouse_hold(resolved, "hold"):
+                    holding.append(resolved)
+                    if not _mouse_hold(resolved, "release") and i < len(todo) - 1:
+                        continue
+                    batch, holding = holding, []
+                else:
+                    batch = [resolved]
+                out = await self.s.live_act(batch)
+                done.extend(out or ["no result"])
                 self.last_act_t = self.s.clock.now()
-                if act_failed(status):
-                    return {"ok": False, "done": done, "error": status}
+                failed = next((o for o in out if act_failed(o)), None)
+                if failed is not None or len(out) < len(batch):
+                    return {"ok": False, "done": done, "error": failed or "not every line ran"}
         return {"ok": True, "done": done}
 
     async def tool_draw(self, lines: Sequence[str] | str = ()) -> dict:

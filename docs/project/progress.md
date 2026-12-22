@@ -1841,3 +1841,24 @@ and `change_threshold` are unchanged; the frame's `diff` is still the mean.
 | New tests (3) | a 14 x 14 checkbox tick on a 1280 x 800 frame is a change (the mean alone stays under 1.5); a 4-level patch is not; two 4-level steps add up to one |
 | Cost | 0.49 ms per 1280 x 800 frame against 0.44 ms before (50 frames, this Mac) |
 | Python: whole suite | **4087 passed**, 24 skipped |
+
+### 2026-12-22 — Backlog B-P8: Live `act` can hold the mouse across lines
+
+**Found:** Live mode's `act` tool sends its lines to the brain one batch each (so each line sees the screen the
+previous one left), and every batch lets go of a held mouse button when it ends (`SessionBrain.raw`, so a run never
+leaves the button down). `hold mouse`, `move`, `release mouse` therefore could not drag: the button went up after
+the first line. Held keys were not affected (the client reports them, and each batch starts from that state).
+
+**Done:**
+- `LiveAgent.tool_act` sends `hold mouse` and the lines up to its `release mouse` (or `release all`) as one batch,
+  resolved before it runs; a hold the lines never release goes with the rest at the end and is let go when that
+  batch ends, as before. Other lines still go one per batch.
+- The Live prompt says how to drag: move to the start, hold, move to the end, release, all in one act.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New Live tests (4) | a hold and its release form one batch; an unreleased hold goes at the end; a failure inside a hold stops the act; a held key is not batched |
+| Python: whole suite | **4091 passed**, 24 skipped |
+| Not tested | a drag in a real Live session (no Live model key on this machine) |

@@ -17,7 +17,6 @@ Open security, correctness and maintainability items, with the code they concern
 
 | ID | Item | Where | Plan |
 |---|---|---|---|
-| B-P8 | Live `act` lines cannot hold input across lines. | `live/agent.py`, `gateway/wire.py` | M4 |
 | B-M8 | CI does not run the Swift tests under Thread Sanitizer, so a new data race is caught only by running `make test-swift-tsan` by hand. | `.github/workflows/ci.yml`, `Makefile` | M10 |
 | B-M9 | Background `type` on macOS reports success when its key-event fallback delivered nothing. Upstream #250 (@giampaolocasolla) verifies delivery by reading the field back, and fails with `type_unverified` when the field cannot be read. Decide first whether an unreadable field (common in Electron apps) should fail or only warn, and how the brain recovers from the new errors; then test against real apps. | `SkyDiveDesktop/Input/Executor.swift`, `gateway/wire.py` | M10 |
 | B-R5 | The Windows and Linux clients have no overlay: `point` and the v1 ink lines show nothing. The brain now tells the planner so after the first one (observed via `noop`), but the user still gets words, not a pointer. | `native/core/src/lines.rs`, `native/windows/src/`, `native/linux/src/` | Draw them in each client (M13) |

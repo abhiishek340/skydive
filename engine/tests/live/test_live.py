@@ -1007,3 +1007,57 @@ def test_live_start_error_hides_proxy_passwords_with_slash_or_at(monkeypatch, ca
     for text in (shown, log):
         assert "InvalidProxy" in text and "127.0.0.1:9" in text
         assert "Pr0xy" not in text and "S3cret" not in text, text
+
+
+def _batching_agent(fail_on: str | None = None):
+    s, _ = local_session()
+    agent = LiveAgent.__new__(LiveAgent)
+    agent.s = s
+    agent.refs = {}
+    agent.act_lock = asyncio.Lock()
+    agent.last_act_t = None
+    batches: list[list[str]] = []
+
+    async def live_act(lines):
+        batches.append(list(lines))
+        return [f"{line} (denied: no)" if line == fail_on else f"{line} (ok)" for line in lines]
+
+    s.live_act = live_act
+    return agent, batches
+
+
+def test_tool_act_sends_a_mouse_hold_and_its_release_as_one_batch():
+    """B-P8: every batch lets go of the mouse when it ends, so a hold and the
+    lines up to its release run together; other lines stay one per batch."""
+    agent, batches = _batching_agent()
+    out = asyncio.run(
+        agent.tool_act(
+            ["press tab", "hold mouse", "press shift", "release mouse", "press tab", "hold mouse", "release all"]
+        )
+    )
+    assert out["ok"] and len(out["done"]) == 7
+    assert batches == [
+        ["press tab"],
+        ["hold mouse", "press shift", "release mouse"],
+        ["press tab"],
+        ["hold mouse", "release all"],
+    ]
+
+
+def test_tool_act_sends_an_unreleased_hold_at_the_end():
+    agent, batches = _batching_agent()
+    out = asyncio.run(agent.tool_act(["hold mouse", "press tab"]))
+    assert out["ok"] and batches == [["hold mouse", "press tab"]]
+
+
+def test_tool_act_reports_a_failure_inside_a_hold():
+    agent, batches = _batching_agent(fail_on="press shift")
+    out = asyncio.run(agent.tool_act(["hold mouse", "press shift", "release mouse", "press tab"]))
+    assert not out["ok"] and "denied" in out["error"]
+    assert batches == [["hold mouse", "press shift", "release mouse"]]  # the line after it did not run
+
+
+def test_a_held_key_is_not_a_mouse_hold():
+    agent, batches = _batching_agent()
+    asyncio.run(agent.tool_act(["hold shift", "press tab", "release shift"]))
+    assert batches == [["hold shift"], ["press tab"], ["release shift"]]
