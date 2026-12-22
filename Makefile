@@ -237,11 +237,15 @@ ci-secrets: tools
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
 # and extras), the DMG's hashed brain lock, the CI tools' lock; then RustSec
 # advisories, licenses and sources (crates.io only) with cargo-deny.
+# AUDIT_IGNORE: advisories accepted on purpose, each by its own id, each with
+# a decision (docs/project/decisions.md) and a backlog item to remove it.
+# CVE-2026-137940 (pillow ImageMath divide crash, no fixed release yet): D-019.
+AUDIT_IGNORE := --ignore-vuln CVE-2026-137940
 ci-deps: tools
 	$(TPY)/python tools/ci/gate.py pins --out .scratch/ci/pins.txt
-	$(TPY)/pip-audit --strict --progress-spinner off --no-deps --disable-pip -r .scratch/ci/pins.txt
+	$(TPY)/pip-audit --strict --progress-spinner off $(AUDIT_IGNORE) --no-deps --disable-pip -r .scratch/ci/pins.txt
 	@if [ -f tools/release/brain-lock.txt ]; then \
-		$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r tools/release/brain-lock.txt; fi
+		$(TPY)/pip-audit --strict --progress-spinner off $(AUDIT_IGNORE) --require-hashes --disable-pip -r tools/release/brain-lock.txt; fi
 	$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r tools/ci/requirements-tools.txt
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(CLIENTS) --locked check
 

@@ -241,3 +241,18 @@ the first SkyDive commit on top of `736c837`.
   - gitleaks over all 12 commits and the working tree: no leaks;
   - personal paths removed from the documents;
   - only `skydive/develop` pushed: no other local branch, and no tags.
+
+## D-019 — Accept pillow advisory CVE-2026-137940 until a fixed release ships (Accepted 2026-12-21, owner)
+
+- **Context.** The dependency audit (`make ci-deps`, pip-audit) flagged `pillow==13.0.0` for CVE-2026-137940
+  (GHSA-rr9w-vmjp-9cg9). `ImageMath`'s integer divide and modulo check for a zero divisor but not for
+  `INT32_MIN / -1`, which traps. A crafted 32-bit signed TIFF can supply that value. The advisory lists no fixed
+  version. The audit failed every CI run, `main` included.
+- **Reachability.** SkyDive never calls `ImageMath`. Client frames are decoded with `formats=["JPEG"]` when they
+  arrive (`gateway/session.py`), and the CLI's frames are JPEGs it encodes itself. The crash needs both a TIFF
+  and an `ImageMath` divide, so it is not reachable in this code base today.
+- **Decision (owner).** Ignore this one advisory, by its id only (`AUDIT_IGNORE` in the Makefile), for the Python
+  pins and the DMG's brain lock. Every other advisory still fails the audit.
+- **Exit.** Backlog item S-17: bump pillow and remove the ignore as soon as a fixed release exists. Any new use of
+  `ImageMath` or of TIFF input reopens this decision.
+
