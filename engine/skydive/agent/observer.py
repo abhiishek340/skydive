@@ -11,6 +11,7 @@ from skydive.agent.config import (
 from skydive.agent.state import BrainState
 from skydive.control.grammar import (
     MAX_LABEL_CHARS,
+    MUTATING,
     NORM1000,
     Command,
     element_describe,
@@ -20,6 +21,7 @@ from skydive.control.grammar import (
 from skydive.control.mapping import Mapping
 from skydive.models.deciders import base as dq
 from skydive.policy.gate import FOCUS_KEYS
+from skydive.policy.recipient import TargetCheck, check_target, task_recipient
 from skydive.system.types import Frame
 
 
@@ -148,7 +150,20 @@ class Observer(BrainState):
             out += self._focused()
         targets = [e for e in out if e]
         self.input.advance(cmd, targets, focus_key)
-        return {"targets": targets, "held": held}
+        plan: dict = {"targets": targets, "held": held}
+        if (check := self._recipient_check(cmd)) is not None:
+            plan["recipient"] = check  # only when the task names a recipient
+        return plan
+
+    def _recipient_check(self, cmd: Command) -> TargetCheck | None:
+        """The pre-send target check (T8.3) against this turn's table, or None
+        when the line does not act or the task names no recipient. The gate
+        applies it only when it judges the line a send."""
+        task = getattr(self, "task", "")
+        if cmd.verb not in MUTATING or task_recipient(task) is None:
+            return None
+        rows = list(self.table.elements.values()) if self.table is not None else []
+        return check_target(task, rows)
 
     def _snap(self, cmd: Command) -> Command:
         """`point X Y` on an element of this turn's table becomes `point #N`:

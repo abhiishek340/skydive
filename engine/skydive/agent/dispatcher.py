@@ -22,6 +22,7 @@ from skydive.control.grammar import (
 )
 from skydive.control.links import SCHEME
 from skydive.policy.gate import AX_FOCUS_FAILED, Verdict
+from skydive.policy.recipient import task_recipient
 from skydive.system.clock import ActionTiming
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
@@ -342,6 +343,9 @@ class Dispatcher(BrainState):
             elif mouse and cmd.verb == "hold":
                 self.input.planned_held.discard("mouse")  # the button never went down
             self._not_run(cmd)  # the planned focus never happened
+            if verdict.stage == "target":
+                self._wrong_recipient(cmd, verdict, timing)
+                return
             self._stop_on_refused(cmd, f"{cmd.verb} denied")  # after the let-go above, which a stop would skip
             return
         changes0 = self.ring.changes  # counted, not timed: see _settle
@@ -405,14 +409,34 @@ class Dispatcher(BrainState):
             self._stop_on_refused(cmd, f"{cmd.verb} failed: {res.error}")
         self._finish_timing(timing)
 
-    @staticmethod
-    def _note_verdict(timing: ActionTiming, verdict: Verdict) -> None:
+    def _note_verdict(self, timing: ActionTiming, verdict: Verdict) -> None:
         """The receipt's view of a decision: why a line was denied or asked,
-        and the user's answer when the gate asked (T8.2)."""
+        the user's answer when the gate asked (T8.2), and what a send's
+        target check saw (T8.3)."""
         if verdict.action == "deny" or verdict.answered is not None:
             timing.extra["reason"] = verdict.reason[:160]
         if verdict.answered is not None:
             timing.extra["approved"] = verdict.answered
+        if verdict.target_check:
+            timing.extra["target_check"] = verdict.target_check.split(":", 1)[0]
+            if verdict.target_check not in self.receipt_evidence:
+                self.receipt_evidence.append(verdict.target_check)
+            self._log("target_check", line=timing.command, result=verdict.target_check)
+            if verdict.action != "deny" and (who := task_recipient(getattr(self, "task", ""))):
+                self.sent_to = who  # the done check asks for this evidence
+
+    def _wrong_recipient(self, cmd: Command, verdict: Verdict, timing: ActionTiming) -> None:
+        """A send the target check denied (T8.3): not a reason to stop. The
+        rest of the turn is skipped (it was planned for the wrong chat) and
+        the model hears why and plans again."""
+        timing.extra["target_mismatch"] = True
+        self._done_summary = None
+        self.feedback.append(
+            f"{cmd.as_written} was blocked: {verdict.reason}. Open the right conversation or fix the recipient "
+            "field first, then send. If the right one cannot be found, say so."
+        )
+        self.print(f"  BLOCKED {cmd.raw}: wrong recipient")
+        self.interrupt("wrong recipient")
 
     def _stop_on_refused(self, cmd: Command, why: str) -> None:
         # A release counts too: a declined `release mouse` lets go where the

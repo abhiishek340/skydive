@@ -125,6 +125,7 @@ class Verifier(BrainState):
         answers = await self._decide(
             [dq.step_done()],
             text=f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
+            + self._expected_evidence()
             + await self._app_state(frame),
             images=[frame],
         )
@@ -145,11 +146,25 @@ class Verifier(BrainState):
             return None
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
+            text=f"Task: {self.task}\nExpected effect: {summary}"
+            + self._expected_evidence()
+            + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
             return None
         p = answers[0].probability
         self.print(f"step_done p={p:.2f} ({answers[0].backend}, {answers[0].latency_ms:.0f} ms)")
+        if self.sent_to:
+            self._log("evidence_check", sent_to=self.sent_to, p=round(p, 3))
         return p
+
+    def _expected_evidence(self) -> str:
+        """After a checked send (T8.3), what the screen should show, rather
+        than a generic question (upstream #131)."""
+        if not self.sent_to:
+            return ""
+        return (
+            f"\nExpected evidence: the message or item was sent to {self.sent_to!r}: it shows in the conversation "
+            f"with {self.sent_to!r} (or in the sent items addressed to them), not in someone else's."
+        )

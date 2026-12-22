@@ -168,6 +168,9 @@ class WireGate(SafetyGate):
             what = f"{cmd.raw} (the app labels it {label})"
         else:
             what = cmd.raw
+        if verdict.target_check:
+            # The pre-send target check (T8.3): who the app shows as the recipient.
+            what += f" — recipient {verdict.target_check}"
         approved = await s.request(
             key,
             "confirm.request",
@@ -494,6 +497,10 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
+            elif timing.extra.get("target_mismatch") and self._recoveries < MAX_RECOVERIES:
+                # A send to the wrong recipient was blocked (T8.3): the
+                # planner already heard why; it gets another turn.
+                self._recoveries += 1
             elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.

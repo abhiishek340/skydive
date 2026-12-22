@@ -79,6 +79,7 @@ from skydive.policy.action import normalize as normalize_action
 from skydive.policy.audit import AuditLog
 from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify
 from skydive.policy.never_touch import NeverTouch
+from skydive.policy.recipient import TargetCheck
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
 
@@ -566,6 +567,9 @@ class Verdict:
     evidence: tuple[str, ...] = ()
     # The user's answer when the gate asked (True: approved); None: not asked.
     answered: bool | None = None
+    # A send's pre-send target check (policy/recipient.py): "match: ..." or
+    # "unsure: ..." for the confirmation, "mismatch: ..." when it denied.
+    target_check: str = ""
 
     @property
     def outcome(self) -> str:
@@ -937,6 +941,7 @@ class SafetyGate:
         targets: Sequence[dict] = (),
         held: Iterable[str] = (),
         allow_fast: bool = True,
+        recipient: TargetCheck | None = None,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -950,11 +955,14 @@ class SafetyGate:
         planned lines hold down. Space or Return with no named focus asks:
         the gate cannot tell a search field from a Send button.
 
+        `recipient`: the pre-send target check of the line (T8.3), applied
+        when the line is a send.
+
         Fails closed (D-007): when a stage cannot judge (raises), the action
         asks, with stage "error"."""
         try:
             v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast)
-            return self._apply_app_policy(cmd, v)
+            return self._target_stage(self._apply_app_policy(cmd, v), recipient)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1051,6 +1059,26 @@ class SafetyGate:
         if app and self.never_touch.matches(app) and KINDS.get(cmd.verb, NON_INPUT) != NON_INPUT:
             return self.never_touch.why(app)
         return ""
+
+    @staticmethod
+    def _target_stage(v: Verdict, check: TargetCheck | None) -> Verdict:
+        """6: the pre-send target check (T8.3). Only for a send, and only ever
+        tighter: a mismatch denies (whatever confirmations say); a match or
+        an unsure check adds its evidence to the verdict for the confirmation."""
+        if check is None or Category.SEND not in v.categories or v.action == "deny":
+            return v
+        evidence = v.evidence + (check.evidence,)
+        if check.outcome == "mismatch":
+            return replace(
+                v,
+                action="deny",
+                reason=f"wrong recipient: {check.evidence}",
+                stage="target",
+                fast=False,
+                evidence=evidence,
+                target_check=f"mismatch: {check.evidence}",
+            )
+        return replace(v, evidence=evidence, target_check=f"{check.outcome}: {check.evidence}")
 
     def _apply_app_policy(self, cmd: Command, v: Verdict) -> Verdict:
         """5: the user's per-app policy. A deny holds over any earlier ask (the
@@ -1185,7 +1213,8 @@ class SafetyGate:
 
 
 async def terminal_confirm(cmd: Command, verdict: Verdict) -> bool:
-    prompt = f"\n[confirm] {describe_command(cmd)}  ({verdict.reason}). Run it? [y/N] "
+    check = f" [{verdict.target_check}]" if verdict.target_check else ""
+    prompt = f"\n[confirm] {describe_command(cmd)}  ({verdict.reason}){check}. Run it? [y/N] "
     try:
         answer = await asyncio.wait_for(asyncio.to_thread(input, prompt), timeout=60)
     except Exception:
