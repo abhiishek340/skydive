@@ -738,7 +738,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         if os.environ.get(env):
             setattr(cfg, name, _coerce(getattr(cfg, name), os.environ[env]))
     if overrides:
-        _apply(cfg, {k: v for k, v in overrides.items() if v is not None})
+        try:
+            _apply(cfg, {k: v for k, v in overrides.items() if v is not None})
+        except ValueError as exc:  # a bad command-line value: an error message, not a traceback
+            raise ConfigError(f"{exc} (check the command line)") from exc
     # Path("") is the current directory. Only store notes, tasks or logs
     # there if the user chose it explicitly (e.g. ".").
     if not cfg.data_dir.strip():
