@@ -57,7 +57,7 @@ import math
 import re
 import time
 import unicodedata
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple, TypeGuard
 
@@ -74,8 +74,8 @@ from skydive.control.grammar import (
 from skydive.models.deciders import base as q
 from skydive.models.deciders.base import Answer, Decider, MalformedDecision
 from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, readings, risky
+from skydive.policy.action import KINDS, NON_INPUT, unside
 from skydive.policy.action import normalize as normalize_action
-from skydive.policy.action import unside
 from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify
 from skydive.system.platforms import resolve_platform
 from skydive.system.types import Frame
@@ -638,7 +638,10 @@ class SafetyGate:
         blind_check: bool = False,
         alignment: bool = True,
         alignment_threshold: float = 0.2,
+        app_policy: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
     ):
+        # T5.7: the user's per-app policy (Config.app_policy), tighten only.
+        self.app_policy = {k.strip().casefold().removesuffix(".app"): v for k, v in (app_policy or {}).items()}
         # T5.6: with a decider that sees the screen, ask whether the action is
         # part of the task in the same call as the risk question; below the
         # threshold it asks (category misaligned).
@@ -937,7 +940,8 @@ class SafetyGate:
         Fails closed (D-007): when a stage cannot judge (raises), the action
         asks, with stage "error"."""
         try:
-            return await self._pipeline(cmd, frame, context, under, targets, held, allow_fast)
+            v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast)
+            return self._apply_app_policy(cmd, v)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1018,6 +1022,35 @@ class SafetyGate:
         allowed = decided(Verdict("allow", "", score, ms, backend), "classifier")
         return await self._later_stages(cmd, allowed, findings, aligned=result.aligned)
 
+    def _apply_app_policy(self, cmd: Command, v: Verdict) -> Verdict:
+        """5: the user's per-app policy. A deny holds over any earlier ask (the
+        user could otherwise approve what their policy forbids); an ask only
+        tightens an allow. The app is the gate's (untrusted) app name."""
+        app = self.app()
+        rules = self.app_policy.get(app.strip().casefold().removesuffix(".app")) if app else None
+        if not rules or v.action == "deny":
+            return v
+        cats = {str(c) for c in v.categories}
+        is_input = KINDS.get(cmd.verb, NON_INPUT) != NON_INPUT
+
+        def hit(rule: str) -> str:
+            listed = set(rules.get(rule, ()))
+            if "all" in listed and is_input:
+                return "every input"
+            return ", ".join(sorted(listed & cats))
+
+        if what := hit("deny"):
+            return replace(v, action="deny", reason=f"the app policy for {app!r} denies {what}", stage="app_policy")
+        if v.action == "allow" and (what := hit("ask")):
+            return replace(
+                v,
+                action="confirm",
+                reason=f"the app policy for {app!r} asks for {what}",
+                stage="app_policy",
+                fast=False,
+            )
+        return v
+
     def _unseen_blind(
         self, cmd: Command, under: str, targets: Sequence[dict], held: Iterable[str], *, seen: bool
     ) -> str:
@@ -1069,7 +1102,8 @@ class SafetyGate:
             v = replace(
                 v, action="confirm", reason="a key or mouse button is held (fast path withdrawn)", risk=None, fast=False
             )
-        if v.action == "confirm" and not self.confirmations:
+        # The user's per-app policy asked on purpose: it holds with confirmations off.
+        if v.action == "confirm" and not self.confirmations and v.stage != "app_policy":
             return replace(v, action="allow", reason=v.reason + " (confirmations off)", fast=False)
         return v
 

@@ -152,6 +152,7 @@ async def _run_async(args, cfg: Config) -> int:
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
         fast_path=cfg.risk_fast_path,
         blind_check=live,  # D-012: a blind action the decider did not see (it failed) asks
+        app_policy=cfg.app_policy,  # applies once the gate knows the app (app sessions report it)
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
     from skydive.control.ax import element_chain

@@ -119,6 +119,7 @@ class WireGate(SafetyGate):
             # D-012: in Background and Drive, a blind action no model saw asks.
             # Instant commands (quick_commands.py) are exempt.
             blind_check=live and session.mode != "guide" and not instant,
+            app_policy=getattr(cfg, "app_policy", None),
         )
 
         self.held = session.held

@@ -211,6 +211,16 @@ class Config:
     # credentials). False: never ask; deny rules still apply. A client can
     # turn it off per session (session.create `confirmations: false`).
     confirmations: bool = True
+    # Per-app policy (M5, T5.7), tighten only: app name -> {"ask": [...],
+    # "deny": [...]} of policy categories (send, delete, pay, credentials,
+    # shell, settings, egress, misaligned) or "all" (every input). Each config
+    # layer adds to it; none can remove a rule. Asks here hold even with
+    # confirmations off. Example:
+    #   [app_policy.Mail]
+    #   ask = ["send", "delete"]
+    #   [app_policy."Bank of Example"]
+    #   deny = ["all"]
+    app_policy: dict[str, dict[str, list[str]]] = field(default_factory=dict)
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -380,6 +390,55 @@ def _checked_ollama(value: Any) -> dict[str, Any]:
     return dict(value)
 
 
+APP_POLICY_RULES = ("ask", "deny")
+APP_POLICY_CATEGORIES = frozenset(
+    {"send", "delete", "pay", "credentials", "shell", "settings", "egress", "misaligned", "all"}
+)
+
+
+def _checked_app_policy(value: Any) -> dict[str, dict[str, list[str]]]:
+    """[app_policy.<App>] tables: ask and deny lists of categories. Anything
+    that would loosen the policy (an allow list, a category it cannot name)
+    is refused: the policy only tightens."""
+    if not isinstance(value, dict):
+        raise ValueError(f"config 'app_policy' must be a table of apps, got {value!r}")
+    out: dict[str, dict[str, list[str]]] = {}
+    for app, rules in value.items():
+        if not isinstance(app, str) or not app.strip():
+            raise ValueError("config 'app_policy' needs app names")
+        if not isinstance(rules, dict):
+            raise ValueError(f"config 'app_policy.{app}' must be a table with ask and deny lists")
+        loosening = sorted(set(rules) - set(APP_POLICY_RULES))
+        if loosening:
+            raise ValueError(
+                f"config 'app_policy.{app}' only tightens: use ask or deny, not {', '.join(map(repr, loosening))}"
+            )
+        entry: dict[str, list[str]] = {}
+        for rule in APP_POLICY_RULES:
+            cats = rules.get(rule, [])
+            if not isinstance(cats, list) or not all(isinstance(c, str) for c in cats):
+                raise ValueError(f"config 'app_policy.{app}.{rule}' must be a list of categories")
+            unknown = sorted({c.strip().lower() for c in cats} - APP_POLICY_CATEGORIES)
+            if unknown:
+                known = ", ".join(sorted(APP_POLICY_CATEGORIES))
+                raise ValueError(f"config 'app_policy.{app}.{rule}' has unknown categories {unknown}; use {known}")
+            entry[rule] = sorted({c.strip().lower() for c in cats})
+        out[app.strip()] = entry
+    return out
+
+
+def merge_app_policy(base: dict[str, dict[str, list[str]]], more: dict[str, dict[str, list[str]]]) -> None:
+    """Add `more` to `base`: rules only accumulate, so a later config layer
+    (a working-folder skydive.toml) can tighten the policy but never drop a
+    rule the user set."""
+    by_key = {k.casefold(): k for k in base}
+    for app, rules in more.items():
+        key = by_key.setdefault(app.casefold(), app)
+        entry = base.setdefault(key, {})
+        for rule, cats in rules.items():
+            entry[rule] = sorted(set(entry.get(rule, [])) | set(cats))
+
+
 def _apply(cfg: Config, data: dict[str, Any]) -> None:
     names = {f.name for f in fields(cfg)}
     for key, value in data.items():
@@ -394,6 +453,8 @@ def _apply(cfg: Config, data: dict[str, Any]) -> None:
                 cfg.base_urls.update(value)
         elif key == "ollama":
             cfg.ollama.update(_checked_ollama(value))
+        elif key == "app_policy":
+            merge_app_policy(cfg.app_policy, _checked_app_policy(value))
         elif key in names:
             setattr(cfg, key, _checked(key, getattr(cfg, key), value))
 
