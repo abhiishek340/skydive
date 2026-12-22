@@ -719,6 +719,21 @@ import Testing
         #expect(answers.count == 2 && answers[1].0 == "c2" && answers[1].1 == true)
     }
 
+    @Test func aPromptAnsweredByVoiceClosesWithoutASecondAnswer() {
+        // T9.5: the brain answered from a spoken yes; the overlay only closes its prompt.
+        let m = BuddyModel()
+        var answers: [(String, Bool)] = []
+        m.onConfirm = { id, ok in answers.append((id, ok)) }
+        m.requestConfirm(id: "c1", summary: "Press Send — say yes or no", countdown: 10)
+        m.closeConfirm(id: "other", approved: true)  // not this prompt: ignored
+        #expect(m.confirm?.id == "c1")
+        m.closeConfirm(id: "c1", approved: true)
+        #expect(m.confirm == nil && answers.isEmpty)
+        let json = #"{"confirm_id": "c1", "approved": false, "by": "voice"}"#
+        let closed = try? JSONDecoder().decode(ConfirmClosed.self, from: Data(json.utf8))
+        #expect(closed == ConfirmClosed(confirmID: "c1", approved: false))
+    }
+
     @Test func bubbleTypesOnThenFades() {
         let b = BuddyModel.Bubble(text: "Found Jev. One result.", style: .say, start: 10)
         #expect(b.visible(at: 0) == 0)

@@ -135,6 +135,8 @@ class VoiceService:
                 failure = "Heard stop. Could not stop the task."
                 await s.stop()
                 return
+            if await s.answer_by_voice(text):
+                return  # a confirmation was open: the transcript was its answer, or none (T9.5)
             if not s.guard_tripped():
                 await s.start(text, user=True)  # spoken by the user
         except Exception as exc:

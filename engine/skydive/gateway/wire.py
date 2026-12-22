@@ -7,6 +7,7 @@ import base64
 import math
 import uuid
 from contextlib import suppress
+from dataclasses import dataclass
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
@@ -97,6 +98,23 @@ def stale(cmd: Command, frame: Frame, latest: Frame | None, now: float) -> bool:
     return pixels(frame) != pixels(latest)
 
 
+# Actions a spoken yes never approves (T9.5): only a click on the confirmation.
+CLICK_ONLY = frozenset({"pay", "credentials"})
+
+
+@dataclass(frozen=True)
+class OpenConfirm:
+    """The confirmation the session is waiting on: its id, and whether a
+    spoken yes or no may answer it (T9.5)."""
+
+    key: str
+    voice: bool
+
+
+def voice_answer_ok(enabled: bool, categories: Iterable[str]) -> bool:
+    return enabled and not (CLICK_ONLY & {str(c) for c in categories})
+
+
 class WireGate(SafetyGate):
     def __init__(self, session: Session, decider: Decider | None, *, instant: bool = False):
         self.s = session
@@ -171,15 +189,30 @@ class WireGate(SafetyGate):
         if verdict.target_check:
             # The pre-send target check (T8.3): who the app shows as the recipient.
             what += f" — recipient {verdict.target_check}"
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
-        )
+        # Voice yes/no (T9.5): a spoken answer is accepted unless the user
+        # turned it off or the action is click only (payments, credentials).
+        # Only a client that can close its prompt on confirm.closed takes a spoken answer.
+        capable = "voice_confirm" in getattr(s, "capabilities", ())
+        voice = capable and voice_answer_ok(getattr(s.cfg, "voice_confirm", True), verdict.categories)
+        summary = what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")
+        if voice:
+            summary += " — say yes or no"
+        extra = {"voice": voice} if capable else {}
+        s.open_confirm = OpenConfirm(key, voice)
+        try:
+            approved = await s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=s.cmd_id,
+                summary=summary,
+                countdown_s=60,
+                **extra,
+            )
+        finally:
+            if s.open_confirm is not None and s.open_confirm.key == key:
+                s.open_confirm = None
         await s.label("Working")
         return approved is True
 

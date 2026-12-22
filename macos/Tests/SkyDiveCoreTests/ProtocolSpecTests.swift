@@ -36,6 +36,7 @@ import Testing
         "FrameMeta": { _ = try JSONDecoder().decode(FrameMeta.self, from: $0) },
         "FrameDisplay": { _ = try JSONDecoder().decode(FrameDisplay.self, from: $0) },
         "TaskEnding": { _ = try JSONDecoder().decode(TaskEnding.self, from: $0) },
+        "ConfirmClosed": { _ = try JSONDecoder().decode(ConfirmClosed.self, from: $0) },
         "LiveStart": { _ = try JSONDecoder().decode(LiveStart.self, from: $0) },
         "AXElementInfo": { _ = try JSONDecoder().decode(AXElementInfo.self, from: $0) },
         "AXResult": { _ = try JSONDecoder().decode(AXResult.self, from: $0) },

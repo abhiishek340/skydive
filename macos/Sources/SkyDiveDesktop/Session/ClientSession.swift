@@ -231,7 +231,7 @@ public final class ClientSession {
     var capabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
-        var c = SkyDive.capabilities + ["never_touch"]
+        var c = SkyDive.capabilities + ["never_touch", "voice_confirm"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -756,6 +756,12 @@ public final class ClientSession {
         case EventType.confirmRequest:
             guard !takeoverPending else { return }
             if let r = try? env.payload(ConfirmRequest.self) { confirm(r) }
+        case EventType.confirmClosed:
+            // Answered by voice (T9.5): close the prompt; the brain already has the answer.
+            if let c = try? env.payload(ConfirmClosed.self) {
+                overlay?.model.closeConfirm(id: c.confirm_id, approved: c.approved)
+                events.log("confirmation \(c.approved ? "approved" : "declined") by voice")
+            }
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:

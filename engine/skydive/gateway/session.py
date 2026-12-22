@@ -50,7 +50,7 @@ from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older 
     memory_hint,
 )
 from skydive.gateway.voice import MAX_TALK_S, VoiceService  # noqa: F401 (MAX_TALK_S re-exported)
-from skydive.gateway.wire import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from skydive.gateway.wire import DryRunOnly, MissingKey, OpenConfirm, SessionBrain, WireGate, WireSink, scripted
 from skydive.models.costs import CostMeter
 from skydive.models.costs import describe as describe_cost
 from skydive.models.deciders import Question, get_decider
@@ -74,6 +74,7 @@ from skydive.system.keys import key_vendor
 from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
 from skydive.system.types import Frame
 from skydive.voice.stt import voice_stays_local
+from skydive.voice.utterance import yes_or_no
 
 if TYPE_CHECKING:
     from websockets.asyncio.server import ServerConnection
@@ -287,6 +288,8 @@ class Session:
         self.last_scroll: tuple[float, Any, Any] | None = None
         # What SkyDive's lines did in this session, for "undo that" (agent/undo.py, T8.5).
         self.journal = UndoJournal()
+        # The confirmation waiting for the user (wire.OpenConfirm), for a spoken yes or no (T9.5).
+        self.open_confirm: OpenConfirm | None = None
         self.request_pointer: dict[str, float] | None = None  # {x, y} global points sent with the current request
         self.telemetry: Telemetry | None = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
@@ -347,6 +350,25 @@ class Session:
             return None
         finally:
             self.pending.pop(key, None)
+
+    async def answer_by_voice(self, text: str) -> bool:
+        """A transcript while a confirmation is open (T9.5): a spoken yes or
+        no answers it and the client closes its prompt; anything else is no
+        answer and starts nothing. False when no confirmation is open (the
+        transcript is a request as usual)."""
+        oc = self.open_confirm
+        if oc is None or oc.key not in self.pending:
+            return False
+        if not oc.voice:
+            await self.emit("error", code="confirm_click", message="This one needs a click: answer on screen")
+            return True
+        answer = yes_or_no(text)
+        if answer is None:
+            await self.emit("error", code="confirm_voice", message="Say yes or no, or answer on screen")
+            return True
+        self.resolve(oc.key, answer)
+        await self.emit("confirm.closed", confirm_id=oc.key, approved=answer, by="voice")
+        return True
 
     def resolve(self, key: str, value: Any) -> None:
         future = self.pending.get(key)

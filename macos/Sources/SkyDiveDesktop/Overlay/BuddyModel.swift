@@ -171,6 +171,15 @@ public final class BuddyModel: ObservableObject {
         set(state: approved ? .working : .idle)
     }
 
+    /// The brain answered the prompt itself (a spoken yes or no, T9.5):
+    /// close it without calling onConfirm, which would answer twice.
+    public func closeConfirm(id: String, approved: Bool) {
+        guard let c = confirm, c.id == id else { return }
+        confirm = nil
+        if !approved { cancelPreview() }
+        set(state: approved ? .working : .idle)
+    }
+
     public func hoverConfirm(_ inside: Bool) {
         guard var c = confirm else { return }
         let t = Self.now

@@ -36,6 +36,7 @@ public enum EventType {
     public static let safetyStarted = "computer.safety.started"
     public static let safetyFinished = "computer.safety.finished"
     public static let confirmRequest = "confirm.request"
+    public static let confirmClosed = "confirm.closed"
     public static let inkDraw = "ink.draw"
     public static let say = "say"
     public static let taskUpdated = "task.updated"
@@ -613,11 +614,27 @@ public struct ConfirmRequest: Codable, Equatable, Sendable {
     public var cmd_id: String?
     public var summary: String
     public var countdown_s: Double
-    public init(confirmID: String, cmdID: String?, summary: String, countdown: Double) {
+    /// A spoken yes or no may answer it (T9.5); the brain then sends confirm.closed.
+    public var voice: Bool?
+    public init(confirmID: String, cmdID: String?, summary: String, countdown: Double, voice: Bool? = nil) {
         self.confirm_id = confirmID
         self.cmd_id = cmdID
         self.summary = summary
         self.countdown_s = countdown
+        self.voice = voice
+    }
+}
+
+/// The brain answered an open confirmation itself, from a spoken yes or no
+/// (T9.5): close the prompt without sending confirm.reply.
+public struct ConfirmClosed: Codable, Equatable, Sendable {
+    public var confirm_id: String
+    public var approved: Bool
+    public var by: String
+    public init(confirmID: String, approved: Bool, by: String = "voice") {
+        self.confirm_id = confirmID
+        self.approved = approved
+        self.by = by
     }
 }
 

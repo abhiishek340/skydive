@@ -9,6 +9,10 @@
                             ("stop", "arrête", "توقف" ...): the session stops
                             the running task instead of starting a new one
 
+  yes_or_no(text)           True or False when the whole utterance is a short
+                            yes or no ("yes", "send it", "no", "cancel"), else
+                            None: a spoken answer to an open confirmation (T9.5)
+
 Stop words are whole utterances only, so "stop the timer" stays a task.
 """
 
@@ -140,3 +144,77 @@ def is_stop(text: str) -> bool:
     # "stop, stop" / "arrête arrête"
     parts = s.split()
     return len(parts) in (2, 3) and len(set(parts)) == 1 and parts[0] in _STOP_WORDS
+
+
+# Spoken answers to a confirmation (T9.5): whole utterances only, English
+# and Spanish. Anything else, or both at once, is no answer.
+_YES = {
+    "yes",
+    "yeah",
+    "yep",
+    "yup",
+    "sure",
+    "ok",
+    "okay",
+    "confirm",
+    "confirmed",
+    "approve",
+    "approved",
+    "do it",
+    "go ahead",
+    "go",
+    "send it",
+    "send",
+    "yes send it",
+    "yes do it",
+    "yes please",
+    "correct",
+    "right",
+    "si",
+    "sí",
+    "vale",
+    "claro",
+    "hazlo",
+    "adelante",
+    "envialo",
+    "envíalo",
+    "confirmo",
+}
+_NO = {
+    "no",
+    "nope",
+    "nah",
+    "cancel",
+    "cancel it",
+    "no cancel",
+    "no cancel it",
+    "don't",
+    "dont",
+    "do not",
+    "don't do it",
+    "no thanks",
+    "no thank you",
+    "never",
+    "deny",
+    "not that",
+    "wait",
+    "cancela",
+    "cancelar",
+    "no lo hagas",
+    "espera",
+}
+_YES = {_norm(w) for w in _YES}
+_NO = {_norm(w) for w in _NO}
+
+
+def yes_or_no(text: str) -> bool | None:
+    """True for a spoken yes, False for a no, None for anything else."""
+    s = _norm(clean_transcript(text))
+    if s in _YES:
+        return True
+    if s in _NO:
+        return False
+    s = _TRAIL.sub("", _LEAD.sub("", s)).strip()
+    if len(s.split()) > 4:
+        return None
+    return True if s in _YES else False if s in _NO else None

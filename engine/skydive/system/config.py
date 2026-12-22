@@ -85,6 +85,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "confirmations",
         # Ask when unsure (M8): a cloned repo must not switch it off.
         "act_min_confidence",
+        # Answering a confirmation by voice (M9): the user's choice, not a repo's.
+        "voice_confirm",
         # The audit log of safety decisions (M5): a cloned repo must not turn it off.
         "audit_log",
         # A preset or a fallback names where frames and keys go (M6).
@@ -279,6 +281,9 @@ class Config:
     # terms sent as the transcription prompt where the backend takes one, and
     # used to correct near mishearings. At most 100.
     custom_words: list[str] = field(default_factory=list)
+    # Answer a confirmation by voice (M9, T9.5): while one is open, a spoken
+    # yes or no answers it. Never for payments or credentials (click only).
+    voice_confirm: bool = True
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
