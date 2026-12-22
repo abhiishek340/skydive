@@ -6,8 +6,8 @@ import SwiftUI
 /// default. They reach only the brain SkyDive starts; a change restarts it.
 struct BrainTuningSection: View {
     @ObservedObject var state: AppState
-    @State private var tokensDraft = ""
-    @State private var tokensInvalid = false
+    @ViewState private var tokensDraft = ""
+    @ViewState private var tokensInvalid = false
 
     var body: some View {
         Section(header: FormHeader("Brain tuning")) {
@@ -109,7 +109,7 @@ struct BrainTuningSection: View {
 /// there) and reaches only the brain SkyDive starts; a change restarts it.
 struct NeverTouchSection: View {
     @ObservedObject var state: AppState
-    @State private var draft = ""
+    @ViewState private var draft = ""
 
     var body: some View {
         Section(header: FormHeader("Never touch")) {
