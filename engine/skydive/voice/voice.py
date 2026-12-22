@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 from skydive.models.deciders import base as dq
 from skydive.models.deciders.base import Decider
+from skydive.models.deciders.structured import number
 from skydive.voice.stt import STT
 from skydive.voice.utterance import clean_transcript
 from skydive.voice.vad import EnergyVAD
@@ -71,6 +72,20 @@ def stt_failure_reason(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+def answered_probability(answers: object, name: str) -> float | None:
+    """The probability of the one predicate answer named `name`, or None when
+    there is none, more than one, or its value is not a number in [0, 1]."""
+    if not isinstance(answers, (list, tuple)):
+        return None
+    mine = [a for a in answers if getattr(a, "name", None) == name]
+    if len(mine) != 1 or getattr(mine[0], "kind", "predicate") != "predicate":
+        return None
+    try:
+        return number(mine[0].probability)
+    except ValueError:
+        return None
+
+
 @dataclass
 class VoicePipeline:
     stt: STT
@@ -88,7 +103,13 @@ class VoicePipeline:
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
         """P(addressed to agent). For partials, batch `intent_complete` in the
         same call and return the smaller of the two probabilities, so we only
-        act early once the request itself is already clear."""
+        act early once the request itself is already clear.
+
+        Fails closed (T9.1, based on upstream PR #445 by @Theskr142): each
+        question needs exactly one predicate answer with a probability in
+        [0, 1], matched by name in any order. A missing, duplicated or invalid
+        answer gives None: a partial then starts nothing, and the final
+        transcript is judged afresh (and with no valid answer, starts nothing)."""
         if self.decider is None:
             return 1.0, 0.0
         questions = [dq.addressed_to_agent()]
@@ -97,10 +118,13 @@ class VoicePipeline:
         t0 = time.perf_counter()
         try:
             answers = await asyncio.wait_for(self.decider.decide(questions, text=text), 5.0)
-            probs = [a.probability for a in answers if a.probability is not None]
-            return (min(probs) if probs else None), (time.perf_counter() - t0) * 1000
+            probs = [answered_probability(answers, q.name) for q in questions]
         except Exception:
             return None, (time.perf_counter() - t0) * 1000
+        ms = (time.perf_counter() - t0) * 1000
+        if any(p is None for p in probs):
+            return None, ms
+        return min(p for p in probs if p is not None), ms
 
     async def _emit(self, cb, text: str) -> None:
         if cb is None:
