@@ -270,6 +270,11 @@ class Config:
     # with less confidence than this, the first action on any candidate asks
     # the user, even with confirmations off. 0 turns it off.
     act_min_confidence: float = 0.6
+    # Compaction (M8, T8.6): the planner's context window in tokens (0: from
+    # the adapter or the cached public catalog, else unknown) and the share
+    # of it past which the prompt sheds history frames and rows.
+    context_tokens: int = 0
+    compact_at: float = 0.7
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -629,6 +634,12 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         raise ConfigError(
             "element_budget must be 0 (every row) or more (check SKYDIVE_ELEMENT_BUDGET or the config file)"
         )
+    if cfg.context_tokens < 0:
+        raise ConfigError(
+            "context_tokens must be 0 (unknown) or more (check SKYDIVE_CONTEXT_TOKENS or the config file)"
+        )
+    if not (math.isfinite(cfg.compact_at) and 0 < cfg.compact_at <= 1):
+        raise ConfigError("compact_at must be above 0 and at most 1 (check SKYDIVE_COMPACT_AT or the config file)")
     if not (math.isfinite(cfg.act_min_confidence) and 0 <= cfg.act_min_confidence <= 1):
         raise ConfigError(
             "act_min_confidence must be between 0 (off) and 1 (check SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"

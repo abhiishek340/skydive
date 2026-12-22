@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from skydive.agent.compaction import CONFIRMED_SHOWN, FEEDBACK_SHOWN, NOTES_SHOWN, earlier_notes, progress_line
 from skydive.perception.layout import displays_line
 from skydive.system.platforms import PLATFORM_NAMES, local_platform, resolve_platform
 from skydive.system.types import Frame
@@ -313,6 +314,8 @@ def build_context(
     app_notes: tuple[str, list[str]] | None = None,
     marks: bool = False,
     screen_text: bool = False,
+    confirmed_shown: int = CONFIRMED_SHOWN,
+    feedback_shown: int = FEEDBACK_SHOWN,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -323,7 +326,10 @@ def build_context(
     if tasks_summary and tasks_summary != "none":
         lines.append("Tasks:\n" + tasks_summary)
     if notes:
-        lines.append("Notes: " + " | ".join(notes[-5:]))
+        # Older notes fold into one line instead of being dropped (T8.6).
+        if earlier := earlier_notes(notes):
+            lines.append(earlier)
+        lines.append("Notes: " + " | ".join(notes[-NOTES_SHOWN:]))
     if app_notes:
         app, app_lines = app_notes
         app_lines = [plain for plain in map(plain_note, app_lines) if plain]
@@ -365,9 +371,11 @@ def build_context(
             )
         lines.extend(elements)
     lines.append(f"Held modifiers: {held}")
-    lines.append("Confirmed commands: " + ("; ".join(confirmed[-12:]) if confirmed else "none"))
+    if len(confirmed) > confirmed_shown:
+        lines.append(progress_line(confirmed[:-confirmed_shown]))  # T8.6: summarized, not forgotten
+    lines.append("Confirmed commands: " + ("; ".join(confirmed[-confirmed_shown:]) if confirmed else "none"))
     if feedback:
-        lines.append("Feedback: " + " | ".join(feedback[-6:]))
+        lines.append("Feedback: " + " | ".join(feedback[-feedback_shown:]))
     for h in hints or []:
         lines.append(h)
     if guide:

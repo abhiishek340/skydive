@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+from skydive.agent.compaction import Budget, estimate_tokens
 from skydive.agent.config import (
     _mono_to_session,
 )
@@ -33,14 +34,14 @@ class Planner(BrainState):
     """One planner turn: the prompt, the streamed reply and its lines, a
     cut-off reply, a turn that only asks, and the stale-plan watch."""
 
-    def _rank(self, table: ElementTable, notes: list[str]) -> Ranked:
+    def _rank(self, table: ElementTable, notes: list[str], budget: int | None = None) -> Ranked:
         """The rows this turn's prompt shows (perception/ranking.py): all of
         them under the budget, else the best matches for the task and the
         newest note, keeping the focused element and recent rows."""
         return rank(
             table.elements,
             rank_texts(self.task, notes),
-            budget=self.cfg.element_budget,
+            budget=self.cfg.element_budget if budget is None else budget,
             focus=self.client_focus(),
             recent=self.recent_elements,
         )
@@ -103,51 +104,9 @@ class Planner(BrainState):
                 and t.extra.get("app_frame_seq", 1 << 30) <= frame.seq
             ):
                 t.feedback_t = request_t
-        if self.extra_images:
-            # The number of full screenshots is only known on this turn.
-            zooms = ". ".join(
-                f"Image {i} shows {crop.label}" for i, crop in enumerate(self.extra_images, len(frames) + 1)
-            )
-            self.feedback.append(
-                f"Use image {len(frames)} for screen coordinates. "
-                f"Zooms from the previous turn use pixel bounds (left, top, right, bottom). {zooms}."
-            )
         cursor_px = self._cursor_px(frame)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
         notes = self.tasks.notes(a.id) if a and a.status != "done" else []  # notes(None) includes every task
-        # Over the row budget, the rows that match the request (T7.1).
-        ranked = self._rank(table, notes) if table else None
-        marks = bool(self.cfg.marks and table and ranked and ranked.shown)
-        parts = dict(
-            task=self.task,
-            frame=frame,
-            turn=turn,
-            max_turns=self.cfg.max_turns,
-            held=self.executor.held.describe(),
-            confirmed=self.confirmed,
-            feedback=self.feedback,
-            tasks_summary=self.tasks.summary(),
-            notes=notes,
-            transcript=self.transcript,
-            cursor_px=cursor_px,
-            hints=self.hints,
-            dry_run=self.cfg.dry_run,
-            space=self.space,
-            elements=table.lines(self.space, order=ranked.shown) if table and ranked else None,
-            elements_truncated=bool(table and (table.truncated or (ranked and ranked.dropped))),
-            guide=self.cfg.guide,
-            app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
-            marks=marks,
-            screen_text=bool(table and table.text),
-        )
-        context = build_context(**parts)
-        self.feedback = []
-        images: list[Frame] = list(frames) + self.extra_images
-        if marks and table and ranked:
-            # Set-of-mark (T7.2): only the planner's copy of the newest frame.
-            rows = [(n, table.elements[n]) for n in ranked.shown] + list(table.text.items())
-            images[len(frames) - 1] = await asyncio.to_thread(marked_frame, frame, rows)
-        self.extra_images = []
         prompt = system_prompt(
             self.space,
             pointer=self.pointer is not None and not self.cfg.guide,
@@ -164,6 +123,64 @@ class Planner(BrainState):
         tools = COMMAND_TOOLS if self.cfg.tool_calls and self.caps.tools and not self.cfg.guide else ()
         if tools:
             prompt += "\n\n" + TOOL_HINT
+        # Compaction (T8.6): past compact_at of the model's window, shed history
+        # frames, then element rows, then older confirmed lines and feedback.
+        window = self.cfg.context_tokens or self.caps.context_tokens
+        budget = Budget(frames=len(frames), element_budget=self.cfg.element_budget)
+        while True:
+            shown = frames[-budget.frames :]
+            feedback = list(self.feedback)
+            if self.extra_images:
+                # The number of full screenshots is only known on this turn.
+                zooms = ". ".join(
+                    f"Image {i} shows {crop.label}" for i, crop in enumerate(self.extra_images, len(shown) + 1)
+                )
+                feedback.append(
+                    f"Use image {len(shown)} for screen coordinates. "
+                    f"Zooms from the previous turn use pixel bounds (left, top, right, bottom). {zooms}."
+                )
+            # Over the row budget, the rows that match the request (T7.1).
+            ranked = self._rank(table, notes, budget.element_budget) if table else None
+            marks = bool(self.cfg.marks and table and ranked and ranked.shown)
+            parts = dict(
+                task=self.task,
+                frame=frame,
+                turn=turn,
+                max_turns=self.cfg.max_turns,
+                held=self.executor.held.describe(),
+                confirmed=self.confirmed,
+                feedback=feedback,
+                tasks_summary=self.tasks.summary(),
+                notes=notes,
+                transcript=self.transcript,
+                cursor_px=cursor_px,
+                hints=self.hints,
+                dry_run=self.cfg.dry_run,
+                space=self.space,
+                elements=table.lines(self.space, order=ranked.shown) if table and ranked else None,
+                elements_truncated=bool(table and (table.truncated or (ranked and ranked.dropped))),
+                guide=self.cfg.guide,
+                app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+                marks=marks,
+                screen_text=bool(table and table.text),
+                confirmed_shown=budget.confirmed,
+                feedback_shown=budget.feedback,
+            )
+            context = build_context(**parts)
+            estimate = estimate_tokens(len(prompt) + len(context), [*shown, *self.extra_images])
+            if not window or estimate <= self.cfg.compact_at * window or (smaller := budget.shrunk()) is None:
+                break
+            self._log("compaction", turn=turn, estimate=estimate, window=window, step=smaller.steps[-1])
+            self.print(f"compaction: ~{estimate} tokens of {window}: {smaller.steps[-1]}")
+            budget = smaller
+        frames = shown
+        self.feedback = []
+        images: list[Frame] = list(frames) + self.extra_images
+        if marks and table and ranked:
+            # Set-of-mark (T7.2): only the planner's copy of the newest frame.
+            rows = [(n, table.elements[n]) for n in ranked.shown] + list(table.text.items())
+            images[len(frames) - 1] = await asyncio.to_thread(marked_frame, frame, rows)
+        self.extra_images = []
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
@@ -182,6 +199,11 @@ class Planner(BrainState):
             elements_shown=len(ranked.shown) if ranked else 0,
             elements_dropped=ranked.dropped if ranked else 0,
             text_rows=len(table.text) if table else 0,
+            # T8.6: the prompt's estimated size, the model's window (None: unknown)
+            # and what compaction shed; turn_done has the tokens the provider reported.
+            prompt_estimate=estimate,
+            context_window=window,
+            compacted=list(budget.steps),
         )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)

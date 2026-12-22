@@ -86,12 +86,18 @@ class BrainConfig:
     # Ask when unsure (T8.4): a deictic target resolved below this confidence
     # asks before the first action on it; 0 = off.
     act_min_confidence: float = 0.6
+    # Compaction (agent/compaction.py, T8.6): the planner's window in tokens
+    # (None: the adapter's, else unknown) and the share that triggers it.
+    context_tokens: int | None = None
+    compact_at: float = 0.7
 
     @classmethod
     def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:
         """The run settings every front end takes from the user's Config
         (`skydive run` and the gateway's app sessions). `mode` is dry-run,
         drive, background or guide; `extra` sets the front end's own fields."""
+        from skydive.models.catalog import context_for  # the cached catalog only; nothing is fetched
+
         return cls(
             dry_run=mode == "dry-run",
             max_turns=cfg.turns_for(mode),
@@ -107,6 +113,8 @@ class BrainConfig:
             ocr=getattr(cfg, "ocr", "auto"),
             ocr_min_elements=getattr(cfg, "ocr_min_elements", 10),
             act_min_confidence=getattr(cfg, "act_min_confidence", 0.6),
+            context_tokens=getattr(cfg, "context_tokens", 0) or context_for(cfg.provider, cfg),
+            compact_at=getattr(cfg, "compact_at", 0.7),
             **extra,
         )
 

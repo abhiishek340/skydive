@@ -299,3 +299,20 @@ def to_json(cat: Catalog, models: list[Model]) -> dict[str, Any]:
         "source": cat.source,
         "models": [asdict(m) for m in models],
     }
+
+
+def context_for(spec: str, config: Config) -> int | None:
+    """The context window of provider `spec` ("vendor:model") as the cached
+    OpenRouter catalog states it, or None. Nothing is fetched (`skydive
+    models` fills the cache); a malformed cache counts as none."""
+    vendor, _, model = (spec or "").partition(":")
+    if vendor != "openrouter" or not model:
+        return None
+    try:
+        cached = _read_cache(cache_path(config, "openrouter"))
+    except Exception:
+        return None
+    for m in cached[1] if cached else []:
+        if m.id == model and m.context > 0:
+            return m.context
+    return None
