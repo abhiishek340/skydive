@@ -304,6 +304,20 @@ design review before they start.
 
 ## M13 — Windows and Linux parity (P3)
 
+Most of this milestone needs real Windows and Linux desktops, signing keys or owner decisions. These tasks can be
+built and tested from the development Mac (fakes, cross-target type checks) and on CI's Windows and Linux runners.
+The rest stay listed below with what blocks them.
+
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T13.1 | Protocol v2 endpoint and typed commands, if D-027 is accepted | Blocked on D-027 |
+| T13.2 | Live monitor layout on Windows (upstream #748): the monitors are read again for every frame; a monitor that moved, resized, changed or went away loses its capture stream | The change detection is unit-tested; the Windows code type-checks; a real rearrangement is not testable on CI runners (one monitor) |
+| T13.3 | Background mode and the foreground on Windows (upstream #747): a background action that takes the foreground turns takeover on for the rest of the run; a `SetFocus` the foreground app blocked is refused as `ax_focus_failed` instead of reported as done | Core rule tested with fakes; Windows code type-checks; the Windows e2e tests do not exercise element focus |
+
+Blocked here: Drive mode (the consent flow and a run on a real desktop, `runner.rs`), the drawing overlay, voice
+output (#161), `open`, Wayland runtime checks, owner-only ACLs (#575, #632), the Codex trust check on Windows (#282,
+#633), signed MSI and AppImage.
+
 **Deliverables:**
 - Drive mode with held-input tracking.
 - Drawing.

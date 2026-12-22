@@ -44,6 +44,7 @@ that brought them in:
 | Discrete multichannel microphones keep their first channel instead of converting to silence (upstream #713) | @jiangjiangshishi123 |
 | Ideas: hands-free consent that names where room audio goes, both voice checks, rejected speech dropped without logging, auto-off (upstream #585; design reviewed, written for SkyDive) | @ThalesMMS |
 | Idea: a diagnostics bundle of five redacted entries with a payload scrubber and canary tests (upstream #394; written for SkyDive) | @merdiofriviaisherebitch |
+| Reports with measurements and suggested fixes: the Windows client kept the startup monitor layout (upstream #748) and UIA actions in Background mode took the foreground while a blocked SetFocus reported success (upstream #747); fixes written for SkyDive | @Ch1nYu |
 
 ## Bundled or linked dependencies
 
