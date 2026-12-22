@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 
 from skydive.agent.config import (
     DEICTIC,
@@ -14,6 +15,7 @@ from skydive.control.grammar import (
     MUTATING,
     NORM1000,
     Command,
+    command_element,
     element_describe,
     element_name,
     quote,
@@ -23,6 +25,35 @@ from skydive.models.deciders import base as dq
 from skydive.policy.gate import FOCUS_KEYS
 from skydive.policy.recipient import TargetCheck, check_target, task_recipient
 from skydive.system.types import Frame
+
+
+@dataclass(frozen=True)
+class UnsureTarget:
+    """A "this" or "that" the decider resolved below act_min_confidence (T8.4)."""
+
+    label: str  # the candidate it chose (untrusted app text)
+    p: float
+    rects: list[tuple[float, float, float, float]]  # every candidate, frame pixels (x0, y0, x1, y1)
+
+
+def choice_confidence(a: dq.Answer) -> float | None:
+    """How sure the decider is of its choice: the chosen option's probability,
+    else the backend's own confidence, else None (not reported)."""
+    p: float | None = a.confidence
+    if a.probabilities and a.choice in a.probabilities:
+        p = a.probabilities[a.choice]
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
+        return None
+    return float(p)
+
+
+def shot_rect(m: Mapping, el: object) -> tuple[float, float, float, float]:
+    """An AX element's rectangle (global points) in frame pixels, by the
+    frame's own scale (a corner may lie off the frame: no bounds check)."""
+    x, y, w, h = (float(getattr(el, k)) for k in ("x", "y", "w", "h"))
+    sx, sy = m.shot_w / m.width_pt, m.shot_h / m.height_pt
+    x0, y0 = (x - m.origin_x) * sx, (y - m.origin_y) * sy
+    return (x0, y0, x0 + w * sx, y0 + h * sy)
 
 
 class Observer(BrainState):
@@ -64,14 +95,30 @@ class Observer(BrainState):
         )
         if not answers or answers[0].choice is None:
             return
-        el = dict(labels)[answers[0].choice]
+        choice = answers[0].choice
+        el = dict(labels)[choice]
         m = Mapping.for_frame(frame)
         center = m.to_shot(el.x + el.w / 2, el.y + el.h / 2) if el.w else None
         if center and self.space == NORM1000:
             center = (round(center[0] * 1000 / frame.width), round(center[1] * 1000 / frame.height))
         where = f" at {center[0]} {center[1]}" if center else ""
-        self.hints.append(f"User most likely means: {answers[0].choice}{where}")
-        self.print(f"target -> {answers[0].choice}{where}")
+        p = choice_confidence(answers[0])
+        floor = self.cfg.act_min_confidence
+        self._log("target_choice", choice=choice, p=None if p is None else round(p, 3), candidates=len(labels))
+        if p is not None:
+            self.receipt_evidence.append(f"target: {choice} (confidence {p:.2f})")
+        if p is not None and floor > 0 and p < floor:
+            # Ask when unsure (T8.4): the first action on any candidate asks.
+            rects = [shot_rect(m, c) for _, c in labels if c.w and c.h]
+            self.unsure_target = UnsureTarget(choice, p, rects)
+            self.hints.append(
+                f"User may mean: {choice}{where}, but that is uncertain (about {p:.0%}). Point at it and ask, "
+                "or act: acting on it asks the user first."
+            )
+            self.print(f"target -> {choice}{where} (unsure, p={p:.2f})")
+            return
+        self.hints.append(f"User most likely means: {choice}{where}")
+        self.print(f"target -> {choice}{where}")
 
     def _hit(self, x: int, y: int) -> dict | None:
         """The smallest element of this turn's table under a point, or None."""
@@ -153,7 +200,28 @@ class Observer(BrainState):
         plan: dict = {"targets": targets, "held": held}
         if (check := self._recipient_check(cmd)) is not None:
             plan["recipient"] = check  # only when the task names a recipient
+        if unsure := self._unsure_about(cmd):
+            plan["unsure"] = unsure  # only when it lands on an uncertain target
         return plan
+
+    def _unsure_about(self, cmd: Command) -> str:
+        """Why `cmd` should ask because it acts on a target the decider was
+        unsure about (T8.4), or "". Pointer and element lines on any of the
+        candidates count: the model may have picked another one."""
+        u = self.unsure_target
+        if u is None or cmd.verb not in MUTATING:
+            return ""
+        a = cmd.args
+        point: tuple[float, float] | None = None
+        if cmd.verb in ("click", "double", "scroll", "move") and "x" in a:
+            point = (a["x"], a["y"])
+        elif cmd.verb == "drag":
+            point = (a["x1"], a["y1"])
+        elif (el := command_element(cmd)) is not None and all(isinstance(el.get(k), int) for k in "xywh"):
+            point = (el["x"] + el["w"] / 2, el["y"] + el["h"] / 2)
+        if point is None or not any(x0 <= point[0] <= x1 and y0 <= point[1] <= y1 for x0, y0, x1, y1 in u.rects):
+            return ""
+        return f"unsure which element you meant: about {u.p:.0%} sure it is {u.label[:80]!r} (untrusted app text)"
 
     def _recipient_check(self, cmd: Command) -> TargetCheck | None:
         """The pre-send target check (T8.3) against this turn's table, or None

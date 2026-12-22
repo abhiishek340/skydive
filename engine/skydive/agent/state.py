@@ -130,6 +130,7 @@ class BrainState:
         self.not_run: list[ActionTiming] = []
         self.receipt_evidence: list[str] = []  # what the target checks saw (T8.3)
         self.sent_to: str | None = None  # the recipient a checked send went to: the done check looks for it
+        self.unsure_target: Any = None  # observer.UnsureTarget: a deictic target the decider was unsure of (T8.4)
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
         self._user_interrupted = False  # the pending interrupt is the user's (B-P7)

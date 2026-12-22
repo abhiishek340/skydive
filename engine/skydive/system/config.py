@@ -83,6 +83,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "risk_timeout_s",
         "risk_fast_path",
         "confirmations",
+        # Ask when unsure (M8): a cloned repo must not switch it off.
+        "act_min_confidence",
         # The audit log of safety decisions (M5): a cloned repo must not turn it off.
         "audit_log",
         # A preset or a fallback names where frames and keys go (M6).
@@ -264,6 +266,10 @@ class Config:
     # Never-touch apps (policy/never_touch.py): names or bundle ids that never
     # take input and are blacked out of every frame. Each config layer adds to it.
     never_touch: list[str] = field(default_factory=list)
+    # Ask when unsure (M8, T8.4): when the decider resolves "this" or "that"
+    # with less confidence than this, the first action on any candidate asks
+    # the user, even with confirmations off. 0 turns it off.
+    act_min_confidence: float = 0.6
 
     # pointer lane: the planner writes `point "Click the Apply button"` and a
     # pointer model does the mouse work. Off unless set. SKYDIVE_POINTER and
@@ -622,6 +628,10 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
     if cfg.element_budget < 0:
         raise ConfigError(
             "element_budget must be 0 (every row) or more (check SKYDIVE_ELEMENT_BUDGET or the config file)"
+        )
+    if not (math.isfinite(cfg.act_min_confidence) and 0 <= cfg.act_min_confidence <= 1):
+        raise ConfigError(
+            "act_min_confidence must be between 0 (off) and 1 (check SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"
         )
     if cfg.daily_budget_usd < 0 or not math.isfinite(cfg.daily_budget_usd):
         raise ConfigError(

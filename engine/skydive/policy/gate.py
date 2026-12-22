@@ -942,6 +942,7 @@ class SafetyGate:
         held: Iterable[str] = (),
         allow_fast: bool = True,
         recipient: TargetCheck | None = None,
+        unsure: str = "",
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -956,13 +957,15 @@ class SafetyGate:
         the gate cannot tell a search field from a Send button.
 
         `recipient`: the pre-send target check of the line (T8.3), applied
-        when the line is a send.
+        when the line is a send. `unsure`: why the line acts on a target the
+        decider was unsure of (T8.4); it then asks.
 
         Fails closed (D-007): when a stage cannot judge (raises), the action
         asks, with stage "error"."""
         try:
             v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast)
-            return self._target_stage(self._apply_app_policy(cmd, v), recipient)
+            v = self._target_stage(self._apply_app_policy(cmd, v), recipient)
+            return self._unsure_stage(v, unsure)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1080,6 +1083,16 @@ class SafetyGate:
             )
         return replace(v, evidence=evidence, target_check=f"{check.outcome}: {check.evidence}")
 
+    @staticmethod
+    def _unsure_stage(v: Verdict, unsure: str) -> Verdict:
+        """7: ask when unsure (T8.4). An action on a target the decider was
+        unsure of asks instead of acting; asking replaces acting, never the
+        other way round. Its own setting (act_min_confidence) turns it off,
+        so it holds with confirmations off."""
+        if not unsure or v.action == "deny":
+            return v
+        return replace(v, action="confirm", reason=unsure, stage="unsure", fast=False)
+
     def _apply_app_policy(self, cmd: Command, v: Verdict) -> Verdict:
         """5: the user's per-app policy. A deny holds over any earlier ask (the
         user could otherwise approve what their policy forbids); an ask only
@@ -1160,8 +1173,9 @@ class SafetyGate:
             v = replace(
                 v, action="confirm", reason="a key or mouse button is held (fast path withdrawn)", risk=None, fast=False
             )
-        # The user's per-app policy asked on purpose: it holds with confirmations off.
-        if v.action == "confirm" and not self.confirmations and v.stage != "app_policy":
+        # The user's per-app policy asked on purpose, and ask-when-unsure has its
+        # own off switch (act_min_confidence = 0): both hold with confirmations off.
+        if v.action == "confirm" and not self.confirmations and v.stage not in ("app_policy", "unsure"):
             return replace(v, action="allow", reason=v.reason + " (confirmations off)", fast=False)
         return v
 

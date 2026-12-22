@@ -83,6 +83,9 @@ class BrainConfig:
     # ocr_min_elements (perception/ocr.py): "auto" (where the OS offers it) or "off".
     ocr: str = "auto"
     ocr_min_elements: int = 10
+    # Ask when unsure (T8.4): a deictic target resolved below this confidence
+    # asks before the first action on it; 0 = off.
+    act_min_confidence: float = 0.6
 
     @classmethod
     def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:
@@ -103,6 +106,7 @@ class BrainConfig:
             marks=getattr(cfg, "marks", False),
             ocr=getattr(cfg, "ocr", "auto"),
             ocr_min_elements=getattr(cfg, "ocr_min_elements", 10),
+            act_min_confidence=getattr(cfg, "act_min_confidence", 0.6),
             **extra,
         )
 

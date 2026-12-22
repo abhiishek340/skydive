@@ -346,6 +346,9 @@ class Dispatcher(BrainState):
             if verdict.stage == "target":
                 self._wrong_recipient(cmd, verdict, timing)
                 return
+            if verdict.stage == "unsure" and verdict.answered is False:
+                self._not_meant(cmd, timing)
+                return
             self._stop_on_refused(cmd, f"{cmd.verb} denied")  # after the let-go above, which a stop would skip
             return
         changes0 = self.ring.changes  # counted, not timed: see _settle
@@ -413,6 +416,8 @@ class Dispatcher(BrainState):
         """The receipt's view of a decision: why a line was denied or asked,
         the user's answer when the gate asked (T8.2), and what a send's
         target check saw (T8.3)."""
+        if verdict.stage == "unsure":
+            self.unsure_target = None  # asked once: the answer settles it either way
         if verdict.action == "deny" or verdict.answered is not None:
             timing.extra["reason"] = verdict.reason[:160]
         if verdict.answered is not None:
@@ -424,6 +429,16 @@ class Dispatcher(BrainState):
             self._log("target_check", line=timing.command, result=verdict.target_check)
             if verdict.action != "deny" and (who := task_recipient(getattr(self, "task", ""))):
                 self.sent_to = who  # the done check asks for this evidence
+
+    def _not_meant(self, cmd: Command, timing: ActionTiming) -> None:
+        """The user said no to an uncertain target (T8.4): plan again, do not stop."""
+        timing.extra["not_meant"] = True
+        self._done_summary = None
+        self.feedback.append(
+            f"{cmd.as_written} did not run: the user said that is not the element they meant. Ask which one "
+            "with say, or point at another candidate."
+        )
+        self.interrupt("not the element the user meant")
 
     def _wrong_recipient(self, cmd: Command, verdict: Verdict, timing: ActionTiming) -> None:
         """A send the target check denied (T8.3): not a reason to stop. The

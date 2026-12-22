@@ -162,7 +162,7 @@ class WireGate(SafetyGate):
         # so a button that calls itself "Cancel" reads as the app's label.
         if verdict.reason.startswith("target is "):
             what = f"{cmd.raw} (the app labels it {verdict.reason.removeprefix('target is ')})"
-        elif verdict.reason.startswith("the focused element"):
+        elif verdict.reason.startswith("the focused element") or verdict.stage == "unsure":
             what = f"{cmd.raw} ({verdict.reason})"  # the brain's own words
         elif label := element_text(cmd):
             what = f"{cmd.raw} (the app labels it {label})"
@@ -497,9 +497,12 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif timing.extra.get("target_mismatch") and self._recoveries < MAX_RECOVERIES:
-                # A send to the wrong recipient was blocked (T8.3): the
-                # planner already heard why; it gets another turn.
+            elif (timing.extra.get("target_mismatch") or timing.extra.get("not_meant")) and (
+                self._recoveries < MAX_RECOVERIES
+            ):
+                # A send to the wrong recipient was blocked (T8.3), or the user
+                # said an uncertain target was not the one (T8.4): the planner
+                # already heard why; it gets another turn.
                 self._recoveries += 1
             elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
