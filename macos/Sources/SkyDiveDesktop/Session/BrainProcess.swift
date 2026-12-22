@@ -32,9 +32,18 @@ public final class BrainProcess {
         defer { tokenLock.unlock() }
         return _token
     }
-    private func setToken(_ t: String?) {
+    /// The process the token belongs to, under the same lock: a brain that
+    /// exits on its own clears its own token, never a newer brain's.
+    private var tokenPID: Int32 = 0
+    private func setToken(_ t: String?, pid: Int32 = 0) {
         tokenLock.lock()
         _token = t
+        tokenPID = t == nil ? 0 : pid
+        tokenLock.unlock()
+    }
+    private func clearToken(ofPID pid: Int32) {
+        tokenLock.lock()
+        if tokenPID == pid { _token = nil; tokenPID = 0 }
         tokenLock.unlock()
     }
     public var startTimeout: TimeInterval = 25
@@ -160,7 +169,7 @@ public final class BrainProcess {
         // Our brain may exit on its own: its token must not outlive it, or the
         // next session would send it to whatever answers on the port next.
         p.terminationHandler = { [weak self] ended in
-            self?.queue.async { if let self, self.process === ended { self.setToken(nil) } }
+            self?.clearToken(ofPID: ended.processIdentifier)
         }
         do {
             try p.run()
@@ -170,7 +179,7 @@ public final class BrainProcess {
         // A brain that already exited (a bad interpreter, an import error) is
         // reported by the wait below; the write must not end this app.
         Self.sendToken(token, keysLine: BrainLaunch.keysLine(keys), to: pipe.fileHandleForWriting)
-        setToken(token)
+        setToken(token, pid: p.processIdentifier)
         process = p
         spec = providerSpec
         args = arguments
