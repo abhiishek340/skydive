@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from skydive.system.config import Config
 
 
+def _count(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 class OpenAIRealtime:
     supports_images = True
     supports_audio_in = True
@@ -122,6 +126,12 @@ class OpenAIRealtime:
                     raise ProviderError(f"Realtime error: {event['error'].get('code')}")
                 elif event["type"] == "response.done":
                     self.timing.mark_done()
+                    # Tokens for the cost meter, as live/openai.py reads them;
+                    # recorded before the status, so a failed turn is metered too.
+                    usage = event["response"].get("usage")
+                    if isinstance(usage, dict):
+                        self.timing.input_tokens = _count(usage.get("input_tokens"))
+                        self.timing.output_tokens = _count(usage.get("output_tokens"))
                     status = event["response"]["status"]
                     if status == "incomplete":
                         # Cut off (a token cap): the brain drops the unfinished line.
