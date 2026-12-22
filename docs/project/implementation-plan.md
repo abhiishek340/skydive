@@ -221,6 +221,21 @@ from it.
 - Multi-channel input fix (#713).
 - Memory fix for long utterances (#674).
 
+**Acceptance:** offline voice scenarios (synthetic audio, scripted speech-to-text and decider) pass; no microphone
+is opened that the user did not allow; nothing spoken can confirm what only a click may confirm.
+
+| Task | Description | Acceptance criteria |
+|---|---|---|
+| T9.1 | Voice fails closed on incomplete decisions (#445, idea from @Theskr142's PR): a partial starts a task only with a valid answer to both questions; a missing or invalid answer leaves the final transcript to be judged afresh | Scripted deciders: one answer, wrong kinds, out-of-range values, reverse order |
+| T9.2 | No whole-utterance copy between partials (#674, idea from @Theskr142's PR): the detector hands out a snapshot only when a partial will be transcribed | Snapshot count and bytes copied drop for long speech; events and audio unchanged |
+| T9.3 | Multi-channel input fix (#713, the fix by @jiangjiangshishi123): discrete multichannel microphones map their first channel instead of converting to silence | Synthetic 3- and 9-channel inputs keep the tone on channel 0 |
+| T9.4 | Custom words (#146): a capped list in the config, sent to speech-to-text where the backend takes a prompt, and close mishearings corrected afterwards | Words reach the request (mock transport); only near matches change; capped |
+| T9.5 | Voice yes/no for confirmations (#148): while a confirmation is open, a short spoken yes or no answers it; anything else is ignored; never for credentials or payments ("click only"); off switch | Yes runs, no cancels, unclear does nothing, click-only categories ignore speech |
+| T9.6 | Dictation (#147): a dictation press types its cleaned transcript into the focused field as one `type` line through the gate, never a task; spoken punctuation, fillers dropped; secure fields refused | Never starts a task; punctuation and filler rules; line breaks still ask |
+| T9.7 | Barge-in on spoken replies (#149): replies speak sentence by sentence as they arrive; holding the talk key (or speaking in hands-free) stops playback and drops queued sentences; no microphone opened only for barge-in | Sentence splitting and stop behaviour tested on the client |
+| T9.8 | Hands-free opt-in (#145; the design of #585 by @ThalesMMS reviewed, not imported): off by default, a constant listening indicator, every utterance through the addressed-to-agent check, optional wake word, auto-off after quiet and on screen lock | Off by default; dropped speech visible; wake word; auto-off; Esc twice and "stop" |
+| T9.9 | Streaming speech-to-text where the provider supports it: partials from a streaming backend instead of re-transcribing the whole utterance | A streaming backend's partials reach the pipeline; others unchanged |
+
 ## M10 — Native app quality and UX (P2)
 
 **Deliverables:**

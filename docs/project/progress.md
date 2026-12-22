@@ -26,7 +26,8 @@ is labeled **not run**.
 | M6 Model router | Done | T6.1–T6.7 |
 | M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
-| M9–M15 | Not started | |
+| M9 Voice experience | In progress | Plan: T9.1–T9.9 |
+| M10–M15 | Not started | |
 
 ## Log
 
