@@ -48,7 +48,7 @@ let package = Package(
     ],
     targets: [
         // Pure Foundation: protocol, parser, mapping, event planning, kill switch.
-        .target(name: "SkyDiveCore", swiftSettings: v5),
+        .target(name: "SkyDiveCore", swiftSettings: [.swiftLanguageMode(.v6)]),
         // macOS frameworks: capture, audio, executor, input tap, overlay, session.
         .target(
             name: "SkyDiveDesktop",

@@ -207,7 +207,7 @@ public enum UpdateCheck {
         }
 
         public func run(_ arguments: [String], timeout: TimeInterval,
-                        progress: @escaping (Int64, Int64) -> Void = { _, _ in }) -> Data? {
+                        progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }) -> Data? {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: executable)
             p.arguments = prefix + arguments
@@ -218,27 +218,25 @@ public enum UpdateCheck {
             p.standardOutput = out
             p.standardError = err
             p.standardInput = FileHandle.nullDevice
-            var collected = Data()
-            let lock = NSLock()
+            let state = StreamState()
             out.fileHandleForReading.readabilityHandler = { h in
                 let d = h.availableData
-                lock.lock(); collected.append(d); lock.unlock()
+                state.lock.lock(); state.collected.append(d); state.lock.unlock()
             }
-            var pending = ""
-            func lines(_ d: Data, flush: Bool) {
-                lock.lock()
-                pending += String(decoding: d, as: UTF8.self)
-                if flush { pending += "\n" }
+            let lines: @Sendable (Data, Bool) -> Void = { d, flush in
+                state.lock.lock()
+                state.pending += String(decoding: d, as: UTF8.self)
+                if flush { state.pending += "\n" }
                 var found: [(Int64, Int64)] = []
-                while let nl = pending.firstIndex(of: "\n") {
-                    let line = String(pending[..<nl])
-                    pending = String(pending[pending.index(after: nl)...])
+                while let nl = state.pending.firstIndex(of: "\n") {
+                    let line = String(state.pending[..<nl])
+                    state.pending = String(state.pending[state.pending.index(after: nl)...])
                     if let pr = UpdateCheck.progress(line) { found.append((pr.done, pr.total)) }
                 }
-                lock.unlock()
+                state.lock.unlock()
                 for (d, t) in found { progress(d, t) }
             }
-            err.fileHandleForReading.readabilityHandler = { h in lines(h.availableData, flush: false) }
+            err.fileHandleForReading.readabilityHandler = { h in lines(h.availableData, false) }
             do { try p.run() } catch { return nil }
             let deadline = Date().addingTimeInterval(timeout)
             while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
@@ -247,9 +245,16 @@ public enum UpdateCheck {
             out.fileHandleForReading.readabilityHandler = nil
             err.fileHandleForReading.readabilityHandler = nil
             let rest = out.fileHandleForReading.readDataToEndOfFile()
-            lines(err.fileHandleForReading.readDataToEndOfFile(), flush: true)
-            lock.lock(); defer { lock.unlock() }
-            return collected + rest
+            lines(err.fileHandleForReading.readDataToEndOfFile(), true)
+            state.lock.lock(); defer { state.lock.unlock() }
+            return state.collected + rest
+        }
+
+        /// What the pipe handlers share, guarded by `lock` (Swift 6, T10.7).
+        final class StreamState: @unchecked Sendable {
+            let lock = NSLock()
+            var collected = Data()
+            var pending = ""
         }
 
         public func check(current: String, timeout: TimeInterval = 60) -> Outcome {
@@ -260,7 +265,7 @@ public enum UpdateCheck {
         }
 
         public func download(current: String, to dir: String, timeout: TimeInterval = 1800,
-                             progress: @escaping (Int64, Int64) -> Void = { _, _ in }) -> Outcome {
+                             progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }) -> Outcome {
             guard let d = run(UpdateCheck.downloadArguments(current: current, to: dir), timeout: timeout,
                               progress: progress) else {
                 return .failed("The download did not finish. Try again later.", releases: nil)
