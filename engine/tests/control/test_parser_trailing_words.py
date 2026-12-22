@@ -119,3 +119,36 @@ def test_one_quoted_token_or_unquoted_text_still_parses(line, verb, text):
     out = parse(line)
     assert isinstance(out, Command), out
     assert out.verb == verb and out.args == {"text": text}
+
+
+class _AnyElement:
+    table = None
+
+    def get(self, n):
+        return {"role": "AXButton"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'type #2 "a" "b"',
+        'type #2 "hunter2" and press "return"',
+        'point 10 20 "Save" or "Cancel"',
+        'point #3 "Save" "Cancel"',
+        'task add "first" then more',
+    ],
+)
+def test_words_after_a_quoted_element_text_label_or_task_are_rejected(line):
+    """Before: `type #2 "a" "b"` typed `a" "b` into the field and a label showed `Save" or "Cancel`."""
+    out = parse_line(line, width=1000, height=800, elements=_AnyElement())
+    assert isinstance(out, Rejected), out
+
+
+@pytest.mark.parametrize(
+    "line, text",
+    [('type #2 "a \\"b\\""', 'a "b"'), ("type #2 'don't'", "don't"), ('task add "a" ', "a")],
+)
+def test_one_quoted_element_text_or_task_still_parses(line, text):
+    out = parse_line(line, width=1000, height=800, elements=_AnyElement())
+    assert isinstance(out, Command), out
+    assert out.args["text"] == text

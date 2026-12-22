@@ -288,6 +288,22 @@ def _quoted_end(text: str) -> int | None:
     return None
 
 
+def _one_quoted(text: str) -> bool:
+    """True when `text` is exactly one quoted token: `"a" "b"` and `"a" b` are not."""
+    return text[:1] in {'"', "'"} and _quoted_end(text) == len(text)
+
+
+def _after_quote(text: str) -> str | None:
+    """Why quoted `text` is not one token (unterminated, or words after the closing
+    quote), or None when it is."""
+    end = _quoted_end(text)
+    if end is None:
+        return "unterminated quoted string"
+    if tail := text[end:].strip():
+        return f'unexpected words after the quoted text: {tail[:60]!r} (escape inner quotes as \\")'
+    return None
+
+
 def _clean(line: str) -> str:
     s = line.translate(_SMART).strip()
     s = _PREFIX.sub("", s, count=1)
@@ -319,7 +335,7 @@ def _label(tail: str) -> str | None:
         tail = tail[1:].strip()
     if not tail:
         return ""
-    if not (len(tail) >= 2 and tail[0] in "\"'" and tail[-1] == tail[0]):
+    if not _one_quoted(tail):
         return None
     text = " ".join(_unquote(tail).split())
     if len(text) > MAX_LABEL_CHARS or not text.isprintable():
@@ -359,8 +375,10 @@ def _element_line(
     else:
         if tail.startswith(":"):
             tail = tail[1:].strip()
-        if not (len(tail) >= 2 and tail[0] in "\"'" and tail[-1] == tail[0]):
+        if tail[:1] not in {'"', "'"}:
             return bad('type #N needs quoted text: type #N "text"')
+        if reason := _after_quote(tail):
+            return bad(reason)
         text = _unquote(tail)
         if not text:
             return bad("type needs text")
@@ -503,10 +521,10 @@ def parse_line(
             end = _quoted_end(rest)
             if end is None:
                 return bad("unterminated quoted string")
-            if tail := rest[end:].strip():
+            if rest[end:].strip():
                 if verb_word[0].isupper():
                     return None  # 'Type "hello" into the search box' is prose
-                return bad(f'unexpected words after the quoted text: {tail[:60]!r} (escape inner quotes as \\")')
+                return bad(_after_quote(rest) or "")
         text = _unquote(rest)
         if verb in {"type"} and not text:
             return bad("type needs text")
@@ -654,6 +672,8 @@ def parse_line(
         if op == "add":
             if _unterminated_quote(tail):
                 return bad("unterminated quoted string")
+            if tail.strip()[:1] in {'"', "'"} and (reason := _after_quote(tail.strip())):
+                return bad(reason)
             text = _unquote(tail)
             if not text:
                 return bad("task add needs text")

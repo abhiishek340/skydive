@@ -33,6 +33,21 @@ on one side and not here fails the tests.
 
 `make test-protocol` runs them all.
 
+## Command lines
+
+`line-vectors.json` holds lines and what the Python grammar
+(engine/skydive/control/grammar.py) makes of them: a command with its verb and
+arguments, `reject` (a command written wrong) or `prose` (not a command). The
+Swift parser (`Commands.swift`) and the Rust one (`native/core/src/lines.rs`)
+must accept and refuse the same lines. A vector's `skip` names a client it does
+not apply to, and why: the Rust clients get lines only after the brain cleaned
+them and refuse prose like a wrong line; neither client implements every verb.
+
+`tools/protocol/line_vectors.py` writes the file (`make line-vectors`): add a
+line there, never in the JSON. `engine/tests/control/test_line_vectors.py` fails
+when the file is stale, `LineVectorTests.swift` and `native/core/tests/line_vectors.rs`
+run every vector through the client parsers.
+
 ## Changing the protocol
 
 1. Edit the schema first, with an example for any new payload.

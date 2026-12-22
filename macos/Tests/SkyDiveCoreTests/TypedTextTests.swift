@@ -34,7 +34,6 @@ import Testing
         "`type hunter2-Zq9Zq9`",
         "type it's hunter2-Zq9Zq9",
         "type 'it's hunter2-Zq9Zq9'",
-        #"type "hunter2" then "Zq9Zq9" "#,
     ])
     func everyTypeSpellingIsMasked(_ line: String) {
         #expect(CommandParser.parse(line).map { if case .command(let c) = $0.result { c.verb == "type" } else { false } } == true,
@@ -49,6 +48,15 @@ import Testing
     func maskingIsIdempotent(_ line: String) {
         let once = TypedText.masked(line)
         #expect(TypedText.masked(once) == once && !TypedText.hidesText(once))
+    }
+
+    /// Words after the quoted text: the parser refuses the line, as the brain
+    /// does, and the log still never shows what it would have typed.
+    @Test(arguments: [#"type "hunter2" then "Zq9Zq9" "#, #"type #3 "hunter2" "Zq9Zq9""#])
+    func aRefusedTypeLineWithWordsAfterTheQuoteIsMaskedToo(_ line: String) {
+        #expect(CommandParser.parse(line)?.command == nil)
+        let out = TypedText.masked(line)
+        #expect(!out.contains("hunter2") && !out.contains("Zq9Zq9") && out.contains(TypedText.placeholder), "\(out)")
     }
 
     @Test func aRefusedOverlongTypeLineIsMaskedToo() {

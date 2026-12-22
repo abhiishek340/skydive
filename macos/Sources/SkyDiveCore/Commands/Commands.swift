@@ -1,6 +1,8 @@
 import Foundation
 
-/// Line-command grammar, mirror of `skydive/commands.py`.
+/// Line-command grammar, mirror of engine/skydive/control/grammar.py.
+/// spec/line-vectors.json holds the lines both must accept or refuse alike
+/// (LineVectorTests.swift).
 ///
 ///     move X Y            click X Y [left|right|middle] [xN]     double X Y
 ///     drag X1 Y1 X2 Y2    scroll X Y DX DY                        type "text"
@@ -233,14 +235,16 @@ public enum CommandParser {
         guard let vr = s.range(of: #"^[A-Za-z_]+"#, options: .regularExpression) else { return nil }
         let verbWord = String(s[vr])
         var rest = String(s[vr.upperBound...]).trimmingCharacters(in: .whitespaces)
-        // \b after verb: next char must not be a word char
-        if let next = s[vr.upperBound...].first, next.isNumber { return nil }
+        // \b after verb: next char must not be a word char (`click1 2`, `typeé`)
+        if let next = s[vr.upperBound...].first, next.isNumber || next.isLetter { return nil }
         let verbRaw = verbWord.lowercased()
         var verb = verbAliases[verbRaw] ?? verbRaw
         guard verbs.contains(verb) else { return nil }
 
         func ok(_ c: Command) -> ParsedLine { ParsedLine(raw: s, index: index, result: .command(c)) }
         func bad(_ r: String) -> ParsedLine { ParsedLine(raw: s, index: index, result: .rejected(r)) }
+        // A capitalised verb may start a sentence: "Press Enter to search." is prose.
+        let prose = verbWord.first?.isUppercase == true
         func inBounds(_ x: Int, _ y: Int) -> Bool {
             guard let w = width, let h = height else { return x >= 0 && y >= 0 }
             return x >= 0 && x < w && y >= 0 && y < h
@@ -285,9 +289,14 @@ public enum CommandParser {
 
         if stringVerbs.contains(verb) {
             var r = rest
-            let quoted = r.count >= 2 && (r.first == "\"" || r.first == "'") && r.last == r.first
-            if !quoted, verbWord.first?.isUppercase == true { return nil }
+            if !isQuoted(r), prose { return nil }  // "Type the query into..." is prose
             if r.hasPrefix(":") { r = String(r.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            if unterminated(r) { return bad("unterminated quoted string") }
+            if isQuote(r.first) {
+                // One complete quoted token: `type "pw" and press return` never
+                // types the quotes and the words after them.
+                if let reason = afterQuote(r) { return prose && quotedEnd(r) != nil ? nil : bad(reason) }
+            }
             let text = unquote(r)
             switch verb {
             case "type":
@@ -308,10 +317,16 @@ public enum CommandParser {
 
         let tokens = rest.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }).map(String.init)
         let firstIsNum = tokens.first.map { $0.range(of: #"^-?\d"#, options: .regularExpression) != nil } ?? false
+        /// Words after the arguments: a sentence when the verb is capitalised
+        /// (prose, nil), a mistake otherwise.
+        func extra(_ n: Int, _ usage: String) -> ParsedLine? {
+            prose ? nil : bad("\(verb) takes \(usage); unexpected '\(tokens.dropFirst(n).joined(separator: " ").prefix(60))'")
+        }
 
         switch verb {
         case "move", "double":
             guard let xy = nums(tokens, 2) else { return firstIsNum ? bad("\(verb) needs X Y") : nil }
+            if tokens.count > 2 { return extra(2, "X Y") }
             if !inBounds(xy[0], xy[1]) { return bad("point \(xy[0]),\(xy[1]) outside screenshot") }
             return ok(verb == "move" ? .move(x: xy[0], y: xy[1]) : .double(x: xy[0], y: xy[1]))
         case "click":
@@ -333,53 +348,67 @@ public enum CommandParser {
             return ok(.click(x: xy[0], y: xy[1], button: button, count: count))
         case "drag":
             guard let v = nums(tokens, 4) else { return bad("drag needs X1 Y1 X2 Y2") }
+            if tokens.count > 4 { return extra(4, "X1 Y1 X2 Y2") }
             if !(inBounds(v[0], v[1]) && inBounds(v[2], v[3])) { return bad("drag point outside screenshot") }
             return ok(.drag(x1: v[0], y1: v[1], x2: v[2], y2: v[3]))
         case "scroll":
             guard let v = nums(tokens, 4) else { return bad("scroll needs X Y DX DY") }
+            if tokens.count > 4 { return extra(4, "X Y DX DY") }
             if !inBounds(v[0], v[1]) { return bad("scroll point outside screenshot") }
             return ok(.scroll(x: v[0], y: v[1], dx: v[2], dy: v[3]))
         case "inspect":
             guard let v = nums(tokens, 4) else { return bad("inspect needs X Y W H") }
+            if tokens.count > 4 { return extra(4, "X Y W H") }
             if v[2] <= 0 || v[3] <= 0 { return bad("inspect needs positive W H") }
             return ok(.inspect(x: v[0], y: v[1], w: v[2], h: v[3]))
         case "copy":
             guard let v = nums(tokens, 4) else { return bad("copy needs X Y W H") }
+            if tokens.count > 4 { return extra(4, "X Y W H") }
             if v[2] < 8 || v[3] < 8 { return bad("copy needs W and H of at least 8") }
             if !inBounds(v[0], v[1]) { return bad("copy region starts outside screenshot") }
             return ok(.copyRegion(x: v[0], y: v[1], w: v[2], h: v[3]))
         case "press":
             guard let first = tokens.first else { return bad("press needs KEY[+KEY]") }
+            if !rest.contains("+"), tokens.count > 1 { return extra(1, "one KEY or KEY+KEY") }
             let combo = rest.contains("+") ? Keys.parseCombo(rest.replacingOccurrences(of: " ", with: "")) : Keys.parseCombo(first)
             guard let keys = combo else { return bad("unknown key in '\(rest)'") }
             return ok(.press(keys: keys))
         case "hold", "release":
             guard let first = tokens.first else { return bad("\(verb) needs KEY") }
             if first.lowercased() == "mouse" {
-                if verb == "release" { return ok(.releaseMouse) }
+                if tokens.count > 2 { return extra(2, "mouse [left|right|middle]") }
                 let b = tokens.count > 1 ? tokens[1].lowercased() : "left"
                 guard let button = MouseButton(rawValue: b) else { return bad("unknown mouse button '\(tokens[1])'") }
-                return ok(.holdMouse(button: button))
+                return ok(verb == "release" ? .releaseMouse : .holdMouse(button: button))
             }
+            if tokens.count > 1 { return extra(1, "one KEY") }
             if verb == "release", first.lowercased() == "all" { return ok(.release(key: "all")) }
             guard let key = Keys.normalize(first) else { return bad("unknown key '\(first)'") }
             return ok(verb == "hold" ? .hold(key: key) : .release(key: key))
         case "wait":
             guard let v = nums(tokens, 1) else { return bad("wait needs MS") }
+            // "wait 500 ms" names the unit the grammar already uses.
+            let unit = tokens.count == 2 && ["ms", "msec", "milliseconds"].contains(tokens[1].lowercased())
+            if tokens.count > 1, !unit { return extra(1, "MS") }
             if !(0...maxWaitMs).contains(v[0]) { return bad("wait must be 0-\(maxWaitMs) ms") }
             return ok(.wait(ms: v[0]))
         case "task":
-            let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
+            let parts = rest.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             let sub = parts.first?.lowercased() ?? ""
             let tail = parts.count > 1 ? parts[1] : ""
             switch sub {
             case "add":
+                if unterminated(tail) { return bad("unterminated quoted string") }
+                let quotedTail = tail.trimmingCharacters(in: .whitespaces)
+                if isQuote(quotedTail.first), let reason = afterQuote(quotedTail) { return bad(reason) }
                 let text = unquote(tail)
                 if text.isEmpty { return bad("task add needs text") }
                 return ok(.taskAdd(text: text))
             case "activate", "done":
                 let tid = tail.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-                guard let id = Int(tid), id >= 0 else { return bad("task \(sub) needs a numeric ID") }
+                guard tid.range(of: #"^[0-9]{1,18}$"#, options: .regularExpression) != nil, let id = Int(tid) else {
+                    return bad("task \(sub) needs a numeric ID")
+                }
                 return ok(sub == "activate" ? .taskActivate(id: id) : .taskDone(id: id))
             default:
                 return bad("task needs add|activate|done")
@@ -391,13 +420,68 @@ public enum CommandParser {
 }
 
 extension CommandParser {
+    static func isQuote(_ c: Character?) -> Bool { c == "\"" || c == "'" }
+
+    /// Starts and ends with the same quote (`"a" "b"` does too: see `oneQuoted`).
+    static func isQuoted(_ s: String) -> Bool { s.count >= 2 && isQuote(s.first) && s.last == s.first }
+
+    /// A quote that never closes (a cut-off line). Escapes are skipped. Mirror of `_unterminated_quote`.
+    static func unterminated(_ text: String) -> Bool {
+        let s = text.trimmingCharacters(in: .whitespaces)
+        guard let q = s.first, isQuote(q) else { return false }
+        var i = s.index(after: s.startIndex)
+        while i < s.endIndex {
+            if s[i] == "\\" {
+                i = s.index(after: i)
+                if i < s.endIndex { i = s.index(after: i) }
+                continue
+            }
+            if s[i] == q { return false }
+            i = s.index(after: i)
+        }
+        return true
+    }
+
+    /// Just after the quote that closes the quoted token at the start of `s`,
+    /// or nil when it never closes. A single quote followed by a letter is an
+    /// apostrophe, not the end: 'don't' is one token. Mirror of `_quoted_end`.
+    static func quotedEnd(_ s: String) -> String.Index? {
+        guard let q = s.first, isQuote(q) else { return nil }
+        var i = s.index(after: s.startIndex)
+        while i < s.endIndex {
+            let c = s[i]
+            let next = s.index(after: i)
+            if c == "\\" {
+                i = next < s.endIndex ? s.index(after: next) : next
+                continue
+            }
+            if c == q {
+                let apostrophe = q == "'" && next < s.endIndex && (s[next].isLetter || s[next].isNumber || s[next] == "_")
+                if !apostrophe { return next }
+            }
+            i = next
+        }
+        return nil
+    }
+
+    /// Exactly one quoted token: `"a" "b"` and `"a" b` are not.
+    static func oneQuoted(_ s: String) -> Bool { isQuote(s.first) && quotedEnd(s) == s.endIndex }
+
+    /// Why quoted `s` is not one token (cut off, or words after the closing
+    /// quote), or nil when it is.
+    static func afterQuote(_ s: String) -> String? {
+        guard let end = quotedEnd(s) else { return "unterminated quoted string" }
+        let tail = s[end...].trimmingCharacters(in: .whitespaces)
+        return tail.isEmpty ? nil : "unexpected words after the quoted text: '\(tail.prefix(60))' (escape inner quotes as \\\")"
+    }
+
     /// An optional quoted label after a point (mirror of `_label`): "" when
     /// absent, nil when the tail is not one short quoted string.
     static func label(_ raw: String) -> String? {
         var tail = raw.trimmingCharacters(in: .whitespaces)
         if tail.hasPrefix(":") { tail = String(tail.dropFirst()).trimmingCharacters(in: .whitespaces) }
         if tail.isEmpty { return "" }
-        guard tail.count >= 2, let f = tail.first, f == "\"" || f == "'", tail.last == f else { return nil }
+        guard oneQuoted(tail) else { return nil }
         let text = unquote(tail).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard text.count <= maxLabelChars, !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { return nil }
@@ -427,8 +511,8 @@ extension CommandParser {
             return tail.isEmpty ? ok(.focusElement(n: n)) : bad("focus #N takes no options")
         default:
             if tail.hasPrefix(":") { tail = String(tail.dropFirst()).trimmingCharacters(in: .whitespaces) }
-            let quoted = tail.count >= 2 && (tail.first == "\"" || tail.first == "'") && tail.last == tail.first
-            guard quoted else { return bad("type #N needs quoted text: type #N \"text\"") }
+            guard isQuote(tail.first) else { return bad("type #N needs quoted text: type #N \"text\"") }
+            if let reason = afterQuote(tail) { return bad(reason) }
             let text = unquote(tail)
             if text.isEmpty { return bad("type needs text") }
             if text.count > maxTypeChars { return bad("type text longer than \(maxTypeChars) chars") }

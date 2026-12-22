@@ -79,7 +79,7 @@ clean:
 # .venv for tests only.
 CLIENTS := native/Cargo.toml
 
-.PHONY: venv wire-types test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv wire-types line-vectors test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -106,11 +106,17 @@ test-brain: venv
 wire-types:
 	python3 tools/protocol/wire_types.py
 
+# Regenerate spec/line-vectors.json from the Python grammar.
+line-vectors: venv
+	$(PY) tools/protocol/line_vectors.py
+
 test-protocol: venv
 	$(PY) tools/protocol/wire_types.py --check
-	$(PY) -m pytest -p no:cacheprovider engine/tests/gateway/test_protocol_spec.py engine/tests/gateway/test_wire_types.py
-	macos/scripts/test.sh --filter 'ProtocolSpecTests|WireTypesTests'
-	cargo test --locked --manifest-path $(CLIENTS) -p skydive-client-core --test spec --test wire
+	$(PY) tools/protocol/line_vectors.py --check
+	$(PY) -m pytest -p no:cacheprovider engine/tests/gateway/test_protocol_spec.py engine/tests/gateway/test_wire_types.py \
+		engine/tests/control/test_line_vectors.py
+	macos/scripts/test.sh --filter 'ProtocolSpecTests|WireTypesTests|LineVectorTests'
+	cargo test --locked --manifest-path $(CLIENTS) -p skydive-client-core --test spec --test wire --test line_vectors
 
 test-clients: venv
 	SKYDIVE_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
