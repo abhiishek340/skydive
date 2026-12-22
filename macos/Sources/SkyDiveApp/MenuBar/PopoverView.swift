@@ -29,6 +29,9 @@ struct PopoverView: View {
             if let note = state.updateNote {
                 updateNotice(note).padding(.horizontal, 14).padding(.top, 6)
             }
+            if let problem = state.lastProblem {
+                problemNotice(problem).padding(.horizontal, 14).padding(.top, 6)
+            }
             mode.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
             if let a = state.answer {
                 Divider().overlay(P.hairline)
@@ -186,6 +189,23 @@ struct PopoverView: View {
     }
 
     /// The opt-in daily check found a newer release: it only tells, the user downloads.
+    /// The last problem in full (T10.4), with Copy for a bug report.
+    func problemNotice(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(P.danger)
+            Text(text).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }.buttonStyle(LinkButton())
+            Button("Dismiss") { state.lastProblem = nil }.buttonStyle(LinkButton())
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Last problem: \(text)")
+    }
+
     func updateNotice(_ note: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "arrow.down.circle").font(.system(size: 10)).foregroundStyle(P.info)

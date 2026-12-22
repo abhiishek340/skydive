@@ -812,6 +812,7 @@ final class AppState: ObservableObject {
         }
         s.events.error = { [weak self] e in
             if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
+            if let text = AppState.problemText(e) { self?.lastProblem = text }
         }
         s.events.clock = { [weak self] c in self?.clock(c) }
         s.events.log = { NSLog("SkyDive: %@", $0) }
@@ -946,6 +947,22 @@ final class AppState: ObservableObject {
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)
         overlay.model.set(state: .idle)
+    }
+
+    // MARK: - Last problem (T10.4)
+
+    /// The last problem the brain reported, in full: the overlay shows 40
+    /// characters. Cleared when a task finishes well or the user dismisses it.
+    @Published var lastProblem: String?
+
+    /// Ordinary at the talk keys, not problems worth keeping on screen.
+    static let passingCodes: Set<String> = ["audio_busy", "audio_empty", "confirm_voice", "confirm_click"]
+
+    /// The words kept for an error event, or nil for a passing one.
+    static func problemText(_ e: ErrorEvent) -> String? {
+        guard !passingCodes.contains(e.code) else { return nil }
+        let text = e.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     // MARK: - Hands-free (T9.8)
@@ -1172,6 +1189,8 @@ final class AppState: ObservableObject {
         }
         HistoryStore.save(tasks, session: brainSession)
         demoProgress(t)
+        // A task that went well clears the last problem (T10.4).
+        if t.state == "done", t.ending.map({ $0.status == "done" || $0.status == "asked" }) ?? true { lastProblem = nil }
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
