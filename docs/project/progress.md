@@ -30,7 +30,8 @@ is labeled **not run**.
 | M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
 | M11 Automation layer | Done in part | T11.1–T11.4, T11.6; T11.5 deferred (P-26); T11.7 blocked (P-27) |
 | M12 Protocol v2 | Done, v2 itself awaits D-027 | T12.1–T12.3 (additive, in v1); T12.4 design review written, decision D-027 proposed |
-| M13–M15 | Not started | |
+| M13 Windows and Linux parity | In part | T13.2, T13.3 (Windows, upstream #748 and #747); T13.1 waits on D-027; the rest needs real desktops, keys or decisions |
+| M14–M15 | Not started | |
 
 ## Log
 
@@ -1312,4 +1313,33 @@ and still read the 1 word outside it.
 **Not done or not measured:**
 - Nothing decodes with the generated types yet; the hand-written types stay in use until v2 (D-027).
 - No client shows or uses `action` yet; it is decoded on macOS, Windows and Linux.
+
+### 2026-12-22 — M13 Windows and Linux parity, the parts testable here (T13.2, T13.3)
+
+**Done:**
+- **T13.2 Live monitor layout** (upstream #748 by @Ch1nYu): the Windows client reads the monitor layout again for
+  every frame. A monitor that moved, resized or went away gets a new capture stream. The change detection is
+  unit-tested.
+- **T13.3 Background mode and the foreground** (upstream #747 by @Ch1nYu):
+  - a background element action that takes the foreground turns takeover on for the rest of the run, tested with
+    fakes;
+  - on Windows, a `SetFocus` the foreground app blocked is refused as `ax_focus_failed` instead of reported as done.
+- **Plan:** M13 now lists what can be done from here, and what blocks the rest:
+  - Drive mode needs a consent flow and a real desktop run;
+  - the drawing overlay and voice output need native UI and audio on each OS;
+  - `open` needs a launcher design for what a name may resolve to;
+  - Wayland checks need a Wayland session;
+  - ACLs and the Codex trust check need tests on real hosts;
+  - signed packages need keys.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Rust: whole workspace | **147 passed**; clippy (host and the Windows target) and fmt clean |
+| `make check-windows`, `make check-linux` | type-check clean |
+
+**Not done or not measured:**
+- Neither Windows change has run on a real Windows desktop. CI's Windows runner has one monitor, and its e2e tests
+  do not use element focus.
 
