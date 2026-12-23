@@ -888,8 +888,13 @@ class Session:
                 self.resolve(r["cmd_id"], r)
 
     async def _on_confirm_reply(self, d: Event, _kind: str) -> None:
-        if d["confirm_id"] != self.cmd_id:
-            self.resolve(d["confirm_id"], d["approved"] is True)
+        key = d["confirm_id"]
+        if not isinstance(key, str):
+            raise ValueError("invalid confirm_id")
+        # Only the confirmation being asked: never a command's acknowledgement
+        # or an ax.query's reply, whatever id the client names.
+        if (oc := self.open_confirm) is not None and key == oc.key:
+            self.resolve(key, d["approved"] is True)
 
     async def _on_input_nack(self, d: Event, _kind: str) -> None:
         escape = d.get("scope") == "escape"
@@ -942,7 +947,11 @@ class Session:
         await self.live_stop()
 
     async def _on_ax_result(self, d: Event, _kind: str) -> None:
-        self.resolve(d["query_id"], d)
+        key = d["query_id"]
+        if not isinstance(key, str):
+            raise ValueError("invalid query_id")
+        if key.startswith("ax_"):  # only an ax.query's reply: never a command's acknowledgement
+            self.resolve(key, d)
 
     async def _on_ax_elements(self, d: Event, _kind: str) -> None:
         # Only from a client bound to one target app: its tables hold that
