@@ -644,6 +644,14 @@ class LiveAgent:
         return resolved, None
 
     async def tool_act(self, lines: Sequence[str] | str = ()) -> dict:
+        try:
+            return await self._act(lines)
+        finally:
+            # A request queued during the act waited for all of it, not for
+            # one of its batches (LiveService.act leaves this to us).
+            self.s.queue_next()
+
+    async def _act(self, lines: Sequence[str] | str) -> dict:
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
@@ -705,8 +713,11 @@ class LiveAgent:
                 reason = p.reason if isinstance(p, Rejected) else "not a draw line"
                 return {"ok": False, "error": f"{line!r}: {reason}"}
             ready.append(p.raw)
-        async with self.act_lock:
-            out = await self.s.live_act(ready)
+        try:
+            async with self.act_lock:
+                out = await self.s.live_act(ready)
+        finally:
+            self.s.queue_next()
         return {"ok": not any("denied" in o or "error" in o or "not drawn" in o for o in out), "done": out}
 
     async def tool_check(self, question: str = "") -> dict:

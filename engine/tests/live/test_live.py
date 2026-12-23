@@ -1106,6 +1106,46 @@ def test_a_live_drag_runs_through_the_real_act():
     ]
 
 
+@pytest.mark.parametrize("tool", ["act", "draw"])
+def test_a_queued_request_waits_for_the_whole_live_act(tool):
+    """LiveService.act runs one batch; a request queued meanwhile starts once
+    the Live tool's last batch is done, not between two of them."""
+
+    async def run():
+        s, _ = local_session()
+        agent = LiveAgent.__new__(LiveAgent)
+        agent.s = s
+        agent.act_lock = asyncio.Lock()
+        agent.last_act_t = None
+        agent.refs = {}
+        agent.backend = FakeLiveBackend()
+        s.live_service.agent = agent
+        batches: list[list[str]] = []
+        real_act = s.live_service.act
+
+        async def act(lines):
+            out = await real_act(lines)
+            batches.append(list(lines))
+            return out
+
+        s.live_act = act
+        started: list[int] = []
+        s.queue_next = lambda: started.append(len(batches))
+        try:
+            if tool == "act":
+                out = await agent.tool_act(["press tab", "press tab", "press tab"])
+            else:
+                out = await agent.tool_draw(["clear"])
+        finally:
+            s.live_service.agent = None
+            await s.close()
+        return out, batches, started
+
+    out, batches, started = asyncio.run(run())
+    assert out["ok"], out
+    assert started == [len(batches)] and batches  # once, after the last batch
+
+
 def test_a_held_key_is_not_a_mouse_hold():
     agent, batches = _batching_agent()
     asyncio.run(agent.tool_act(["hold shift", "press tab", "release shift"]))

@@ -145,4 +145,9 @@ class LiveService:
                 await s.label("Listening")
         finally:
             s.acting = False
-            s.queue_next()  # a request made during the act waited for this turn
+            agent = self.agent
+            if agent is None or not agent.act_lock.locked():
+                # A request made during the act waited for this turn. A Live
+                # tool runs its lines a batch at a time under act_lock and
+                # starts the queue once its last batch is done.
+                s.queue_next()
