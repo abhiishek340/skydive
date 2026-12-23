@@ -188,7 +188,7 @@ struct RoutineDetail: View {
                 }
                 Spacer(minLength: Theme.Space.m)
                 // The tooltip says why it is blocked; VoiceOver hears "Run Now", dimmed, and why.
-                IconButton("play.fill", help: model.runBlocked ?? "Run Now", label: "Run Now",
+                IconButton("play", help: model.runBlocked ?? "Run Now", label: "Run Now",
                            hint: model.runBlocked ?? "Runs \(routine.name) in the current mode") { model.run(name: routine.name) }
                     .disabled(model.runBlocked != nil)
             }
@@ -301,7 +301,7 @@ struct StepsPreview: View {
 
     var body: some View {
         DetailSection("Steps") {
-            Text("“\(plan.request)”").font(T.secondary).foregroundStyle(P.secondaryText).lineLimit(2)
+            Text("You asked “\(plan.request)”").font(T.secondary).foregroundStyle(P.secondaryText).lineLimit(2)
                 .padding(.bottom, Theme.Space.xs)
             ForEach(Array(plan.steps.enumerated()), id: \.offset) { i, s in
                 HStack(spacing: Theme.Space.s) {
