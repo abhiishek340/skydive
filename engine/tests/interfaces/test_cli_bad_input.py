@@ -65,3 +65,14 @@ def test_serve_refuses_a_port_out_of_range(port, capsys):
 
 def test_serve_takes_the_highest_port():
     assert cli.build_parser().parse_args(["serve", "--port", "65535"]).port == 65535
+
+
+@pytest.mark.parametrize("spec, says", [("nope:x", "unknown provider vendor 'nope'"), ("openai", "needs a model")])
+def test_run_with_a_bad_model_spec_says_so(spec, says, tmp_path, monkeypatch, capsys):
+    import skydive.perception.capturer as capturer
+
+    monkeypatch.setattr(capturer.Capturer, "start", lambda self: pytest.fail("nothing may be captured"))
+    argv = ["run", "--provider", spec, "--text", "hi", "--no-tap", "--runs-dir", str(tmp_path)]
+    assert cli.main(argv) == 2
+    err = capsys.readouterr().err
+    assert says in err and "Traceback" not in err

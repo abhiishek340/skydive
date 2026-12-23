@@ -101,7 +101,12 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
     out(f"skydive {__version__} | mode={mode} | session {tele.session_id}")
 
     # With a fallback chain the router wraps the planner (router.py).
-    provider = (get_planner if cfg.fallback else get_provider)(cfg.provider, cfg)
+    try:
+        provider = (get_planner if cfg.fallback else get_provider)(cfg.provider, cfg)
+    except ValueError as exc:  # a typo (opnai:gpt) or a spec without a model: words, not a traceback
+        print(f"error: {redact(str(exc))}", file=sys.stderr)
+        tele.close()
+        return 2
     decider_spec = usable_decider(cfg)
     if decider_spec != cfg.decider:
         out(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
