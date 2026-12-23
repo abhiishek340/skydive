@@ -152,11 +152,15 @@ struct ReceiptExport: Codable, Equatable {
     ].map { try! NSRegularExpression(pattern: $0) }
     static let keyMark = "[redacted]"
 
+    /// Every shape the app's log redaction knows (BrainLaunch.redact: Groq,
+    /// Hugging Face, GitLab, Google OAuth, Bearer tokens...) as well as these:
+    /// the task's title and the app's own errors never went through the brain.
     static func redacted(_ s: String) -> String {
-        keyPatterns.reduce(s) { text, re in
+        let shaped = keyPatterns.reduce(s) { text, re in
             let template = re.numberOfCaptureGroups > 0 ? "$1\(keyMark)" : keyMark
             return re.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
         }
+        return BrainLaunch.redact(shaped, secrets: [])
     }
 }
 

@@ -108,3 +108,27 @@ private func finishedTask() throws -> TaskRecord {
     #expect(ReceiptExport.redacted("token sk-or-v1-abcdefghij end") == "token [redacted] end")
     #expect(ReceiptExport.redacted(#"password: "s3cret!!""#) == #"password: "[redacted]""#)
 }
+
+/// Every key shape the brain scrubs is scrubbed on the way out too: the
+/// title (the user's own words) and the app's errors never went through the
+/// brain. Groq and Hugging Face keys used to survive the export.
+private func rep(_ s: String, _ n: Int) -> String { String(repeating: s, count: n) }
+private let engineKeyShapes: [String] = [
+    "sk-ant-api03-" + rep("A1b2", 20),
+    "sk-proj-" + rep("Zz9_", 20),
+    "sk-or-v1-" + rep("0f", 32),
+    "AIza" + rep("Sy-", 12),
+    "gsk_" + rep("Gq7", 17),
+    "hf_" + rep("Hf3", 12),
+    "glpat-" + rep("Gl4", 8),
+    "GOCSPX-" + rep("Go5", 10),
+    "npm_" + rep("Np6", 12),
+    "Bearer " + rep("tok", 8),
+]
+
+@Test(arguments: engineKeyShapes)
+func receiptExportRedactsEveryEngineKeyShape(_ secret: String) {
+    let tail = String(secret.suffix(12))
+    let out = ReceiptExport.redacted("set it up with \(secret) please")
+    #expect(!out.contains(tail) && out.contains("[redacted]"), "\(out)")
+}
