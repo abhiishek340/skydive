@@ -203,6 +203,12 @@ def _records(path: Path) -> Iterator[tuple[int, str]]:
         yield from enumerate(fh, 1)
 
 
+def _written_forms(rec: dict[str, Any]) -> tuple[str, ...]:
+    """The bytes AuditLog writes for `rec`: ASCII JSON, or UTF-8 JSON as
+    logs before the ASCII change were written."""
+    return tuple(json.dumps(rec, ensure_ascii=a, separators=(",", ":")) + "\n" for a in (True, False))
+
+
 def verify(path: str | Path, allow_open: bool = False) -> Check:
     """Check one log: every line parses, `seq` counts up from 0, each `prev`
     is the hash of the line before, each `hash` matches its line, and the
@@ -226,6 +232,12 @@ def verify(path: str | Path, allow_open: bool = False) -> Check:
                 return Check(p, False, count, f"line {n} does not follow the line before it (chain broken)")
             if rec.get("hash") != digest(rec):
                 return Check(p, False, count, f"line {n} was changed (hash mismatch)")
+            if line not in _written_forms(rec):
+                # The hash covers the parsed record, so a key given twice (a
+                # reader sees the first value, the parser keeps the last) or
+                # added spacing would otherwise pass: a line is exactly what
+                # the log writes.
+                return Check(p, False, count, f"line {n} was changed (not as the log writes it)")
             if count == 0 and rec.get("kind") != "start":
                 return Check(p, False, count, "the log does not begin with its start record")
             prev, count, last = rec["hash"], count + 1, rec

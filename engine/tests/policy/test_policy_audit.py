@@ -81,6 +81,10 @@ def tamper_field(ls):
         (lambda ls: ls[:-1] + [ls[-1][:-10]], "cut off"),  # cut mid-line
         (lambda ls: ls[1:], "seq"),  # the start removed
         (lambda ls: [], "empty log"),
+        # A key given twice: the parser keeps the last (the hash still
+        # matches), a person reading the file sees the first.
+        (lambda ls: [ls[0], ls[1].replace('{"seq":1,', '{"seq":1,"outcome":"deny",', 1), *ls[2:]], "not as the log"),
+        (lambda ls: [ls[0], ls[1].replace(',"kind"', ', "kind"', 1), *ls[2:]], "not as the log"),  # spacing added
     ],
 )
 def test_a_tampered_or_truncated_log_fails(tmp_path, change, problem):
@@ -103,6 +107,17 @@ def test_a_rehashed_line_still_breaks_the_chain(tmp_path):
     ls[2] = json.dumps(rec, separators=(",", ":")) + "\n"
     rewrite(path, ls)
     assert "chain broken" in verify(path).problem
+
+
+def test_logs_written_before_lines_were_ascii_still_verify(tmp_path):
+    path = log_with(tmp_path, n=0)
+    log = AuditLog(tmp_path / "audit2", name="run")
+    log.record("decision", reason="Envoyer à Zoë 日本")
+    log.close()
+    ls = [json.dumps(json.loads(line), ensure_ascii=False, separators=(",", ":")) + "\n" for line in lines(log.path)]
+    assert any("日本" in line for line in ls)
+    rewrite(path, ls)
+    assert verify(path).ok
 
 
 def test_a_running_brains_log_passes_only_when_allowed(tmp_path):
