@@ -36,6 +36,20 @@ def lines(path):
     return path.read_text(encoding="utf-8").splitlines(keepends=True)
 
 
+def test_the_log_writes_lf_and_a_windows_log_with_crlf_still_verifies(tmp_path):
+    """Before: Windows text mode wrote \\r\\n, and the strict line check
+    refused every line, so no Windows log ever verified."""
+    path = log_with(tmp_path)
+    raw = open(path, "rb").read()
+    assert b"\r\n" not in raw
+    crlf = tmp_path / "windows.jsonl"
+    crlf.write_bytes(raw.replace(b"\n", b"\r\n"))
+    assert verify(crlf).ok
+    tampered = tmp_path / "tampered.jsonl"
+    tampered.write_bytes(raw.replace(b"\n", b"\r\n").replace(b'"decision"', b'"decision" ', 1))
+    assert not verify(tampered).ok
+
+
 def test_a_clean_log_verifies(tmp_path):
     path = log_with(tmp_path)
     check = verify(path)

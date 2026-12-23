@@ -84,7 +84,8 @@ class AuditLog:
         stem = name or f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{secrets.token_hex(3)}"
         self.path = d / f"{stem}.jsonl"
         fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_APPEND | os.O_WRONLY, 0o600)
-        self._fh: TextIO | None = os.fdopen(fd, "a", encoding="utf-8")
+        # newline="\n": the same bytes on every system (Windows text mode wrote \r\n).
+        self._fh: TextIO | None = os.fdopen(fd, "a", encoding="utf-8", newline="\n")
         self._lock = threading.Lock()
         self._prev = GENESIS
         self._seq = 0
@@ -220,6 +221,8 @@ def verify(path: str | Path, allow_open: bool = False) -> Check:
         for n, line in _records(p):
             if not line.endswith("\n"):
                 return Check(p, False, count, f"line {n} is cut off")
+            if line.endswith("\r\n"):
+                line = line[:-2] + "\n"  # written on Windows before lines were always \n
             try:
                 rec = json.loads(line)
             except ValueError:
