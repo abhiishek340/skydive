@@ -741,16 +741,28 @@ public final class Executor {
 
     // MARK: - open "name"
 
-    /// Name -> app or folder on this Mac (OpenTarget), else a running app by
-    /// name or bundle id. Replaceable in tests.
+    /// Name -> app or folder on this Mac (OpenTarget: an app before a
+    /// same-named folder), else any running app by name or bundle id.
+    /// Replaceable in tests.
     public var resolveOpen: (String) -> OpenTarget? = { name in
         let fm = FileManager.default
         let isFolder: (String) -> Bool = { p in
             var dir: ObjCBool = false
             return fm.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: p)
         }
+        // Only apps with a Dock icon: helpers ("Google Chrome Helper") would make "chrome" ambiguous.
+        let running = NSWorkspace.shared.runningApplications.compactMap { app -> OpenTarget.RunningApp? in
+            guard app.activationPolicy == .regular, let url = app.bundleURL else { return nil }
+            let names = [app.bundleIdentifier, app.localizedName, app.executableURL?.lastPathComponent]
+            return OpenTarget.RunningApp(path: url.path, names: names.compactMap { $0 })
+        }
+        let bundleNames: (String) -> [String] = { path in
+            let info = Bundle(path: path)?.infoDictionary ?? [:]
+            return ["CFBundleDisplayName", "CFBundleName"].compactMap { info[$0] as? String }
+        }
         if let t = OpenTarget.resolve(name, home: fm.homeDirectoryForCurrentUser.path, isFolder: isFolder,
-                                      list: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] }) {
+                                      list: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] },
+                                      running: running, bundleNames: bundleNames) {
             return t
         }
         if !name.hasPrefix("/"), !name.hasPrefix("~"), let url = Apps.find(name)?.bundleURL { return .app(path: url.path) }
