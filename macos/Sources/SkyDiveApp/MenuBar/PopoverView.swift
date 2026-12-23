@@ -113,6 +113,11 @@ struct PopoverView: View {
         ]))
     }
 
+    /// What Copy on a problem puts on the pasteboard: the message with typed
+    /// text masked, like Copy Log (clipboard managers keep what is copied).
+    /// A failed instant `type 'hunter2'` names the request in its message.
+    static func clipboardText(problem: String) -> String { TypedText.masked(problem) }
+
     /// Everything else, for the single slot, highest priority first:
     /// brain → model → dry run → problem → shortcut → update.
     var slotNotices: [Notice] {
@@ -128,7 +133,7 @@ struct PopoverView: View {
             list.append(Notice("problem", priority: 4, NoticeRow(.critical, problem, actions: [
                 .icon("doc.on.doc", help: L("Copy")) {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(problem, forType: .string)
+                    NSPasteboard.general.setString(Self.clipboardText(problem: problem), forType: .string)
                 },
                 .dismiss { state.lastProblem = nil },
             ])))

@@ -36,6 +36,13 @@ private func popoverState(_ suite: String) -> AppState {
         #expect(ids == ["brain", "model", "problem", "shortcut", "update"])
     }
 
+    @Test func copyingAProblemNeverCopiesTypedText() {
+        let message = "“type 'don't tell: hunter2-Zq9'” did not run: no app is in front"
+        let copied = PopoverView.clipboardText(problem: message)
+        #expect(!copied.contains("hunter2") && copied.contains(TypedText.placeholder), "\(copied)")
+        #expect(PopoverView.clipboardText(problem: "Mail did not answer.") == "Mail did not answer.")
+    }
+
     @Test func theTakeoverWarningIsPinnedAndNeverInTheCyclingSlot() {
         let s = popoverState("ai.skydive.tests.popover.takeover")
         s.session = ClientSession(config: SessionConfig())  // never started
