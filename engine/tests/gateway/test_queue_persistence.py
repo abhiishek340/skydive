@@ -459,9 +459,10 @@ def test_a_second_session_takes_the_saved_queue_once_the_first_lets_go(tmp_path)
         assert [r.text for r in store.load()] == ["file the receipts", "reply to Anna"]
         script_b.finish("running")
         await settle(60)
-        assert script_b.started == ["running"]  # what came back waits for the user, as after a restart
+        # Its own request runs in turn; what came back waits for the user, as after a restart.
+        assert script_b.started == ["running", "file the receipts"]
         await b.close()
-        assert [r.text for r in store.load()] == ["file the receipts", "reply to Anna"]
+        assert [r.text for r in store.load()] == ["reply to Anna"]
 
     asyncio.run(go())
 
@@ -532,5 +533,38 @@ def test_a_started_paused_request_waits_again_when_the_running_task_fails(tmp_pa
         assert script.started == ["book a table"]
         assert task_views(events)["reply to Anna"]["paused"] is True
         await s.close()
+
+    asyncio.run(go())
+
+
+def test_a_second_sessions_own_requests_still_run_once_it_takes_the_saved_queue(tmp_path):
+    """The saved queue that comes back behind a session's own requests waits
+    for the user; the requests asked in this session do not: they run in
+    turn as they would have without the hand-over."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None)])
+        events: list = []
+        a, _ = new_session(tmp_path, store, events)
+        b, script_b = new_session(tmp_path, store, events)
+        await connect(a)
+        await connect(b)
+        await b.start("running", user=True)
+        await settle()
+        await b.start("file the receipts", user=True)
+        await a.close()
+        await settle()
+        views = task_views(events)
+        assert "paused" not in views["file the receipts"]
+        assert views["reply to Anna"]["paused"] is True
+        script_b.finish("running")
+        await settle(60)
+        assert script_b.started == ["running", "file the receipts"]
+        script_b.finish("file the receipts")
+        await settle(60)
+        assert script_b.started == ["running", "file the receipts"]  # what came back still waits
+        assert task_views(events)["reply to Anna"]["paused"] is True
+        await b.close()
 
     asyncio.run(go())

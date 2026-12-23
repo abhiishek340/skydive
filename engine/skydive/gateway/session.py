@@ -1419,6 +1419,7 @@ class Session:
         if not store.claim(self.id, lambda: self._in_background(self._restore_queue())):
             return
         restored = 0
+        own = [q.task_id for q in self.queue]  # asked in this session, before the saved queue came back
         for r in store.load()[: MAX_QUEUED - len(self.queue)]:
             t = self.tasks.add(r.text, queued=True)
             self.task_service.user_tasks.add(t.id)
@@ -1427,6 +1428,10 @@ class Session:
             restored += 1
         self._save_queue()  # this session's own waiting requests too, from now on
         if restored:
+            if not self.queue_paused:
+                # Only what came back waits for the user: the session's own
+                # requests were not paused, and still run in turn.
+                self.task_service.resumed.update(own)
             self.queue_paused = True
             await self.publish_tasks()
 
