@@ -22,6 +22,7 @@ from skydive.control.grammar import (
 )
 from skydive.control.mapping import Mapping
 from skydive.models.deciders import base as dq
+from skydive.policy.categories import secure_field
 from skydive.policy.gate import FOCUS_KEYS
 from skydive.policy.recipient import TargetCheck, check_target, task_recipient
 from skydive.system.types import Frame
@@ -195,6 +196,10 @@ class Observer(BrainState):
             out.append(self._hit(*self.input.pointer_at))
         elif focus_key or (v == "type" and any(c in a["text"] for c in " \n\r")):
             out += self._focused()
+        elif v == "type":
+            # Any text typed into a password field asks (CREDENTIALS), however
+            # it looks: the focused element counts when it is one.
+            out += [f for f in self._focused() if secure_field(f)]
         targets = [e for e in out if e]
         self.input.advance(cmd, targets, focus_key)
         plan: dict = {"targets": targets, "held": held}

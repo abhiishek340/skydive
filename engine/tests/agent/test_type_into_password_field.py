@@ -1,0 +1,44 @@
+"""Typing into a focused password field asks (CREDENTIALS), whatever the
+text looks like. Before, a typed line's target was the focused element only
+when the text held a space or line break, so `type "hunter2"` into a focused
+password field went through without asking (e2e: macos/scripts/e2e_fixture.sh
+secure)."""
+
+from test_brain import make
+
+from skydive.control.grammar import parse_line
+from skydive.policy.categories import Category, secure_field
+
+PASSWORD = {"role": "AXSecureTextField", "title": "Password"}
+SEARCH = {"role": "AXTextField", "title": "Search"}
+
+
+def plan(focus, text):
+    brain, *_ = make('done "x"\n')
+    brain.client_focus = lambda: focus
+    p = brain._plan(parse_line(f'type "{text}"'))
+    return brain, p
+
+
+def test_secure_field_reads_role_and_subrole():
+    assert secure_field(PASSWORD)
+    assert secure_field({"role": "AXTextField", "subrole": "AXSecureTextField"})
+    assert not secure_field(SEARCH)
+    assert not secure_field(None)
+
+
+def test_plain_text_into_a_focused_password_field_targets_it():
+    brain, p = plan(PASSWORD, "hunter2")
+    assert p["targets"] == [PASSWORD]
+    cats = {f.category for f in brain.gate.findings(parse_line('type "hunter2"'), targets=p["targets"])}
+    assert Category.CREDENTIALS in cats
+
+
+def test_plain_text_into_an_ordinary_field_still_has_no_target():
+    _, p = plan(SEARCH, "Jev")
+    assert p["targets"] == []
+
+
+def test_spaced_text_targets_the_focused_field_as_before():
+    _, p = plan(SEARCH, "Jev Bob")
+    assert p["targets"] == [SEARCH]

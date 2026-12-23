@@ -332,6 +332,13 @@ def _key_findings(action: Action, platform: str) -> list[Finding]:
     return out
 
 
+def secure_field(el: object) -> bool:
+    """A password field: its role or subrole says secure (AXSecureTextField)."""
+    if not isinstance(el, dict):
+        return False
+    return "secure" in f"{el.get('role') or ''} {el.get('subrole') or ''}".lower()
+
+
 def _target_findings(action: Action) -> list[Finding]:
     from skydive.policy import gate
 
@@ -350,8 +357,7 @@ def _target_findings(action: Action) -> list[Finding]:
             for cat in name_categories(dialog):
                 out.append(Finding(cat, f"in a dialog that says {dialog[:80]!r} (untrusted app text)"))
         if action.kind == "type":
-            role = f"{el.get('role') or ''} {el.get('subrole') or ''}".lower()
-            if "secure" in role or any(gate.SENSITIVE_FIELD.search(n) for n in names):
+            if secure_field(el) or any(gate.SENSITIVE_FIELD.search(n) for n in names):
                 out.append(Finding(Category.CREDENTIALS, "types into a credential field"))
     return out
 
