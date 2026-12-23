@@ -982,6 +982,7 @@ class Session:
                 self.queue.appendleft(waiting)
                 return
             self.tasks.waiting.discard(key)
+            self._queue_changed()
             if kind == "task.activate":
                 await self._start_queued(waiting)
             else:
@@ -1185,6 +1186,7 @@ class Session:
                 return
             entry = self.queue.popleft()
             self.tasks.waiting.discard(entry.task_id)
+            self._queue_changed()
             try:
                 await self._start_queued(entry)
             except Exception as exc:
@@ -1238,6 +1240,13 @@ class Session:
             self.queue_paused = True  # start them from the task list once you have looked
             return
         self.queue_next()
+
+    def _queue_changed(self) -> None:
+        """A request left the queue. The pause after a failure holds the
+        requests that were waiting then: once none is left, later requests
+        run in turn again (they would otherwise wait for good)."""
+        if not self.queue:
+            self.queue_paused = False
 
     def _drop_queue(self, reason: str) -> None:
         while self.queue:
