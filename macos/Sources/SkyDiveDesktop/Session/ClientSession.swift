@@ -618,10 +618,10 @@ public final class ClientSession {
     /// What the user must know when the takeover tap could not start: only
     /// Background posts input without it (Drive refuses to start, Guide and
     /// Dry-run post nothing).
-    static func takeoverOffNote(mode: InputMode) -> String? {
+    public static func takeoverOffNote(mode: InputMode) -> String? {
         guard mode == .background else { return nil }
-        return "Input Monitoring is off, so Esc twice and your mouse or keyboard can't stop background work. "
-            + "Use Stop, or allow Input Monitoring."
+        // Two lines in the popover; its Open Settings… button allows Input Monitoring.
+        return "Input Monitoring is off: Esc twice won't stop Background tasks. Use Stop."
     }
 
     func answerAX(_ q: AXQuery) {

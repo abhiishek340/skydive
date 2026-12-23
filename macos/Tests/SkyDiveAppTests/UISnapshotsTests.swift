@@ -163,7 +163,7 @@ final class SnapshotHarness {
             }),
             ("popover-takeover", { s in  // the safety warning stays pinned above the slot
                 s.session = ClientSession(config: SessionConfig())  // never started
-                s.takeoverNote = "Moving the mouse will not stop Background tasks: allow Input Monitoring."
+                s.takeoverNote = ClientSession.takeoverOffNote(mode: .background)  // the real words
                 s.lastProblem = "The brain stopped answering."
             }),
             ("popover-settings-stopped", { s in  // a safer setting stopped the running task
