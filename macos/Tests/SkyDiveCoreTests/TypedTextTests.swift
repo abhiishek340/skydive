@@ -113,10 +113,17 @@ import Testing
     }
 
     /// A confirmation summary in the headless client's log: the brain's
-    /// count-only form stays readable, any typed text is still masked.
+    /// count-only form, with its password-field marker, stays readable; any
+    /// other line is masked, even one that starts like a count.
     @Test func confirmSummaryKeepsOnlyTheCount() {
         #expect(TypedText.maskedSummary("type 7 characters (into a password field)") == "type 7 characters (into a password field)")
-        #expect(TypedText.maskedSummary("type #3 1 character (the app labels it 'PIN')") == "type #3 1 character (the app labels it 'PIN')")
+        #expect(TypedText.maskedSummary("type #3 1 character (into a password field) (held: shift)")
+            == "type #3 1 character (into a password field) (held: shift)")
+        // Typed text that only looks like the count: never logged.
+        for typed in ["type 12 characters left", "type #3 2 characters to go", "type 5 characters", "type 1 character (the app labels it 'PIN')"] {
+            #expect(TypedText.maskedSummary(typed) != typed, "\(typed)")
+        }
+        #expect(!TypedText.maskedSummary("type 12 characters left").contains("left"))
         #expect(TypedText.maskedSummary(#"type "hunter2-Zq9Zq9" (the app labels it 'Name')"#)
             == #"type "[typed text]" (the app labels it 'Name')"#)
         #expect(!TypedText.maskedSummary("type hunter2-Zq9Zq9").contains(secret))
