@@ -35,6 +35,20 @@ class FrameRing:
         self.notify()
         return frame
 
+    def drop(self, seq: int) -> Frame | None:
+        """Take the kept frame `seq` out of the ring (its metadata was refused),
+        so no waiter, turn or model sees it again. The sequence stays where it
+        is: a client never reuses a number. Returns the frame, or None."""
+        with self._lock:
+            frame = next((f for f in self._frames if f.seq == seq), None)
+            if frame is None:
+                return None
+            self._frames.remove(frame)
+            if frame.changed:
+                self.changes -= 1
+        self.notify()
+        return frame
+
     def notify(self) -> None:
         """Wake every waiter to check its predicate again: a frame was pushed,
         or a kept frame's metadata changed. Safe from any thread."""

@@ -78,7 +78,7 @@ from skydive.models.providers import get_provider, unknown_vendor
 from skydive.models.providers.router import get_planner
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
-from skydive.perception.layout import checked_displays, checked_secure_rects
+from skydive.perception.layout import LayoutError, checked_displays, checked_secure_rects
 from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired, Verdict, decider_sees_screen
@@ -423,6 +423,13 @@ class Session:
         self.routines: dict[str, Routine] = {}  # supplied by this client only, never read from another session
         # Display id -> session.create display info (origin, size in points).
         self.displays: dict[int, dict[str, Any]] = {}
+        # A client sending all-displays frames (its newest frame's meta had
+        # `displays`): each new frame waits here, out of the ring, until its
+        # meta is checked, so a frame with a broken layout is never the newest
+        # one, not even for a moment (_on_frame_meta). Other events do not
+        # release it: only its meta or the client's next frame.
+        self.layout_client = False
+        self.held_frame: Frame | None = None
         # (brain clock, dx, dy) of the last scroll that ran: "again".
         self.last_scroll: tuple[float, Any, Any] | None = None
         # What SkyDive's lines did in this session, for "undo that" (agent/undo.py, T8.5).
@@ -714,7 +721,8 @@ class Session:
                     self.prefetch_screen_text()  # the press started: read the screen while the user speaks
                 self.voice.feed(payload)
             return
-        if kind != 1 or (self.ring.newest() and seq <= self.ring.seq):
+        held = self.held_frame
+        if kind != 1 or ((self.ring.newest() or held) and seq <= max(self.ring.seq, held.seq if held else 0)):
             raise ValueError("invalid frame kind or sequence")
         if decoded is None:
             decoded = _jpeg_size(payload)
@@ -722,19 +730,28 @@ class Session:
             raise decoded
         if self._guard_drops(payload):
             return
+        self.release_held_frame()  # the last frame's meta never came: it counts as sent without one
         w, h = decoded
         prev = self.ring.newest()
-        self.ring.push(
-            Frame(
-                payload,
-                w,
-                h,
-                self.clock.now(),
-                changed=not prev or prev.jpeg != payload,
-                meta={"client_ts": ts, "display": self.display},
-            ),
+        frame = Frame(
+            payload,
+            w,
+            h,
+            self.clock.now(),
             seq=seq,
+            changed=not prev or prev.jpeg != payload,
+            meta={"client_ts": ts, "display": self.display},
         )
+        if self.layout_client:
+            self.held_frame = frame
+        else:
+            self.ring.push(frame, seq=seq)
+
+    def release_held_frame(self) -> None:
+        """Put the frame waiting for its meta into the ring as it is."""
+        if (held := self.held_frame) is not None:
+            self.held_frame = None
+            self.ring.push(held, seq=held.seq)
 
     def _guard_drops(self, payload: bytes) -> bool:
         """True when the frame guard refuses this frame. It is dropped before
@@ -822,21 +839,41 @@ class Session:
             "display" in d and (type(d["display"]) is not int or not 0 <= d["display"] <= 0xFFFFFFFF)
         ):
             raise ValueError("invalid frame metadata")
-        for f in self.ring.latest(self.cfg.ring_size):
-            if f.seq == d["seq"]:
-                f.meta.update({k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d})
-                if "displays" in d:  # every display in this frame (perception/layout.py)
-                    f.meta["displays"] = checked_displays(d["displays"], f.width, f.height)
-                if "secure_rects" in d:  # password fields in this frame (Observer._plan); junk is dropped
-                    f.meta["secure_rects"] = checked_secure_rects(d["secure_rects"], f.width, f.height)
-                # When the pixels were captured (client clock).
-                if _valid_capture(cap := d.get("captured"), f.meta.get("client_ts")):
-                    f.meta["captured"] = float(cap)
-                # The client has said what this frame shows, its password
-                # fields included: it may become a receipt picture (P-25).
-                f.meta["meta_received"] = True
-                # A waiter may match this frame only now that its meta is in (_settle).
-                self.ring.notify()
+        held = self.held_frame if self.held_frame is not None and self.held_frame.seq == d["seq"] else None
+        f = held or next((f for f in self.ring.latest(self.cfg.ring_size) if f.seq == d["seq"]), None)
+        if f is None:
+            return
+        if held is not None or f is self.ring.newest():
+            self.layout_client = "displays" in d
+        if "displays" in d:  # every display in this frame (perception/layout.py)
+            try:
+                displays = checked_displays(
+                    d["displays"], f.width, f.height, display=d.get("display"), region=d.get("region")
+                )
+            except LayoutError as exc:
+                # Never plan on a broken layout: the frame goes (a held one
+                # never reaches the ring), the previous good one stays newest,
+                # and the feed checks (wire.py) see no new frame from it.
+                if held is not None:
+                    self.held_frame = None
+                else:
+                    self.ring.drop(f.seq)
+                raise Refused(f"SkyDive dropped a screen picture with a broken display layout: {exc}.") from None
+            f.meta["displays"] = displays
+        f.meta.update({k: d[k] for k in ("display", "scale", "changed_rect", "region", "windows") if k in d})
+        if "secure_rects" in d:  # password fields in this frame (Observer._plan); junk is dropped
+            f.meta["secure_rects"] = checked_secure_rects(d["secure_rects"], f.width, f.height)
+        # When the pixels were captured (client clock).
+        if _valid_capture(cap := d.get("captured"), f.meta.get("client_ts")):
+            f.meta["captured"] = float(cap)
+        # The client has said what this frame shows, its password
+        # fields included: it may become a receipt picture (P-25).
+        f.meta["meta_received"] = True
+        if held is not None:
+            self.release_held_frame()  # checked: now it may be the newest frame
+        else:
+            # A waiter may match this frame only now that its meta is in (_settle).
+            self.ring.notify()
 
     async def _on_audio_end(self, d: Event, _kind: str) -> None:
         await self.voice.end(_point(d.get("pointer")), dictation=d.get("dictation") is True)

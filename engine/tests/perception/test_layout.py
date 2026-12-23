@@ -11,7 +11,7 @@ from test_server import frame, send, until
 
 from skydive.agent.prompts import build_context
 from skydive.control.grammar import parse_line
-from skydive.perception.layout import checked_displays, display_at, displays_line, elsewhere, touched
+from skydive.perception.layout import LayoutError, checked_displays, display_at, displays_line, elsewhere, touched
 from skydive.system.types import Frame
 
 LAPTOP = {"id": 1, "rect": [0, 75, 1128, 732], "pointer": True}
@@ -42,6 +42,47 @@ def test_displays_are_checked():
 def test_malformed_displays_are_refused(bad):
     with pytest.raises(ValueError):
         checked_displays(bad, 2560, 807)
+
+
+@pytest.mark.parametrize(
+    ("bad", "display", "region", "why"),
+    [
+        ([LAPTOP, dict(MONITOR, rect=[1000, 0, 1432, 806])], None, None, "overlap"),
+        ([dict(MONITOR, rect=[0, 0, 2560, 807]), dict(LAPTOP, rect=[100, 100, 50, 50])], None, None, "overlap"),
+        ([LAPTOP, dict(MONITOR, pointer=True)], None, None, "pointer"),
+        ([LAPTOP, MONITOR], 9, None, "pointer"),  # the pointer's display is not in the picture
+        ([LAPTOP, MONITOR], 2, None, "pointer"),  # display names one, the flag the other
+        ([dict(LAPTOP, rect=[0, 75, -1128, 732]), MONITOR], None, None, "size"),
+        ([dict(LAPTOP, rect=[0, 75, 1128, 0]), MONITOR], None, None, "size"),
+        ([dict(LAPTOP, rect=[-5, 75, 1128, 732])], None, None, "outside"),
+        ([LAPTOP, dict(MONITOR, rect=[1128, 0, 1433, 806])], None, None, "outside"),
+        ([LAPTOP, MONITOR], None, [0, -100, 0, 1082], "region"),
+        ([LAPTOP, MONITOR], None, [0, -100, 3432], "region"),
+        ([LAPTOP, MONITOR], None, [0, float("nan"), 3432, 1082], "region"),
+        ([{"id": i, "rect": [i, 0, 1, 1]} for i in range(17)], None, None, "16"),
+    ],
+)
+def test_a_broken_layout_is_refused_in_plain_words(bad, display, region, why):
+    with pytest.raises(LayoutError, match=why):
+        checked_displays(bad, 2560, 807, display=display, region=region)
+
+
+def test_what_the_spec_allows_is_kept():
+    # Gaps between displays, a negative origin in global points, the pointer
+    # on neither display (it sits in a gap), and the one-pixel sliver the Mac
+    # app's rounding leaves between neighbours (DisplayLayout.of).
+    gap = [dict(LAPTOP, pointer=False), dict(MONITOR, rect=[1200, 0, 1360, 806])]
+    assert checked_displays(gap, 2560, 807, display=1, region=[-1512, -300, 3432, 1082]) == [
+        dict(LAPTOP, pointer=False),
+        dict(MONITOR, rect=[1200, 0, 1360, 806], pointer=False),
+    ]
+    sliver = [
+        {"id": 1, "rect": [0, 0, 986, 616]},
+        {"id": 2, "rect": [986, 0, 987, 616]},
+        {"id": 3, "rect": [1972, 0, 986, 616]},  # one pixel over display 2's right edge
+    ]
+    assert len(checked_displays(sliver, 2958, 616, display=3)) == 3
+    assert checked_displays([LAPTOP, MONITOR], 2560, 807, display=1, region=[0, -100, 3432, 1082])
 
 
 def test_points_and_changes_find_their_display():

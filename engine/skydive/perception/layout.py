@@ -10,34 +10,90 @@ does not make the plan stale.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from typing import Any
 
 MAX_DISPLAYS = 16
+# The Mac app rounds each display's place and size on its own
+# (DisplayLayout.of), so neighbours can share a column or row of pixels.
+SLIVER_PX = 1
 
 
-def checked_displays(value: Any, width: int | None, height: int | None) -> list[dict]:
-    """`displays` from frame metadata, validated. Raises ValueError when
-    malformed: 1 to 16 entries, unique ids, rects of positive size inside the
-    frame (when its size is known)."""
+class LayoutError(ValueError):
+    """A frame's display layout the brain will not plan on. The message says
+    what is wrong in plain words."""
+
+
+def checked_displays(
+    value: Any,
+    width: int | None,
+    height: int | None,
+    *,
+    display: Any = None,
+    region: Any = None,
+) -> list[dict]:
+    """`displays` from frame metadata, validated: the one check for an
+    all-displays frame. Raises LayoutError when the layout is broken: not 1
+    to 16 entries, a malformed entry or repeated id, a rect of zero or
+    negative size or outside the frame (when its size is known), displays
+    that overlap (by more than a rounding sliver), more than one pointer
+    display, a pointer display (`display`, the frame's pointer display) that
+    is not in the list, or a `region` (global points) that is not
+    [x, y, w, h] with a positive size. Gaps between displays, and negative
+    origins in `region`, are allowed (spec/skydive-protocol.v1.json)."""
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_DISPLAYS:
-        raise ValueError("invalid displays")
+        raise LayoutError(f"it must list 1 to {MAX_DISPLAYS} displays")
     out: list[dict] = []
     seen: set[int] = set()
     for d in value:
         if not isinstance(d, dict) or set(d) - {"id", "rect", "pointer"}:
-            raise ValueError("invalid display entry")
+            raise LayoutError("a display entry is malformed")
         did, rect, pointer = d.get("id"), d.get("rect"), d.get("pointer", False)
-        if type(did) is not int or not 0 <= did <= 0xFFFFFFFF or did in seen or not isinstance(pointer, bool):
-            raise ValueError("invalid display entry")
-        if not (isinstance(rect, list) and len(rect) == 4 and all(type(v) is int and v >= 0 for v in rect)):
-            raise ValueError("invalid display rect")
+        if type(did) is not int or not 0 <= did <= 0xFFFFFFFF or not isinstance(pointer, bool):
+            raise LayoutError("a display entry is malformed")
+        if did in seen:
+            raise LayoutError("two displays have the same id")
+        if not (isinstance(rect, list) and len(rect) == 4 and all(type(v) is int for v in rect)):
+            raise LayoutError("a display rectangle is malformed")
         x, y, w, h = rect
-        if w <= 0 or h <= 0 or (width and x + w > width) or (height and y + h > height):
-            raise ValueError("display rect outside the frame")
+        if w <= 0 or h <= 0:
+            raise LayoutError("a display has zero or negative size")
+        if x < 0 or y < 0 or (width and x + w > width) or (height and y + h > height):
+            raise LayoutError("a display lies outside the picture")
         seen.add(did)
         out.append({"id": did, "rect": [x, y, w, h], "pointer": pointer})
+    for i, a in enumerate(out):
+        for b in out[i + 1 :]:
+            if _overlap(a["rect"], b["rect"]) > SLIVER_PX:
+                raise LayoutError("two displays overlap")
+    pointers = [d["id"] for d in out if d["pointer"]]
+    if len(pointers) > 1:
+        raise LayoutError("more than one display has the pointer")
+    if display is not None and display not in seen:
+        raise LayoutError("the pointer's display is not in the picture")
+    if display is not None and pointers and pointers[0] != display:
+        raise LayoutError("the pointer is marked on another display")
+    if region is not None and not _region_ok(region):
+        raise LayoutError("its region is not a rectangle of positive size")
     return out
+
+
+def _overlap(a: list[int], b: list[int]) -> int:
+    """How thick the overlap of two rects is (0 when they do not overlap)."""
+    across = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    down = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return max(0, min(across, down))
+
+
+def _region_ok(region: Any) -> bool:
+    return (
+        isinstance(region, list)
+        and len(region) == 4
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in region)
+        and region[2] > 0
+        and region[3] > 0
+    )
 
 
 def _inside(rect: list[int], x: float, y: float) -> bool:
