@@ -468,6 +468,43 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
     assert built == ["openai:gpt-6-luna", "openai:gpt-6-luna"]
 
 
+def test_an_open_with_no_such_app_goes_to_the_model(monkeypatch):
+    """Before: "can you open chorme" ran as an instant open, the app found no
+    app by that name, and the task failed without asking the model."""
+    built = []
+
+    class Planner:
+        name = "fake:test"
+        timing = None
+
+        async def stream(self, *a, **kw):
+            yield 'done "ok"\n'
+
+    def provider(*args, **kwargs):
+        built.append(args[0])
+        return Planner()
+
+    monkeypatch.setattr("skydive.gateway.session.get_provider", provider)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # a real model is set up: the handoff may run
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "chorme"'
+            await ack(ws, c, ok=False, error="open_not_found")
+            await until(ws, "computer.label.updated", label="Thinking")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
+            await until(ws, "task.updated", title="can you open chorme", state="done")
+            await asyncio.wait_for(s.job, 3)
+            endings = list(s.task_service.endings.values())
+            assert endings[0]["reason"].startswith("No app or folder by that name")
+            assert endings[-1]["status"] == "done"
+
+    asyncio.run(run())
+    assert built == ["openai:gpt-6-luna"]
+
+
 @pytest.mark.parametrize("text", ["press command +", "press cmd++", "press cmd + +", "press command plus"])
 def test_press_keeps_a_trailing_plus_key(text):
     """Before: "press command +" and "press cmd++" lost the + and pressed cmd alone."""

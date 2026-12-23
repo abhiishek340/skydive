@@ -31,7 +31,7 @@ from skydive.agent.config import RunResult, same_app
 from skydive.agent.external_tools import ExternalTools
 from skydive.agent.planner import text_cache, wants_screen_text
 from skydive.agent.prompts import BACKGROUND_HINT
-from skydive.agent.receipt import ending_reason
+from skydive.agent.receipt import ending_reason, planned_action
 from skydive.agent.undo import UndoJournal, UndoPlan
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
@@ -339,6 +339,7 @@ class Session:
         self.task_mode: str | None = None
         self._mode_job: asyncio.Task[Any] | None = None  # the task task_mode belongs to
         self.modes = {"dry-run"}
+        self._handoffs: set[asyncio.Task[None]] = set()  # instant opens handed to the model
         self.consent = False
         self.serial = 0
         self.cmd_id: str | None = None  # the command the turn is on (wire.py numbers them)
@@ -1213,6 +1214,7 @@ class Session:
         user: bool = False,
         queued: int | None = None,
         pointer: dict[str, float] | None = None,
+        instant_ok: bool = True,
     ) -> dict:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
@@ -1246,7 +1248,7 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
-        if routine is None and key is None and provider is None:
+        if instant_ok and routine is None and key is None and provider is None:
             intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user, queued=queued, pointer=pointer)
@@ -1347,8 +1349,12 @@ class Session:
         # "asked": the model put a question to the user (spoken as a say
         # line); the user answers with a new request. Not a failure.
         if result.status in ("done", "asked"):
-            self.task_service.ended(t.id, result.status, ending_reason(result))
-            self.tasks.note(result.summary or result.status, t.id)
+            dry_run = getattr(b.cfg, "dry_run", False) is True
+            reason = ending_reason(result, dry_run=dry_run)
+            self.task_service.ended(t.id, result.status, reason)
+            # A dry run's summary says what it would have done: the note says nothing was.
+            dry = dry_run and result.status == "done" and planned_action(result.timings)
+            self.tasks.note(reason if dry else result.summary or result.status, t.id)
             recording = getattr(b, "recording", None)
             return recording.candidate(result.status) if recording is not None else None
         message = failure_message(result)
@@ -1411,7 +1417,8 @@ class Session:
         t = self.task_service.begin(text, key=queued, user=user)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider, pointer))
+        retry = (text, mode, user) if intent.kind == "open" else None
+        self.job = asyncio.create_task(self.run_instant(t, intent, decider, pointer, retry))
         self._task_mode_for(self.job)
         return self.describe(t)
 
@@ -1422,10 +1429,20 @@ class Session:
         return instant.pointer_in_frame(pointer["x"], pointer["y"], frame, self.displays) if pointer else None
 
     async def run_instant(
-        self, t: Task, intent: instant.Intent, decider: str | None = None, pointer: dict[str, float] | None = None
+        self,
+        t: Task,
+        intent: instant.Intent,
+        decider: str | None = None,
+        pointer: dict[str, float] | None = None,
+        retry: tuple[str, str | None, bool] | None = None,
     ) -> None:
         """The matched lines go through the same safety gate, mode checks and
-        client acknowledgements as a model's lines; no model is called."""
+        client acknowledgements as a model's lines; no model is called.
+
+        `retry` (an "open" request's text, mode and origin): when no app or
+        folder has that name ("can you open chorme"), the request goes to the
+        model instead, which reads typos and loose wording, if one is ready."""
+        handoff = False
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh()
@@ -1444,7 +1461,10 @@ class Session:
                     self.undo_ran(b)
             # Typed text is masked: History never keeps what was typed (dictation included).
             self.tasks.note("instant: " + mask_inputs("; ".join(b.confirmed)), t.id)
-            if why := self._instant_failure(b, lines):
+            if (why := self._instant_failure(b, lines)) and retry and self._hand_to_model(why):
+                handoff = True
+                self.task_service.ended(t.id, "done", "No app or folder by that name: asking the model")
+            elif why:
                 self.task_service.stopped.add(t.id)
                 message = f"“{t.title[:80]}” did not run: {why}"[:300]
                 self.task_service.ended(t.id, "error", message)
@@ -1462,7 +1482,41 @@ class Session:
         await self.publish_tasks()
         await self.label("Listening")
         self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
-        self.after_task(t)
+        if handoff and retry and (job := asyncio.current_task()) is not None:
+            # Once this task has ended, so the model's task owns the turn.
+            job.add_done_callback(lambda _job: self._start_hand_over(retry, decider, pointer))
+        else:
+            self.after_task(t)
+
+    def _hand_to_model(self, why: str) -> bool:
+        """May a failed instant open go to the model? Only for a name nothing
+        matched, and only when a real model with its key is set up."""
+        if why != self.INSTANT_ERRORS["open_not_found"] or scripted(self.cfg.provider):
+            return False
+        try:
+            self.require_key(self.cfg.provider)
+        except Exception:
+            return False
+        return True
+
+    def _start_hand_over(
+        self, retry: tuple[str, str | None, bool], decider: str | None, pointer: dict[str, float] | None
+    ) -> None:
+        handoff = asyncio.get_running_loop().create_task(self._hand_over(retry, decider, pointer))
+        self._handoffs.add(handoff)  # held until it ends: the loop keeps only a weak reference
+        handoff.add_done_callback(self._handoffs.discard)
+
+    async def _hand_over(
+        self, retry: tuple[str, str | None, bool], decider: str | None, pointer: dict[str, float] | None
+    ) -> None:
+        text, mode, user = retry
+        try:
+            await self.start(text, mode, decider=decider, user=user, pointer=pointer, instant_ok=False)
+        except Exception as exc:
+            message = f"“{text[:80]}” did not run: {redact(str(exc))}"[:300]
+            log(f"instant handoff: {message}")
+            await self.emit("error", code="instant", message=message)
+            self.queue_next()
 
     def undo_lines(self, plain: list[str]) -> list[str]:
         """The lines "undo" runs (T8.5): the journal's decision, or `plain`
