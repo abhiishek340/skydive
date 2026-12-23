@@ -293,13 +293,8 @@ def test_the_offline_decider_never_reports_done_as_verified(offline, whisper, mo
         await c.wait(finished, 10)
         await c.settle()
         assert c.lines == [FIRST, 'type "hello"', 'say "I typed hello"', 'done "typed hello"']
-        # No model sees the screen, so the click asked first (D-012). With no
-        # element table the click lands on nothing named, so the typing asked
-        # too: it may have gone into a password field.
-        assert [q["summary"] for q in c.of("confirm.request")] == [
-            FIRST,
-            'type "hello" (SkyDive cannot tell what has focus)',
-        ]
+        # No model sees the screen, so the click asked first (D-012); typing did not.
+        assert [q["summary"] for q in c.of("confirm.request")] == [FIRST]
         assert c.of("error") == [
             {
                 "code": "unverified",

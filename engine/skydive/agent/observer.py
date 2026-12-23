@@ -204,12 +204,13 @@ class Observer(BrainState):
             # it looks: the focused element counts when it is one.
             focused = self._focused()
             out += [f for f in focused if secure_field(f)]
-            # After a pixel click or a Tab that left focus unnamed, the field
-            # may be a password field (no table lists one) and no client
-            # report has said otherwise: ask, as spaced text already does.
+            # After a click on no listed text field (with a table) or a Tab
+            # that left focus unnamed, the field may be a password field (no
+            # table lists one) and no client report has said otherwise: ask,
+            # as spaced text already does.
             focus_unknown = not focused and self.input.focus_unnamed
         targets = [e for e in out if e]
-        self.input.advance(cmd, targets, focus_key)
+        self.input.advance(cmd, targets, focus_key, listed=self.table is not None)
         plan: dict = {"targets": targets, "held": held}
         if focus_unknown:
             plan["focus_unknown"] = True  # only when it asks

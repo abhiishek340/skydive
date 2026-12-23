@@ -11,7 +11,7 @@ scoring every action low; every confirmation is refused. No real model.
 
 import asyncio
 
-from test_gate_round3 import SEARCH, STATE, lag, run
+from test_gate_round3 import SEARCH, STATE, el, lag, run
 from test_server import send
 
 from skydive.agent.input_state import InputState, unnames_focus
@@ -20,6 +20,7 @@ from skydive.control.grammar import Command, parse_line
 UNKNOWN = "(SkyDive cannot tell what has focus)"
 SECURE = dict(role="AXSecureTextField", title="Password")
 EMPTY = "click 100 30"  # where the unlisted password field is: no element of the table
+OK = el(6, "AXButton", "Next", 60, 80, w=30)
 
 
 def test_a_click_then_a_password_in_one_batch_asks(monkeypatch):
@@ -31,6 +32,27 @@ def test_a_click_then_a_password_in_one_batch_asks(monkeypatch):
 def test_a_double_click_then_a_password_in_one_batch_asks(monkeypatch):
     ran, asked = run(monkeypatch, [SEARCH], ['double 100 30\ntype "hunter2"\ndone "x"\n'])
     assert asked == [f'type "hunter2" {UNKNOWN}'] and 'type "hunter2"' not in ran
+
+
+def test_full_screen_with_no_table_a_click_then_a_word_does_not_ask(monkeypatch):
+    """No element table (the whole screen): a click names nothing anyway, so
+    it does not count. Plain text goes through as before; spaced text after
+    it still asks, as it always did."""
+    ran, asked = run(monkeypatch, [], [f'{EMPTY}\ntype "cats"\ndone "x"\n'])
+    assert asked == [] and 'type "cats"' in ran
+    ran, asked = run(monkeypatch, [], [f'{EMPTY}\ntype "two cats"\ndone "x"\n'])
+    assert asked == [f'type "two cats" {UNKNOWN}'] and 'type "two cats"' not in ran
+
+
+def test_full_screen_a_tab_then_a_password_still_asks(monkeypatch):
+    ran, asked = run(monkeypatch, [], [f'{EMPTY}\npress tab\ntype "hunter2"\ndone "x"\n'])
+    assert asked == [f'type "hunter2" {UNKNOWN}'] and 'type "hunter2"' not in ran
+
+
+def test_with_a_table_a_click_on_a_listed_button_then_typing_asks(monkeypatch):
+    # Off any listed text field: focus is not named.
+    ran, asked = run(monkeypatch, [SEARCH, OK], [f'click {OK["x"] + 2} {OK["y"] + 2}\ntype "hunter2"\ndone "x"\n'])
+    assert asked == [f'type "hunter2" {UNKNOWN}'], asked
 
 
 def test_a_click_on_a_listed_text_field_then_typing_does_not_ask(monkeypatch):
@@ -119,7 +141,8 @@ BUTTON = dict(role="AXButton", title="OK")
 
 
 def test_unnames_focus():
-    assert unnames_focus(line("click 10 10")) and unnames_focus(line("double 10 10"))
+    assert unnames_focus(line("click 10 10"), listed=True) and unnames_focus(line("double 10 10"), listed=True)
+    assert not unnames_focus(line("click 10 10")) and not unnames_focus(line("double 10 10"))  # no table
     assert unnames_focus(line("press tab")) and unnames_focus(line("press shift+tab"))
     assert unnames_focus(line('type "a\\tb"'))
     assert not unnames_focus(line('type "ab"'))
@@ -129,12 +152,14 @@ def test_unnames_focus():
 def test_a_click_on_no_text_field_unnames_focus_until_one_is_named():
     s = InputState()
     s.advance(line("click 10 10"), [], False)
+    assert s.focus is None and not s.focus_unnamed  # no table: the click names nothing anyway
+    s.advance(line("click 10 10"), [], False, listed=True)
     assert s.focus is None and s.focus_unnamed
     s.advance(line("press cmd+l"), [], False)  # another move does not name it
     assert s.focus_unnamed
-    s.advance(line("click 10 10"), [FIELD], False)
+    s.advance(line("click 10 10"), [FIELD], False, listed=True)
     assert s.focus == FIELD and not s.focus_unnamed
-    s.advance(line("click 10 10"), [BUTTON], False)
+    s.advance(line("click 10 10"), [BUTTON], False, listed=True)
     assert s.focus is None and s.focus_unnamed
     s.new_turn(set())
     assert s.focus_unnamed  # until a focus report counts or focus is named

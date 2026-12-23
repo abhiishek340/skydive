@@ -7,6 +7,7 @@ secure)."""
 from test_brain import make
 
 from skydive.control.grammar import parse_line
+from skydive.perception.elements import parse_table
 from skydive.policy.categories import Category, secure_field
 
 PASSWORD = {"role": "AXSecureTextField", "title": "Password"}
@@ -50,7 +51,11 @@ def test_plain_text_after_a_click_on_no_text_field_asks_until_focus_is_reported(
     a focus report counts (tests/policy/test_gate_password_after_click.py)."""
     brain, *_ = make('done "x"\n')
     brain.client_focus = lambda: None
-    assert "focus_unknown" not in brain._plan(parse_line('type "hunter2"'))  # nothing moved focus
+    brain._plan(parse_line("click 10 10"))
+    assert "focus_unknown" not in brain._plan(parse_line('type "cats"'))  # no table: the click names nothing
+    brain.table = parse_table(
+        dict(table="t1", frame_seq=1, frame=[128, 96], elements=[dict(n=1, x=0, y=60, w=9, h=9, **SEARCH)])
+    )
     brain._plan(parse_line("click 10 10"))
     assert brain._plan(parse_line('type "hunter2"'))["focus_unknown"] is True
     brain.input.new_turn(set())

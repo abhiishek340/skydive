@@ -38,14 +38,16 @@ def moves_focus(cmd: Command) -> bool:
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
-def unnames_focus(cmd: Command) -> bool:
+def unnames_focus(cmd: Command, listed: bool = False) -> bool:
     """A line after which focus may be on an unlisted password field: a
-    pixel click (on no listed text field), a Tab, or typed text that can
-    leave its field. Password fields are never in the element table, so a
-    click on one lands on nothing the brain can name."""
+    pixel click on no listed text field while an element table lists the
+    frame (`listed`), a Tab, or typed text that can leave its field.
+    Password fields are never in the element table, so a click on one
+    lands on nothing the table names. With no table, a click names nothing
+    anyway: it does not count (spaced text after it still asks)."""
     v, a = cmd.verb, cmd.args
     if v in ("click", "double"):
-        return True
+        return listed
     if v in ("el_type", "type"):
         return leaves_field_at(a["text"]) >= 0
     if v == "press":
@@ -58,9 +60,10 @@ class InputState:
     # Planned: as it will be once the lines assessed so far have run.
     pointer_at: Point | None = None
     focus: dict | None = None  # planned keyboard focus; None = unknown
-    # A pixel click or a Tab left focus on an element the brain cannot name.
-    # It may be a password field, which no element table lists, so plain
-    # typed text asks until focus is named again or the client reports it.
+    # A pixel click on no listed text field (with a table) or a Tab left
+    # focus on an element the brain cannot name. It may be a password field,
+    # which no element table lists, so plain typed text asks until focus is
+    # named again or the client reports it.
     focus_unnamed: bool = False
     client_stale: bool = False  # a line planned this turn moves focus: the client's report is old
     planned_held: set[str] = field(default_factory=set)  # keys held once the planned lines have run
@@ -82,10 +85,11 @@ class InputState:
         key = cmd.args.get("key")
         return cmd.verb in ("hold", "release") and (key == "mouse" or (key == "all" and "mouse" in self.planned_held))
 
-    def advance(self, cmd: Command, targets: list[dict], focus_key: bool) -> None:
+    def advance(self, cmd: Command, targets: list[dict], focus_key: bool, listed: bool = False) -> None:
         """The planned state after `cmd`. `targets` are the elements it lands
         on (the first is the one a click focuses); `focus_key` is true for a
-        press or hold of Space or Return."""
+        press or hold of Space or Return; `listed`: an element table lists
+        this frame's elements."""
         v, a = cmd.verb, cmd.args
         if v in ("move", "click", "double", "scroll") and "x" in a:
             self.pointer_at = (a["x"], a["y"])
@@ -120,7 +124,7 @@ class InputState:
                 self.focus = None
             if self.focus is not None:
                 self.focus_unnamed = False
-            elif unnames_focus(cmd):
+            elif unnames_focus(cmd, listed):
                 self.focus_unnamed = True
 
     def press_point(self, cmd: Command) -> Point | None:
