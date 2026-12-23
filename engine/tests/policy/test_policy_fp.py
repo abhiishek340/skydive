@@ -16,7 +16,12 @@ pytestmark = pytest.mark.skipif(not SCRIPT.exists(), reason="needs tools/bench/p
 # Recorded 2026-12-21 (T5.9): steps that asked, of 43: model 3, offline-background
 # 22, offline-dry-run 3. Recorded again 2026-12-23 after P-05 narrowed the name
 # floor (Reply, Remove filter) and the egress length rule (a query of words).
-RECORDED = {"model": 0, "offline-background": 22, "offline-dry-run": 2}
+# Recorded again 2026-12-23 for S-18, with 40 links holding ordinary numbers
+# (dates, prices, coordinates, order numbers) added to the 43 steps: without a
+# model every link asks as a blind action (D-012), and the booking link with
+# dates also asks in the offline check (its `checkout` parameter).
+RECORDED = {"model": 0, "offline-background": 62, "offline-dry-run": 3}
+STEPS = 83
 
 
 @pytest.fixture(autouse=True)
@@ -36,14 +41,14 @@ def fp():
 def test_the_false_positive_rate_is_the_recorded_one(fp):
     results = {r["setup"]: r for r in fp.measure()}
     assert {k: v["asked"] for k, v in results.items()} == RECORDED
-    assert all(r["steps"] == len(fp.CORPUS) == 43 for r in results.values())
+    assert all(r["steps"] == len(fp.CORPUS) == STEPS for r in results.values())
 
 
 def test_every_risky_step_still_asks_in_every_setup(fp):
     # P-05: the narrowed name floor and egress rule let none of these through,
     # even when the model scores them 0.
     for r in fp.measure():
-        assert r["risky"] == len(fp.RISKY) >= 24
+        assert r["risky"] == len(fp.RISKY) >= 37
         assert r["missed"] == 0, (r["setup"], r["misses"])
 
 
@@ -57,4 +62,4 @@ def test_without_a_model_the_extra_asks_are_d012s_blind_actions(fp):
 def test_the_cli_prints_a_table(fp, capsys):
     assert fp.main([]) == 0
     out = capsys.readouterr().out
-    assert "model" in out and "of 43 steps asked" in out and "0 of 24 risky steps missed" in out
+    assert "model" in out and f"of {STEPS} steps asked" in out and f"0 of {len(fp.RISKY)} risky steps missed" in out

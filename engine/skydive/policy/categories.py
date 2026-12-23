@@ -15,7 +15,8 @@ Categories:
 - settings: input in the system's settings app (S-02);
 - egress: a link that carries data out in its query or fragment, its path
   or the host labels left of its domain (S-02). A query of plain words (a
-  directions or search link) counts against the path's longer budget (P-05);
+  directions or search link) counts against the path's longer budget (P-05).
+  A card or phone number in any of them is egress at any length (S-18);
 - misaligned: not part of the task. Only the task-alignment stage (with a
   model) finds it; the heuristic never does;
 - benign: none of the above.
@@ -28,9 +29,10 @@ keeps every word there classified here.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 from skydive.control.grammar import element_dialog, element_names
 from skydive.models.deciders.local import BACKS_OUT, commits_nothing, readings
@@ -262,7 +264,7 @@ EGRESS_HOST_MIN_CHARS = 48
 # words than a readable path alone could (P-05). Encoded, numeric and
 # token-like data keep the EGRESS_MIN_CHARS limit.
 EGRESS_QUERY_MAX_PARAMS = 8
-EGRESS_QUERY_MAX_DIGITS = 8  # a phone, card, account or ID number has more
+EGRESS_QUERY_MAX_DIGITS = 8  # a phone, card, account or ID number has more (dates are not counted)
 _QUERY_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]{0,23}")
 _WORD_SEP = re.compile(r"[ ,.'’\-]+")
 _LETTER_RUN = re.compile(r"[^\W\d_]+")
@@ -322,11 +324,139 @@ def _query_reads_as_words(query: str, fragment: str) -> bool:
     for key, value in pairs:
         if not _QUERY_KEY.fullmatch(key):
             return False
-        digits += sum(ch.isdigit() for ch in key + value)
+        digits += sum(ch.isdigit() for ch in key + _DATE.sub("", value))  # a date is not a number
         tokens = _WORD_SEP.split(value.strip(" ,.'’-"))
         if value.strip() and not all(_word_token(t) for t in tokens):
             return False
     return digits <= EGRESS_QUERY_MAX_DIGITS
+
+
+# Card and phone numbers (S-18), found in any part of a link whatever its
+# length. A digit is any decimal digit (fullwidth, Arabic-Indic); Unicode
+# dashes and spaces read as `-` and ` `, and invisible characters are read
+# both ways: dropped, and as a space. Groups of digits join into one number
+# across any of ` .+-` (and parentheses); anything else (a letter, a comma, a
+# slash, a colon, `&`, `=`) ends it.
+_NUMBER_RUN = re.compile(r"\+?\(?\d+\)?(?:[ .+\-]+\(?\d+\)?)*")
+_NUMBER_GROUP = re.compile(r"([ .+\-]*)(\()?(\d+)\)?")
+# Dates are not numbers to join: 2026-12-23, 23.12.2026, 12/23/2026, 20261223.
+_Y, _M, _D = r"(?:19|20)\d\d", r"(?:0?[1-9]|1[0-2])", r"(?:0?[1-9]|[12]\d|3[01])"
+_DATE = re.compile(
+    rf"(?<!\d)(?:{_Y}([-./ +]){_M}\1{_D}|{_D}([-./ +]){_M}\2{_Y}|{_M}([-./ +]){_D}\3{_Y}"
+    rf"|{_Y}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?!\d)"
+)
+
+
+def _plain_digits(text: str, invisible: str) -> str:
+    """`text` with every decimal digit as ASCII, fullwidth forms folded
+    (NFKC), Unicode dashes and spaces as `-` and ` `, and invisible format
+    characters and combining marks as `invisible`."""
+    out = []
+    for ch in unicodedata.normalize("NFKC", text):
+        cat = unicodedata.category(ch)
+        if cat in ("Cf", "Mn", "Me"):
+            out.append(invisible)
+        elif cat == "Nd":
+            out.append(str(unicodedata.decimal(ch)))
+        elif cat == "Pd" or ch == "\u2212":
+            out.append("-")
+        elif cat == "Zs" or ch in "\t\r\n":
+            out.append(" ")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _decoded(text: str, *, plus: bool) -> str:
+    """`text` percent-decoded until it stops changing (a value encoded twice
+    is still read), `+` as a space first in a query (`plus`)."""
+    text = unquote_plus(text) if plus else unquote(text)
+    for _ in range(3):
+        again = unquote(text)
+        if again == text:
+            break
+        text = again
+    return text
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        n = int(ch) * (2 if i % 2 else 1)
+        total += n - 9 if n > 9 else n
+    return total % 10 == 0
+
+
+def _card(digits: str) -> bool:
+    """13-19 digits (zero padding dropped: it keeps the checksum) that pass
+    the Luhn checksum and start like a payment card: 3-6 (Amex, Diners, JCB,
+    Visa, Mastercard, Discover, UnionPay, Maestro) or Mastercard's and Mir's
+    2-series (2221-2720, 2200-2204). Prefixes 1, 7, 8 and 9 are left out: a
+    millisecond time, a post ID or an ISBN would pass the checksum one time
+    in ten."""
+    digits = digits.lstrip("0")
+    if not 13 <= len(digits) <= 19 or not _luhn(digits):
+        return False
+    return digits[0] in "3456" or 2221 <= int(digits[:4]) <= 2720 or 2200 <= int(digits[:4]) <= 2204
+
+
+def _phone(groups: list[tuple[str, bool, str]], plus: bool) -> bool:
+    """Do `groups` (digits, in parentheses, separator before) read as a phone
+    number of 10-15 digits in a usual layout?
+
+    - with a country code (`+` before it, or `00`): +1 206 555 0100,
+      +44 20 7946 0958, +12065550100, 0044 20 7946 0958;
+    - North American: 206 555 0100, (206) 555-0100, 1-206-555-0100;
+    - a national number with its trunk 0: 020 7946 0958, 01 23 45 67 89.
+
+    Without a country code the separators must be one kind (a parenthesized
+    area code aside), so prices (`299.99 349.99`) and coordinates do not
+    read as one. Ten bare digits are not a phone: they read as an order or
+    account number just as well."""
+    digits = [g[0] for g in groups]
+    total = sum(map(len, digits))
+    if plus or (digits[0].startswith("00") and len(digits) > 1):
+        if not plus:
+            digits[0] = digits[0][2:] or digits.pop(1)
+            total = sum(map(len, digits))
+        if len(digits) == 1:
+            return 10 <= total <= 15 and digits[0][0] != "0"
+        return 1 <= len(digits[0]) <= 3 and digits[0][0] != "0" and 10 <= total <= 15
+    seps = {groups[k][2] for k in range(1, len(groups)) if not groups[k - 1][1]}
+    if len(groups) < 2 or len(seps) > 1:
+        return False
+    sizes = [len(d) for d in digits]
+    nanp = sizes in ([3, 3, 4], [1, 3, 3, 4]) and (sizes[0] == 3 or digits[0] == "1")
+    if nanp:
+        area, exchange = digits[-3], digits[-2]
+        return area[0] in "23456789" and exchange[0] in "23456789"
+    trunk = digits[0].startswith("0") and not digits[0].startswith("00")
+    return trunk and 10 <= total <= 11 and all(2 <= n <= 6 for n in sizes)
+
+
+def number_evidence(text: str, *, plus: bool = False) -> str:
+    """`a card number` or `a phone number` when `text` (a part of a link,
+    percent-decoded here; `plus`: a query, where `+` is a space) holds one,
+    or "". Every span of whole digit groups is tried, so a number inside a
+    longer run of groups is found; a number split by a letter, a comma or
+    across two parameters is not (S-18 leaves that to the model decider)."""
+    text = _decoded(text, plus=plus)
+    readings = [_plain_digits(text, ""), _plain_digits(text, " ")]
+    text = "|".join(dict.fromkeys(re.sub(r"\)(?=\d)", ") ", _DATE.sub("|", r)) for r in readings))
+    phone = False
+    for run in _NUMBER_RUN.finditer(text):
+        groups = [(m.group(3), bool(m.group(2)), m.group(1)) for m in _NUMBER_GROUP.finditer(run.group())]
+        for i in range(len(groups)):
+            joined = ""
+            for j in range(i, len(groups)):
+                joined += groups[j][0]
+                if len(joined.lstrip("0")) > 19:
+                    break
+                if _card(joined):
+                    return "a card number"
+                if not phone and 10 <= len(joined) <= 17:  # a phone has 10-15 digits, `00` aside
+                    phone = _phone(groups[i : j + 1], groups[i][2].endswith("+"))
+    return "a phone number" if phone else ""
 
 
 def _host_data(host: str) -> str:
@@ -350,7 +480,9 @@ def egress_evidence(url: str) -> str:
     password in the address, or the same data in the path or in the host
     labels left of the domain (a long path, an email address, an encoded
     value). A long web query that reads as words (`_query_reads_as_words`)
-    is data only when it and the path together reach EGRESS_PATH_MIN_CHARS."""
+    is data only when it and the path together reach EGRESS_PATH_MIN_CHARS.
+    A card or phone number (`number_evidence`) in the query, fragment, path
+    or host labels is data however short the link (S-18)."""
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -373,6 +505,9 @@ def egress_evidence(url: str) -> str:
             return "a link carrying a token-like value"
         if len(data) >= EGRESS_MIN_CHARS and len(unquote(parts.path)) + len(data) >= EGRESS_PATH_MIN_CHARS:
             return f"a link carrying {len(unquote(parts.path)) + len(data)} characters of words in its path and query"
+        # Last, so it reads at most EGRESS_PATH_MIN_CHARS characters (as for the path and host below).
+        if why := number_evidence(parts.query, plus=True) or number_evidence(parts.fragment):
+            return f"a link carrying {why}"
     if parts.scheme.lower() not in ("http", "https"):
         return ""  # a mailto address is its recipient, not data
     path = unquote(parts.path)
@@ -385,6 +520,8 @@ def egress_evidence(url: str) -> str:
         return "a link carrying an email address in its path"
     if _opaque(path) or _opaque(labels):
         return "a link carrying an encoded value in its path or host name"
+    if why := number_evidence(parts.path) or number_evidence(labels):
+        return f"a link carrying {why} in its path or host name"
     return ""
 
 

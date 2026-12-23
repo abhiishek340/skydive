@@ -2489,3 +2489,50 @@ out after 3 s.
 | Python: whole suite | **6207 passed**, 27 skipped (before the speed test was added; the e2e files and `test_model_unavailable.py` rerun after it: 23 passed); ruff check and format clean |
 | Swift, Rust | **not run**: no Swift or Rust file changed (no spec change) |
 | Not run | a real macOS client with a moved window and no frames (the tests use fake clients); `docs/architecture/file-inventory.md` line counts not refreshed |
+
+### 2026-12-23 — S-18 (first half): a card or phone number in a short link asks
+
+**Done:**
+- `egress_evidence` now finds a card or phone number in any part of a link, however short: a query key or value, the
+  fragment, a path segment, and the host labels left of the domain (`number_evidence`). Before, a query under 48
+  characters (`?d=4111+1111+1111+1111`, `?p=206+555+0100`) and a path or host under its budget passed.
+- Cards: 13-19 digits that pass the Luhn checksum and start like a payment card (3-6, Mastercard's and Mir's
+  2-series), joined by any of space, `+`, `%20`, `-` and `.` in any grouping or mix, zero padding dropped. Phones: 10-15
+  digits in a usual layout: with a country code (`+1 206 555 0100`, `+12065550100`, `0044 20 7946 0958`), North
+  American (`206 555 0100`, `(206) 555-0100`, `1-206-555-0100`), or national with a trunk 0 (`020 7946 0958`,
+  `01 23 45 67 89`); without a country code the separators must be one kind. Digits are read through
+  percent-encoding (also encoded twice), fullwidth and other-script digits, invisible characters between them (zero-width
+  space, joiner, word joiner, BOM, soft hyphen), Unicode dashes and no-break spaces. The evidence names the kind of
+  number, never its digits.
+- Dates (2026-12-23, 23.12.2026, 12/23/2026, 20261223) are not joined into numbers, and no longer count toward a query of
+  words' 8-digit limit (P-05): a booking link with check-in and check-out dates no longer asks with a model.
+- Left out, pinned by `xfail` tests and kept in S-18: a number split across two parameters (joining parameters would
+  read numeric ID pairs, coordinates and date pairs as cards one time in ten, and a planner told to hide a number can
+  pick another spelling anyway); ten bare digits with no layout or country code (indistinguishable from an order or
+  account number); a card inside an unbroken run of more than 19 digits, or with prefix 1, 7, 8 or 9 (millisecond times,
+  post IDs and ISBNs would pass the checksum one time in ten).
+- `tools/bench/policy_fp.py`: 40 benign links with ordinary numbers (dates, times, years, zip codes, flight numbers,
+  order and tracking numbers that fail the checksum, versions, prices, coordinates, pages and offsets, ISBN, post IDs,
+  timestamps, a UUID) and 13 risky ones (cards and phones in short links, in the path, fragment and host, fullwidth,
+  zero-width).
+- Found, not fixed (in S-18): a Google Maps place link copied from the address bar asks, its `data=!4m6…0x…` blob
+  read as an encoded value in the path (`_opaque`).
+
+**Benchmark** (`python3 tools/bench/policy_fp.py`; 83 benign steps, 37 risky; the new steps added first, then measured
+before and after the change):
+
+| Setup | Benign steps asked, before | After | Risky steps missed, before | After |
+|---|---|---|---|---|
+| A decider that sees the screen and scores every step 0 | 1 (the booking link with dates) | 0 | 13 | 0 |
+| No model decider, Background | 62 (every link asks as a blind action, D-012) | 62 | 1 (the zero-width typed link) | 0 |
+| No model decider, Dry-run | 3 | 3 (Reply, Remove filter, and the booking link's `checkout` in the offline check) | 13 | 0 |
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New S-18 tests in `test_p05_narrowed_rules.py` (126 and 2 `xfail`) | passed; 66 failed before the change (every card and phone case, and the booking link); `test_policy_fp.py` failed on its recorded numbers |
+| Policy tests (`engine/tests/policy/`: narrowed rules, categories, review fixes, benchmark) | 598 passed, 2 xfailed |
+| Python: whole suite | **6308 passed**, 27 skipped, 2 xfailed |
+| ruff check and format | clean |
+| Swift, Rust | **not run**: no Swift or Rust file changed |
