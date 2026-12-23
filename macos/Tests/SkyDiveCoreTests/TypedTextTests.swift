@@ -59,6 +59,34 @@ import Testing
         #expect(!out.contains("hunter2") && !out.contains("Zq9Zq9") && out.contains(TypedText.placeholder), "\(out)")
     }
 
+    /// The engine's run log once kept the text after an apostrophe
+    /// (`type 'don't tell: hunter2'`). The same vectors here: an apostrophe
+    /// never ends the masked text, and nor do curly quotes, escapes, a
+    /// second quoted span or an element number.
+    @Test(arguments: [
+        "type 'don't tell: hunter2-Zq9Zq9'",
+        "Type 'Bob's pass: hunter2-Zq9Zq9'",
+        "type 'a_'b hunter2-Zq9Zq9'",
+        "type 'é'ñ hunter2-Zq9Zq9'",
+        "type don't tell hunter2-Zq9Zq9",
+        "click 1 2\ntype 'it's hunter2-Zq9Zq9'\npress return",
+        #"type "say \"hi\" hunter2-Zq9Zq9""#,
+        #"type 'it\'s hunter2-Zq9Zq9'"#,
+        "type “hunter2-Zq9Zq9”",
+        "type“hunter2-Zq9Zq9”",
+        "type‘don’t hunter2-Zq9Zq9’",
+        #"type:#3 "a" then "hunter2-Zq9Zq9""#,
+        "type #3 'O''Brien hunter2-Zq9Zq9'",
+        "type 'x' 'hunter2-Zq9Zq9'",
+        #"type "日本 hunter2-Zq9Zq9""#,
+        "1. write: 'don't hunter2-Zq9Zq9'",
+    ])
+    func apostrophesQuotesAndEscapesNeverEndTheMask(_ line: String) {
+        let out = TypedText.masked(line)
+        #expect(!out.contains("hunter2") && !out.contains("Zq9Zq9") && out.contains(TypedText.placeholder), "\(out)")
+        #expect(TypedText.masked(out) == out)
+    }
+
     @Test func aRefusedOverlongTypeLineIsMaskedToo() {
         let line = "write " + String(repeating: "s3cret", count: 400)
         #expect(CommandParser.parse(line)?.command == nil)
