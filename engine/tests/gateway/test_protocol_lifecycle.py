@@ -1015,6 +1015,10 @@ def test_an_ack_that_comes_after_no_ack_ended_the_task_changes_nothing(monkeypat
         ({"ok": "true"}, "did not answer"),  # ok must be the JSON true
         ({"ok": 1}, "did not answer"),
         (
+            {"ok": False, "error": "stale_target"},  # and no new frame comes within 5 s
+            "The screen did not update",
+        ),
+        (
             {"ok": False, "error": "never_touch"},
             "Click 10 10 did not run: it would reach a never-touch app",
         ),
