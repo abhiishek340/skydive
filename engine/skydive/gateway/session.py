@@ -576,7 +576,8 @@ class Session:
         """Check session.create and take the client's modes, displays and settings."""
         modes = data.get("modes", [])
         displays = data.get("displays", [])
-        if not isinstance(modes, list) or not isinstance(displays, list):
+        capabilities = data.get("capabilities", [])
+        if not all(isinstance(v, list) for v in (modes, displays, capabilities)):
             raise ValueError("invalid session capabilities")
         if displays and (
             not isinstance(displays[0], dict)
@@ -591,7 +592,7 @@ class Session:
         if data.get("displays"):
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
-        self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        self.capabilities = {c for c in capabilities if isinstance(c, str)}
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
             raise ValueError("invalid target_app")

@@ -373,6 +373,7 @@ def test_never_touch_on_create(extra, refused):
         {"target_app": 5},
         {"target_app": "Notes\nrm -rf"},
         {"target_app": "x" * 257},
+        {"capabilities": "routines"},
     ],
 )
 def test_session_create_with_an_invalid_field_is_refused_with_1008(extra):
