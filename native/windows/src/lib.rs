@@ -30,8 +30,10 @@ pub mod winlist;
 #[cfg(windows)]
 pub mod win;
 
-use skydive_client_core::fakes;
-use skydive_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
+use skydive_client_core::cli::Failure;
+use skydive_client_core::runner::{self, Args, Outcome};
+#[cfg(windows)]
+use skydive_client_core::runner::{FAKE_TARGET, RunHooks};
 
 pub const CLIENT_NAME: &str = "skydive-windows/0.1";
 
@@ -43,57 +45,62 @@ pub fn disclosure(a: &Args) -> String {
     };
     format!(
         "SkyDive is sharing {what} with the brain at {} until this run ends. \
-         Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
+         Windows draws a yellow border around what is shared. Press Esc twice or Ctrl-C to stop everything. \
          Esc twice may not reach SkyDive while a window running as administrator has focus; \
-         click another window first, or close this terminal to stop.",
+         click another window first, or press Ctrl-C here.",
         a.brain
     )
 }
 
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
-/// Windows backends (Windows only).
+/// Windows backends (Windows only). Returns the exit code (core `cli::Exit`).
 pub fn main() -> i32 {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let a = match runner::parse_args(&args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("{e}");
-            return 2;
-        }
-    };
-    let print = |line: String| println!("{line}");
-    let result = if a.fake {
-        let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
-        runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print)
+    runner::program_main(CLIENT_NAME, env!("CARGO_PKG_VERSION"), disclosure, real)
+}
+
+/// A Windows backend that could not start, with what to do about it.
+pub fn setup_failure(message: String) -> Failure {
+    let m = message.as_str();
+    let hint = if m.starts_with("no visible window of an app named") || m.starts_with("no visible window of") {
+        "start the app and keep its window visible (not minimized), then run this again"
+    } else if m.contains("Windows.Graphics.Capture is not supported") {
+        "screen capture needs Windows 10 version 1903 or later"
+    } else if m.starts_with("monitor:") {
+        "Esc twice needs keyboard hooks: run it from your own desktop session, not a service"
+    } else if m.starts_with("COM:") || m.starts_with("uia") {
+        "UI Automation could not start: open a new terminal and run this again"
+    } else if m.starts_with("capture:") {
+        "the screen could not be captured: check that a monitor is on and unlocked"
+    } else if m.contains("Windows only") {
+        "run it on Windows, or add --fake to try the client here"
     } else {
-        eprintln!("{}", disclosure(&a));
-        real(&a, print)
+        "run again with --verbose for details, or add --fake to try the client without this screen"
     };
-    runner::exit_code(result)
+    Failure::setup(message).with_hint(hint)
 }
 
 #[cfg(windows)]
-fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
-    win::init()?;
-    let target = a.private.as_deref().map(win::find_target).transpose()?;
-    let backends = win::backends(target)?;
-    let monitor = win::monitor::Monitor::start()?;
-    let hooks = RunHooks {
-        // Unused without --private (full screen binds nothing).
-        target: target.unwrap_or(FAKE_TARGET),
-        // The session owns the monitor; the hooks come off when it ends.
-        user_events: Box::new(move || monitor.drain()),
-    };
+fn real(a: &Args, output: &mut dyn FnMut(String)) -> Result<Outcome, Failure> {
+    win::init().map_err(setup_failure)?;
+    let target = a
+        .private
+        .as_deref()
+        .map(win::find_target)
+        .transpose()
+        .map_err(setup_failure)?;
+    let backends = win::backends(target).map_err(setup_failure)?;
+    let monitor = win::monitor::Monitor::start().map_err(setup_failure)?;
+    // The target is unused without --private (full screen binds nothing).
+    // The session owns the monitor; the hooks come off when it ends.
+    let hooks = RunHooks::real(target.unwrap_or(FAKE_TARGET), Box::new(move || monitor.drain()));
     runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }
 
 #[cfg(not(windows))]
-fn real(_: &Args, _: impl FnMut(String)) -> Result<(), String> {
-    let _ = RunHooks {
-        target: FAKE_TARGET,
-        user_events: Box::new(Vec::new),
-    };
-    Err("the real Windows backends run on Windows only; use --fake here".into())
+fn real(_: &Args, _: &mut dyn FnMut(String)) -> Result<Outcome, Failure> {
+    Err(setup_failure(
+        "the real Windows backends run on Windows only; use --fake here".into(),
+    ))
 }
 
 #[cfg(test)]
@@ -116,10 +123,37 @@ mod tests {
     #[test]
     fn real_backends_say_where_they_run() {
         #[cfg(not(windows))]
-        assert!(
-            real(&runner::parse_args(&[]).unwrap(), |_| {})
-                .unwrap_err()
-                .contains("Windows only")
-        );
+        {
+            let f = real(&runner::parse_args(&[]).unwrap(), &mut |_| {}).unwrap_err();
+            assert!(f.message.contains("Windows only") && f.hint.unwrap().contains("--fake"));
+        }
+    }
+
+    #[test]
+    fn every_setup_failure_says_what_to_do() {
+        let cases = [
+            (
+                "no visible window of an app named \"notepad\"; start it first",
+                "not minimized",
+            ),
+            ("no visible window of \"notepad\" on any display", "not minimized"),
+            (
+                "capture: Windows.Graphics.Capture is not supported here (Windows 10 1903 or later)",
+                "1903",
+            ),
+            ("monitor: cannot install the low-level hooks", "hooks"),
+            ("COM: 0x80004005", "UI Automation"),
+            ("capture: no monitor", "monitor"),
+            (
+                "the real Windows backends run on Windows only; use --fake here",
+                "--fake",
+            ),
+            ("something new", "--verbose"),
+        ];
+        for (message, hint) in cases {
+            let f = setup_failure(message.into());
+            assert_eq!(f.exit, skydive_client_core::cli::Exit::Setup);
+            assert!(f.hint.as_deref().unwrap().contains(hint), "{message}: {:?}", f.hint);
+        }
     }
 }

@@ -8,8 +8,10 @@
 
 pub mod auth;
 pub mod backend;
+pub mod cli;
 pub mod fakes;
 pub mod frame_gate;
+pub mod interrupt;
 pub mod lines;
 pub mod media;
 pub mod plan;

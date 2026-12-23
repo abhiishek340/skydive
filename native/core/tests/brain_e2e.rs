@@ -11,9 +11,11 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{brain, scripted};
+use skydive_client_core::cli::Exit;
 use skydive_client_core::fakes;
 use skydive_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use skydive_client_core::protocol::{BrainEvent, Mode};
+use skydive_client_core::runner::{Outcome, StopBy};
 use skydive_client_core::safety::ConfirmPolicy;
 use skydive_client_core::transport::WsTransport;
 use skydive_client_core::{Client, ClientConfig};
@@ -75,17 +77,23 @@ fn runner_distinguishes_a_connection_check_from_an_unfinished_request() {
     args.session_token = Some(b.token.clone());
     let request = |args: &Args| run("skydive-test/0.1", args, fakes::backends(None).0);
     args.seconds = 0;
-    assert!(request(&args).is_ok());
+    let check = request(&args).unwrap();
+    assert!(check.last().unwrap().starts_with("ready: "), "{check:?}");
     args.text = Some("show me a dry run".into());
-    assert_eq!(request(&args).unwrap_err(), "timed out before the task ended");
+    let err = request(&args).unwrap_err();
+    assert_eq!(
+        (err.exit, err.message.as_str()),
+        (Exit::TaskFailed, "the task did not end within 0 s")
+    );
 
     // A typed click has no pointer. The brain stops this instant task before it can act,
     // and says why (T8.2).
     args.text = Some("click".into());
     args.seconds = 5;
     let err = request(&args).unwrap_err();
-    assert!(err.starts_with("task stopped: "), "{err}");
-    assert!(err.contains("Point at what to click"), "{err}");
+    assert_eq!(err.exit, Exit::TaskFailed);
+    assert!(err.message.starts_with("task stopped: "), "{err}");
+    assert!(err.message.contains("Point at what to click"), "{err}");
 }
 
 #[test]
@@ -121,11 +129,31 @@ fn the_binaries_runner_finishes_the_demo() {
     let mut a = skydive_client_core::runner::parse_args(&args).unwrap();
     a.session_token = Some(b.token.clone());
     let out = skydive_client_core::runner::run("skydive-test/0.1", &a, fakes::backends(None).0).unwrap();
-    assert!(out[0].starts_with("session s_"), "{out:?}");
-    assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
+    assert_eq!(out[0], format!("connecting to the brain at {}", b.url));
+    assert!(out[1].starts_with("connected to skydive/0.1 (session s_"), "{out:?}");
+    assert!(out[1].ends_with("dry-run mode, sharing the full screen"), "{out:?}");
     assert!(
-        !out.iter().any(|l| l.contains("ok=false") || l.contains("timed out")),
+        out.iter().any(|l| l.starts_with("task ") && l.contains(" active")),
         "{out:?}"
+    );
+    assert!(out.iter().any(|l| l.starts_with("say: ")), "{out:?}");
+    assert!(out.last().unwrap().to_lowercase().starts_with("done"), "{out:?}");
+    assert!(
+        !out.iter().any(|l| l.starts_with("step ")),
+        "steps only with --verbose: {out:?}"
+    );
+
+    // --verbose adds each step; every one went through.
+    a.verbose = true;
+    let out = skydive_client_core::runner::run("skydive-test/0.1", &a, fakes::backends(None).0).unwrap();
+    let steps: Vec<&String> = out.iter().filter(|l| l.starts_with("step ")).collect();
+    assert!(steps.len() >= 4, "{out:?}");
+    assert!(steps.iter().all(|l| l.contains(": ok (")), "{steps:?}");
+    assert!(
+        steps
+            .iter()
+            .any(|l| l.starts_with("step click ") && l.ends_with(": ok (dry-run)")),
+        "{steps:?}"
     );
 }
 
@@ -154,15 +182,80 @@ fn the_runner_stops_on_escape_twice_from_the_monitor() {
         t,
     };
     let hooks = skydive_client_core::runner::RunHooks {
-        target: skydive_client_core::runner::FAKE_TARGET,
         user_events: Box::new(move || {
             polls += 1;
             if polls == 2 { vec![esc(1.0), esc(1.3)] } else { vec![] }
         }),
+        ..skydive_client_core::runner::RunHooks::fake()
     };
-    let out = skydive_client_core::runner::run_with("skydive-test/0.1", &a, fakes::backends(None).0, hooks).unwrap();
-    assert!(out.iter().any(|l| l == "stopped: Esc pressed twice"), "{out:?}");
-    assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
+    let mut out = Vec::new();
+    let outcome =
+        skydive_client_core::runner::run_with_output("skydive-test/0.1", &a, fakes::backends(None).0, hooks, |l| {
+            out.push(l)
+        })
+        .unwrap();
+    assert_eq!(outcome, Outcome::Stopped(StopBy::Escape));
+    assert_eq!(outcome.exit().code(), 130);
+    assert_eq!(out.last().unwrap(), "stopped: you pressed Esc twice", "{out:?}");
+}
+
+/// Every way the binaries' run can fail against a real brain ends with its
+/// own exit code and a line saying what to do.
+#[test]
+fn the_runner_tells_refusals_and_a_lost_brain_apart() {
+    use skydive_client_core::runner::{RunHooks, parse_args, run, run_with};
+
+    let Some(b) = common::start(common::BrainOpts {
+        never_touch: vec!["1Password"],
+        ..Default::default()
+    }) else {
+        return;
+    };
+    let args = |extra: &[&str]| {
+        let mut v = vec!["--fake".to_string(), "--brain".into(), b.url.clone()];
+        v.extend(extra.iter().map(|s| s.to_string()));
+        let mut a = parse_args(&v).unwrap();
+        a.session_token = Some(b.token.clone());
+        a
+    };
+
+    // A token from another brain run.
+    let mut wrong = args(&[]);
+    wrong.session_token = Some("0".repeat(64));
+    let f = run("skydive-test/0.1", &wrong, fakes::backends(None).0).unwrap_err();
+    assert_eq!(f.exit, Exit::Refused);
+    assert!(f.message.contains("wrong session proof"), "{f:?}");
+    assert!(f.hint.unwrap().contains("--token-file"));
+
+    // A never-touch app: refused with the brain's reason.
+    let a = args(&["--private", "1Password"]);
+    let f = run("skydive-test/0.1", &a, fakes::backends(Some(APP)).0).unwrap_err();
+    assert_eq!(f.exit, Exit::Refused);
+    assert!(f.message.contains("never-touch list"), "{f:?}");
+
+    // The brain goes away while the task runs: input released, exit 3.
+    let a = args(&[
+        "--private",
+        "FixtureApp",
+        "--text",
+        "show me a dry run",
+        "--seconds",
+        "20",
+    ]);
+    let mut brain = Some(b);
+    let hooks = RunHooks {
+        user_events: Box::new(move || {
+            if let Some(b) = brain.take() {
+                b.stop();
+            }
+            vec![]
+        }),
+        ..RunHooks::fake()
+    };
+    let f = run_with("skydive-test/0.1", &a, fakes::backends(Some(APP)).0, hooks).unwrap_err();
+    assert_eq!(f.exit, Exit::CannotConnect, "{f:?}");
+    assert!(f.message.starts_with("lost the brain mid-run"), "{f:?}");
+    assert!(f.hint.unwrap().contains("released"));
 }
 
 #[test]

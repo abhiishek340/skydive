@@ -63,17 +63,37 @@ impl WsTransport {
         let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("cannot reach the brain: {e}"))?;
         stream.set_nodelay(true).ok();
         stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+        // A brain that stops reading (stuck, or a debugger) must not hang the
+        // client in a write forever: the run ends with a clear error instead.
+        stream
+            .set_write_timeout(Some(WRITE_TIMEOUT))
+            .map_err(|e| e.to_string())?;
         let (ws, _resp) = tungstenite::client::client(url, stream).map_err(|e| format!("handshake failed: {e}"))?;
         Ok(WsTransport { ws })
     }
 }
 
+/// How long one write to the brain may block before the run gives up.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A failed write, in words: a brain that went away or stopped reading.
+fn send_error(e: tungstenite::Error) -> String {
+    match e {
+        tungstenite::Error::Io(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => format!(
+            "the brain stopped reading for {} s (busy or stuck)",
+            WRITE_TIMEOUT.as_secs()
+        ),
+        e if peer_left(&e) => "the brain went away".into(),
+        e => e.to_string(),
+    }
+}
+
 impl Transport for WsTransport {
     fn send_text(&mut self, text: String) -> Result<(), String> {
-        self.ws.send(Message::text(text)).map_err(|e| e.to_string())
+        self.ws.send(Message::text(text)).map_err(send_error)
     }
     fn send_binary(&mut self, bytes: Vec<u8>) -> Result<(), String> {
-        self.ws.send(Message::binary(bytes)).map_err(|e| e.to_string())
+        self.ws.send(Message::binary(bytes)).map_err(send_error)
     }
     fn recv(&mut self, timeout: Duration) -> Result<Option<Incoming>, String> {
         self.ws
@@ -94,9 +114,7 @@ impl Transport for WsTransport {
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                     Ok(None)
                 }
-                Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
-                    Ok(Some(Incoming::Closed))
-                }
+                Err(e) if peer_left(&e) => Ok(Some(Incoming::Closed)),
                 // A brain that exits without a close frame: Windows reports the
                 // socket as reset ("forcibly closed"), other systems as EOF.
                 // Either way the brain went away; say so, not the socket error.
@@ -153,6 +171,17 @@ mod tests {
     }
 }
 
+/// The brain closed the connection or exited (with or without a close frame).
+fn peer_left(e: &tungstenite::Error) -> bool {
+    use tungstenite::error::ProtocolError;
+    match e {
+        tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => true,
+        tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake) => true,
+        tungstenite::Error::Io(e) => is_gone(e.kind()),
+        _ => false,
+    }
+}
+
 /// The peer went away without a WebSocket close frame.
 fn is_gone(kind: ErrorKind) -> bool {
     matches!(
@@ -178,5 +207,22 @@ mod gone_tests {
         for k in [ErrorKind::WouldBlock, ErrorKind::TimedOut, ErrorKind::PermissionDenied] {
             assert!(!is_gone(k), "{k:?}");
         }
+    }
+
+    #[test]
+    fn a_failed_write_says_whether_the_brain_left_or_stalled() {
+        let io = |k: ErrorKind| tungstenite::Error::Io(std::io::Error::from(k));
+        assert_eq!(send_error(io(ErrorKind::BrokenPipe)), "the brain went away");
+        assert_eq!(send_error(tungstenite::Error::ConnectionClosed), "the brain went away");
+        let reset = tungstenite::error::ProtocolError::ResetWithoutClosingHandshake;
+        assert_eq!(send_error(tungstenite::Error::Protocol(reset)), "the brain went away");
+        assert_eq!(
+            send_error(io(ErrorKind::WouldBlock)),
+            "the brain stopped reading for 10 s (busy or stuck)"
+        );
+        assert_eq!(
+            send_error(io(ErrorKind::TimedOut)),
+            send_error(io(ErrorKind::WouldBlock))
+        );
     }
 }

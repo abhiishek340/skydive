@@ -820,6 +820,21 @@ impl<T: Transport> Client<T> {
                 NackScope::Escape
             }
         };
+        self.halt(scope)?;
+        Ok(d)
+    }
+
+    /// Stop everything as Esc twice does, for a stop that did not come
+    /// through the input monitor (Ctrl-C, the run's time running out): what
+    /// is queued never runs, held input is let go of, and the brain is told
+    /// with an `escape` NACK so it stops the task too.
+    pub fn stop_everything(&mut self) -> Result<(), String> {
+        self.stopped = true;
+        self.halt(NackScope::Escape)
+    }
+
+    /// Let go of held input, NACK what is queued, and tell the brain.
+    fn halt(&mut self, scope: NackScope) -> Result<(), String> {
         let released = self.release_input();
         self.wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
@@ -837,8 +852,7 @@ impl<T: Transport> Client<T> {
             released,
         };
         self.send(ev::INPUT_NACK, &nack)?;
-        self.send_results()?;
-        Ok(d)
+        self.send_results()
     }
 
     /// `client.state` with the pointer and held keys. `frontmost` is the

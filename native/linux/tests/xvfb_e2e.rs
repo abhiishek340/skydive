@@ -242,17 +242,15 @@ fn xvfb_end_to_end() {
             fake: false,
             seconds: 20,
             session_token: Some(token),
+            verbose: false,
         };
         assert!(real.monitor.is_some(), "the XInput2 monitor started");
         let monitor = skydive_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();
-        let hooks = RunHooks {
-            target: real.target.unwrap_or(FAKE_TARGET),
-            user_events: skydive_linux::user_monitor(monitor),
-        };
+        let hooks = RunHooks::real(real.target.unwrap_or(FAKE_TARGET), skydive_linux::user_monitor(monitor));
         let out = runner::run_with(skydive_linux::CLIENT_NAME, &args, real.backends, hooks).unwrap();
         drop(brain.stdin.take());
         let _ = brain.wait();
-        assert!(out[0].starts_with("session "), "{out:?}");
-        assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
+        assert!(out[1].starts_with("connected to "), "{out:?}");
+        assert!(out.last().unwrap().to_lowercase().starts_with("done"), "{out:?}");
     }
 }

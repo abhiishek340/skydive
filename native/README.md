@@ -37,6 +37,77 @@ Try a client against a local brain, with the fakes:
 cargo run --manifest-path native/Cargo.toml -p skydive-linux -- --fake --text "show me a dry run"
 ```
 
+## Command line
+
+Both binaries share one command line (`core/src/runner.rs`; the help text,
+status lines, hints and exit codes are in `core/src/cli.rs`). `--help` prints
+all of it.
+
+```
+skydive-linux | skydive-windows [--text TEXT] [--mode MODE] [--private APP] [OPTIONS]
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--text TEXT` | none: only check the connection | the request |
+| `--mode MODE` | `dry-run` | `dry-run` plans and acts on nothing; `background` acts on the `--private` app only (it needs one); `guide` explains and points, never acts; `drive` is refused (it needs the app's consent flow) |
+| `--private APP` | the full screen | share only APP's windows. Windows: the executable name (`notepad`). Linux: a process, WM_CLASS or AT-SPI name, or `pid:N` |
+| `--seconds N` | 30 | give up when the task has not ended after N seconds |
+| `--brain URL` | `ws://127.0.0.1:8765/v1/session` | the brain's address; loopback only |
+| `--token-file PATH` | the token the brain publishes in `~/.skydive/session-PORT.token` | the brain's session token |
+| `-v`, `--verbose` | off | also print each step, the brain's labels and local notes |
+| `--fake` | off | fake screen, accessibility and input: nothing is captured or touched |
+| `-h`, `--help`; `-V`, `--version` | | print and exit 0 |
+
+`--flag=value` works too. A typical run prints short status lines on stdout:
+
+```
+connecting to the brain at ws://127.0.0.1:8765/v1/session
+connected to skydive/0.1 (session s_d332…): dry-run mode, sharing the full screen
+task 1 active: show me a dry run
+say: This is a dry run. I plan every click and key, and post nothing.
+Done: dry run finished, nothing was sent to your apps
+```
+
+A confirmation the brain asks for is declined (the command line cannot ask
+you) and says so. Errors go to stderr as two lines, what happened and what
+to do:
+
+```
+error: brain closed the session: authentication failed: wrong session proof
+hint: the token does not belong to this brain run: drop --token-file to use the one it published, or restart the brain
+```
+
+Output is plain text without colour codes, so `NO_COLOR`, pipes and log files
+need nothing special; a closed stdout (`| head`) does not fail the run.
+
+Exit codes (`cli::Exit`):
+
+| Code | Meaning |
+|---|---|
+| 0 | the task is done, or the connection check passed |
+| 1 | the task did not finish: the brain stopped it, or --seconds ran out |
+| 2 | bad arguments or configuration, including an unsupported mode |
+| 3 | no brain: not running, no session token, no answer, or gone mid-run |
+| 4 | the brain refused the session (wrong token, never-touch app, old version) |
+| 5 | this machine cannot do it: capture, accessibility or input setup failed |
+| 130 | you stopped it: Esc twice (Wayland: the stop shortcut) or Ctrl-C |
+
+Stopping: Esc twice (Wayland: the bound stop shortcut), Ctrl-C, SIGTERM or
+closing the terminal stop everything: queued commands never run, held keys
+and buttons are released, and the brain is told (`computer.input.nack`,
+scope `escape`). A second Ctrl-C exits at once. When `--seconds` runs out the
+brain is told the same way.
+
+The brain restarting mid-run ends the run with exit 3 after held input is
+released; the client does not reconnect, because the task lived in the old
+brain run and a new run has a new session token. Run the request again once
+the brain is back. A brain that stops reading for 10 s (a write blocks) ends
+the run the same way instead of hanging it. A long run keeps no per-frame or
+per-command state: the runner prints and drops results, replies and notes as
+they arrive, and the session keeps a fixed number of recent frames and
+element tables.
+
 Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's
 consent flow, so the headless binaries refuse it).
@@ -50,8 +121,10 @@ them and tells the model to use the keyboard and pointer instead.
 ## Linux client
 
 ```
-skydive-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME|pid:N]
+skydive-linux [--text TEXT] [--mode dry-run|background|guide] [--private NAME|pid:N] [OPTIONS]
 ```
+
+The flags, output and exit codes are under [Command line](#command-line).
 
 | Part | X11 | Wayland |
 |---|---|---|

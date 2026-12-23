@@ -50,10 +50,10 @@ pub mod pw;
 pub mod x11;
 
 use skydive_client_core::backend::Backends;
-use skydive_client_core::fakes;
+use skydive_client_core::cli::{Exit, Failure};
 use skydive_client_core::privacy::TargetBinding;
 use skydive_client_core::protocol::Mode;
-use skydive_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
+use skydive_client_core::runner::{self, Args, FAKE_TARGET, Outcome, RunHooks};
 use skydive_client_core::session::UserMonitor;
 
 use crate::monitor::ChannelMonitor;
@@ -94,15 +94,45 @@ pub fn require_monitor(mode: Mode, monitor: Option<ChannelMonitor>) -> Result<Ch
 }
 
 /// Run against the brain with the real Linux backends.
-pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
-    let real = real_backends(a.mode, a.private.as_deref())?;
-    let monitor = require_monitor(a.mode, real.monitor)?;
-    let hooks = RunHooks {
-        // Unused without --private (full screen binds nothing).
-        target: real.target.unwrap_or(FAKE_TARGET),
-        user_events: user_monitor(monitor),
-    };
+pub fn run_real(a: &Args, output: &mut dyn FnMut(String)) -> Result<Outcome, Failure> {
+    let real = real_backends(a.mode, a.private.as_deref()).map_err(setup_failure)?;
+    let monitor = require_monitor(a.mode, real.monitor).map_err(setup_failure)?;
+    // The target is unused without --private (full screen binds nothing).
+    let hooks = RunHooks::real(real.target.unwrap_or(FAKE_TARGET), user_monitor(monitor));
     runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
+}
+
+/// A Linux backend that could not start, with what to do about it.
+pub fn setup_failure(message: String) -> Failure {
+    let m = message.as_str();
+    let usage = m == "--private needs an app name" || m == "pid:N needs a number";
+    let hint = if usage {
+        "name the app with --private NAME, or one process with --private pid:N"
+    } else if m.starts_with("no graphical session") {
+        "run it inside your desktop session (DISPLAY or WAYLAND_DISPLAY set), or add --fake to try it"
+    } else if m.contains("cancelled the portal dialog") {
+        "allow screen sharing in the dialog that opens, then run this again"
+    } else if m.contains("PipeWire") || m.starts_with("pipewire") {
+        "use the SkyDive AppImage (it has PipeWire) or log in to an X11 session"
+    } else if m.starts_with("portal") || m.contains("the portal") {
+        "Wayland capture needs xdg-desktop-portal and your desktop's backend for it, or use an X11 session"
+    } else if m.contains("AT-SPI") {
+        "Private mode needs accessibility: install at-spi2-core and turn accessibility on in your desktop settings"
+    } else if m.contains("running instances") {
+        "pick one instance with --private pid:N"
+    } else if m.starts_with("--private") {
+        "start the app and let its window show, or check its name (ps -e, xprop WM_CLASS)"
+    } else if m.contains("needs a way to stop the agent") {
+        "use --mode dry-run or guide, or make Esc twice work: XInput 2 on X11, the stop shortcut on Wayland"
+    } else if m.starts_with("x11") || m.contains("X server") {
+        "check that DISPLAY points at your X server and that it has Composite, Damage, XTest and XInput 2"
+    } else if m.contains("Linux only") {
+        "run it on Linux, or add --fake to try the client here"
+    } else {
+        "run again with --verbose for details, or add --fake to try the client without this screen"
+    };
+    let exit = if usage { Exit::Usage } else { Exit::Setup };
+    Failure::new(exit, message).with_hint(hint)
 }
 
 /// The core's `UserMonitor`: the session polls it between brain messages and
@@ -112,25 +142,9 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
 }
 
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
-/// Linux backends (Linux only).
+/// Linux backends (Linux only). Returns the exit code (core `cli::Exit`).
 pub fn main() -> i32 {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let a = match runner::parse_args(&args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("{e}");
-            return 2;
-        }
-    };
-    let print = |line: String| println!("{line}");
-    let result = if a.fake {
-        let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
-        runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print)
-    } else {
-        eprintln!("{}", disclosure(&a));
-        run_real(&a, print)
-    };
-    runner::exit_code(result)
+    runner::program_main(CLIENT_NAME, env!("CARGO_PKG_VERSION"), disclosure, run_real)
 }
 
 /// The Linux backends for this session.
@@ -280,6 +294,7 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skydive_client_core::fakes;
     use skydive_client_core::protocol::platform_of;
 
     #[test]
@@ -305,6 +320,68 @@ mod tests {
         assert!(poll().is_empty());
         #[cfg(not(target_os = "linux"))]
         assert!(real_backends(Mode::DryRun, None).err().unwrap().contains("Linux only"));
+    }
+
+    #[test]
+    fn every_setup_failure_says_what_to_do() {
+        let cases = [
+            (
+                "no graphical session (DISPLAY or WAYLAND_DISPLAY is not set)",
+                Exit::Setup,
+                "desktop session",
+            ),
+            (
+                "the user cancelled the portal dialog",
+                Exit::Setup,
+                "allow screen sharing",
+            ),
+            (
+                "portal: org.freedesktop.DBus.Error.ServiceUnknown",
+                Exit::Setup,
+                "xdg-desktop-portal",
+            ),
+            (
+                "this build has no PipeWire support (Wayland capture); rebuild with --features pipewire",
+                Exit::Setup,
+                "AppImage",
+            ),
+            (
+                "Private mode needs the AT-SPI bus (at-spi2-core): no bus",
+                Exit::Setup,
+                "accessibility",
+            ),
+            (
+                "--private gedit: 2 running instances; pick one with --private pid:N (1, 2)",
+                Exit::Setup,
+                "pid:N",
+            ),
+            (
+                "--private gedit: no app with a window or accessibility tree has that name",
+                Exit::Setup,
+                "start the app",
+            ),
+            ("--private needs an app name", Exit::Usage, "--private NAME"),
+            ("pid:N needs a number", Exit::Usage, "pid:N"),
+            (
+                "background mode needs a way to stop the agent (Esc twice on X11, a bound stop shortcut on Wayland), and none is available",
+                Exit::Setup,
+                "--mode dry-run",
+            ),
+            ("x11: connection refused", Exit::Setup, "DISPLAY"),
+            ("the X server lacks XTest", Exit::Setup, "XTest"),
+            (
+                "the real Linux backends run on Linux only; use --fake here",
+                Exit::Setup,
+                "--fake",
+            ),
+            ("something new", Exit::Setup, "--verbose"),
+        ];
+        for (message, exit, hint) in cases {
+            let f = setup_failure(message.into());
+            assert_eq!((f.exit, f.message.as_str()), (exit, message));
+            let h = f.hint.unwrap();
+            assert!(h.contains(hint), "{message}: {h}");
+        }
     }
 
     #[test]
