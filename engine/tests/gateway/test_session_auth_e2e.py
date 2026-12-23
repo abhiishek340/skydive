@@ -70,9 +70,12 @@ def _brain(tmp_path):
     p.stdin.write((token + "\n").encode())
     p.stdin.flush()
     deadline = time.time() + 20
+    token_file = tmp_path / ".skydive" / f"session-{port}.token"
     while time.time() < deadline:
+        # Ready once it listens and has published its token: the file is
+        # written just after the bind, so a slow machine can see the port first.
         with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", port)) == 0:
+            if s.connect_ex(("127.0.0.1", port)) == 0 and token_file.exists():
                 break
         assert p.poll() is None, p.stdout.read().decode()
         time.sleep(0.1)
