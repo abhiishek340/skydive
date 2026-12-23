@@ -129,6 +129,37 @@ import Testing
         #expect(m.note?.contains("skipped") == true)
     }
 
+    @Test func runWithoutSharingConsentSaysSoAndAsks() {
+        let (m, w) = Self.model()
+        var asked = 0
+        m.consentMissing = { true }
+        m.askConsent = { asked += 1 }
+        m.connected(accepts: true)
+        m.offer(Self.done("Export this week", Self.plan))
+        m.save(m.candidates[0], name: "weekly report")
+        m.run(name: "weekly report")
+        #expect(w.runs.isEmpty)
+        #expect(m.problem == RoutinesModel.consentProblem && asked == 1)  // not "Not connected to the brain."
+        m.consentMissing = { false }
+        m.run(name: "weekly report")
+        #expect(w.runs.count == 1 && m.problem == nil)
+    }
+
+    @Test func dueScheduleWithoutConsentSaysWhy() {
+        var clock = Date()
+        let (m, w) = Self.model(now: { clock })
+        w.connected = false  // the app's startRun refuses without consent
+        m.consentMissing = { true }
+        m.connected(accepts: true)
+        m.offer(Self.done("Export this week", Self.plan))
+        m.save(m.candidates[0], name: "weekly report")
+        let c = Calendar.current.dateComponents([.hour, .minute], from: clock.addingTimeInterval(60))
+        m.addSchedule(routine: "weekly report", hour: c.hour!, minute: c.minute!, weekdays: [])
+        clock = clock.addingTimeInterval(90)
+        m.check()
+        #expect(m.note == "Scheduled “weekly report” skipped: Sharing is not allowed yet.")
+    }
+
     @Test func suggestedNameFitsTheBrainsLimit() {
         let long = RoutinesModel.Candidate(id: UUID(), title: "  open   " + String(repeating: "x", count: 100), plan: Self.plan)
         let name = RoutinesModel.suggestedName(long)

@@ -39,6 +39,12 @@ final class RoutinesModel: ObservableObject {
     var startRun: (String, Bool) -> Bool = { _, _ in false }
     /// Opens a session to the brain (the Routines tab's Connect button).
     var connect: () -> Void = {}
+    /// The user has not agreed to share with everyone who would get data now.
+    var consentMissing: () -> Bool = { false }
+    /// Shows the sharing consent screen (as a request does).
+    var askConsent: () -> Void = {}
+
+    static let consentProblem = "Allow sharing first, then run it again."
 
     private let url: URL?
     private let now: () -> Date
@@ -156,6 +162,11 @@ final class RoutinesModel: ObservableObject {
             problem = why
             return
         }
+        if consentMissing() {  // connected, but nothing may be shared yet
+            problem = Self.consentProblem
+            askConsent()
+            return
+        }
         if startRun(name, false) {
             note = "Sent “\(name)”. It runs in the current mode; see History."
             problem = nil
@@ -174,7 +185,8 @@ final class RoutinesModel: ObservableObject {
             if brainAccepts == true, startRun(name, true) {
                 note = "Scheduled “\(name)” sent."
             } else {
-                note = "Scheduled “\(name)” skipped: \(runBlocked ?? "Not connected to the brain.")"
+                let why = runBlocked ?? (consentMissing() ? "Sharing is not allowed yet." : "Not connected to the brain.")
+                note = "Scheduled “\(name)” skipped: \(why)"
             }
         }
     }

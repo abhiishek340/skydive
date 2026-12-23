@@ -531,6 +531,11 @@ final class AppState: ObservableObject {
             guard let self, self.status != .connecting else { return }
             self.connect()
         }
+        m.consentMissing = { [weak self] in self.map { !$0.disclosureAccepted } ?? false }
+        m.askConsent = { [weak self] in  // as ask() does: accepting connects with sharing on
+            self?.needsDisclosure = true
+            self?.showDisclosure()
+        }
         return m
     }()
 

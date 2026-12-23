@@ -672,6 +672,19 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         #expect(!routines.sendList(RoutinesSet(routines: [])))
     }
 
+    @Test func aRoutineWithoutConsentOffersTheConsentScreen() {
+        let rig = Rig("routines-consent")
+        defer { rig.tearDown() }
+        let s = rig.consented()
+        var shown = 0
+        s.showDisclosure = { shown += 1 }
+        #expect(!s.routines.consentMissing())
+        s.consent = Disclosure.Consent()  // nothing accepted
+        #expect(s.routines.consentMissing())
+        s.routines.askConsent()
+        #expect(shown == 1 && s.needsDisclosure)
+    }
+
     @Test func savedRoutinesAndSchedulesSurviveARelaunch() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("skydive-routines-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
