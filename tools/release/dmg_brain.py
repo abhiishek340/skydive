@@ -44,6 +44,7 @@ RUNTIME = {
     "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
     "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
 }
+RUNTIME_TARGET = "aarch64-apple-darwin"  # the asset's target; tools/release/runtime-licenses.json is keyed by it
 RUNTIME_URL = (
     "https://github.com/astral-sh/python-build-standalone/releases/download/"
     f"{RUNTIME['release']}/{RUNTIME['asset'].replace('+', '%2B')}"
@@ -54,6 +55,9 @@ INDEX_URL = "https://pypi.org/simple"
 BRAIN_DIR = "Contents/Resources/brain"  # inside SkyDive.app
 PY_REL = "python/bin/python3"  # inside BRAIN_DIR; BrainLaunch.swift uses the same path
 PY_MINOR = ".".join(RUNTIME["python"].split(".")[:2])
+# The runtime's licences (CPython's LICENSE.txt and those of the libraries it links), next to
+# manifest.json in BRAIN_DIR: outside python/, so prune() never sees it.
+RUNTIME_LICENSES = "THIRD_PARTY_LICENSES-python-runtime.txt"
 
 # Parts of the runtime the brain never uses: GUI toolkits, test suites,
 # headers, the static library, installers, and their command-line tools.
@@ -67,6 +71,8 @@ PRUNE_STDLIB = [
     "pydoc_data",
     f"config-{PY_MINOR}-darwin",
 ]
+# share/ holds only man pages in the install_only archive: no licence text. The runtime's licences are
+# lib/pythonX.Y/LICENSE.txt, which stays, and RUNTIME_LICENSES, written outside python/.
 PRUNE_TOP = ["include", "share"]
 PRUNE_BIN = re.compile(r"^(idle3.*|pydoc3.*|pip3?.*|2to3.*|python3.*-config)$")
 PRUNE_LIB = re.compile(r"^(lib)?(tcl|tk|itcl|thread|Tix|tdbc)\d.*|^pkgconfig$")
@@ -360,6 +366,28 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
             tar.extractall(brain, members=members)
     py = brain / PY_REL
     log(f"runtime unpacked: {subprocess.run([py, '--version'], capture_output=True, text=True).stdout.strip()}")
+    # Licence texts the install_only archive lacks, from the same build's full archive
+    # (THIRD_PARTY_NOTICES.md: obligations), with the runtime's own LICENSE.txt.
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            str(ROOT / "tools" / "release" / "runtime_licenses.py"),
+            "bundle",
+            "--target",
+            RUNTIME_TARGET,
+            "--runtime",
+            str(brain / "python"),
+            "--runtime-sha256",
+            RUNTIME["sha256"],
+            "--cache",
+            str(cache),
+            "--out",
+            str(brain / RUNTIME_LICENSES),
+        ],
+        check=True,
+    )
 
     work = cache.parent / "pip"
     shutil.rmtree(work, ignore_errors=True)
@@ -422,6 +450,8 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     strip_install_paths(brain / "python")
 
     prune(brain / "python")
+    if not list((brain / "python").glob(f"lib/python{PY_MINOR}/LICENSE.txt")):
+        raise SystemExit("error: CPython's LICENSE.txt is gone from the runtime after pruning")
     # Byte-compile once at build time. unchecked-hash: the cache stays valid
     # wherever the app is copied, and the brain runs with -B so it never
     # writes inside the signed bundle. -s/-p: the .pyc files record paths

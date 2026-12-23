@@ -129,6 +129,11 @@ the brain runs with `-B`, and the build fails if any staged file still names
 the checkout, the stage folder or the cargo home. It builds a file; it does
 not sign, upload or publish. The `windows-msi` CI job runs it when the
 `SKYDIVE_PY_URL` and `SKYDIVE_PY_SHA256` repository variables are set.
+The archive must be one `tools/release/runtime-licenses.json` covers
+(CPython 3.12.16, python-build-standalone 20261124, `install_only` or
+`install_only_stripped`): the build fetches the same build's full archive
+for the runtime's licence texts (`THIRD_PARTY_LICENSES-python-runtime.txt`),
+which needs `zstd` on PATH, and stops on any other archive.
 
 ```
 pwsh native/windows/packaging/build-msi.ps1 -PythonUrl <install_only archive URL> -PythonSha256 <hex>

@@ -5,7 +5,9 @@
 .DESCRIPTION
   1. cargo build --locked --release of skydive-windows.
   2. A standalone CPython (python-build-standalone "install_only" archive for
-     x86_64-pc-windows-msvc), checked against the SHA-256 you pass.
+     x86_64-pc-windows-msvc), checked against the SHA-256 you pass, and its
+     licences (tools\release\runtime_licenses.py: the archive must be one
+     tools\release\runtime-licenses.json covers; needs zstd on PATH).
   3. The brain's dependencies as wheels from PyPI checked against
      tools\release\brain-lock.txt (pip --require-hashes), then the brain
      itself from this checkout, offline.
@@ -58,6 +60,14 @@ tar -xzf $Archive -C (Join-Path $Stage "brain")
 if ($LASTEXITCODE -ne 0) { throw "cannot extract the Python archive" }
 $Python = Join-Path $Stage "brain\python\python.exe"
 if (-not (Test-Path -LiteralPath $Python)) { throw "the archive has no python\python.exe (use an install_only build)" }
+# The runtime's licences: its own LICENSE.txt, and those of the libraries CPython links (OpenSSL,
+# SQLite, ...), which only the same build's full archive carries. tools\release\runtime-licenses.json
+# pins that archive for each install_only archive it covers; any other -PythonSha256 stops here.
+# Needs the zstd command on PATH (the runtime is older than Python 3.14).
+& $Python -I -B (Join-Path $Root "tools\release\runtime_licenses.py") bundle --target x86_64-pc-windows-msvc `
+  --runtime (Join-Path $Stage "brain\python") --runtime-sha256 $PythonSha256 --cache $Out `
+  --out (Join-Path $Stage "THIRD_PARTY_LICENSES-python-runtime.txt")
+if ($LASTEXITCODE -ne 0) { throw "cannot write the Python runtime licences" }
 
 Write-Host "3/4 brain: hash-locked dependency wheels from PyPI, then the brain itself offline"
 $PyDir = Join-Path $Stage "brain\python"

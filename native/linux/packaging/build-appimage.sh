@@ -5,7 +5,7 @@
 #   native/linux/packaging/build-appimage.sh [--no-pipewire]
 #
 # Linux x86_64 only. Needs: cargo (pinned toolchain), libpipewire-0.3-dev and
-# clang (unless --no-pipewire), curl, sha256sum, tar, file. Every download is
+# clang (unless --no-pipewire), curl, sha256sum, tar, file, zstd. Every download is
 # pinned and checked against its SHA-256 before use; the brain's Python
 # dependencies are wheels from PyPI checked against tools/release/brain-lock.txt.
 #
@@ -74,6 +74,12 @@ install -m 0644 "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$DOC/"
 # shellcheck disable=SC2086
 "$APPDIR/python/bin/python3" -I -B "$ROOT/tools/release/rust_licenses.py" bundle --package skydive-linux \
   --target x86_64-unknown-linux-gnu $FEATURES --out "$DOC/THIRD_PARTY_LICENSES-rust.txt"
+# The runtime's licences: its own LICENSE.txt, and those of the libraries CPython links
+# (OpenSSL, SQLite, ...), which only the same build's full archive carries (pinned in
+# tools/release/runtime-licenses.json, fetched into the cache and checked).
+"$APPDIR/python/bin/python3" -I -B "$ROOT/tools/release/runtime_licenses.py" bundle --target x86_64-unknown-linux-gnu \
+  --runtime "$APPDIR/python" --runtime-sha256 "${PYTHON##*|}" --cache "$CACHE" \
+  --out "$DOC/THIRD_PARTY_LICENSES-python-runtime.txt"
 
 echo "4/6 brain: hash-locked dependency wheels from PyPI, then the brain itself offline"
 # The same hash lock as the DMG (tools/release/brain-lock.txt), filtered to

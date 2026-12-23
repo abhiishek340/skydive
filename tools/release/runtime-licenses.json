@@ -1,0 +1,692 @@
+{
+  "aarch64-apple-darwin": {
+    "release": "20261124",
+    "python": "3.13.18",
+    "full": {
+      "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-pgo+lto-full.tar.zst",
+      "sha256": "cbb424442f2f04454984a85c260ec56dcb99b1af3fdafa16c03f492d92212f35"
+    },
+    "install_only": {
+      "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only.tar.gz": "ae7030747b3daddea6925f4e270918c5d977f0347fe5d03adae94ce3a630ed74",
+      "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967"
+    },
+    "license_files": [
+      "LICENSE.bdb.txt",
+      "LICENSE.bzip2.txt",
+      "LICENSE.cpython.txt",
+      "LICENSE.expat.txt",
+      "LICENSE.libX11.txt",
+      "LICENSE.libXau.txt",
+      "LICENSE.libedit.txt",
+      "LICENSE.libffi.txt",
+      "LICENSE.liblzma.txt",
+      "LICENSE.libuuid.txt",
+      "LICENSE.libxcb.txt",
+      "LICENSE.mpdecimal.txt",
+      "LICENSE.ncurses.txt",
+      "LICENSE.openssl-3.txt",
+      "LICENSE.sqlite.txt",
+      "LICENSE.tcl.txt",
+      "LICENSE.tix.txt",
+      "LICENSE.zlib-ng.txt",
+      "LICENSE.zlib.txt",
+      "LICENSE.zstd.txt"
+    ],
+    "cpython": {
+      "licenses": [
+        "Python-2.0",
+        "CNRI-Python"
+      ],
+      "license_files": [
+        "LICENSE.cpython.txt"
+      ]
+    },
+    "modules": [
+      {
+        "module": "_bz2",
+        "licenses": [
+          "bzip2-1.0.6"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.bzip2.txt"
+        ],
+        "links": [
+          "bz2"
+        ]
+      },
+      {
+        "module": "_ctypes",
+        "licenses": [
+          "MIT"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libffi.txt"
+        ],
+        "links": [
+          "dl (system)",
+          "ffi"
+        ]
+      },
+      {
+        "module": "_curses",
+        "licenses": [
+          "X11"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.ncurses.txt"
+        ],
+        "links": [
+          "ncurses (system)"
+        ]
+      },
+      {
+        "module": "_curses_panel",
+        "licenses": [
+          "X11"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.ncurses.txt"
+        ],
+        "links": [
+          "ncurses (system)",
+          "panel (system)"
+        ]
+      },
+      {
+        "module": "_decimal",
+        "licenses": [
+          "BSD-2-Clause"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.mpdecimal.txt"
+        ],
+        "links": [
+          "m (system)",
+          "mpdec"
+        ]
+      },
+      {
+        "module": "_hashlib",
+        "licenses": [
+          "Apache-2.0"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.openssl-3.txt"
+        ],
+        "links": [
+          "crypto"
+        ]
+      },
+      {
+        "module": "_lzma",
+        "licenses": [
+          "0BSD"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.liblzma.txt"
+        ],
+        "links": [
+          "lzma",
+          "pthread (system)"
+        ]
+      },
+      {
+        "module": "_sqlite3",
+        "licenses": [
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.sqlite.txt",
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "sqlite3",
+          "z (system)"
+        ]
+      },
+      {
+        "module": "_ssl",
+        "licenses": [
+          "Apache-2.0"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.openssl-3.txt"
+        ],
+        "links": [
+          "crypto",
+          "ssl"
+        ]
+      },
+      {
+        "module": "_tkinter",
+        "licenses": [
+          "TCL",
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.tcl.txt",
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "CoreFoundation (system framework)",
+          "pthread (system)",
+          "tcl9.0 (system)",
+          "tcl9tk9.0 (system)",
+          "tclstub",
+          "tkstub",
+          "z (system)"
+        ]
+      },
+      {
+        "module": "_uuid",
+        "licenses": [
+          "BSD-3-Clause"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libuuid.txt"
+        ],
+        "links": [
+          "uuid"
+        ]
+      },
+      {
+        "module": "binascii",
+        "licenses": [
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "z (system)"
+        ]
+      },
+      {
+        "module": "pyexpat",
+        "licenses": [
+          "MIT"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.expat.txt"
+        ],
+        "links": [
+          "expat"
+        ]
+      },
+      {
+        "module": "readline",
+        "licenses": [
+          "BSD-3-Clause"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libedit.txt"
+        ],
+        "links": [
+          "edit (system)"
+        ]
+      },
+      {
+        "module": "zlib",
+        "licenses": [
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "z (system)"
+        ]
+      }
+    ]
+  },
+  "x86_64-unknown-linux-gnu": {
+    "release": "20261124",
+    "python": "3.12.16",
+    "full": {
+      "asset": "cpython-3.12.16+20261124-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+      "sha256": "1962e693cb4a5ecbb004e6606cf0d196baa19672f6814586a366faeb8f2fd56c"
+    },
+    "install_only": {
+      "cpython-3.12.16+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz": "6774c7f49ee21c1723f7ac91961a5bf9f3ee3ae6e4d82ff58bd358958b546461",
+      "cpython-3.12.16+20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz": "7e1adaea26c959d13aa1120be1ae62a1ea1bb52adcb382679fffe9217e22adff"
+    },
+    "license_files": [
+      "LICENSE.bdb.txt",
+      "LICENSE.bzip2.txt",
+      "LICENSE.cpython.txt",
+      "LICENSE.expat.txt",
+      "LICENSE.libX11.txt",
+      "LICENSE.libXau.txt",
+      "LICENSE.libedit.txt",
+      "LICENSE.libffi.txt",
+      "LICENSE.liblzma.txt",
+      "LICENSE.libuuid.txt",
+      "LICENSE.libxcb.txt",
+      "LICENSE.mpdecimal.txt",
+      "LICENSE.ncurses.txt",
+      "LICENSE.openssl-3.txt",
+      "LICENSE.sqlite.txt",
+      "LICENSE.tcl.txt",
+      "LICENSE.tix.txt",
+      "LICENSE.zlib-ng.txt",
+      "LICENSE.zlib.txt",
+      "LICENSE.zstd.txt"
+    ],
+    "cpython": {
+      "licenses": [
+        "Python-2.0",
+        "CNRI-Python"
+      ],
+      "license_files": [
+        "LICENSE.cpython.txt"
+      ]
+    },
+    "modules": [
+      {
+        "module": "_bz2",
+        "licenses": [
+          "bzip2-1.0.6"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.bzip2.txt"
+        ],
+        "links": [
+          "bz2"
+        ]
+      },
+      {
+        "module": "_ctypes",
+        "licenses": [
+          "MIT"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libffi.txt"
+        ],
+        "links": [
+          "dl (system)",
+          "ffi"
+        ]
+      },
+      {
+        "module": "_curses",
+        "licenses": [
+          "X11"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.ncurses.txt"
+        ],
+        "links": [
+          "ncursesw"
+        ]
+      },
+      {
+        "module": "_curses_panel",
+        "licenses": [
+          "X11"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.ncurses.txt"
+        ],
+        "links": [
+          "ncursesw",
+          "panelw"
+        ]
+      },
+      {
+        "module": "_dbm",
+        "licenses": [
+          "Sleepycat"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.bdb.txt"
+        ],
+        "links": [
+          "db"
+        ]
+      },
+      {
+        "module": "_decimal",
+        "licenses": [
+          "BSD-2-Clause"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.mpdecimal.txt"
+        ],
+        "links": [
+          "mpdec"
+        ]
+      },
+      {
+        "module": "_hashlib",
+        "licenses": [
+          "Apache-2.0"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.openssl-3.txt"
+        ],
+        "links": [
+          "crypto"
+        ]
+      },
+      {
+        "module": "_lzma",
+        "licenses": [
+          "0BSD"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.liblzma.txt"
+        ],
+        "links": [
+          "lzma",
+          "pthread (system)"
+        ]
+      },
+      {
+        "module": "_sqlite3",
+        "licenses": [],
+        "public_domain": true,
+        "license_files": [
+          "LICENSE.sqlite.txt"
+        ],
+        "links": [
+          "dl (system)",
+          "m (system)",
+          "pthread (system)",
+          "sqlite3"
+        ]
+      },
+      {
+        "module": "_ssl",
+        "licenses": [
+          "Apache-2.0"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.openssl-3.txt"
+        ],
+        "links": [
+          "crypto",
+          "ssl"
+        ]
+      },
+      {
+        "module": "_tkinter",
+        "licenses": [
+          "MIT",
+          "TCL",
+          "X11",
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libX11.txt",
+          "LICENSE.libXau.txt",
+          "LICENSE.libxcb.txt",
+          "LICENSE.tcl.txt",
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "X11",
+          "Xau",
+          "dl (system)",
+          "m (system)",
+          "pthread (system)",
+          "tcl9.0 (system)",
+          "tcl9tk9.0 (system)",
+          "tclstub",
+          "tkstub",
+          "xcb",
+          "z"
+        ]
+      },
+      {
+        "module": "_uuid",
+        "licenses": [
+          "BSD-3-Clause"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libuuid.txt"
+        ],
+        "links": [
+          "uuid"
+        ]
+      },
+      {
+        "module": "binascii",
+        "licenses": [
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "z"
+        ]
+      },
+      {
+        "module": "pyexpat",
+        "licenses": [
+          "MIT"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.expat.txt"
+        ],
+        "links": [
+          "expat"
+        ]
+      },
+      {
+        "module": "readline",
+        "licenses": [
+          "BSD-3-Clause",
+          "X11"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libedit.txt",
+          "LICENSE.ncurses.txt"
+        ],
+        "links": [
+          "edit",
+          "ncursesw"
+        ]
+      },
+      {
+        "module": "zlib",
+        "licenses": [
+          "Zlib"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.zlib-ng.txt",
+          "LICENSE.zlib.txt"
+        ],
+        "links": [
+          "z"
+        ]
+      }
+    ]
+  },
+  "x86_64-pc-windows-msvc": {
+    "release": "20261124",
+    "python": "3.12.16",
+    "full": {
+      "asset": "cpython-3.12.16+20261124-x86_64-pc-windows-msvc-pgo-full.tar.zst",
+      "sha256": "16254f10d0a114146380da2448fae3afca8156e9e03ba620fe2c355e60144014"
+    },
+    "install_only": {
+      "cpython-3.12.16+20261124-x86_64-pc-windows-msvc-install_only.tar.gz": "8152ff5b6c6c044ddbbaa3531dda59cb9ce5bd6cb670d4c9ac2e3ab91afa8778",
+      "cpython-3.12.16+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz": "96694b50dcfde13d56e40346ddaa552a9cd650290e9b933cecf83c1d82226960"
+    },
+    "license_files": [
+      "LICENSE.bdb.txt",
+      "LICENSE.bzip2.txt",
+      "LICENSE.cpython.txt",
+      "LICENSE.expat.txt",
+      "LICENSE.libX11.txt",
+      "LICENSE.libXau.txt",
+      "LICENSE.libedit.txt",
+      "LICENSE.libffi.txt",
+      "LICENSE.liblzma.txt",
+      "LICENSE.libuuid.txt",
+      "LICENSE.libxcb.txt",
+      "LICENSE.mpdecimal.txt",
+      "LICENSE.ncurses.txt",
+      "LICENSE.openssl-3.txt",
+      "LICENSE.sqlite.txt",
+      "LICENSE.tcl.txt",
+      "LICENSE.tix.txt",
+      "LICENSE.zlib-ng.txt",
+      "LICENSE.zlib.txt",
+      "LICENSE.zstd.txt"
+    ],
+    "cpython": {
+      "licenses": [
+        "Python-2.0",
+        "CNRI-Python"
+      ],
+      "license_files": [
+        "LICENSE.cpython.txt"
+      ]
+    },
+    "modules": [
+      {
+        "module": "_bz2",
+        "licenses": [
+          "bzip2-1.0.6"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.bzip2.txt"
+        ],
+        "links": []
+      },
+      {
+        "module": "_ctypes",
+        "licenses": [
+          "MIT"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libffi.txt"
+        ],
+        "links": [
+          "libffi-8.dll"
+        ]
+      },
+      {
+        "module": "_hashlib",
+        "licenses": [
+          "Apache-2.0"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.openssl-3.txt"
+        ],
+        "links": [
+          "ws2_32 (system)",
+          "libcrypto-1_1-x64.dll"
+        ]
+      },
+      {
+        "module": "_lzma",
+        "licenses": [
+          "0BSD"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.liblzma.txt"
+        ],
+        "links": []
+      },
+      {
+        "module": "_sqlite3",
+        "licenses": [],
+        "public_domain": true,
+        "license_files": [
+          "LICENSE.sqlite.txt"
+        ],
+        "links": [
+          "sqlite3.dll"
+        ]
+      },
+      {
+        "module": "_ssl",
+        "licenses": [
+          "Apache-2.0"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.openssl-3.txt"
+        ],
+        "links": [
+          "crypt32 (system)",
+          "ws2_32 (system)",
+          "libcrypto-1_1-x64.dll",
+          "libssl-1_1-x64.dll"
+        ]
+      },
+      {
+        "module": "_tkinter",
+        "licenses": [
+          "TCL"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.tcl.txt",
+          "LICENSE.tix.txt"
+        ],
+        "links": [
+          "tcl86t.dll",
+          "tk86t.dll",
+          "zlib1.dll"
+        ]
+      },
+      {
+        "module": "_uuid",
+        "licenses": [
+          "BSD-3-Clause"
+        ],
+        "public_domain": false,
+        "license_files": [
+          "LICENSE.libuuid.txt"
+        ],
+        "links": [
+          "rpcrt4 (system)"
+        ]
+      }
+    ]
+  }
+}

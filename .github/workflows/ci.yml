@@ -148,11 +148,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: System packages (virtual display, accessibility bus, GTK, PipeWire headers)
+      - name: System packages (virtual display, accessibility bus, GTK, PipeWire headers, zstd)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb at-spi2-core dbus dbus-x11 \
-            python3-gi gir1.2-gtk-3.0 libpipewire-0.3-dev clang
+            python3-gi gir1.2-gtk-3.0 libpipewire-0.3-dev clang zstd
       - name: Install the brain for the client run
         run: |
           python -m pip install --disable-pip-version-check -e ".[dev]"

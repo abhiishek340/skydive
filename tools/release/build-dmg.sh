@@ -6,8 +6,9 @@
 #   tools/release/build-dmg.sh --check     then run tools/release/check-dmg.sh on the result
 #
 # The build machine needs what `make app` needs (Command Line Tools with
-# Swift 6, Python 3.11+ to run the helper) plus network for the pinned runtime
-# and the pinned wheels. Signing and notarization are driven by environment
+# Swift 6, Python 3.11+ to run the helper), zstd unless that Python is 3.14+
+# (the runtime's licences come from a .tar.zst), plus network for the pinned
+# runtime and the pinned wheels. Signing and notarization are driven by environment
 # variables (names only below, values never printed):
 #
 #   SKYDIVE_SIGN_ID          "Developer ID Application: Name (TEAMID)", in the login keychain
@@ -27,7 +28,7 @@ CHECK=0
 for arg in "$@"; do
   case "$arg" in
     --check) CHECK=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg (see --help)"; exit 2 ;;
   esac
 done
@@ -52,6 +53,8 @@ pick_python() {
 }
 HOST_PY="$(pick_python)" || fail "the build helper needs Python 3.11+ on the build machine (make brain-only, or brew install python)"
 HELPER="$ROOT/tools/release/dmg_brain.py"
+"$HOST_PY" -c 'import compression.zstd' 2>/dev/null || command -v zstd >/dev/null 2>&1 ||
+  fail "zstd is missing: the bundled runtime's licences come from a .tar.zst (brew install zstd)"
 
 MODE="$("$HOST_PY" "$HELPER" plan --field mode)"
 IDENTITY="$("$HOST_PY" "$HELPER" plan --field identity)"
