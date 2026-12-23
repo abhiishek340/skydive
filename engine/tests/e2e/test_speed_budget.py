@@ -1,0 +1,174 @@
+"""Speed and staying power over the real wire, as regression benchmarks.
+
+The brain is the real Hub on a loopback port, the planner is scripted (no
+model, no network) and the client is the protocol client (every frame checked
+against the spec). Measured on an M-series Mac, December 2026, the brain's own
+share of each step is a few milliseconds:
+
+  typed request -> first command (dry run)        ~3 ms median
+  acknowledgement -> next turn's command          ~2 ms (dry run), ~12 ms (Background, the screen changed)
+  the gate with the offline decider               ~0.2 ms per line
+  500 tasks in one session                        ~40 KiB of Python memory growth after the first 100
+
+The limits below are many times those numbers, so a slow CI runner never
+fails them; they catch a step that starts waiting for a timeout (such as the
+1.5 s app-response wait) or a session that keeps something per task forever.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import statistics
+import time
+import tracemalloc
+
+import pytest
+from brain_host import as_brain_host
+from protocol_client import brain, session
+
+from skydive.control.grammar import parse_line
+from skydive.models.deciders.local import LocalDecider
+from skydive.policy.gate import SafetyGate
+from skydive.system.config import Config
+
+THREE_TURNS = 'click 640 400\n---\nclick 600 300\n---\ndone "ok"\n'
+COLORS = ["white", "black", "red", "blue", "green", "yellow"]
+
+
+@pytest.fixture
+def script(tmp_path, monkeypatch):
+    def write(text: str) -> None:
+        path = tmp_path / "script.txt"
+        path.write_text(text, encoding="utf-8")
+        monkeypatch.setenv("SKYDIVE_FAKE_SCRIPT_FILE", str(path))
+
+    return write
+
+
+def config(tmp_path, **kw) -> Config:
+    return Config(
+        **{"provider": "fake:scripted", "decider": "local", "stt": "fake:search", "data_dir": str(tmp_path), **kw}
+    )
+
+
+async def run_task(c, title: str, *, change: bool = False) -> tuple[float, list[float]]:
+    """Send `title` and read until it ends. Returns (ms from the text to the
+    first command, [ms from each acknowledgement to the next command]).
+    `change`: after each acknowledgement the client sends a frame that differs
+    from the last, as a screen that reacted to the input."""
+    t0 = time.perf_counter()
+    await c.send("input.text.append", text=title)
+    first, gaps, acked = None, [], None
+    while True:
+        ev = await c.next()
+        now = time.perf_counter()
+        if ev["type"] == "computer.commands":  # c.next acknowledged it already
+            if first is None:
+                first = (now - t0) * 1000
+            elif acked is not None:
+                gaps.append((now - acked) * 1000)
+            acked = time.perf_counter()
+            if change:
+                await c.frame(COLORS[c.seq % len(COLORS)])
+        elif (
+            ev["type"] == "task.updated" and ev["data"]["title"] == title and ev["data"]["state"] in ("done", "stopped")
+        ):
+            break
+    await c.until("computer.label.updated", label="Listening")
+    assert first is not None, "the task sent no command"
+    return first, gaps
+
+
+def test_dry_run_turns_start_within_milliseconds_of_the_request_and_the_ack(tmp_path, script):
+    """A typed request reaches its first command, and each acknowledgement
+    the next turn's command, in a few ms of the brain's time (~3 and ~2 ms)."""
+    script(THREE_TURNS)
+
+    async def run():
+        async with brain(config(tmp_path)) as (_, url, token):
+            async with session(url, token) as c:
+                return [await run_task(c, f"do thing {i}") for i in range(8)]
+
+    runs = asyncio.run(run())
+    firsts = [f for f, _ in runs]
+    gaps = [g for _, gs in runs for g in gs]
+    assert len(gaps) == 16, gaps
+    assert statistics.median(firsts) < 150, firsts
+    assert statistics.median(gaps) < 150, gaps
+
+
+def test_a_screen_that_reacts_starts_the_next_turn_at_once(tmp_path, script):
+    """Background: the brain waits for the screen to react to a click before
+    the next turn (app_response_timeout_s, 1.5 s, when it never does). A frame
+    that changed right after the acknowledgement ends that wait: the next
+    command follows in ~12 ms, far under the timeout."""
+    script(THREE_TURNS)
+
+    async def run():
+        async with brain(config(tmp_path)) as (hub, url, token):
+            async with session(url, token, mode="background", approve=True, create={"target_app": "FixtureApp"}) as c:
+                return hub.cfg.app_response_timeout_s, [
+                    await run_task(c, f"do thing {i}", change=True) for i in range(5)
+                ]
+
+    timeout_s, runs = asyncio.run(run())
+    gaps = [g for _, gs in runs for g in gs]
+    assert len(gaps) == 10, gaps
+    assert statistics.median(gaps) < min(400, timeout_s * 1000 / 3), gaps
+
+
+def test_the_gate_decides_in_well_under_a_frame_with_the_offline_decider(monkeypatch):
+    """The gate with the offline decider (no key configured) takes ~0.2 ms a
+    line: never the reason a step feels slow."""
+    as_brain_host(monkeypatch, "macos")
+    gate = SafetyGate(LocalDecider(), platform="macos", confirmations=False)
+    lines = [
+        "click 640 400",
+        'type "hello world"',
+        "press cmd+t",
+        "scroll 640 400 0 -3",
+        "press enter",
+        'open "Safari"',
+    ]
+
+    async def run():
+        out = []
+        for line in lines:
+            cmd = parse_line(line, width=1280, height=800)
+            for _ in range(30):
+                t0 = time.perf_counter()
+                await gate.assess(cmd, None, "Task: search for flights to Lisbon")
+                out.append((time.perf_counter() - t0) * 1000)
+        return out
+
+    ms = asyncio.run(run())
+    assert statistics.median(ms) < 20, statistics.median(ms)
+
+
+def test_a_long_session_keeps_no_python_memory_per_task(tmp_path, script):
+    """150 tasks in one session. Past the first 100 (the task list's keep of
+    50 finished tasks is full, the caches are warm), what the brain holds stays flat:
+    ~100 bytes a task when measured (~40 KiB over 450 tasks), where a frame
+    or a run's timings kept per task would be kilobytes."""
+    script('click 640 400\ntype "hello there"\n---\ndone "ok"\n')
+
+    async def run():
+        async with brain(config(tmp_path)) as (_, url, token):
+            async with session(url, token) as c:
+                held = []
+                for i in range(150):
+                    await run_task(c, f"task number {i}")
+                    c.events.clear()  # the client's own log, not the brain's
+                    c.acked.clear()
+                    if i == 49:
+                        tracemalloc.start()
+                    if i in (99, 149):
+                        gc.collect()
+                        held.append(tracemalloc.get_traced_memory()[0])
+                tracemalloc.stop()
+                return held[1] - held[0]
+
+    grown = asyncio.run(run())
+    print(f"\nlong session: {grown} bytes more held after 50 more tasks")
+    assert grown < 250_000, f"{grown} bytes more held after 50 more tasks"
