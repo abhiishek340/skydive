@@ -213,8 +213,10 @@ struct PopoverView: View {
     func now(_ t: TaskRecord) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             VStack(alignment: .leading, spacing: Theme.Space.s) {
-                HStack(spacing: Theme.Space.s) {
-                    Text(t.title).font(T.headline).lineLimit(1).truncationMode(.tail)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                    // Two lines: a long request still says what is running.
+                    Text(t.title).font(T.headline).lineLimit(2).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Theme.Space.s)
                     Text(elapsed(t.duration)).font(T.body.monospacedDigit()).foregroundStyle(P.secondaryText)
                         .axText("Running for \(Self.spokenDuration(t.duration))")
@@ -494,26 +496,54 @@ struct ConfirmControls: View {
     var body: some View {
         if let c = model.confirm {
             let secs = Int(c.remaining(at: BuddyModel.now).rounded(.up))
-            HStack(spacing: Theme.Space.s) {
-                Image(systemName: "hand.raised.fill").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.holdText)
-                    .accessibilityHidden(true)
-                Text(Self.words(summary: c.summary, step: step)).font(T.body).lineLimit(1).truncationMode(.tail)
-                    .help(c.summary)
-                Spacer(minLength: Theme.Space.xs)
-                Text("\(secs) s").font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
-                    .accessibilityHidden(true)
-                Button(L("Cancel")) { model.answerConfirm(false) }
-                    .buttonStyle(.secondaryAction).controlSize(.small)
-                    .axControl(L("Cancel"), hint: "SkyDive does not \(c.summary.lowercased())")
-                Button(L("Allow")) { model.answerConfirm(true) }
-                    .buttonStyle(.primaryAction).controlSize(.small)
-                    .axControl(L("Allow"), hint: "SkyDive goes on and does it")
+            let words = Self.words(summary: c.summary, step: step)
+            // One row when it fits; else the question gets the full width and
+            // the buttons move under it, as in a notice: what is to be allowed
+            // is never cut to its first words.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.s) {
+                    hand
+                    Text(words).font(T.body).lineLimit(1).fixedSize().help(c.summary)
+                    Spacer(minLength: Theme.Space.xs)
+                    answers(c, secs: secs)
+                }
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                        hand
+                        Text(words).font(T.body).lineLimit(3).truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true).help(c.summary)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: Theme.Space.s) {
+                        Spacer(minLength: 0)
+                        answers(c, secs: secs)
+                    }
+                }
             }
             .padding(.horizontal, Theme.Space.s)
             .padding(.vertical, Theme.Space.xs)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.hold.opacity(0.10)))
             .accessibilityElement(children: .contain)
             .axText("SkyDive asks to \(c.summary.lowercased())", value: "\(secs) seconds to decide")
+        }
+    }
+
+    var hand: some View {
+        Image(systemName: "hand.raised.fill").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.holdText)
+            .accessibilityHidden(true)
+    }
+
+    /// The countdown, Cancel and Allow.
+    func answers(_ c: BuddyModel.Confirm, secs: Int) -> some View {
+        HStack(spacing: Theme.Space.s) {
+            Text("\(secs) s").font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
+                .accessibilityHidden(true)
+            Button(L("Cancel")) { model.answerConfirm(false) }
+                .buttonStyle(.secondaryAction).controlSize(.small)
+                .axControl(L("Cancel"), hint: "SkyDive does not \(c.summary.lowercased())")
+            Button(L("Allow")) { model.answerConfirm(true) }
+                .buttonStyle(.primaryAction).controlSize(.small)
+                .axControl(L("Allow"), hint: "SkyDive goes on and does it")
         }
     }
 }

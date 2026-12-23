@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import SkyDiveCore
 import SkyDiveDesktop
 import Testing
@@ -106,5 +108,25 @@ private func popoverState(_ suite: String) -> AppState {
         #expect(ConfirmControls.words(summary: "Send the weekly report to everyone", step: "Press Send")
             == "Send the weekly report to everyone")
         #expect(ConfirmControls.words(summary: "Press Search", step: nil) == "Press Search")
+    }
+}
+
+/// What the confirm strip asks must be readable: a long summary wraps to a
+/// second line in the popover instead of being cut to its first words.
+@MainActor
+@Suite struct ConfirmStripLayoutTests {
+    func height(_ summary: String) -> CGFloat {
+        let model = BuddyModel()
+        model.requestConfirm(id: "t", summary: summary, countdown: 8)
+        let width = Theme.Metric.popoverWidth - 2 * Theme.Space.l
+        let host = NSHostingView(rootView: ConfirmControls(model: model, time: Date()).frame(width: width))
+        return host.fittingSize.height
+    }
+
+    @Test func aLongSummaryWrapsInsteadOfTruncating() {
+        let short = height("Press Search")
+        let long = height("Send the message to everyone on the Design team list")
+        #expect(short > 0)
+        #expect(long > short + 8)  // a second line of 13 pt text
     }
 }
