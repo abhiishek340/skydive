@@ -135,8 +135,45 @@ public final class Executor {
 
     /// The client error when a Drive pointer press, release or scroll would
     /// land on SkyDive's own window. Background posts to the target app's
-    /// process, so it cannot reach SkyDive; dry run and Guide post nothing.
+    /// process (see `ownProcessRefusal` for when that is SkyDive); dry run
+    /// and Guide post nothing.
     static let ownWindowRefusal = "own_window: that point is on SkyDive's own window, not the app"
+    /// The same code when keys, a Background action or `open` would reach
+    /// SkyDive itself: its popover or ask field could take text that looks
+    /// typed by the user.
+    static let ownAppRefusal = "own_window: that would reach SkyDive itself, not the app"
+
+    /// Whether a process is SkyDive itself. Replaceable in tests.
+    public lazy var isOwnProcess: (pid_t) -> Bool = { [unowned self] pid in pid == self.ownPID }
+
+    /// Whether an app bundle path is SkyDive itself: this bundle, the same
+    /// bundle id, or a running copy whose process is ours. Replaceable in tests.
+    public lazy var isOwnApp: (String) -> Bool = { [unowned self] path in
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        if url == Bundle.main.bundleURL.standardizedFileURL { return true }
+        if let mine = Bundle.main.bundleIdentifier, Bundle(url: url)?.bundleIdentifier == mine { return true }
+        return self.runningPID(path).map(self.isOwnProcess) ?? false
+    }
+
+    /// Why `planned` may not run because it would reach SkyDive's own
+    /// process, or nil. Drive: keys while SkyDive is frontmost (the popover
+    /// can stay key after the user clicks Allow). Background: keys, a press
+    /// or a scroll aimed at SkyDive's process. Key releases always go, so a
+    /// held key can be let go.
+    func ownProcessRefusal(_ planned: [OSEvent], cursor: CGPoint?) -> String? {
+        switch mode {
+        case .drive:
+            guard planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) else { return nil }
+            if let pid = frontmostPID(), isOwnProcess(pid) { return Self.ownAppRefusal }
+        case .background:
+            let acts: Set<OSEvent.Kind> = [.keyDown, .unicode, .mouseDown, .scroll]
+            guard planned.contains(where: { acts.contains($0.kind) }) else { return nil }
+            if let pid = targetPID(at: cursor), isOwnProcess(pid) { return Self.ownAppRefusal }
+        case .dryRun, .guide:
+            break
+        }
+        return nil
+    }
 
     func ownWindowRefusal(_ planned: [OSEvent]) -> String? {
         guard mode == .drive else { return nil }
@@ -322,7 +359,7 @@ public final class Executor {
         let cursor: CGPoint? = cmd.point.flatMap { p in
             mapping.map { m in let g = m.toGlobal(Double(p.x), Double(p.y)); return CGPoint(x: g.x, y: g.y) }
         }
-        if let why = neverTouchRefusal(planned) ?? ownWindowRefusal(planned) {
+        if let why = neverTouchRefusal(planned) ?? ownWindowRefusal(planned) ?? ownProcessRefusal(planned, cursor: cursor) {
             return ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor)
         }
         switch mode {
@@ -799,10 +836,13 @@ public final class Executor {
         }
         let kind: String
         switch target {
-        case .link(let url, _):
+        case .link(let url, let browser):
             kind = url.scheme?.lowercased() == "mailto" ? "draft" : "url"
+            if let handler = browser ?? defaultHandler(url), isOwnApp(handler.path) { return fail(Self.ownAppRefusal) }
         case .app(let path):
             kind = "app"
+            // Never SkyDive itself: in Background its pid would become where keys go.
+            if isOwnApp(path) { return fail(Self.ownAppRefusal) }
             if !isTargetApp(path) { return fail("off_target_app") }
         case .folder:
             kind = "folder"
@@ -890,6 +930,7 @@ public final class Executor {
         if mode != .dryRun, !cmd.isShow, let app = appOf(pid), neverTouch.matches(name: app.name, bundleID: app.bundleID) {
             return fail(NeverTouchList.refusal)
         }
+        if mode != .dryRun, !cmd.isShow, isOwnProcess(pid) { return fail(Self.ownAppRefusal) }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
         guard let now else { return fail("stale_target", "element gone") }
