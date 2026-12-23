@@ -48,8 +48,9 @@ that brought them in:
 
 ## Bundled or linked dependencies
 
-Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (hash-locked for the macOS DMG) and
-`native/Cargo.lock`. The Swift app uses only Apple system frameworks.
+Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (hash-locked for the macOS DMG; the
+AppImage and the MSI install the part that applies to them), `tools/release/brain-lock-windows.txt` (hash-locked
+pins only the MSI installs) and `native/Cargo.lock`. The Swift app uses only Apple system frameworks.
 
 **Obligations when redistributing builds:**
 - **MIT, BSD, ISC, PSF and Apache-2.0** dependencies need their licence texts to ship with binary distributions.
@@ -109,6 +110,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | truststore | 0.10.5 | MIT |
 | typing-inspection | 0.4.5 | MIT |
 | uvicorn | 0.57.0 | BSD-3-Clause |
+| pywin32 | 312 (sys_platform == 'win32'; MSI only) | PSF (declared); see the note below the table |
 | httpx | 0.29.0 | BSD-3-Clause |
 | anyio | 4.16.0 | MIT |
 | certifi | 2026.11.20 | Mozilla Public License 2.0 (MPL 2.0) |
@@ -130,6 +132,11 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | pyobjc-framework-CoreMedia | 13.1 (sys_platform == 'darwin') | MIT |
 | pyobjc-framework-CoreAudio | 13.1 (sys_platform == 'darwin') | MIT |
 | pyobjc-framework-CoreText | 13.1 (sys_platform == 'darwin') | MIT |
+
+pywin32's wheel metadata declares `License: PSF` and no licence expression. The wheel installs more than one
+licence: its `*.dist-info/licenses` folder holds BSD-3-Clause texts (`win32`, `com`, `pythonwin`), the GNU LGPL 2.1
+(`adodbapi`), MIT (the MAPI stub library), the Scintilla licence and the Python licence (`pythonwin/pywin/idle`).
+The MSI installs the whole wheel, these files included.
 
 **Python, extra `voice`**
 

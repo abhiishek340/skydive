@@ -7,7 +7,7 @@ and tested on its own:
     python3 tools/release/dmg_brain.py stage  --app APP --cache DIR  runtime + pinned brain into APP/Contents/Resources/brain
     python3 tools/release/dmg_brain.py sign   --app APP [--identity ID]  sign the brain inside out, then the app
     python3 tools/release/dmg_brain.py plan                          which release steps the environment allows
-    python3 tools/release/dmg_brain.py lock                          regenerate tools/release/brain-lock.txt (needs uv)
+    python3 tools/release/dmg_brain.py lock                          regenerate the brain locks (needs uv and PyPI)
     python3 tools/release/dmg_brain.py requirements --platform P     the lock's entries for the AppImage (linux) or MSI (windows) brain
     python3 tools/release/dmg_brain.py leaks  --app APP              fail if the build root or home folder is inside APP
 
@@ -15,8 +15,10 @@ The runtime is a relocatable CPython from python-build-standalone, pinned by
 exact release, version and SHA-256 below. The brain's dependencies are the
 exact pins in pyproject.toml, installed from tools/release/brain-lock.txt with
 --require-hashes --no-deps from PyPI only; staging fails if the lock and the
-pins differ. Nothing here uploads anything; notarization runs only from
-build_dmg.sh and only when its credentials are set.
+pins differ. Pins that install on Windows but not macOS (pywin32) are in
+tools/release/brain-lock-windows.txt instead, which only the MSI reads.
+Nothing here uploads anything; notarization runs only from build_dmg.sh and
+only when its credentials are set.
 """
 
 from __future__ import annotations
@@ -51,6 +53,9 @@ RUNTIME_URL = (
 )
 
 LOCK = ROOT / "tools" / "release" / "brain-lock.txt"  # every wheel the brain installs, by SHA-256
+# The pins that install on Windows but not on macOS (pywin32: mcp needs it on
+# win32). Kept out of LOCK, which the DMG installs whole; the MSI adds them.
+WINDOWS_LOCK = ROOT / "tools" / "release" / "brain-lock-windows.txt"
 INDEX_URL = "https://pypi.org/simple"
 BRAIN_DIR = "Contents/Resources/brain"  # inside SkyDive.app
 PY_REL = "python/bin/python3"  # inside BRAIN_DIR; BrainLaunch.swift uses the same path
@@ -183,7 +188,7 @@ def parse_lock(text: str) -> dict[str, tuple[str, list[str]]]:
     return out
 
 
-def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str]) -> None:
+def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str], path: Path = LOCK) -> None:
     """The lock holds exactly the pins (same versions), each with a hash."""
     problems = [
         f"{n}: lock {lock[n][0] if n in lock else 'missing'}, pinned {v}"
@@ -194,7 +199,7 @@ def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str]) -> 
     problems += [f"{n}: no sha256 hash" for n, (_, hashes) in lock.items() if not hashes]
     if problems:
         raise SystemExit(
-            f"error: {LOCK.name} does not match pyproject.toml (run: python3 tools/release/dmg_brain.py lock): "
+            f"error: {path.name} does not match pyproject.toml (run: python3 tools/release/dmg_brain.py lock): "
             + "; ".join(problems)
         )
 
@@ -229,53 +234,104 @@ def platform_pins(pyproject: Path, platform: str) -> dict[str, str]:
     return out | pinned(pyproject, build=True)
 
 
+def windows_only_pins(pyproject: Path) -> dict[str, str]:
+    """Runtime pins that install on Windows but not on macOS (pywin32). They
+    cannot go in brain-lock.txt, which the DMG installs whole, so they have
+    their own lock, brain-lock-windows.txt, which only the MSI reads."""
+    mac = platform_pins(pyproject, "macos")
+    stray = sorted(n for n in platform_pins(pyproject, "linux") if n not in mac)
+    if stray:
+        raise SystemExit(f"error: {', '.join(stray)} install on Linux but not macOS, and there is no Linux lock")
+    return {n: v for n, v in platform_pins(pyproject, "windows").items() if n not in mac}
+
+
+def lock_pins(pyproject: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Every exact pin, split between the two locks: (brain-lock.txt, brain-lock-windows.txt)."""
+    windows = windows_only_pins(pyproject)
+    everything = pinned(pyproject) | pinned(pyproject, build=True)
+    return {n: v for n, v in everything.items() if n not in windows}, windows
+
+
+def read_locks(root: Path) -> dict[str, tuple[str, list[str]]]:
+    """Both locks, each checked against pyproject.toml, as one name -> (version, hashes)."""
+    main_pins, windows_pins = lock_pins(root / "pyproject.toml")
+    main_path, windows_path = (root / p.relative_to(ROOT) for p in (LOCK, WINDOWS_LOCK))
+    main = parse_lock(main_path.read_text())
+    windows = parse_lock(windows_path.read_text()) if windows_path.is_file() else {}
+    check_lock(main, main_pins, main_path)
+    check_lock(windows, windows_pins, windows_path)
+    return main | windows
+
+
 def platform_requirements(root: Path, platform: str) -> str:
     """The hash-lock entries for `platform` (platform_pins), in pip's
-    --require-hashes format. The whole lock must match pyproject.toml first."""
-    pyproject = root / "pyproject.toml"
-    lock = parse_lock((root / LOCK.relative_to(ROOT)).read_text())
-    check_lock(lock, pinned(pyproject) | pinned(pyproject, build=True))
+    --require-hashes format. Both locks must match pyproject.toml first."""
+    lock = read_locks(root)
     out = []
-    for name, version in sorted(platform_pins(pyproject, platform).items()):
+    for name, version in sorted(platform_pins(root / "pyproject.toml", platform).items()):
         hashes = lock[name][1]
         out.append(f"{name}=={version} \\\n" + " \\\n".join(f"    --hash=sha256:{h}" for h in hashes) + "\n")
     return "".join(out)
 
 
+# uv's --python-platform for each packaged OS: the lock and closure checks
+# resolve for the machine each artifact runs on.
+UV_PLATFORM = {
+    "macos": "aarch64-apple-darwin",
+    "linux": "x86_64-unknown-linux-gnu",
+    "windows": "x86_64-pc-windows-msvc",
+}
+
+
+def _uv_compile(req: Path, out: Path, platform: str, *flags: str) -> None:
+    env = dict(os.environ, UV_CONFIG_FILE=os.devnull, UV_NO_CONFIG="1")
+    cmd = ["uv", "pip", "compile", str(req), *flags, "--python-version", PY_MINOR]
+    cmd += ["--python-platform", UV_PLATFORM[platform], "--index-url", INDEX_URL]
+    subprocess.run([*cmd, "--no-header", "--no-annotate", "--quiet", "-o", str(out)], check=True, env=env)
+
+
+def unpinned_dependencies(pins: dict[str, str], resolved: dict[str, tuple[str, list[str]]]) -> list[str]:
+    """What a full resolution of `pins` added or changed: a dependency some
+    pinned wheel declares (for that OS) that is not pinned at that version."""
+    return [f"{n}=={v}" for n, (v, _) in sorted(resolved.items()) if pins.get(n) != v]
+
+
+def check_closure(root: Path, work: Path) -> None:
+    """Resolve each artifact's pins with their dependencies, for its OS, and fail
+    if the resolution needs anything not pinned: the locks install with --no-deps,
+    so a dependency behind an environment marker (pywin32 on win32) would
+    otherwise be left out of that artifact."""
+    main_pins, _ = lock_pins(root / "pyproject.toml")
+    sets = {p: platform_pins(root / "pyproject.toml", p) for p in ("linux", "windows")}
+    sets["macos"] = main_pins  # the DMG installs all of brain-lock.txt, extras included
+    problems = []
+    for platform, pins in sets.items():
+        req, out = work / f"closure-{platform}.in", work / f"closure-{platform}.txt"
+        req.write_text("".join(f"{n}=={v}\n" for n, v in sorted(pins.items())))
+        _uv_compile(req, out, platform)
+        problems += [f"{platform}: {d}" for d in unpinned_dependencies(pins, parse_lock(out.read_text()))]
+    if problems:
+        raise SystemExit("error: pinned packages need dependencies pyproject.toml does not pin: " + "; ".join(problems))
+
+
 def write_lock(root: Path = ROOT) -> None:
-    """Regenerate tools/release/brain-lock.txt from pyproject.toml's exact pins with
-    uv (hashes from PyPI only, no config files, no resolution of extra deps)."""
-    pins = pinned(root / "pyproject.toml") | pinned(root / "pyproject.toml", build=True)
+    """Regenerate tools/release/brain-lock.txt and brain-lock-windows.txt from
+    pyproject.toml's exact pins with uv (hashes from PyPI only, no config files,
+    no resolution of extra deps), after check_closure."""
+    main_pins, windows_pins = lock_pins(root / "pyproject.toml")
     work = root / "build" / "dmg" / "lock"
     work.mkdir(parents=True, exist_ok=True)
-    req = work / "in.txt"
-    req.write_text("".join(f"{n}=={v}\n" for n, v in sorted(pins.items())))
-    env = dict(os.environ, UV_CONFIG_FILE=os.devnull, UV_NO_CONFIG="1")
-    subprocess.run(
-        [
-            "uv",
-            "pip",
-            "compile",
-            str(req),
-            "--generate-hashes",
-            "--no-deps",
-            "--python-version",
-            PY_MINOR,
-            "--python-platform",
-            "aarch64-apple-darwin",
-            "--index-url",
-            "https://pypi.org/simple",
-            "--no-header",
-            "--no-annotate",
-            "--quiet",
-            "-o",
-            str(LOCK),
-        ],
-        check=True,
-        env=env,
-    )
-    check_lock(parse_lock(LOCK.read_text()), pins)
-    log(f"wrote {LOCK.relative_to(root)} ({len(pins)} packages with hashes)")
+    check_closure(root, work)
+    for path, pins, platform in ((LOCK, main_pins, "macos"), (WINDOWS_LOCK, windows_pins, "windows")):
+        path = root / path.relative_to(ROOT)
+        if not pins:
+            path.unlink(missing_ok=True)
+            continue
+        req = work / f"{path.stem}.in"
+        req.write_text("".join(f"{n}=={v}\n" for n, v in sorted(pins.items())))
+        _uv_compile(req, path, platform, "--generate-hashes", "--no-deps")
+        check_lock(parse_lock(path.read_text()), pins, path)
+        log(f"wrote {path.relative_to(root)} ({len(pins)} packages with hashes)")
 
 
 def check_report(report: dict, pins: dict[str, str], project: str = "skydive") -> list[dict]:
@@ -405,8 +461,9 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     # --no-deps), from PyPI only, with no pip config file or PIP_* variable
     # from this machine. Then the brain itself, offline, built with the
     # setuptools the lock just installed (--no-build-isolation).
-    runtime_pins = pinned(root / "pyproject.toml")
-    pins = runtime_pins | pinned(root / "pyproject.toml", build=True)
+    # brain-lock.txt only: brain-lock-windows.txt is for the MSI.
+    pins, _ = lock_pins(root / "pyproject.toml")
+    runtime_pins = {n: v for n, v in pinned(root / "pyproject.toml").items() if n in pins}
     check_lock(parse_lock(LOCK.read_text()), pins)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PIP_", "PYTHON"))}
     env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INPUT="1", TMPDIR=str(work))  # scratch stays in the build folder

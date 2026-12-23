@@ -118,7 +118,9 @@ above are fully tested on macOS.
 the release client in `bin\` (added to PATH), a standalone CPython in
 `brain\python\` checked against the SHA-256 you pass, the brain's dependencies
 as wheels from PyPI checked against `tools/release/brain-lock.txt`
-(`--require-hashes`, the Windows part of the DMG's lock), the brain itself
+(`--require-hashes`, the Windows part of the DMG's lock) and
+`tools/release/brain-lock-windows.txt` (pywin32, which `mcp` needs on
+Windows and the DMG never installs), the brain itself
 installed offline from a clean copy of this checkout, and
 `skydive-brain.cmd` to start it on loopback. No path of the build machine
 ships: the client is built with `--remap-path-prefix` for the checkout and

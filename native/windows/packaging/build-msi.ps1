@@ -9,8 +9,8 @@
      licences (tools\release\runtime_licenses.py: the archive must be one
      tools\release\runtime-licenses.json covers; needs zstd on PATH).
   3. The brain's dependencies as wheels from PyPI checked against
-     tools\release\brain-lock.txt (pip --require-hashes), then the brain
-     itself from this checkout, offline.
+     tools\release\brain-lock.txt and brain-lock-windows.txt (pip
+     --require-hashes), then the brain itself from this checkout, offline.
   4. WiX Toolset 5 (pinned) builds out\SkyDive-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything.
@@ -72,7 +72,9 @@ if ($LASTEXITCODE -ne 0) { throw "cannot write the Python runtime licences" }
 Write-Host "3/4 brain: hash-locked dependency wheels from PyPI, then the brain itself offline"
 $PyDir = Join-Path $Stage "brain\python"
 # The same hash lock as the DMG (tools\release\brain-lock.txt), filtered to
-# what installs on Windows; no pip config file or PIP_* variable from this machine.
+# what installs on Windows, plus the Windows-only pins (brain-lock-windows.txt:
+# pywin32, which mcp needs on win32); no pip config file or PIP_* variable from
+# this machine.
 $Locked = Join-Path $Out "brain-requirements.txt"
 $Lines = & $Python -I (Join-Path $Root "tools\release\dmg_brain.py") requirements --platform windows
 if ($LASTEXITCODE -ne 0) { throw "cannot list the locked dependencies" }
@@ -112,7 +114,8 @@ if (Test-Path -LiteralPath $Scripts) { Remove-Item -LiteralPath $Scripts -Recurs
 Get-ChildItem -LiteralPath $PyDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 if ($LASTEXITCODE -ne 0) { throw "compileall failed" }
-& $Python -I -B -c "import skydive, sys; print('brain', skydive.__name__, sys.version)"
+# mcp too: on Windows its package import loads pywin32 (win32api, win32job).
+& $Python -I -B -c "import mcp, skydive, sys; print('brain', skydive.__name__, sys.version)"
 if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 Copy-Item -LiteralPath (Join-Path $Here "skydive-brain.cmd") -Destination $Stage
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")

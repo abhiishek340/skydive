@@ -246,7 +246,7 @@ ci-secrets: tools
 	$(TOOLS_BIN)/gitleaks detect --source . --no-banner --redact --exit-code 1
 
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
-# and extras), the DMG's hashed brain lock, the CI tools' lock; then RustSec
+# and extras), the hashed brain locks (DMG; Windows-only pins), the CI tools' lock; then RustSec
 # advisories, licenses and sources (crates.io only) with cargo-deny (every feature);
 # THIRD_PARTY_NOTICES.md's Rust table against Cargo.lock and each crate's declared licence;
 # its Python runtime tables against tools/release/runtime-licenses.json and the runtime pins.
@@ -259,6 +259,8 @@ ci-deps: tools
 	$(TPY)/pip-audit --strict --progress-spinner off $(AUDIT_IGNORE) --no-deps --disable-pip -r .scratch/ci/pins.txt
 	@if [ -f tools/release/brain-lock.txt ]; then \
 		$(TPY)/pip-audit --strict --progress-spinner off $(AUDIT_IGNORE) --require-hashes --disable-pip -r tools/release/brain-lock.txt; fi
+	@if [ -f tools/release/brain-lock-windows.txt ]; then \
+		$(TPY)/pip-audit --strict --progress-spinner off $(AUDIT_IGNORE) --require-hashes --disable-pip -r tools/release/brain-lock-windows.txt; fi
 	$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r tools/ci/requirements-tools.txt
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(CLIENTS) --locked check
 	$(TPY)/python tools/release/rust_licenses.py check --strict
