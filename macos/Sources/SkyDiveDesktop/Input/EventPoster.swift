@@ -56,23 +56,56 @@ public final class CGEventPoster: EventPoster {
     /// kCGMouseEventWindowUnderMousePointer(ThatCanHandleThisEvent).
     static let windowUnderPointer = CGEventField(rawValue: 91)!
     static let windowThatCanHandle = CGEventField(rawValue: 92)!
+    /// The window number AppKit reads into NSEvent.windowNumber. The window
+    /// server fills it for HID events after its hit test; an event posted to a
+    /// process skips that test, so without it (91 and 92 alone are not read)
+    /// AppKit gets windowNumber 0 and drops the click, drag or scroll.
+    static let windowNumberField = CGEventField(rawValue: 51)!
+
+    /// CoreGraphics' CGEventSetWindowLocation: where the event lands in the
+    /// window (points from the window's top-left), which AppKit reads into
+    /// locationInWindow once the window number is set. Not in the public
+    /// headers, so looked up at run time; nil when this macOS lacks it.
+    typealias SetWindowLocation = @convention(c) (CGEvent, CGPoint) -> Void
+    static let setWindowLocation: SetWindowLocation? = {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGEventSetWindowLocation") else { return nil }  // RTLD_DEFAULT
+        return unsafeBitCast(sym, to: SetWindowLocation.self)
+    }()
 
     /// The target app's on-screen window under `p`, else its frontmost normal window.
     public static func windowID(pid: pid_t, at p: CGPoint) -> CGWindowID? {
+        window(pid: pid, at: p)?.id
+    }
+
+    /// The target app's on-screen window under `p` (number and bounds in
+    /// global points), else its frontmost normal window.
+    static func window(pid: pid_t, at p: CGPoint) -> (id: CGWindowID, bounds: CGRect)? {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
-        var fallback: CGWindowID?
+        var fallback: (id: CGWindowID, bounds: CGRect)?
         for w in info {
             guard (w[kCGWindowOwnerPID as String] as? pid_t) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
                 let id = w[kCGWindowNumber as String] as? CGWindowID,
                 let b = w[kCGWindowBounds as String] as? [String: CGFloat]
             else { continue }
             let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-            if r.contains(p) { return id }
-            if fallback == nil { fallback = id }
+            if r.contains(p) { return (id, r) }
+            if fallback == nil { fallback = (id, r) }
         }
         return fallback
+    }
+
+    /// Aim an event posted to a process at its window under `point`: the
+    /// window number and the point in that window, as the window server's hit
+    /// test would have set them for a HID event.
+    static func route(_ ev: CGEvent, pid: pid_t, at point: CGPoint) {
+        guard let w = window(pid: pid, at: point) else { return }
+        ev.setIntegerValueField(windowUnderPointer, value: Int64(w.id))
+        ev.setIntegerValueField(windowThatCanHandle, value: Int64(w.id))
+        guard let setWindowLocation else { return }
+        ev.setIntegerValueField(windowNumberField, value: Int64(w.id))
+        setWindowLocation(ev, CGPoint(x: point.x - w.bounds.minX, y: point.y - w.bounds.minY))
     }
 
     func tag(_ ev: CGEvent, flags: UInt64) {
@@ -122,12 +155,9 @@ public final class CGEventPoster: EventPoster {
             if e.kind == .mouseDown || e.kind == .mouseUp {
                 ev.setIntegerValueField(.mouseEventClickState, value: Int64(e.clickState))
             }
-            if case .process(let pid) = target, let wid = Self.windowID(pid: pid, at: point) {
-                // Events posted to a process skip the window server's hit test;
-                // without a window number AppKit cannot route the click.
-                ev.setIntegerValueField(Self.windowUnderPointer, value: Int64(wid))
-                ev.setIntegerValueField(Self.windowThatCanHandle, value: Int64(wid))
-            }
+            // Events posted to a process skip the window server's hit test;
+            // without a window AppKit cannot route the click.
+            if case .process(let pid) = target { Self.route(ev, pid: pid, at: point) }
             tag(ev, flags: e.flags)
             deliver(ev, target)
             lastPoint[target] = point
@@ -154,6 +184,7 @@ public final class CGEventPoster: EventPoster {
                 throw PostError.createFailed("scroll")
             }
             ev.location = point
+            if case .process(let pid) = target { Self.route(ev, pid: pid, at: point) }
             tag(ev, flags: e.flags)
             deliver(ev, target)
         }
