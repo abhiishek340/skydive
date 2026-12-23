@@ -9,7 +9,7 @@ import pytest
 from brain_host import as_brain_host
 
 from skydive.models import catalog
-from skydive.models.costs import BudgetExceeded, CostMeter, Rate, checked_costs, describe, price_for
+from skydive.models.costs import BudgetExceeded, CostMeter, Rate, canonical, checked_costs, describe, price_for
 from skydive.models.providers.base import StreamTiming
 from skydive.system import config as config_mod
 from skydive.system.config import Config, ConfigError, load_config
@@ -127,7 +127,7 @@ def test_an_unpriced_turn_leaves_the_task_cost_unknown(tmp_path):
     m.turn("s1:1", "y:unknown", 1000, 0)
     total, tin, _ = m.task_total("s1:1")
     assert total is None and tin == 2000
-    assert describe(None, 2000, 0) == "cost: price unknown (2000 in, 0 out tokens)"
+    assert describe(None, 2000, 0) == "cost: price not listed (2000 in, 0 out tokens)"
 
 
 def test_turns_without_tokens_are_not_recorded(tmp_path):
@@ -268,3 +268,73 @@ def test_a_finished_task_carries_its_cost(tmp_path, monkeypatch):
 
     task = asyncio.run(go())
     assert "cost: $0.0025 (1000 in, 50 out tokens)" in s.tasks.notes(task["task_id"])
+
+
+# ------------------------------------------------------------ price list
+def test_the_default_anthropic_model_has_a_listed_price(tmp_path):
+    rate = price_for("anthropic:claude-haiku-5-5", cfg(tmp_path))
+    assert rate is not None and rate.source.startswith("price list")
+    assert (rate.input_per_mtok, rate.output_per_mtok) == (0.10, 0.50)
+    # The note from the report that started this: 3384 in, 159 out tokens.
+    assert describe(rate.usd(3384, 159), 3384, 159) == "cost: $0.0004 (3384 in, 159 out tokens)"
+    assert price_for("claude:claude-haiku-5-5", cfg(tmp_path)) == rate
+
+
+def test_a_long_prompt_pays_the_long_tier_for_every_token(tmp_path):
+    rate = price_for("anthropic:claude-haiku-5-5", cfg(tmp_path))
+    assert rate is not None
+    assert rate.usd(100_000, 1000) == pytest.approx((100_000 * 0.10 + 1000 * 0.50) / 1e6)
+    assert rate.usd(100_001, 1000) == pytest.approx((100_001 * 0.50 + 1000 * 2.50) / 1e6)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "anthropic:claude-haiku-5-5",
+        "openai:gpt-6-luna",
+        "openai-responses:gpt-6-luna",
+        "gemini:gemini-3.1-flash-lite",
+        "google:models/gemini-3.1-flash-lite",
+        "gemini-computer-use:gemini-4-neon",
+        "gemini-computer-use:gemini-3.5-flash-lite",
+        "openrouter:google/gemini-3.1-flash-lite",
+    ],
+)
+def test_every_default_model_has_a_price(tmp_path, spec):
+    assert price_for(spec, cfg(tmp_path)) is not None
+
+
+def test_every_listed_price_names_its_source_and_date():
+    from skydive.models.costs import LISTED_PRICES
+
+    for spec, row in LISTED_PRICES.items():
+        assert spec == canonical(spec)
+        assert row.source.startswith("https://") and len(row.checked) == 10 and row.checked[4] == "-"
+
+
+def test_config_and_catalog_prices_win_over_the_list(tmp_path):
+    c = cfg(tmp_path, costs={"anthropic:claude-haiku-5-5": {"input": 9.0, "output": 9.0}})
+    assert price_for("anthropic:claude-haiku-5-5", c) == Rate(9.0, 9.0, "config")
+    entry = {
+        "id": "google/gemini-3.1-flash-lite",
+        "architecture": {},
+        "pricing": {"prompt": "1e-6", "completion": "2e-6"},
+    }
+    c = cfg(tmp_path)
+    catalog._write_cache(
+        catalog.cache_path(c, "openrouter"), time.time(), catalog.parse("openrouter", {"data": [entry]})
+    )
+    rate = price_for("openrouter:google/gemini-3.1-flash-lite", c)
+    assert rate is not None and rate.source == "openrouter catalog"
+
+
+def test_an_unlisted_model_reads_gracefully(tmp_path):
+    m = CostMeter(cfg(tmp_path), tmp_path / "costs.jsonl")
+    m.turn("s1:1", "anthropic:claude-not-a-model", 3384, 159)
+    total, tin, tout = m.task_total("s1:1")
+    assert total is None
+    note = describe(total, tin, tout)
+    assert note == "cost: price not listed (3384 in, 159 out tokens)"
+    assert "unknown" not in note and "error" not in note
+    # Live models are priced per modality: not given one flat price.
+    assert price_for("gemini-live:gemini-4-live", cfg(tmp_path)) is None

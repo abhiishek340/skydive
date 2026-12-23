@@ -6,8 +6,12 @@ Prices are never guessed. A model's price comes from, in order:
    a price under `claude:x` counts for `anthropic:x`, the name a provider
    reports, and the other way round;
 2. the OpenRouter catalog the engine already cached (`skydive models`), whose
-   own pricing fields state it (models/catalog.py). Nothing is fetched here.
-Otherwise the price is unknown: tokens are still recorded, the cost is not.
+   own pricing fields state it (models/catalog.py). Nothing is fetched here;
+3. `LISTED_PRICES` below: the default models SkyDive offers, each with the
+   vendor pricing page it was copied from and the date it was checked.
+Otherwise the price is not listed: tokens are still recorded, the cost is not.
+Listed prices are the standard tier with no prompt-cache discount, so a call
+that hit a vendor's cache is charged as if it had not.
 
 Every model call that states its tokens goes to the ledger
 (data_dir/costs.jsonl, one line per call: day, task, kind, provider, tokens,
@@ -52,10 +56,83 @@ class BudgetExceeded(ValueError):
 class Rate:
     input_per_mtok: float
     output_per_mtok: float
-    source: str  # "config" or "openrouter catalog"
+    source: str  # "config", "openrouter catalog" or "price list, checked <date>"
+    # A long-prompt tier: a call with more than `long_above` input tokens pays
+    # the long rates for all its tokens (the vendor prices each request alone).
+    long_above: int | None = None
+    long_input_per_mtok: float | None = None
+    long_output_per_mtok: float | None = None
 
     def usd(self, input_tokens: int, output_tokens: int) -> float:
-        return (input_tokens * self.input_per_mtok + output_tokens * self.output_per_mtok) / 1_000_000
+        rin, rout = self.input_per_mtok, self.output_per_mtok
+        if (
+            self.long_above is not None
+            and input_tokens > self.long_above
+            and self.long_input_per_mtok is not None
+            and self.long_output_per_mtok is not None
+        ):
+            rin, rout = self.long_input_per_mtok, self.long_output_per_mtok
+        return (input_tokens * rin + output_tokens * rout) / 1_000_000
+
+
+@dataclass(frozen=True)
+class ListedPrice:
+    """A vendor's published standard-tier price, USD per million tokens."""
+
+    input: float
+    output: float
+    source: str  # the vendor's official pricing page
+    checked: str  # the date the page was read, YYYY-MM-DD
+    long_above: int | None = None
+    long_input: float | None = None
+    long_output: float | None = None
+
+    def rate(self) -> Rate:
+        return Rate(
+            self.input,
+            self.output,
+            f"price list, checked {self.checked}",
+            self.long_above,
+            self.long_input,
+            self.long_output,
+        )
+
+
+_ANTHROPIC_PRICES = "https://platform.claude.com/docs/en/about-claude/pricing"  # docs.anthropic.com redirects here
+_OPENAI_PRICES = "https://developers.openai.com/api/docs/pricing"  # platform.openai.com/docs/pricing redirects here
+_GEMINI_PRICES = "https://aistudio.google.com/docs/pricing"  # ai.google.dev/gemini-api/docs/pricing redirects here
+_OPENROUTER_PRICES = "https://openrouter.ai/api/v1/models"  # OpenRouter's own catalog, "pricing" fields
+
+# The models SkyDive offers by default (the app's provider list, the config
+# defaults, doctor's ping models), keyed by canonical spec. Only prices read
+# on the vendor's own page; a model whose price could not be read there is
+# left out and reads "price not listed". Not listed on purpose: Live models
+# (gemini-live, openai-realtime), priced per modality while a Live usage
+# report sums its tokens; DeepSeek, priced by time of day (peak and off-peak).
+LISTED_PRICES: dict[str, ListedPrice] = {
+    # Up to 100,000 prompt tokens; over that, every token of the request pays more.
+    "anthropic:claude-haiku-5-5": ListedPrice(
+        0.10, 0.50, _ANTHROPIC_PRICES, "2026-12-22", long_above=100_000, long_input=0.50, long_output=2.50
+    ),
+    # Short context up to 272,000 input tokens; Long rates above that.
+    "openai:gpt-6-luna": ListedPrice(
+        0.10, 0.50, _OPENAI_PRICES, "2026-12-22", long_above=272_000, long_input=0.20, long_output=0.75
+    ),
+    # Paid tier, text / image / video input.
+    "gemini:gemini-3.1-flash-lite": ListedPrice(0.25, 1.50, _GEMINI_PRICES, "2026-12-22"),
+    "gemini:gemini-3.5-flash-lite": ListedPrice(0.30, 2.50, _GEMINI_PRICES, "2026-12-22"),
+    "gemini:gemini-4-neon": ListedPrice(3.00, 15.00, _GEMINI_PRICES, "2026-12-22"),
+    "openrouter:google/gemini-3.1-flash-lite": ListedPrice(0.25, 1.50, _OPENROUTER_PRICES, "2026-12-22"),
+}
+# Vendors that bill a model at the plain Gemini API price of the same name.
+_LISTED_AS = {"gemini-computer-use": "gemini"}
+
+
+def listed_price(spec: str) -> Rate | None:
+    """The `LISTED_PRICES` rate of provider `spec`, or None when it is not listed."""
+    vendor, _, model = canonical(spec).partition(":")
+    row = LISTED_PRICES.get(f"{_LISTED_AS.get(vendor, vendor)}:{model}")
+    return row.rate() if row else None
 
 
 def _number(value: Any) -> float | None:
@@ -112,7 +189,7 @@ def price_for(spec: str, config: Config) -> Rate | None:
         for m in cached[1] if cached else []:
             if m.id == model and m.input_usd_per_mtok is not None and m.output_usd_per_mtok is not None:
                 return Rate(m.input_usd_per_mtok, m.output_usd_per_mtok, "openrouter catalog")
-    return None
+    return listed_price(spec)
 
 
 def checked_costs(value: Any) -> dict[str, dict[str, float]]:
@@ -265,6 +342,7 @@ def report(provider: Any, input_tokens: int | None, output_tokens: int | None, *
 
 
 def describe(total: float | None, tin: int, tout: int) -> str:
-    """The task note: `cost: $0.0123 (1200 in, 300 out tokens)`."""
-    usd = "price unknown" if total is None else f"${total:.4f}"
+    """The task note: `cost: $0.0123 (1200 in, 300 out tokens)`, or `cost:
+    price not listed (...)` when a turn's model has no price in any source."""
+    usd = "price not listed" if total is None else f"${total:.4f}"
     return f"cost: {usd} ({tin} in, {tout} out tokens)"

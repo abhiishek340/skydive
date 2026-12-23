@@ -126,7 +126,7 @@ values that stop working, such as `fps = 0`). `--config PATH` gets full trust.
 
 ```toml
 # ~/.config/skydive/config.toml
-provider = "anthropic:claude-haiku-5.5"   # planner, vendor:model
+provider = "anthropic:claude-haiku-5-5"   # planner, vendor:model
 decider  = "openai:gpt-6-luna"            # yes/no decisions
 stt      = "parakeet:v3"                  # on-device speech-to-text
 fallback = ["openrouter:google/gemini-3.1-flash-lite"]
