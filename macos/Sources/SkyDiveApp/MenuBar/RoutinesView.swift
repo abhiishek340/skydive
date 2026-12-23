@@ -270,25 +270,21 @@ struct SuggestedRoutineDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
+            // The name field is the heading: the suggested name shows once, ready to edit.
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(candidate.title).font(T.title).lineLimit(2)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Suggested · " + Routines.meta(candidate.plan)).font(T.caption).foregroundStyle(P.secondaryText)
-                }
-                Spacer(minLength: Theme.Space.m)
-                IconButton("xmark", help: "Dismiss Suggestion") { model.dismiss(candidate) }
-            }
-            VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                HStack(spacing: Theme.Space.s) {
-                    TextField("Name", text: $name, prompt: Text("Up to 80 characters"))
-                        .textFieldStyle(.roundedBorder)
+                    TextField("Name", text: $name, prompt: Text("Name this routine"))
+                        .textFieldStyle(.plain).font(T.title)
+                        .help("Rename it, then Save")
                         .onSubmit(save)
                         .axControl("Routine name", hint: "Up to 80 characters. Return saves it.")
-                    Button("Save", action: save).buttonStyle(.primaryAction)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Text("Suggested · " + Routines.meta(candidate.plan)).font(T.caption).foregroundStyle(P.secondaryText)
+                    if let why = problem { Text(why).font(T.secondary).foregroundStyle(P.dangerText) }
                 }
-                if let why = problem { Text(why).font(T.secondary).foregroundStyle(P.dangerText) }
+                Spacer(minLength: Theme.Space.m)
+                Button("Save", action: save).buttonStyle(.primaryAction)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                IconButton("xmark", help: "Dismiss Suggestion") { model.dismiss(candidate) }
             }
             StepsPreview(plan: candidate.plan)
             Text(Routines.footer).font(T.caption).foregroundStyle(P.secondaryText)
