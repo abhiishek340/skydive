@@ -157,7 +157,10 @@ class Bridge:
                     writer.write(line)
                     await writer.drain()
                     raw = await reader.readline()
-                except (ConnectionError, ValueError) as exc:  # a reset, or an answer past the read limit
+                except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError) as exc:
+                    # Linux reports a brain that hung up before reading as a reset.
+                    raise ValueError("the brain closed the control channel without an answer") from exc
+                except (ConnectionError, ValueError) as exc:  # an answer past the read limit, or another failure
                     raise ValueError(f"the brain's control channel failed: {type(exc).__name__}") from exc
                 if not raw:
                     raise ValueError("the brain closed the control channel without an answer")

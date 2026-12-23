@@ -634,6 +634,7 @@ def test_reactivating_while_busy_stops_the_running_task_first(tmp_path):
                 with planner('done "again"\n'):
                     await c.send("task.activate", task_id=1)
                     await c.wait("computer.label.updated", label="Paused")
+                    await asyncio.sleep(0.05)  # Windows' clock ticks every ~16 ms: arrive after the stop
                     await c.send_frame(2)  # after a stop the next action waits for a new picture
                     async with asyncio.timeout(5):
                         while states(c, 1)[-1:] != ["done"] or len(states(c, 1)) < 4:
@@ -773,6 +774,7 @@ async def barrier(c: Client) -> list[dict]:
 
 
 async def still_works(c: Client, seq: int) -> None:
+    await asyncio.sleep(0.05)  # Windows' clock ticks every ~16 ms: a frame after any stop is newer
     await c.send_frame(seq)
     with planner('done "ok"\n'):
         before = len(c.of("task.updated"))
