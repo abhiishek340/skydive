@@ -232,7 +232,8 @@ extension OnboardingView {
                         Button(keyCheck == .checking ? "Checking…" : "Save", action: checkAndSaveKey)
                             .buttonStyle(.secondaryAction)
                             .disabled(!keyDraft.canSave || keyCheck == .checking)
-                            .obControl("Save key", hint: "Asks \(chosen.name) whether the key works (a free request, no screenshot), then saves it to the login Keychain")
+                            .obControl("Save key", hint: "Asks \(chosen.name) whether the key works (a free request, no screenshot), then saves it to the login Keychain",
+                                       value: keyCheck == .checking ? "Checking" : nil)
                     }
                     if let url = keyURL {
                         Link("Get a Key…", destination: url)

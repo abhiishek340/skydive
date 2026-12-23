@@ -48,8 +48,9 @@ struct OnboardingView: View {
 
     init(state: AppState, flow: OnboardingFlow = OnboardingFlow(), guide: GuidePhase = .idle,
          previewGrants: [Bool]? = nil, keyCheck: KeyCheckPhase = .idle, keyFieldOpen: Bool? = nil,
-         finish: @escaping () -> Void = {}) {
+         mic: MicrophonePermission? = nil, finish: @escaping () -> Void = {}) {
         self.state = state
+        if let mic { _mic = StateObject(wrappedValue: mic) }  // tests: a given microphone state
         _flow = State(initialValue: flow)
         _guide = State(initialValue: guide)
         _keyCheck = State(initialValue: keyCheck)
@@ -86,6 +87,10 @@ struct OnboardingView: View {
             state.testVoice?.stop()
         }
         .onChange(of: flow.step) { _, step in if !isStatic { remember(step) } }
+        // The dry run's result appears beside its link: VoiceOver says it too.
+        .onChange(of: state.demo) { _, demo in
+            if demo != .running, let line = demoLine { AccessibilityNotification.Announcement(line).post() }
+        }
         .onChange(of: state.agentAccounts) { noteAccounts() }
         // Back from System Settings or Terminal: pick up a switch turned on
         // there, or an agent signed in meanwhile.
@@ -462,6 +467,7 @@ struct OnboardingView: View {
                                    : "Dry run of \u{201C}\(AppState.instantDemoText)\u{201D} on your real screen. Nothing moves.")
                     if let line = demoLine {
                         Text(line).font(T.secondary).foregroundStyle(P.secondaryText).lineLimit(2)
+                            .obLabel("Dry run: \(line)")
                     }
                 }
             }

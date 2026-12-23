@@ -75,7 +75,7 @@ struct PageDots: View {
 /// render each screen and check that every control has a label and a hint.
 @MainActor
 enum OBAccessibilityLog {
-    struct Entry: Equatable { let label: String; let hint: String?; let control: Bool }
+    struct Entry: Equatable { let label: String; let hint: String?; var value: String? = nil; let control: Bool }
     static var recording = false
     static var entries: [Entry] = []
 }
@@ -84,8 +84,10 @@ extension View {
     /// A control: label and hint for VoiceOver (and the onboarding accessibility test).
     @MainActor
     func obControl(_ label: String, hint: String, value: String? = nil) -> some View {
-        if OBAccessibilityLog.recording { OBAccessibilityLog.entries.append(.init(label: label, hint: hint, control: true)) }
-        return accessibilityLabel(label).accessibilityHint(hint).accessibilityValue(value ?? "")
+        if OBAccessibilityLog.recording { OBAccessibilityLog.entries.append(.init(label: label, hint: hint, value: value, control: true)) }
+        // No value given: the control keeps its own (an empty one would hide
+        // whether the key field holds anything).
+        return accessibilityLabel(label).accessibilityHint(hint).modifier(OBOptionalValue(value: value))
     }
 
     /// Something VoiceOver reads that is not a control (a heading, a status).
@@ -93,5 +95,12 @@ extension View {
     func obLabel(_ label: String) -> some View {
         if OBAccessibilityLog.recording { OBAccessibilityLog.entries.append(.init(label: label, hint: nil, control: false)) }
         return accessibilityLabel(label)
+    }
+}
+
+private struct OBOptionalValue: ViewModifier {
+    let value: String?
+    func body(content: Content) -> some View {
+        if let value { content.accessibilityValue(value) } else { content }
     }
 }
