@@ -21,6 +21,7 @@ VECTORS = json.loads((ROOT / "spec/app-name-vectors.json").read_text(encoding="u
 WIN_APPS = VECTORS["windows"]["apps"]
 LINUX_EXE = VECTORS["linux"]["exe"]
 LINUX_APPS = VECTORS["linux"]["apps"]
+LINUX_PROCESS = VECTORS["linux"]["process"]["cases"]
 
 
 # ----------------------------------------------------- the shared vectors
@@ -47,8 +48,14 @@ def test_linux_names_follow_the_shared_vectors(app):
         assert not front.named_by(q), q
 
 
+@pytest.mark.parametrize("case", LINUX_PROCESS, ids=[f"{c['comm']!r}-{c['exe']!r}" for c in LINUX_PROCESS])
+def test_linux_process_names_follow_the_shared_vectors(case):
+    # P-32: the first is the name a client session reports for the app.
+    assert fa.ordered_names(case["comm"], case["exe"]) == case["names"]
+
+
 def test_the_vectors_cover_both_hosts():
-    assert len(WIN_APPS) >= 3 and len(LINUX_EXE) >= 3 and len(LINUX_APPS) >= 2
+    assert len(WIN_APPS) >= 3 and len(LINUX_EXE) >= 3 and len(LINUX_APPS) >= 2 and len(LINUX_PROCESS) >= 5
 
 
 def test_only_ascii_letters_fold_in_windows_names():
@@ -153,8 +160,11 @@ def fake_proc(root: Path, pid: int, comm: str | None, exe: str | None) -> str:
 
 
 def test_proc_names_are_comm_then_the_executables_file_name(tmp_path):
-    root = fake_proc(tmp_path, 7, "gnome-terminal-", "/usr/libexec/gnome-terminal-server")
-    assert fa.proc_names(7, root) == ["gnome-terminal-", "gnome-terminal-server"]
+    root = fake_proc(tmp_path, 7, "Web Content", "/usr/lib/firefox/firefox")
+    assert fa.proc_names(7, root) == ["Web Content", "firefox"]
+    # comm cut at 15 bytes by the kernel: the full name first, as the Linux client orders them.
+    root = fake_proc(tmp_path, 8, "gnome-terminal-", "/usr/libexec/gnome-terminal-server")
+    assert fa.proc_names(8, root) == ["gnome-terminal-server", "gnome-terminal-"]
 
 
 def test_proc_names_drop_repeats_deleted_and_missing(tmp_path):

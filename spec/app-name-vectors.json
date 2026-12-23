@@ -1,5 +1,5 @@
 {
-  "about": "How the Windows and Linux clients name an app for `--private NAME` (the name a client session reports as its app), and how `skydive run` names the app in front on those hosts (engine/skydive/policy/front_app.py, backlog P-04). Checked by native/windows/src/winlist.rs, native/linux/src/proc.rs, native/linux/src/target.rs and engine/tests/policy/test_front_app.py.",
+  "about": "How the Windows and Linux clients name an app for `--private NAME` and name the app a client session reports (its target_app and client.state frontmost_app, backlog P-32), and how `skydive run` names the app in front on those hosts (engine/skydive/policy/front_app.py, backlog P-04). Checked by native/windows/src/winlist.rs, native/linux/src/proc.rs, native/linux/src/target.rs and engine/tests/policy/test_front_app.py.",
   "windows": {
     "about": "`image` is the process image path (QueryFullProcessImageNameW). `stem` is the executable's file stem, the app's name. A `query` names the app when its own file stem (after the last \\ or /, without .exe in any case) equals `stem`, ignoring case.",
     "apps": [
@@ -37,6 +37,22 @@
   },
   "linux": {
     "about": "`exe` is the /proc/PID/exe link and `name` its file name (null: none). A process answers to /proc/PID/comm, that file name and the window's WM_CLASS parts; a `query` names it when it equals one of them after trimming both, ignoring case.",
+    "process": {
+      "about": "The names a process answers to, in order, from its `comm` (/proc/PID/comm, null: unreadable) and `exe` link (null: unreadable): comm, then the exe file name, except that a comm of 15 bytes that begins the exe file name is the kernel's cut of it (TASK_COMM_LEN), so the exe file name comes first. The first name is the one a client session reports for the app (target_app, frontmost_app) and the one `skydive run` shows.",
+      "cases": [
+        {"comm": "firefox", "exe": "/usr/lib/firefox/firefox", "names": ["firefox"]},
+        {"comm": "gnome-terminal-", "exe": "/usr/libexec/gnome-terminal-server", "names": ["gnome-terminal-server", "gnome-terminal-"]},
+        {"comm": "Web Content", "exe": "/usr/lib/firefox/firefox", "names": ["Web Content", "firefox"]},
+        {"comm": "backup.py", "exe": "/usr/bin/python3.12", "names": ["backup.py", "python3.12"]},
+        {"comm": "abcdefghijklmno", "exe": "/opt/x/zzz", "names": ["abcdefghijklmno", "zzz"]},
+        {"comm": "abcdefghijklmno", "exe": "/opt/x/abcdefghijklmno", "names": ["abcdefghijklmno"]},
+        {"comm": "abcdefghijklmn", "exe": "/opt/x/abcdefghijklmnop", "names": ["abcdefghijklmn", "abcdefghijklmnop"]},
+        {"comm": "gedit\n", "exe": null, "names": ["gedit"]},
+        {"comm": null, "exe": "/usr/bin/gedit (deleted)", "names": ["gedit"]},
+        {"comm": "", "exe": "/", "names": []},
+        {"comm": null, "exe": null, "names": []}
+      ]
+    },
     "exe": [
       {"exe": "/usr/bin/gedit", "name": "gedit"},
       {"exe": "/usr/lib/firefox/firefox", "name": "firefox"},

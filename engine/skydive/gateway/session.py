@@ -633,7 +633,11 @@ class Session:
         self._read_capabilities(data)
         never_touch = list(getattr(self.cfg, "never_touch", []) or [])
         check_session(
-            never_touch, target_app=self.target_app, capture=self.capture_mode, capabilities=self.capabilities
+            never_touch,
+            target_app=self.target_app,
+            capture=self.capture_mode,
+            capabilities=self.capabilities,
+            platform=self.platform,
         )
         await self.emit(
             "session.created",

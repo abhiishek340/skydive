@@ -65,14 +65,25 @@ class NeverTouchRefused(ValueError):
     with this message)."""
 
 
-def check_session(entries: Iterable[str], *, target_app: str | None, capture: str, capabilities: Iterable[str]) -> None:
+def check_session(
+    entries: Iterable[str],
+    *,
+    target_app: str | None,
+    capture: str,
+    capabilities: Iterable[str],
+    platform: str | None = None,
+) -> None:
     """Refuse a session that cannot honour the list: Private mode on a
     never-touch app, or whole-screen capture from a client that cannot black
-    those apps out."""
+    those apps out. A Windows or Linux client names the shared app as it
+    does for `--private` (`KeePass`), which an entry written `KeePass.exe`
+    names too (policy/front_app.py `client_app_name`)."""
+    from skydive.policy.front_app import client_app_name
+
     nt = NeverTouch(entries)
     if not nt:
         return
-    if target_app and nt.matches(target_app):
+    if target_app and nt.matches(client_app_name(platform, target_app, nt.entries)):
         raise NeverTouchRefused("the shared app is on the never-touch list")
     if capture == "screen" and CAPABILITY not in set(capabilities):
         raise NeverTouchRefused("this client cannot black out never-touch apps: update it or share one app")

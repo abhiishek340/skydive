@@ -32,6 +32,7 @@ from skydive.control.grammar import (
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
 from skydive.policy.categories import Category
+from skydive.policy.front_app import client_app_name
 from skydive.policy.gate import MODIFIER_KEYS, PASSWORD_FIELD, TEXT_VERBS, SafetyGate, Verdict
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
@@ -277,9 +278,13 @@ class WireGate(SafetyGate):
         self.held = session.held
 
     def app(self) -> str | None:
-        """The session's target app, or the app the client last reported in front."""
+        """The session's target app, or the app the client last reported in
+        front (client.state). From a Windows or Linux client, the never-touch
+        or `app_policy` entry that names it as `--private` would, as written
+        (policy/front_app.py `client_app_name`, P-32)."""
         front = self.s.state.get("frontmost_app")
-        return self.s.target_app or (front if isinstance(front, str) else None)
+        name = self.s.target_app or (front if isinstance(front, str) else None)
+        return client_app_name(getattr(self.s, "platform", None), name, self.never_touch.entries, self.app_policy)
 
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the

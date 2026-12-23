@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from skydive.policy.never_touch import NeverTouch
+from skydive.system.platforms import resolve_platform
 
 # native/windows/src/winlist.rs
 FRAME_HOST_CLASS = "ApplicationFrameWindow"
@@ -71,6 +72,25 @@ def exe_name(link: str) -> str | None:
     link = link.removesuffix(" (deleted)")
     name = link.rsplit("/", 1)[-1]
     return name or None
+
+
+COMM_MAX = 15  # bytes of a process name the kernel keeps in comm (TASK_COMM_LEN)
+
+
+def ordered_names(comm: str | None, exe_link: str | None) -> list[str]:
+    """A process's names from /proc/PID/comm and the /proc/PID/exe link
+    (None: unreadable): comm, then the exe file name; when comm is the
+    kernel's 15-byte cut of the exe file name, the full name first (proc.rs
+    `ordered_names`). The first is the name the Linux client reports for the
+    app, and the one shown here."""
+    c = (comm or "").strip() or None
+    e = exe_name(exe_link) if exe_link is not None else None
+    if c and e and len(c.encode()) == COMM_MAX and len(e.encode()) > COMM_MAX and e.startswith(c):
+        return [e, c]
+    out = [c] if c else []
+    if e and e not in out:
+        out.append(e)
+    return out
 
 
 def wm_class_names(value: bytes) -> list[str]:
@@ -126,6 +146,31 @@ def gate_name(front: FrontApp | None, never_touch: Iterable[str] = (), policy_ap
         if isinstance(app, str) and front.named_by(app):
             return app
     return front.name
+
+
+def client_app_name(
+    platform: str | None,
+    name: object,
+    never_touch: Iterable[str] = (),
+    policy_apps: Iterable[str] = (),
+) -> str | None:
+    """The name the gate compares for a client session's app: its
+    `target_app`, or the app in front from `client.state` (P-32). Windows and
+    Linux clients name apps as they do for `--private` (`notepad`; comm or
+    the exe file name), so there the never-touch or `app_policy` entry that
+    names the app as `--private` would (`Notepad.exe`, a full path) is
+    returned as written, as for `skydive run`'s reader ([`gate_name`]). Other
+    clients' names are compared as they are."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    host = resolve_platform(platform)
+    if host == "windows":
+        front = FrontApp("windows", (name,), name)
+    elif host == "linux":
+        front = FrontApp("linux", (name,))
+    else:
+        return name
+    return gate_name(front, never_touch, policy_apps)
 
 
 # ----------------------------------------------------------------- Windows
@@ -261,22 +306,19 @@ class X11Api(Protocol):
 
 
 def proc_names(pid: int, proc_root: str = "/proc") -> list[str]:
-    """/proc/PID/comm and the file name of /proc/PID/exe (proc.rs `names`)."""
-    out: list[str] = []
+    """/proc/PID/comm and the file name of /proc/PID/exe, in the Linux
+    client's order (proc.rs `names`, `ordered_names`)."""
+    comm = exe = None
     try:
         with open(os.path.join(proc_root, str(pid), "comm"), encoding="utf-8", errors="replace") as f:
-            comm = f.read().strip()
-        if comm:
-            out.append(comm)
+            comm = f.read()
     except OSError:
         pass
     try:
-        name = exe_name(os.readlink(os.path.join(proc_root, str(pid), "exe")))
-        if name and name not in out:
-            out.append(name)
+        exe = os.readlink(os.path.join(proc_root, str(pid), "exe"))
     except OSError:
         pass
-    return out
+    return ordered_names(comm, exe)
 
 
 def x11_front_app(api: X11Api | None = None, proc_root: str = "/proc") -> FrontApp | None:
