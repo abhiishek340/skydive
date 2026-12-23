@@ -148,7 +148,7 @@ struct PracticeStage: View {
     static let rest = CGPoint(x: 486, y: 78)
 
     var query: String { phase.rawValue >= GuidePhase.typing.rawValue ? "Jev" : "" }
-    var result: String { phase == .done ? "Results for Jev: Jev Lindqvist" : "No search yet" }
+    var result: String { phase == .done ? "1 result: Jev Lindqvist" : "No search yet" }
 
     var target: CGPoint {
         switch phase {

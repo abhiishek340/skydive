@@ -144,8 +144,8 @@ final class SpeechModels: ObservableObject {
 /// Settings > Voice > Speech to text: one picker row, Cloud then each
 /// on-device model. Picking a model that is not downloaded downloads it
 /// (one at a time; a pick made meanwhile waits its turn) and uses it once
-/// ready; progress and Cancel show in the row meanwhile. Remove Download is in the row's context menu. Embed it in
-/// a `Form` section.
+/// ready; progress and Cancel show on a line under it meanwhile. Remove
+/// Download is in the row's context menu. Embed it in a `Form` section.
 struct SpeechModelPicker: View {
     @ObservedObject var state: AppState
     @ObservedObject var models: SpeechModels
@@ -155,26 +155,18 @@ struct SpeechModelPicker: View {
 
     var body: some View {
         LabeledContent("Speech to text") {
-            HStack(spacing: Theme.Space.s) {
-                if let d = downloading {
-                    ProgressView(value: d.progress).controlSize(.small).frame(width: 60)
-                        .accessibilityLabel("Downloading \(d.model.name)")
-                    Text("\(Int(d.progress * 100))%").font(T.mono.monospacedDigit()).foregroundStyle(P.secondaryText)
-                    Button("Cancel") { models.cancel() }.inRow()
-                }
-                Picker("Speech to text", selection: selection) {
-                    Text("Cloud").tag("")
-                    if local {
-                        Section("On This Mac") {
-                            ForEach(LocalSpeechModel.all) { m in
-                                Text(title(m)).tag(m.id).disabled(!choosable(m))
-                            }
+            Picker("Speech to text", selection: selection) {
+                Text("Cloud").tag("")
+                if local {
+                    Section("On This Mac") {
+                        ForEach(LocalSpeechModel.all) { m in
+                            Text(title(m)).tag(m.id).disabled(!choosable(m))
                         }
                     }
                 }
-                .labelsHidden()
-                .fixedSize()
             }
+            .labelsHidden()
+            .fixedSize()
             .frame(height: SettingsView.rowControl)  // as tall as the form's own picker rows
         }
         .help(LocalSpeechModel.named(selection.wrappedValue)?.note ?? "")
@@ -185,6 +177,16 @@ struct SpeechModelPicker: View {
                     models.remove(m.id)
                 }
                 .disabled(models.working != nil)
+            }
+        }
+        if let d = downloading {
+            // Its own line under the picker: the picker still shows the model in use.
+            HStack(spacing: Theme.Space.s) {
+                Text("Downloading \(d.model.name)… \(Int(d.progress * 100))%")
+                    .font(T.secondary.monospacedDigit()).foregroundStyle(P.secondaryText)
+                Spacer(minLength: Theme.Space.s)
+                Button("Cancel") { models.cancel() }.inRow()
+                    .accessibilityHint("Stops downloading \(d.model.name)")
             }
         }
         if let next = models.queued.flatMap(LocalSpeechModel.named) {

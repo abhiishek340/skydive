@@ -62,6 +62,7 @@ struct AgentSettings: View {
                 Text("Advanced")
             }
         }
+        .background(NoInitialFieldFocus())  // the tab opens with no field mid-edit (Model ID, the key)
         .sheet(isPresented: $showKeys) { APIKeysSheet(state: state) }
         .onAppear { if !snapshot { state.checkChatGPTPlan() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

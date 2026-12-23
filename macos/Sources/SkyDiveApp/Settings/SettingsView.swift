@@ -151,7 +151,7 @@ struct PrivacySettings: View {
             } header: {
                 Text("Sharing")
             } footer: {
-                footerLine(state.sendingText + ".")  // the live disclosure
+                footerLine(sharingLine + ".")
             }
             Section {
                 Toggle("Ask before sending, deleting or paying", isOn: $state.confirmRisky)
@@ -190,16 +190,16 @@ struct PrivacySettings: View {
                 Text("Memory")
             } footer: {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    footerLine(state.shownRecipients.isEmpty ? "Memory stays on this Mac."
-                               : "Memory stays on this Mac. A short summary goes with each request.")
+                    if let memoryLine { footerLine(memoryLine) }
                     if appNotes.answer.enabled, !appNotes.answer.apps.isEmpty {
                         footerLine(notesLine(state)).help(notesHelp)
                     }
                 }
             }
             Section("Permissions") {
-                permissionRow("Screen Recording", permissions.screen) { PermissionsModel.open("Privacy_ScreenCapture") }
+                // Onboarding's order: act, see, hear.
                 permissionRow("Accessibility", permissions.accessibility) { PermissionsModel.open("Privacy_Accessibility") }
+                permissionRow("Screen Recording", permissions.screen) { PermissionsModel.open("Privacy_ScreenCapture") }
                 permissionRow("Microphone", mic.status == .authorized, button: mic.status == .notDetermined ? "Allow…" : "Open Settings…") {
                     Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
                 }
@@ -219,6 +219,23 @@ struct PrivacySettings: View {
             mic.refresh()
             permissions.refresh()
         }
+    }
+
+    /// The live disclosure in its idle form: what goes where while SkyDive
+    /// works. "Sending…" is for the indicators that show it happening.
+    var sharingLine: String {
+        Disclosure.indicator(capture: state.captureMode, targetApp: state.sharedApp,
+                             recipients: state.recipients(includeLive: state.live), active: false,
+                             voiceLocal: state.voiceStaysLocal)
+    }
+
+    /// Memory is kept here and goes into the planner's prompt, so it reaches
+    /// the planner's company (and any fallback's), the same as app notes.
+    /// Nothing while memory is off.
+    var memoryLine: String? {
+        guard state.companion.memoryEnabled else { return nil }
+        let r = state.notesRecipients
+        return r.isEmpty ? "Saved on this Mac." : "Saved on this Mac and sent with each request to \(Disclosure.list(r))."
     }
 
     func permissionRow(_ name: String, _ ok: Bool, button: String = "Open Settings…", action: @escaping () -> Void) -> some View {

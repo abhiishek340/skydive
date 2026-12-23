@@ -14,7 +14,7 @@ struct AgentRow: Identifiable, Equatable {
     let title: String
     /// What choosing the row picks (`AppState.provider`).
     let provider: String
-    /// "Signed in" for an account found on this Mac.
+    /// "Signed in" for an account SkyDive can use as it is (ChatGPT).
     var badge: String?
     /// The line under the title while the row is not selected.
     var detail: String?
@@ -70,7 +70,10 @@ extension OnboardingView {
             switch cli.route {
             case .provider(let p), .manual(let p): name = p
             }
-            rows.append(AgentRow(id: "account-\(cli.rawValue)", title: cli.accountName, provider: name, badge: "Signed in",
+            // "Signed in" only where the sign-in itself works (ChatGPT); the
+            // others need a key, and the line under them says so.
+            rows.append(AgentRow(id: "account-\(cli.rawValue)", title: cli.accountName, provider: name,
+                                 badge: cli == .codex ? "Signed in" : nil,
                                  detail: accountDetail(cli), selectedDetail: cli == .codex ? "No API key needed" : nil,
                                  help: cli.cardLine))
         }
@@ -100,7 +103,8 @@ extension OnboardingView {
     static func accountDetail(_ cli: AgentCLI) -> String {
         switch cli {
         case .codex: return "No API key needed"
-        case .claude: return "Needs an Anthropic API key"
+        // Anthropic's terms let only its own apps use a Claude plan.
+        case .claude: return "Needs an Anthropic API key. Claude plans work only in Anthropic's apps."
         case .antigravity: return "Needs a Gemini API key"
         }
     }

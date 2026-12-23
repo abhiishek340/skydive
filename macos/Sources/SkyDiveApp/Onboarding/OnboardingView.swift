@@ -261,7 +261,7 @@ struct OnboardingView: View {
 
     var footerNote: String? {
         switch flow.step {
-        case .permissions where grantedCount < 3: return "\(grantedCount) of 3 allowed"
+        case .permissions where (1...2).contains(grantedCount): return "\(grantedCount) of 3 allowed"
         case .practice where !flow.canFinish(facts): return "Agree to sharing first"
         default: return nil
         }
@@ -389,7 +389,7 @@ struct OnboardingView: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(T.headline).foregroundStyle(P.text)
+                Text(p.name).font(T.body).foregroundStyle(P.text)  // as in Settings > Privacy
                 if !done {
                     Text(p.why).font(T.secondary).foregroundStyle(P.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -439,7 +439,8 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(spacing: Theme.Space.m) {
                     Button { runGuide() } label: {
-                        Label(guide == .done ? "Again" : "Show Me", systemImage: "play.fill").labelStyle(.titleAndIcon)
+                        Label(guide == .done ? "Again" : "Show Me", systemImage: guide == .done ? "arrow.counterclockwise" : "play.fill")
+                            .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.secondaryAction)
                     .controlSize(.large)
