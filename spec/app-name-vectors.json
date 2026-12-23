@@ -1,0 +1,59 @@
+{
+  "about": "How the Windows and Linux clients name an app for `--private NAME` (the name a client session reports as its app), and how `skydive run` names the app in front on those hosts (engine/skydive/policy/front_app.py, backlog P-04). Checked by native/windows/src/winlist.rs, native/linux/src/proc.rs, native/linux/src/target.rs and engine/tests/policy/test_front_app.py.",
+  "windows": {
+    "about": "`image` is the process image path (QueryFullProcessImageNameW). `stem` is the executable's file stem, the app's name. A `query` names the app when its own file stem (after the last \\ or /, without .exe in any case) equals `stem`, ignoring case.",
+    "apps": [
+      {
+        "image": "C:\\Windows\\System32\\notepad.exe",
+        "stem": "notepad",
+        "names": ["Notepad", "notepad.exe", "NOTEPAD.EXE", "Notepad.Exe", "C:\\Windows\\System32\\notepad.exe", "D:/other/notepad.exe"],
+        "not": ["notepad++", "note", "pad", "notepad.ex", "", ".exe", "notepad.exe.exe"]
+      },
+      {
+        "image": "C:\\x\\notepad++.exe",
+        "stem": "notepad++",
+        "names": ["notepad++", "NOTEPAD++.EXE"],
+        "not": ["notepad"]
+      },
+      {
+        "image": "C:\\Program Files\\KeePass\\KeePass.Exe",
+        "stem": "KeePass",
+        "names": ["keepass", "KeePass.exe"],
+        "not": ["KeePassXC"]
+      },
+      {
+        "image": "C:/x/skydive-fixture.exe",
+        "stem": "skydive-fixture",
+        "names": ["skydive-fixture.exe", "Skydive-Fixture"],
+        "not": ["skydive"]
+      },
+      {
+        "image": "C:\\Tools\\tool",
+        "stem": "tool",
+        "names": ["tool", "tool.exe"],
+        "not": ["tools"]
+      }
+    ]
+  },
+  "linux": {
+    "about": "`exe` is the /proc/PID/exe link and `name` its file name (null: none). A process answers to /proc/PID/comm, that file name and the window's WM_CLASS parts; a `query` names it when it equals one of them after trimming both, ignoring case.",
+    "exe": [
+      {"exe": "/usr/bin/gedit", "name": "gedit"},
+      {"exe": "/usr/lib/firefox/firefox", "name": "firefox"},
+      {"exe": "/opt/app/bin/app (deleted)", "name": "app"},
+      {"exe": "/", "name": null}
+    ],
+    "apps": [
+      {
+        "names": ["firefox", "firefox", "Navigator", "firefox"],
+        "names_it": ["firefox", "Firefox", "NAVIGATOR", " navigator "],
+        "not": ["fire", "mozilla firefox", "", "pid:1"]
+      },
+      {
+        "names": ["gnome-terminal-", "gnome-terminal-server", "gnome-terminal-server", "Gnome-terminal"],
+        "names_it": ["gnome-terminal", "Gnome-Terminal-Server", "gnome-terminal-"],
+        "not": ["terminal"]
+      }
+    ]
+  }
+}

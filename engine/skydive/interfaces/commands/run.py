@@ -203,16 +203,21 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
     )
     capturer.start()
 
-    # P-04: the per-app policy needs the app in front; no client reports it here.
+    # P-04: the per-app policy needs the app in front; no client reports it
+    # here, so it is read on this host, named as that host's client names apps.
     host_app: Callable[[], str | None] | None = None
     if sys.platform == "darwin":
         from skydive.policy.never_touch import mac_frontmost_app
 
         host_app = mac_frontmost_app
-    elif cfg.app_policy:
-        out(
-            "warning: app_policy needs macOS for skydive run: the app in front cannot be read here, so it does not apply"
-        )
+    else:
+        import os
+
+        from skydive.policy.front_app import host_reader
+
+        host_app, unknown = host_reader(sys.platform, os.environ, cfg.never_touch, cfg.app_policy)
+        if unknown and cfg.app_policy:
+            out(f"warning: app_policy does not apply in skydive run: {unknown}")
     audit = (
         AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
         if cfg.audit_log
