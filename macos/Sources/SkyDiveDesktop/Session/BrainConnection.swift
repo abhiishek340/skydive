@@ -80,7 +80,11 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
             guard let self else { return }
             switch result {
             case .failure(let e):
-                self.closed(e.localizedDescription, task: t)
+                // A brain that closes with a reason (never touch, auth) often
+                // fails this receive before didCloseWith arrives, and only the
+                // first report counts: keep the brain's reason, not the
+                // socket error ("Socket is not connected").
+                self.closed(Self.closeReport(code: t.closeCode, reason: t.closeReason) ?? e.localizedDescription, task: t)
             case .success(let msg):
                 if case .string(let s) = msg, let env = try? Envelope.decode(s) {
                     DispatchQueue.main.async { self.onEvent?(env) }
@@ -120,7 +124,14 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
                            didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
     {
+        closed(Self.closeReport(code: closeCode, reason: reason) ?? "closed (\(closeCode.rawValue))", task: webSocketTask)
+    }
+
+    /// "closed (1008): never touch: ..." once the brain closed the socket,
+    /// nil while it has not (code `.invalid`).
+    static func closeReport(code: URLSessionWebSocketTask.CloseCode, reason: Data?) -> String? {
+        guard code != .invalid else { return nil }
         let r = reason.map { String(decoding: $0, as: UTF8.self) } ?? ""
-        closed("closed (\(closeCode.rawValue))\(r.isEmpty ? "" : ": " + r)", task: webSocketTask)
+        return "closed (\(code.rawValue))\(r.isEmpty ? "" : ": " + r)"
     }
 }
