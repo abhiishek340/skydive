@@ -317,7 +317,7 @@ def prune_runs(
     names = open_run_logs() | {Path(p).name for p in keep}
     return prune_files(
         directory,
-        matches=RUN_LOG_NAME.fullmatch,
+        matches=lambda name: RUN_LOG_NAME.fullmatch(name) is not None,
         keep_days=keep_days,
         keep_mb=keep_mb,
         keep_names=names,
