@@ -64,30 +64,49 @@ class Verifier(BrainState):
 
         A client's frame can reach the brain before the action's
         acknowledgement; when the client says when it posted the input and
-        when each frame was captured, that frame counts (ring.shows_after)."""
+        when each frame was captured, that frame counts (ring.shows_after).
+
+        How long it waits (_settle_wait): nothing when no line since the last
+        settle could change the screen (it already waited for the older
+        ones); ax_response_timeout_s when the app confirmed every such line
+        through accessibility, so only the pixels lag; app_response_timeout_s
+        otherwise, where the screen is the only sign the input landed. A
+        confirmed line is never reported as changing nothing."""
         no_change = False
+        wait, self._settle_wait = self._settle_wait, None
         if not self.cfg.dry_run and self._last_dispatch_t is not None:
-            client_t = self._last_posted_client_t
-            changed = await self.ring.wait_change_after(
-                self._last_dispatch_t, self.cfg.app_response_timeout_s, client_t=client_t
-            )
-            moved = self._moved_since_mutation(client_t)
-            if changed is None and not moved and self._last_mutating_cmd is not None:
+            if wait is not None:
+                client_t = self._last_posted_client_t
+                timeout = self.cfg.app_response_timeout_s
+                if wait == "ax":
+                    timeout = min(timeout, self.cfg.ax_response_timeout_s)
+                t0 = time.perf_counter()
+                changed = await self.ring.wait_change_after(self._last_dispatch_t, timeout, client_t=client_t)
+                self._log(
+                    "settle",
+                    wait=wait,
+                    timeout_ms=round(timeout * 1000),
+                    waited_ms=round((time.perf_counter() - t0) * 1000, 1),
+                    changed=changed is not None,
+                )
+                moved = self._moved_since_mutation(client_t)
                 cmd = self._last_mutating_cmd
-                if cmd.verb == "press" and "return" in cmd.args.get("keys", []):
-                    no_change = True
-                    self.feedback.append(
-                        f"No visible screen change after {cmd.as_written}. "
-                        "In web browsers or background mode, Return may not submit the form: "
-                        "try clicking the Search or Submit button or focusing the field first."
-                    )
-                elif cmd.verb in ("click", "double", "el_press"):
-                    no_change = True
-                    self.feedback.append(
-                        f"No visible screen change after {cmd.as_written}. "
-                        "Verify the target position or try a different control."
-                    )
+                if changed is None and not moved and cmd is not None and not self._last_mutating_confirmed:
+                    if cmd.verb == "press" and "return" in cmd.args.get("keys", []):
+                        no_change = True
+                        self.feedback.append(
+                            f"No visible screen change after {cmd.as_written}. "
+                            "In web browsers or background mode, Return may not submit the form: "
+                            "try clicking the Search or Submit button or focusing the field first."
+                        )
+                    elif cmd.verb in ("click", "double", "el_press"):
+                        no_change = True
+                        self.feedback.append(
+                            f"No visible screen change after {cmd.as_written}. "
+                            "Verify the target position or try a different control."
+                        )
             self._last_mutating_cmd = None
+            self._last_mutating_confirmed = False
         return no_change
 
     def _moved_since_mutation(self, client_t: float | None) -> bool:

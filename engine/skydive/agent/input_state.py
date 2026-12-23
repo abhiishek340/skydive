@@ -55,6 +55,24 @@ def unnames_focus(cmd: Command, listed: bool = False) -> bool:
     return v == "hold" and a.get("key") == "tab"
 
 
+# Modifiers that do nothing on their own. Not fn: a lone fn press can open
+# the emoji picker or start dictation (a macOS setting).
+QUIET_MODIFIERS = MODIFIER_KEYS - {"fn"}
+
+
+def no_screen_effect(cmd: Command) -> bool:
+    """An acting line that cannot change the screen: a press of modifiers
+    alone, holding a modifier (only the next input carries it) or `copy`
+    (the picture goes to the clipboard). The brain does not wait for the
+    screen to react to it (Verifier._settle)."""
+    v, a = cmd.verb, cmd.args
+    if v == "copy":
+        return True
+    if v == "hold":
+        return a.get("key") in QUIET_MODIFIERS
+    return v == "press" and bool(a["keys"]) and set(a["keys"]) <= QUIET_MODIFIERS
+
+
 @dataclass
 class InputState:
     # Planned: as it will be once the lines assessed so far have run.

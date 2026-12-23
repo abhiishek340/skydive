@@ -27,6 +27,10 @@ class ExecResult:
     posted_client_t: float | None = None
     injected: bool = False
     error: str | None = None
+    # How the client confirmed the effect through accessibility (its ack's
+    # observed `via`: ax-press, ax-insert, ...), or None: posted events, or
+    # no such report (gateway/wire.py ax_confirmed).
+    confirmed_by: str | None = None
 
 
 class Executor:

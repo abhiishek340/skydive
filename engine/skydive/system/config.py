@@ -221,6 +221,10 @@ class Config:
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
+    # After a line the client confirmed through accessibility (an AX press,
+    # a focused or a read-back value): the app took it, so the screen gets
+    # only this long to show it before the next turn (Verifier._settle).
+    ax_response_timeout_s: float = 0.3
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
     # safety

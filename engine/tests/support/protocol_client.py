@@ -56,9 +56,19 @@ async def brain(cfg: Config):
 class ProtocolClient:
     """One client session. `events` holds every brain frame, in order."""
 
-    def __init__(self, ws: Any, *, approve: bool = False, elements: list[dict] | None = None, size=(1280, 831)):
+    def __init__(
+        self,
+        ws: Any,
+        *,
+        approve: bool = False,
+        elements: list[dict] | None = None,
+        size=(1280, 831),
+        observed: dict | None = None,
+    ):
         self.ws = ws
         self.approve = approve
+        # What each acknowledgement says happened (`observed`), e.g. {"via": "ax-press"}.
+        self.observed = observed or {"via": "dry-run"}
         self.elements = elements or []
         self.size = size
         self.events: list[dict] = []
@@ -93,7 +103,7 @@ class ProtocolClient:
                 self.acked.append(c)
                 await self.send(
                     "computer.command.results",
-                    results=[{"cmd_id": c["cmd_id"], "ok": True, "at": self.now(), "observed": {"via": "dry-run"}}],
+                    results=[{"cmd_id": c["cmd_id"], "ok": True, "at": self.now(), "observed": self.observed}],
                 )
         elif kind == "ax.query":
             w, h = self.size

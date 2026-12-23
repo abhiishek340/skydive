@@ -414,6 +414,28 @@ def shown_nothing(reply: dict[str, Any]) -> bool:
     return isinstance(observed, dict) and observed.get("via") == "noop"
 
 
+# How a client reports a line the app itself confirmed through accessibility
+# (observed `via`, the spec's x-observed-via): AXPress or AXConfirm performed, the element
+# focused, the typed text or a selection read back. The brain then gives the
+# screen ax_response_timeout_s to show it instead of app_response_timeout_s.
+AX_CONFIRMED = frozenset({"ax-press", "ax-confirm", "ax-focus", "ax-insert", "ax-value", "ax-select-all"})
+
+
+def ax_confirmed(reply: dict[str, Any]) -> str | None:
+    """The `via` of an acknowledgement whose effect the client confirmed
+    through accessibility, or None (posted events, a dry run, no report). A
+    focus the client read back as not focused confirms nothing."""
+    observed = reply.get("observed")
+    if not isinstance(observed, dict):
+        return None
+    via = observed.get("via")
+    if not isinstance(via, str) or via not in AX_CONFIRMED:
+        return None
+    if via == "ax-focus" and observed.get("focused") == "false":
+        return None
+    return via
+
+
 class WireSink(Executor):
     def __init__(self, session: Session, scripted: bool = False, front: bool = False):
         super().__init__(DryRunBackend(), session.clock)
@@ -527,7 +549,7 @@ class WireSink(Executor):
         client_t = (
             float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) else None
         )
-        return ExecResult(cmd, posted_t=s.clock.now(), posted_client_t=client_t)
+        return ExecResult(cmd, posted_t=s.clock.now(), posted_client_t=client_t, confirmed_by=ax_confirmed(reply))
 
 
 # Client refusals the planner can work around. Nothing was posted for any of

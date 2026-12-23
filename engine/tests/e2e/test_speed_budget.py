@@ -7,6 +7,8 @@ share of each step is a few milliseconds:
 
   typed request -> first command (dry run)        ~3 ms median
   acknowledgement -> next turn's command          ~2 ms (dry run), ~12 ms (Background, the screen changed)
+  the same, Background, the screen never changes  ~305 ms (confirmed via accessibility), ~2 ms (a lone
+                                                  modifier), 1.5 s (posted events: the full wait)
   the gate with the offline decider               ~0.2 ms per line
   500 tasks in one session                        ~40 KiB of Python memory growth after the first 100
 
@@ -118,6 +120,54 @@ def test_a_screen_that_reacts_starts_the_next_turn_at_once(tmp_path, script):
     gaps = [g for _, gs in runs for g in gs]
     assert len(gaps) == 10, gaps
     assert statistics.median(gaps) < min(400, timeout_s * 1000 / 3), gaps
+
+
+def background_gaps(tmp_path, tasks: int, **opts) -> tuple[float, list[float]]:
+    """Background, the screen never changes: (app_response_timeout_s, ms
+    from each acknowledgement to the next turn's command)."""
+
+    async def run():
+        async with brain(config(tmp_path)) as (hub, url, token):
+            async with session(
+                url, token, mode="background", approve=True, create={"target_app": "FixtureApp"}, **opts
+            ) as c:
+                return hub.cfg.app_response_timeout_s, [await run_task(c, f"do thing {i}") for i in range(tasks)]
+
+    timeout_s, runs = asyncio.run(run())
+    return timeout_s, [g for _, gs in runs for g in gs]
+
+
+def test_a_click_confirmed_by_accessibility_starts_the_next_turn_without_the_full_wait(tmp_path, script):
+    """Background: the client pressed the button through accessibility
+    (observed via ax-press) and the screen shows no change. The app took the
+    press, so the screen gets ax_response_timeout_s (0.3 s) to show it, not
+    the 1.5 s app-response wait: ~305 ms a step, where it was ~1.5 s."""
+    script(THREE_TURNS)
+    timeout_s, gaps = background_gaps(tmp_path, 3, observed={"via": "ax-press", "role": "AXButton"})
+    assert len(gaps) == 6, gaps
+    assert statistics.median(gaps) < timeout_s * 1000 / 2, gaps
+
+
+def test_a_lone_modifier_starts_the_next_turn_at_once(tmp_path, script):
+    """A press of modifiers alone cannot change the screen: no wait at all
+    (~2 ms), where each step paid the 1.5 s app-response wait."""
+    script('press shift\n---\npress cmd+shift\n---\ndone "ok"\n')
+    timeout_s, gaps = background_gaps(tmp_path, 3, observed={"via": "pid-events"})
+    assert len(gaps) == 6, gaps
+    assert statistics.median(gaps) < min(150, timeout_s * 1000 / 5), gaps
+
+
+def test_an_unconfirmed_click_with_no_visible_change_still_waits_once(tmp_path, script):
+    """Posted events (via pid-events) and no change on screen: the screen is
+    the only sign the click landed, so the brain still waits the full
+    app-response timeout after each click, but not again before the done
+    check (it used to: 4.5 s for this task, now 3 s)."""
+    script(THREE_TURNS)
+    t0 = time.perf_counter()
+    timeout_s, gaps = background_gaps(tmp_path, 1, observed={"via": "pid-events"})
+    took = time.perf_counter() - t0
+    assert len(gaps) == 2 and min(gaps) >= timeout_s * 1000, gaps
+    assert took < 3 * timeout_s, took
 
 
 def test_the_gate_decides_in_well_under_a_frame_with_the_offline_decider(monkeypatch):

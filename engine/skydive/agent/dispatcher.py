@@ -10,7 +10,7 @@ from skydive.agent.config import (
     LET_GO_TIMEOUT_S,
     global_shortcut,
 )
-from skydive.agent.input_state import moves_focus
+from skydive.agent.input_state import moves_focus, no_screen_effect
 from skydive.agent.receipt import stop_reason
 from skydive.agent.state import BrainState
 from skydive.control import drawing as draw
@@ -409,12 +409,19 @@ class Dispatcher(BrainState):
             self.input.held_at = hold_at if cmd.verb == "hold" else None
         elif cmd.verb == "release" and cmd.args.get("key") == "all" and res.error is None:
             self.input.held_at = None
-        if cmd.verb in MUTATING:
+        if cmd.verb in MUTATING and not (res.error is None and no_screen_effect(cmd)):
+            # A line that ran and cannot change the screen (a lone modifier,
+            # copy) leaves the screen wait as it was (Verifier._settle).
             self._last_dispatch_t = timing.dispatched_t
             self._last_posted_client_t = res.posted_client_t
+            confirmed = res.error is None and res.confirmed_by is not None
+            if confirmed:
+                timing.extra["confirmed_by"] = res.confirmed_by
+            self._settle_wait = "ax" if confirmed and self._settle_wait != "full" else "full"
             if res.error is None:
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 self._seq_at_mutation = seq0
+                self._last_mutating_confirmed = confirmed
         status = "ok" if res.error is None else f"error: {res.error}"
         if self.cfg.dry_run and res.events:
             status = "ok, simulated"

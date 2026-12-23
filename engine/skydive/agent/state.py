@@ -152,6 +152,12 @@ class BrainState:
         self._last_mutating_cmd: Command | None = None
         self._changes_at_mutation: int | None = None  # the ring's change count before that command
         self._seq_at_mutation: int | None = None  # the ring's newest frame seq before that command
+        # What the next _settle waits for: "full" (app_response_timeout_s: a
+        # line whose effect only the screen can show), "ax" (every such line
+        # since the last settle was confirmed through accessibility:
+        # ax_response_timeout_s) or None (nothing acted since: no wait).
+        self._settle_wait: str | None = None
+        self._last_mutating_confirmed = False  # _last_mutating_cmd was confirmed through accessibility
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
