@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use skydive_client_core::backend::{Capture, Frame, Input};
+use skydive_client_core::backend::{Capture, Foreground, Frame, FrontApp, Input};
 use skydive_client_core::plan::{Held, PlannedEvent};
 use skydive_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use skydive_client_core::protocol::{DisplayInfo, Mode};
+use skydive_client_core::protocol::{DisplayInfo, Mode, Point};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::composite::{self, ConnectionExt as _};
@@ -41,6 +41,7 @@ fn e<E: std::fmt::Display>(err: E) -> String {
 }
 
 struct Atoms {
+    active_window: u32,
     client_list_stacking: u32,
     client_list: u32,
     wm_pid: u32,
@@ -64,6 +65,7 @@ impl X11 {
             Ok(conn.intern_atom(false, name).map_err(e)?.reply().map_err(e)?.atom)
         };
         let atoms = Atoms {
+            active_window: atom(b"_NET_ACTIVE_WINDOW")?,
             client_list_stacking: atom(b"_NET_CLIENT_LIST_STACKING")?,
             client_list: atom(b"_NET_CLIENT_LIST")?,
             wm_pid: atom(b"_NET_WM_PID")?,
@@ -277,6 +279,41 @@ impl X11 {
         Ok((p.root_x, p.root_y))
     }
 
+    /// A window's WM_CLASS parts (instance, then class).
+    fn wm_class(&self, w: Window) -> Vec<String> {
+        let class = self
+            .conn
+            .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|r| r.value)
+            .unwrap_or_default();
+        class
+            .split(|b| *b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .collect()
+    }
+
+    /// The app of the active window (`_NET_ACTIVE_WINDOW`, which the window
+    /// manager sets), named as a `--private` candidate: process names, then
+    /// WM_CLASS (crate::target::front_app). None without a window manager
+    /// that sets it, or with no window active.
+    pub fn active_app(&self, probe: &dyn ProcessProbe) -> Option<FrontApp> {
+        let active = *self
+            .prop32(self.root, self.atoms.active_window, AtomEnum::WINDOW, 1)
+            .first()
+            .filter(|w| **w != x11rb::NONE)?;
+        let pid = self
+            .prop32(active, self.atoms.wm_pid, AtomEnum::CARDINAL, 1)
+            .first()
+            .copied()
+            .filter(|p| *p != 0);
+        let mut names = pid.map(crate::proc::names).unwrap_or_default();
+        names.extend(self.wm_class(active));
+        crate::target::front_app(pid, names, &|p| probe.start_time(p))
+    }
+
     /// Candidates for `--private`: every process that owns a window, by
     /// /proc name, executable and WM_CLASS.
     pub fn candidates(&self, probe: &dyn ProcessProbe) -> Vec<Candidate> {
@@ -287,25 +324,41 @@ impl X11 {
                 continue;
             };
             let mut names = crate::proc::names(pid);
-            let class = self
-                .conn
-                .get_property(false, w.id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .map(|r| r.value)
-                .unwrap_or_default();
-            names.extend(
-                class
-                    .split(|b| *b == 0)
-                    .filter(|s| !s.is_empty())
-                    .map(|s| String::from_utf8_lossy(s).into_owned()),
-            );
+            names.extend(self.wm_class(w.id));
             out.push(Candidate {
                 binding: TargetBinding { pid, start_time },
                 names,
             });
         }
         out
+    }
+}
+
+// ------------------------------------------------------------- foreground
+
+/// The app in front and the pointer for `client.state`, on its own X
+/// connection (the capture's is busy with frames).
+pub struct X11Foreground {
+    x: X11,
+}
+
+impl X11Foreground {
+    pub fn new(x: X11) -> X11Foreground {
+        X11Foreground { x }
+    }
+}
+
+impl Foreground for X11Foreground {
+    fn front_app(&mut self) -> Option<FrontApp> {
+        self.x.active_app(&ProcProbe)
+    }
+
+    fn pointer(&mut self) -> Option<Point> {
+        let (x, y) = self.x.pointer().ok()?;
+        Some(Point {
+            x: x as f64,
+            y: y as f64,
+        })
     }
 }
 

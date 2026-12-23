@@ -4,16 +4,18 @@
 
 use std::ffi::c_void;
 
+use skydive_client_core::backend::{Foreground, FrontApp};
 use skydive_client_core::privacy::{ProcessProbe, WindowInfo};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT};
+use skydive_client_core::protocol::Point;
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -135,17 +137,22 @@ fn hosted(h: HWND, class: &str) -> Vec<(String, u32, isize)> {
 /// The app process a top-level window belongs to, and the window UI
 /// Automation starts from (a Store app's CoreWindow, else the window).
 pub fn owner_of(h: HWND) -> (u32, isize) {
+    winlist::owner(&owner_window(h))
+}
+
+/// What [`winlist::owner`] reads of a window: its process, class and, for a
+/// Store app frame, its children.
+fn owner_window(h: HWND) -> RawWindow {
     let class = class_name(h);
     let pid = pid_of(h);
-    let raw = RawWindow {
+    RawWindow {
         hwnd: h.0 as isize,
         pid,
         hosted: hosted(h, &class),
         frame_host: frame_host(pid, &class),
         class,
         ..Default::default()
-    };
-    winlist::owner(&raw)
+    }
 }
 
 /// The window's process is ApplicationFrameHost.exe; only asked for windows
@@ -200,6 +207,31 @@ pub struct WinProbe;
 impl ProcessProbe for WinProbe {
     fn start_time(&self, pid: u32) -> Option<u64> {
         start_time(pid)
+    }
+}
+
+/// The app in front (the foreground window's, named by [`winlist::front_app`])
+/// and the pointer, for `client.state`.
+pub struct WinForeground;
+
+impl Foreground for WinForeground {
+    fn front_app(&mut self) -> Option<FrontApp> {
+        // SAFETY: no arguments; returns the foreground window or null.
+        let h = unsafe { GetForegroundWindow() };
+        if h.0.is_null() {
+            return None;
+        }
+        winlist::front_app(&owner_window(h), &start_time, &image_path)
+    }
+
+    fn pointer(&mut self) -> Option<Point> {
+        let mut p = POINT::default();
+        // SAFETY: a valid out pointer for the call.
+        unsafe { GetCursorPos(&mut p) }.ok()?;
+        Some(Point {
+            x: p.x as f64,
+            y: p.y as f64,
+        })
     }
 }
 

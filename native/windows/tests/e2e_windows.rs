@@ -219,7 +219,10 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let target = loop {
         match win::find_target("skydive-fixture") {
-            Ok(t) => break t,
+            Ok((t, name)) => {
+                assert_eq!(name, "skydive-fixture", "named by its exe stem (P-32)");
+                break t;
+            }
             Err(e) if Instant::now() > deadline => panic!("{e}"),
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
@@ -415,7 +418,10 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let target = loop {
         match win::find_target("skydive-fixture") {
-            Ok(t) => break t,
+            Ok((t, name)) => {
+                assert_eq!(name, "skydive-fixture", "named by its exe stem (P-32)");
+                break t;
+            }
             Err(e) if Instant::now() > deadline => panic!("{e}"),
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }

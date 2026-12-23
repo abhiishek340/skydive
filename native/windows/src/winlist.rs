@@ -6,6 +6,7 @@
 //! time (GetProcessTimes); a process counts as alive only while a zero-timeout
 //! wait on its handle times out (win/probe.rs), never from its exit time.
 
+use skydive_client_core::backend::FrontApp;
 use skydive_client_core::privacy::{TargetBinding, WindowInfo};
 
 /// A FILETIME (100 ns ticks since 1601) as one number: the process creation
@@ -148,19 +149,47 @@ pub fn exe_matches(image_path: &str, name: &str) -> bool {
 }
 
 /// Pick the app instance for `--private NAME`: the process of the topmost
-/// visible window whose executable matches. `image` answers the image path
-/// of a pid (QueryFullProcessImageNameW).
+/// visible window whose executable matches, with the app's name (its exe
+/// stem: `notepad` for `Notepad.exe` or a full path), which the session
+/// reports as `target_app`. `image` answers the image path of a pid
+/// (QueryFullProcessImageNameW).
 pub fn find_target(
     windows: &[(isize, WindowInfo)],
     name: &str,
     image: &dyn Fn(u32) -> Option<String>,
-) -> Result<TargetBinding, String> {
+) -> Result<(TargetBinding, String), String> {
     windows
         .iter()
         .filter(|(_, w)| w.on_screen)
-        .find(|(_, w)| image(w.owner.pid).is_some_and(|p| exe_matches(&p, name)))
-        .map(|(_, w)| w.owner)
+        .find_map(|(_, w)| {
+            let path = image(w.owner.pid).filter(|p| exe_matches(p, name))?;
+            Some((w.owner, exe_stem(&path).to_string()))
+        })
         .ok_or_else(|| format!("no visible window of an app named {name:?}; start it first"))
+}
+
+/// The app of the foreground window (GetForegroundWindow, read as a
+/// [`RawWindow`]), named as `--private` names apps: its owner's exe stem, a
+/// Store app's frame counted as the app ([`owner`]). Its instance is unknown
+/// when its start time cannot be read. None without a process or a name.
+pub fn front_app(
+    w: &RawWindow,
+    start_time: &dyn Fn(u32) -> Option<u64>,
+    image: &dyn Fn(u32) -> Option<String>,
+) -> Option<FrontApp> {
+    let (pid, _) = owner(w);
+    if pid == 0 {
+        return None;
+    }
+    let path = image(pid)?;
+    let name = exe_stem(&path);
+    if name.is_empty() {
+        return None;
+    }
+    Some(FrontApp {
+        binding: start_time(pid).map(|start_time| TargetBinding { pid, start_time }),
+        name: name.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -342,8 +371,90 @@ mod tests {
                 r"C:\b\calc.exe".to_string()
             })
         };
-        assert_eq!(find_target(&list, "notepad", &image).unwrap(), a);
+        assert_eq!(find_target(&list, "notepad", &image).unwrap().0, a);
         assert!(find_target(&list, "word", &image).is_err());
+    }
+
+    /// P-32: the session reports the bound app by its name (the exe stem),
+    /// not the text typed, so `[app_policy.notepad]` applies to `--private
+    /// Notepad.exe` and to a full path.
+    #[test]
+    fn the_target_is_named_by_its_exe_stem_whatever_was_typed() {
+        let a = TargetBinding { pid: 1, start_time: 5 };
+        let list = vec![(
+            1,
+            WindowInfo {
+                owner: a,
+                rect: [0.0, 0.0, 1.0, 1.0],
+                on_screen: true,
+            },
+        )];
+        let image = |_| Some(r"C:\Program Files\KeePass\KeePass.Exe".to_string());
+        for typed in [
+            "keepass",
+            "KeePass.exe",
+            "KEEPASS.EXE",
+            r"C:\Program Files\KeePass\KeePass.Exe",
+            "D:/elsewhere/keepass.exe",
+        ] {
+            assert_eq!(
+                find_target(&list, typed, &image),
+                Ok((a, "KeePass".to_string())),
+                "{typed}"
+            );
+        }
+    }
+
+    /// The app in front for `client.state`: named as `--private` names it,
+    /// a Store app's frame counted as the app (as `skydive run`'s reader,
+    /// engine/skydive/policy/front_app.py).
+    #[test]
+    fn the_app_in_front_is_named_as_private_names_it() {
+        let image = |pid: u32| match pid {
+            10 => Some(r"C:\Windows\System32\notepad.exe".to_string()),
+            42 => Some(r"C:\Program Files\WindowsApps\Calc\CalculatorApp.exe".to_string()),
+            500 => Some(r"C:\Windows\System32\ApplicationFrameHost.exe".to_string()),
+            77 => Some(r"C:\x\".to_string()),
+            _ => None,
+        };
+        let start = |pid: u32| (pid != 11).then_some(pid as u64 * 10);
+        let window = raw(1, 10, [0, 0, 10, 10]);
+        assert_eq!(
+            front_app(&window, &start, &image),
+            Some(FrontApp {
+                binding: Some(TargetBinding {
+                    pid: 10,
+                    start_time: 100
+                }),
+                name: "notepad".into()
+            })
+        );
+        let mut frame = raw(2, 500, [0, 0, 10, 10]);
+        frame.class = FRAME_HOST_CLASS.into();
+        frame.frame_host = true;
+        frame.hosted = vec![(CORE_WINDOW_CLASS.into(), 42, 12)];
+        assert_eq!(front_app(&frame, &start, &image).unwrap().name, "CalculatorApp");
+        assert_eq!(front_app(&frame, &start, &image).unwrap().binding.unwrap().pid, 42);
+        // A suspended Store app: the frame host, by its own name.
+        frame.hosted.clear();
+        assert_eq!(front_app(&frame, &start, &image).unwrap().name, "ApplicationFrameHost");
+        // A start time that cannot be read: named, but never the target.
+        let unreadable = RawWindow {
+            pid: 11,
+            ..raw(3, 11, [0, 0, 1, 1])
+        };
+        let image11 = |_| Some(r"C:\x\calc.exe".to_string());
+        assert_eq!(
+            front_app(&unreadable, &start, &image11),
+            Some(FrontApp {
+                binding: None,
+                name: "calc".into()
+            })
+        );
+        // No process, no image, or an image without a file name: unknown.
+        assert_eq!(front_app(&raw(4, 0, [0, 0, 1, 1]), &start, &image), None);
+        assert_eq!(front_app(&raw(5, 99, [0, 0, 1, 1]), &start, &image), None);
+        assert_eq!(front_app(&raw(6, 77, [0, 0, 1, 1]), &start, &image), None);
     }
 
     /// spec/app-name-vectors.json: the names `skydive run` gives the app in

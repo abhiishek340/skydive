@@ -235,8 +235,13 @@ fn exercise(cfg: ClientConfig, target: Option<TargetBinding>) -> (Brain, Vec<Com
     c.pump(T).unwrap();
     brain.say(ev::AX_QUERY, json!({"query_id": "q1", "app": null}));
     c.pump(T).unwrap();
-    c.send_state(vec!["shift".into()], Point { x: 1.0, y: 2.0 }, target)
+    let front = |name: &str| skydive_client_core::backend::FrontApp {
+        binding: target,
+        name: name.into(),
+    };
+    c.send_state(vec!["shift".into()], Point { x: 1.0, y: 2.0 }, Some(&front("notepad")))
         .unwrap();
+    c.send_state(vec![], Point { x: 1.0, y: 2.0 }, None).unwrap();
     // A takeover while a batch waits, then Esc twice.
     brain.say(
         ev::COMMANDS,

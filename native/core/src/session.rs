@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends, Opener};
+use crate::backend::{AxAction, Backends, FrontApp, Opener};
 use crate::frame_gate::{self, DeliveryGate};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
@@ -40,6 +40,9 @@ pub struct ClientConfig {
     /// A frame that did not change still goes out this often, with
     /// `changed_rect: []` (frame_gate::HEARTBEAT, as the macOS client).
     pub heartbeat: Duration,
+    /// The app in front is read at most this often for `client.state`
+    /// (`Client::report_state`), and reported only when it changed.
+    pub state_interval: Duration,
 }
 
 impl ClientConfig {
@@ -53,6 +56,7 @@ impl ClientConfig {
             platform: platform_of(client_name).map(str::to_string),
             session_token: None,
             heartbeat: frame_gate::HEARTBEAT,
+            state_interval: STATE_INTERVAL,
         }
     }
 }
@@ -60,6 +64,8 @@ impl ClientConfig {
 /// Drains the user's input since the last call (the OS monitor).
 pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
+/// How often the app in front is read for `client.state` (ClientConfig).
+pub const STATE_INTERVAL: Duration = Duration::from_millis(500);
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
 /// Capture or accessibility failures in a row a run survives. A transient
@@ -129,6 +135,11 @@ pub struct Client<T: Transport> {
     /// The user's never-touch apps from `session.created` (sent only to a
     /// client that declares `never_touch`): `open` never launches one.
     never_touch: NeverTouch,
+    /// When the app in front was last read, and what `client.state` last
+    /// said (its `frontmost_app` and `held`): sent again only on a change.
+    state_read: Option<Instant>,
+    reported: Option<(Option<String>, Vec<String>)>,
+    pointer: Point,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -167,6 +178,9 @@ impl<T: Transport> Client<T> {
             ax_failures: 0,
             monitor: None,
             never_touch: NeverTouch::default(),
+            state_read: None,
+            reported: None,
+            pointer: Point { x: 0.0, y: 0.0 },
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -601,6 +615,7 @@ impl<T: Transport> Client<T> {
         if self.finished.is_empty() {
             return Ok(());
         }
+        self.report_state_now()?;
         let results = std::mem::take(&mut self.finished);
         self.results.extend(results.iter().cloned());
         self.send(ev::COMMAND_RESULTS, &CommandResults { results })
@@ -997,13 +1012,54 @@ impl<T: Transport> Client<T> {
         self.send_results()
     }
 
-    /// `client.state` with the pointer and held keys. `frontmost` is the
-    /// frontmost app instance; only the target's name is ever sent.
+    /// Report the app in front (`client.state`) when it changed: read at
+    /// most every `state_interval`. Returns whether a report went out.
+    pub fn report_state(&mut self) -> Result<bool, String> {
+        if self.state_read.is_some_and(|t| t.elapsed() < self.cfg.state_interval) {
+            return Ok(false);
+        }
+        self.report_state_now()
+    }
+
+    /// [`Self::report_state`] without waiting for the interval: after
+    /// commands ran, before their results, so the brain checks its next line
+    /// against the app that is in front now. Nothing before the session
+    /// exists and the brain proved the token; nothing from a client that
+    /// cannot tell the app in front.
+    fn report_state_now(&mut self) -> Result<bool, String> {
+        if self.session.is_none() || self.auth_nonce.is_some() {
+            return Ok(false);
+        }
+        let Some(reader) = self.b.front.as_mut() else {
+            return Ok(false);
+        };
+        self.state_read = Some(Instant::now());
+        let front = reader.front_app();
+        // The brain does not read the pointer; the last one known stands in
+        // when the OS does not say (0, 0 before any).
+        if let Some(p) = reader.pointer() {
+            self.pointer = p;
+        }
+        let now = (
+            privacy::frontmost_for_wire(front.as_ref(), &self.cfg.scope),
+            self.b.input.held(),
+        );
+        if self.reported.as_ref() == Some(&now) {
+            return Ok(false);
+        }
+        self.send_state(now.1.clone(), self.pointer, front.as_ref())?;
+        self.reported = Some(now);
+        Ok(true)
+    }
+
+    /// `client.state` with the pointer and held keys. `frontmost` is the app
+    /// in front; in Private mode only the target's name is ever sent
+    /// (privacy::frontmost_for_wire).
     pub fn send_state(
         &mut self,
         held: Vec<String>,
         pointer: Point,
-        frontmost: Option<TargetBinding>,
+        frontmost: Option<&FrontApp>,
     ) -> Result<(), String> {
         let state = ClientState {
             held,

@@ -32,8 +32,8 @@ pub fn init() -> Result<(), String> {
 }
 
 /// The app instance for `--private NAME`: the process of the topmost visible
-/// window whose executable is NAME.exe.
-pub fn find_target(name: &str) -> Result<TargetBinding, String> {
+/// window whose executable is NAME.exe, with the app's name (its exe stem).
+pub fn find_target(name: &str) -> Result<(TargetBinding, String), String> {
     winlist::find_target(&probe::windows(), name, &probe::image_path)
 }
 
@@ -49,5 +49,6 @@ pub fn backends(target: Option<TargetBinding>) -> Result<Backends, String> {
             Box::new(open::System),
             Box::new(open::ShellExecute),
         ))),
+        front: Some(Box::new(probe::WinForeground)),
     })
 }

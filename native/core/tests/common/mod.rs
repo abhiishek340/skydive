@@ -62,6 +62,8 @@ pub struct BrainOpts<'a> {
     pub provider: Option<&'a str>,
     /// Apps no input may reach.
     pub never_touch: Vec<&'a str>,
+    /// Apps whose per-app policy denies every input (`[app_policy.APP]`).
+    pub deny_apps: Vec<&'a str>,
     /// Listen here (a restart on the port the client knows); 0: any free port.
     pub port: u16,
     /// Extra environment for the brain process.
@@ -113,6 +115,9 @@ pub fn start(opts: BrainOpts) -> Option<FakeBrain> {
     }
     for app in &opts.never_touch {
         cmd.arg("--never-touch").arg(app);
+    }
+    for app in &opts.deny_apps {
+        cmd.arg("--deny-app").arg(app);
     }
     for (k, v) in &opts.env {
         cmd.env(k, v);

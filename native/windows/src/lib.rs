@@ -89,11 +89,17 @@ fn real(a: &Args, output: &mut dyn FnMut(String)) -> Result<Outcome, Failure> {
         .map(win::find_target)
         .transpose()
         .map_err(setup_failure)?;
+    let (target, target_name) = target.unzip();
     let backends = win::backends(target).map_err(setup_failure)?;
     let monitor = win::monitor::Monitor::start().map_err(setup_failure)?;
     // The target is unused without --private (full screen binds nothing).
+    // The session reports it by its exe stem, not as typed (P-32).
     // The session owns the monitor; the hooks come off when it ends.
-    let hooks = RunHooks::real(target.unwrap_or(FAKE_TARGET), Box::new(move || monitor.drain()));
+    let hooks = RunHooks::real(
+        target.unwrap_or(FAKE_TARGET),
+        target_name,
+        Box::new(move || monitor.drain()),
+    );
     runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }
 

@@ -116,6 +116,22 @@ per-command state: the runner prints and drops results, replies and notes as
 they arrive, and the session keeps a fixed number of recent frames and
 element tables.
 
+The brain's per-app policy (`[app_policy.<App>]`) and never-touch list see
+the app by its name: the session reports the `--private` app by the name
+the client gives it, not as typed (the executable's file stem on Windows, so
+`--private Notepad.exe` or a full path is `notepad`; on Linux its process
+name, or the executable's file name when the kernel cut the process name at
+15 bytes, also for a WM_CLASS, an AT-SPI name or `pid:N`). The brain applies
+an entry to it when the entry names the app as `--private` would
+(`Notepad.exe` and `notepad` both name notepad.exe). In full screen the
+client reports the app in front the same way in `client.state`, when it
+changes, read at most twice a second: on Windows the foreground window's
+process (a Store app's frame counts as the app), on Linux X11 the active
+window's (`_NET_ACTIVE_WINDOW`). On Wayland nothing says which app is in
+front, so no app is reported and no per-app policy applies in full screen.
+In Private mode only the shared app's name is ever sent (null while another
+app is in front). Neither has run on a real Windows or Linux desktop.
+
 Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's
 consent flow, so the headless binaries refuse it).

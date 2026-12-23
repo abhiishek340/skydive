@@ -6,12 +6,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, Opener};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Foreground, Frame, FrontApp, Input, Opener};
 use crate::frame_gate::{self, PixelLayout};
 use crate::open::{AppEntry, Catalog, KnownFolder, OpenTarget, PathStyle};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use crate::protocol::{AxElement, DisplayInfo, Mode};
+use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
 
 /// 1280x800 JPEG: white, a blue button-sized block in the middle.
 pub const FIXTURE_JPEG: &[u8] = include_bytes!("../fixtures/frame.jpg");
@@ -351,6 +351,24 @@ impl Opener for FakeOpener {
     }
 }
 
+/// The app in front and the pointer, as a test sets them; counts its reads.
+#[derive(Default, Clone)]
+pub struct FakeForeground {
+    pub front: Rc<RefCell<Option<FrontApp>>>,
+    pub pointer: Rc<RefCell<Option<Point>>>,
+    pub reads: Rc<RefCell<u32>>,
+}
+
+impl Foreground for FakeForeground {
+    fn front_app(&mut self) -> Option<FrontApp> {
+        *self.reads.borrow_mut() += 1;
+        self.front.borrow().clone()
+    }
+    fn pointer(&mut self) -> Option<Point> {
+        *self.pointer.borrow()
+    }
+}
+
 pub struct FakeHandles {
     pub opened: Rc<RefCell<Vec<(OpenTarget, bool)>>>,
     pub open_apps: Rc<RefCell<Vec<AppEntry>>>,
@@ -426,6 +444,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
             input: Box::new(input),
             probe: Box::new(probe),
             open: Some(Box::new(opener)),
+            front: None,
         },
         handles,
     )

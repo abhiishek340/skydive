@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use skydive_client_core::backend::FrontApp;
 use skydive_client_core::fakes::{self, FakeHandles};
 use skydive_client_core::media;
 use skydive_client_core::open::OpenTarget;
@@ -972,11 +973,150 @@ fn guide_never_opens() {
 #[test]
 fn client_state_never_names_another_app() {
     let (mut c, mut brain, _) = session(Mode::DryRun, true);
-    let other = TargetBinding { pid: 7, start_time: 7 };
-    c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(other)).unwrap();
+    let other = FrontApp {
+        binding: Some(TargetBinding { pid: 7, start_time: 7 }),
+        name: "notepad".into(),
+    };
+    c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(&other)).unwrap();
     assert_eq!(brain.expect("client.state")["frontmost_app"], Value::Null);
-    c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(APP)).unwrap();
+    let me = FrontApp {
+        binding: Some(APP),
+        name: "fixtureapp".into(),
+    };
+    c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(&me)).unwrap();
     assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
+}
+
+/// A session whose OS tells which app is in front (fakes::FakeForeground).
+fn session_with_front(
+    mode: Mode,
+    private: bool,
+    interval: Duration,
+) -> (Client<MemTransport>, Brain, FakeHandles, fakes::FakeForeground) {
+    let (client_end, brain_end) = mem_pair();
+    let (mut backends, handles) = fakes::backends(private.then_some(APP));
+    let front = fakes::FakeForeground::default();
+    backends.front = Some(Box::new(front.clone()));
+    let mut cfg = ClientConfig::new("skydive-windows/0.1");
+    cfg.mode = mode;
+    cfg.state_interval = interval;
+    if private {
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        };
+    }
+    let mut brain = Brain(brain_end);
+    let mut c = Client::new(cfg, client_end, backends);
+    // Before the session exists nothing is read or sent.
+    assert!(!c.report_state().unwrap());
+    assert_eq!(*front.reads.borrow(), 0);
+    brain.say("session.created", json!({"session": "s_1", "brain": "skydive/0.1"}));
+    c.start(Duration::from_secs(1)).unwrap();
+    brain.expect("session.create");
+    (c, brain, handles, front)
+}
+
+fn app(binding: Option<TargetBinding>, name: &str) -> Option<FrontApp> {
+    Some(FrontApp {
+        binding,
+        name: name.into(),
+    })
+}
+
+#[test]
+fn full_screen_reports_the_app_in_front_when_it_changes() {
+    let (mut c, mut brain, h, front) = session_with_front(Mode::DryRun, false, Duration::ZERO);
+    let notepad = Some(TargetBinding { pid: 9, start_time: 3 });
+    *front.front.borrow_mut() = app(notepad, "notepad");
+    *front.pointer.borrow_mut() = Some(Point { x: 640.0, y: 360.0 });
+    assert!(c.report_state().unwrap());
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], json!("notepad"));
+    assert_eq!(state["pointer"], json!({"x": 640.0, "y": 360.0}));
+    assert_eq!(state["held"], json!([]));
+    // Unchanged (the pointer moving is no change): nothing more goes out.
+    *front.pointer.borrow_mut() = Some(Point { x: 10.0, y: 10.0 });
+    assert!(!c.report_state().unwrap());
+    assert!(brain.idle());
+    // Another app comes to the front.
+    *front.front.borrow_mut() = app(None, "firefox");
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["frontmost_app"], json!("firefox"));
+    // No app in front (the desktop, a locked screen): null, once.
+    *front.front.borrow_mut() = None;
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["frontmost_app"], Value::Null);
+    assert!(!c.report_state().unwrap());
+    // A key the agent holds is a change too: the brain checks keys under it.
+    h.held
+        .borrow_mut()
+        .apply(&skydive_client_core::plan::PlannedEvent::KeyDown { key: "shift".into() });
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["held"], json!(["shift"]));
+    assert!(brain.idle());
+}
+
+#[test]
+fn the_app_in_front_is_read_at_most_once_per_interval() {
+    let (mut c, mut brain, _h, front) = session_with_front(Mode::DryRun, false, Duration::from_millis(150));
+    *front.front.borrow_mut() = app(None, "notepad");
+    assert!(c.report_state().unwrap());
+    brain.expect("client.state");
+    *front.front.borrow_mut() = app(None, "firefox");
+    for _ in 0..5 {
+        assert!(!c.report_state().unwrap(), "within the interval");
+    }
+    assert_eq!(*front.reads.borrow(), 1, "the OS was asked once");
+    assert!(brain.idle());
+    std::thread::sleep(Duration::from_millis(160));
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["frontmost_app"], json!("firefox"));
+    assert_eq!(*front.reads.borrow(), 2);
+}
+
+#[test]
+fn private_mode_reports_only_the_target_by_its_name() {
+    let (mut c, mut brain, _h, front) = session_with_front(Mode::DryRun, true, Duration::ZERO);
+    *front.front.borrow_mut() = app(Some(TargetBinding { pid: 7, start_time: 7 }), "keepass");
+    *front.pointer.borrow_mut() = Some(Point { x: 1.0, y: 1.0 });
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["frontmost_app"], Value::Null);
+    // Another app with another name in front: still null, so no report.
+    *front.front.borrow_mut() = app(Some(TargetBinding { pid: 8, start_time: 8 }), "notepad");
+    assert!(!c.report_state().unwrap());
+    assert!(brain.idle());
+    // The target in front: its session name, whatever the reader called it.
+    *front.front.borrow_mut() = app(Some(APP), "fixtureapp");
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
+}
+
+#[test]
+fn the_app_in_front_after_commands_reaches_the_brain_before_their_results() {
+    // The brain checks the next line against the app the client last
+    // reported: a line that brought another app forward is reported first.
+    let (mut c, mut brain, _h, front) = session_with_front(Mode::DryRun, false, Duration::from_secs(3600));
+    *front.front.borrow_mut() = app(None, "notepad");
+    assert!(c.report_state().unwrap());
+    brain.expect("client.state");
+    *front.front.borrow_mut() = app(None, "firefox");
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "click 640 360", "frame_seq": 0, "mode": "dry-run"}]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("client.state")["frontmost_app"], json!("firefox"));
+    brain.expect("computer.command.results");
+    assert!(brain.idle());
+}
+
+#[test]
+fn a_client_that_cannot_tell_the_app_in_front_sends_no_state() {
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    assert!(!c.report_state().unwrap());
+    assert!(brain.idle());
 }
 
 #[test]

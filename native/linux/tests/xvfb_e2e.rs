@@ -246,7 +246,11 @@ fn xvfb_end_to_end() {
         };
         assert!(real.monitor.is_some(), "the XInput2 monitor started");
         let monitor = skydive_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();
-        let hooks = RunHooks::real(real.target.unwrap_or(FAKE_TARGET), skydive_linux::user_monitor(monitor));
+        let hooks = RunHooks::real(
+            real.target.unwrap_or(FAKE_TARGET),
+            real.target_name,
+            skydive_linux::user_monitor(monitor),
+        );
         let out = runner::run_with(skydive_linux::CLIENT_NAME, &args, real.backends, hooks).unwrap();
         drop(brain.stdin.take());
         let _ = brain.wait();

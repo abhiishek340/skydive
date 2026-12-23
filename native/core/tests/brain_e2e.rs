@@ -343,3 +343,66 @@ fn guide_ink_lines_from_the_real_brain_are_acknowledged() {
     assert!(c.said.iter().any(|s| s.contains("blue button")), "{:?}", c.said);
     assert!(h.posted.borrow().is_empty(), "drawing posts no input");
 }
+
+/// P-32: a Windows client in full screen reports the app in front
+/// (client.state), and the real brain applies that app's policy, written as
+/// the user writes it (`Notepad.exe`), to the client's name for it (`notepad`).
+#[test]
+fn the_app_in_front_a_windows_client_reports_gets_its_policy_from_the_real_brain() {
+    // (typed, how the task ended, what the brain said went wrong)
+    let typed_with_in_front = |front: Option<&str>| -> Option<(bool, String, Vec<String>)> {
+        let b = common::start(common::BrainOpts {
+            script: Some("type \"hello\"\ndone \"typed\"\n"),
+            deny_apps: vec!["Notepad.exe"],
+            ..Default::default()
+        })?;
+        let (mut backends, _h) = fakes::backends(None);
+        let reader = fakes::FakeForeground::default();
+        *reader.front.borrow_mut() = front.map(|name| skydive_client_core::backend::FrontApp {
+            binding: None,
+            name: name.into(),
+        });
+        backends.front = Some(Box::new(reader));
+        let mut cfg = ClientConfig::new("skydive-windows/0.1");
+        cfg.session_token = Some(b.token.clone());
+        let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+        let mut c = Client::new(cfg, t, backends);
+        c.start(Duration::from_secs(5)).unwrap();
+        c.capture_once().unwrap();
+        c.report_state().unwrap();
+        c.send_text("say hello").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let ended = loop {
+            assert!(Instant::now() < deadline, "no end: {:?} {:?}", c.results, c.log);
+            if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap()
+                && matches!(t.state.as_str(), "done" | "stopped")
+            {
+                break t.state;
+            }
+        };
+        let typed = c
+            .results
+            .iter()
+            .any(|r| r.observed.as_ref().is_some_and(|o| o.to_string().contains("unicode")));
+        let errors = c.log.iter().filter(|l| l.starts_with("brain error")).cloned().collect();
+        Some((typed, ended, errors))
+    };
+    let Some((typed, ended, errors)) = typed_with_in_front(Some("notepad")) else {
+        return;
+    };
+    assert!(!typed, "the policy for Notepad.exe stopped the typing");
+    assert_eq!(ended, "stopped");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("app policy for 'notepad.exe' denies every input")),
+        "{errors:?}"
+    );
+    for front in [Some("firefox"), None] {
+        let (typed, ended, errors) = typed_with_in_front(front).unwrap();
+        assert!(
+            typed && ended == "done" && errors.is_empty(),
+            "{front:?}: no policy, {errors:?}"
+        );
+    }
+}

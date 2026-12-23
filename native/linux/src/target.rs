@@ -6,6 +6,7 @@
 //! AT-SPI application name, case-insensitively; `pid:N` names one process.
 //! More than one instance is refused: the user must pick one.
 
+use skydive_client_core::backend::FrontApp;
 use skydive_client_core::privacy::TargetBinding;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -14,7 +15,35 @@ pub struct Candidate {
     pub names: Vec<String>,
 }
 
-pub fn resolve(query: &str, candidates: &[Candidate]) -> Result<TargetBinding, String> {
+/// The name a session reports for an app: its first name that is not blank
+/// (process names come first: crate::proc::ordered_names).
+fn app_name(names: &[String]) -> Option<String> {
+    names
+        .iter()
+        .map(|n| n.trim())
+        .find(|n| !n.is_empty())
+        .map(str::to_string)
+}
+
+/// The app in front for `client.state`: the process of the active window
+/// (`pid`, from `_NET_WM_PID`) with its names (process names, then
+/// WM_CLASS), named as `--private` names it. No pid or no start time: no
+/// instance, so it is never the Private-mode target.
+pub fn front_app(pid: Option<u32>, names: Vec<String>, start_time: &dyn Fn(u32) -> Option<u64>) -> Option<FrontApp> {
+    Some(FrontApp {
+        name: app_name(&names)?,
+        binding: pid.and_then(|pid| {
+            Some(TargetBinding {
+                pid,
+                start_time: start_time(pid)?,
+            })
+        }),
+    })
+}
+
+/// The instance `--private QUERY` names, with the app's name the session
+/// reports as `target_app` (its first name, not the text typed: P-32).
+pub fn resolve(query: &str, candidates: &[Candidate]) -> Result<(TargetBinding, String), String> {
     let q = query.trim();
     if q.is_empty() {
         return Err("--private needs an app name".into());
@@ -36,7 +65,14 @@ pub fn resolve(query: &str, candidates: &[Candidate]) -> Result<TargetBinding, S
     hits.sort_by_key(|b| (b.pid, b.start_time));
     hits.dedup();
     match hits.as_slice() {
-        [one] => Ok(*one),
+        [one] => {
+            let name = candidates
+                .iter()
+                .find(|c| c.binding == *one)
+                .and_then(|c| app_name(&c.names))
+                .unwrap_or_else(|| q.to_string());
+            Ok((*one, name))
+        }
         [] => Err(format!(
             "--private {q}: no app with a window or accessibility tree has that name"
         )),
@@ -92,19 +128,83 @@ mod tests {
         assert_eq!(list.len(), 3);
         assert_eq!(list[0].names, vec!["gedit", "org.gnome.gedit"]);
         assert_eq!(
-            resolve("GEdit", &list),
+            resolve("GEdit", &list).map(|(b, _)| b),
             Ok(TargetBinding {
                 pid: 10,
                 start_time: 100
             })
         );
-        assert_eq!(resolve("org.gnome.gedit", &list).unwrap().pid, 10);
+        assert_eq!(resolve("org.gnome.gedit", &list).unwrap().0.pid, 10);
         assert!(resolve("firefox", &list).unwrap_err().contains("2 running instances"));
-        assert_eq!(resolve("pid:30", &list).unwrap().pid, 30);
+        assert_eq!(resolve("pid:30", &list).unwrap().0.pid, 30);
         assert!(resolve("pid:99", &list).is_err());
         assert!(resolve("pid:x", &list).is_err());
         assert!(resolve("vim", &list).is_err());
         assert!(resolve(" ", &list).is_err());
+    }
+
+    /// P-32: the session reports the bound app by its first name (comm, or
+    /// the exe file name: proc::ordered_names), whatever named it: a
+    /// WM_CLASS, an AT-SPI name, other case or `pid:N`.
+    #[test]
+    fn the_target_is_named_by_its_process_name_whatever_was_typed() {
+        let list = merge(vec![
+            c(10, &["firefox", "firefox", "Navigator", "firefox"]),
+            c(10, &["firefox", "Mozilla Firefox"]),
+            c(20, &["gnome-terminal-server", "gnome-terminal-", "Gnome-terminal"]),
+            c(30, &[" ", "Org.example.Tool"]),
+        ]);
+        for q in [
+            "firefox",
+            "FIREFOX",
+            "Navigator",
+            " navigator ",
+            "Mozilla Firefox",
+            "pid:10",
+        ] {
+            assert_eq!(resolve(q, &list).map(|(_, n)| n), Ok("firefox".to_string()), "{q:?}");
+        }
+        for q in ["gnome-terminal-", "Gnome-Terminal", "pid:20"] {
+            assert_eq!(
+                resolve(q, &list).map(|(_, n)| n),
+                Ok("gnome-terminal-server".to_string()),
+                "{q:?}"
+            );
+        }
+        // No process name read: the first name it has.
+        assert_eq!(resolve("pid:30", &list).unwrap().1, "Org.example.Tool");
+        let nameless = [c(40, &[])];
+        assert_eq!(
+            resolve("pid:40", &nameless).unwrap().1,
+            "pid:40",
+            "nothing better known"
+        );
+    }
+
+    /// The app in front (X11 `_NET_ACTIVE_WINDOW`) for `client.state`: its
+    /// first name, as for `--private`.
+    #[test]
+    fn the_app_in_front_is_named_as_private_names_it() {
+        let start = |pid: u32| (pid != 9).then_some(pid as u64 * 10);
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            front_app(Some(7), names(&["gedit", "gedit", "org.gnome.gedit"]), &start),
+            Some(FrontApp {
+                binding: Some(TargetBinding { pid: 7, start_time: 70 }),
+                name: "gedit".into()
+            })
+        );
+        // No _NET_WM_PID: named by WM_CLASS, no instance (never the target).
+        assert_eq!(
+            front_app(None, names(&["", "xterm", "XTerm"]), &start),
+            Some(FrontApp {
+                binding: None,
+                name: "xterm".into()
+            })
+        );
+        assert_eq!(front_app(Some(9), names(&["vim"]), &start).unwrap().binding, None);
+        assert_eq!(front_app(Some(7), names(&[" ", ""]), &start), None);
+        assert_eq!(front_app(None, Vec::new(), &start), None);
     }
 
     /// spec/app-name-vectors.json, shared with `skydive run`'s reader of the
@@ -141,7 +241,7 @@ mod tests {
                 names: names.clone(),
             }];
             for q in strs(&app["names_it"]) {
-                assert_eq!(resolve(&q, &one).map(|b| b.pid), Ok(4242), "{q:?} names {names:?}");
+                assert_eq!(resolve(&q, &one).map(|(b, _)| b.pid), Ok(4242), "{q:?} names {names:?}");
             }
             for q in strs(&app["not"]) {
                 assert!(resolve(&q, &one).is_err(), "{q:?} does not name {names:?}");

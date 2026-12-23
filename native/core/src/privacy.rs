@@ -269,12 +269,20 @@ pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) 
     (table, truncated)
 }
 
-/// `client.state.frontmost_app`: the target's name when it is frontmost, else
-/// None. Another app's name never leaves the client.
-pub fn frontmost_for_wire(frontmost: Option<TargetBinding>, scope: &CaptureScope) -> Option<String> {
+/// `client.state.frontmost_app`. With a target (Private mode): the target's
+/// name when the app in front is that instance, else None, so another app's
+/// name never leaves the client. On the whole screen, which shows every app
+/// anyway: the name of the app in front, as the macOS client reports it.
+pub fn frontmost_for_wire(front: Option<&crate::backend::FrontApp>, scope: &CaptureScope) -> Option<String> {
     match scope {
-        CaptureScope::Private { binding, name, .. } if frontmost == Some(*binding) => Some(name.clone()),
-        _ => None,
+        CaptureScope::Private { binding, name, .. } if front.and_then(|f| f.binding) == Some(*binding) => {
+            Some(name.clone())
+        }
+        CaptureScope::Private { .. } => None,
+        CaptureScope::FullScreen { .. } => front
+            .map(|f| f.name.trim())
+            .filter(|n| !n.is_empty())
+            .map(str::to_string),
     }
 }
 
@@ -437,11 +445,38 @@ mod tests {
 
     #[test]
     fn other_apps_names_never_reach_the_wire() {
-        assert_eq!(frontmost_for_wire(Some(APP), &private()), Some("FixtureApp".into()));
-        assert_eq!(frontmost_for_wire(Some(OTHER), &private()), None);
+        use crate::backend::FrontApp;
+        let front = |binding: Option<TargetBinding>, name: &str| FrontApp {
+            binding,
+            name: name.into(),
+        };
+        let full = CaptureScope::FullScreen { display: 1 };
+        // Private mode: only the target's own name, and only for that instance.
         assert_eq!(
-            frontmost_for_wire(Some(OTHER), &CaptureScope::FullScreen { display: 1 }),
+            frontmost_for_wire(Some(&front(Some(APP), "fixtureapp")), &private()),
+            Some("FixtureApp".into())
+        );
+        assert_eq!(
+            frontmost_for_wire(Some(&front(Some(OTHER), "notepad")), &private()),
             None
         );
+        assert_eq!(
+            frontmost_for_wire(Some(&front(Some(REUSED), "FixtureApp")), &private()),
+            None,
+            "a reused pid is another app"
+        );
+        assert_eq!(frontmost_for_wire(Some(&front(None, "FixtureApp")), &private()), None);
+        assert_eq!(frontmost_for_wire(None, &private()), None);
+        // The whole screen: the app in front, by the name it was given.
+        assert_eq!(
+            frontmost_for_wire(Some(&front(Some(OTHER), "notepad")), &full),
+            Some("notepad".into())
+        );
+        assert_eq!(
+            frontmost_for_wire(Some(&front(None, "notepad")), &full),
+            Some("notepad".into())
+        );
+        assert_eq!(frontmost_for_wire(Some(&front(None, "  ")), &full), None, "no name");
+        assert_eq!(frontmost_for_wire(None, &full), None);
     }
 }

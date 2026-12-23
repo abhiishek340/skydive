@@ -309,7 +309,8 @@ pub struct Point {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ClientState {
     pub held: Vec<String>,
-    /// The target's name when it is frontmost, else null: never another app's name.
+    /// With a target (Private mode): its name when it is frontmost, else
+    /// null, never another app's name. Full screen: the app in front.
     pub frontmost_app: Option<String>,
     pub pointer: Point,
     #[serde(skip_serializing_if = "Option::is_none")]

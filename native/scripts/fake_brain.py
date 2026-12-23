@@ -6,7 +6,7 @@ serves until stdin closes. Like every brain, it requires the session handshake
 127.0.0.1; the task store is in memory and nothing is written outside
 --data-dir (the token is printed, never written to the home folder).
 
-    python native/scripts/fake_brain.py --data-dir .scratch/fake-brain [--port N] [--never-touch APP]
+    python native/scripts/fake_brain.py --data-dir .scratch/fake-brain [--port N] [--never-touch APP] [--deny-app APP]
 """
 
 import argparse
@@ -27,6 +27,7 @@ async def main(args) -> None:
         stt="fake:search",
         data_dir=args.data_dir,
         never_touch=list(args.never_touch),
+        app_policy={app: {"ask": [], "deny": ["all"]} for app in args.deny_app},
     )
     token = new_token()
     hub = Hub(cfg, Authenticator(token, required=True))
@@ -44,4 +45,6 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=0)
     # Apps no input may reach (policy/never_touch.py); repeat for more.
     ap.add_argument("--never-touch", action="append", default=[])
+    # Apps whose per-app policy denies every input ([app_policy.APP] deny = ["all"]).
+    ap.add_argument("--deny-app", action="append", default=[])
     asyncio.run(main(ap.parse_args()))

@@ -243,11 +243,47 @@ fn select_private_display(
     }
 }
 
+/// Private mode on the instance `--private typed` bound to, under the name
+/// the client resolved for it (`RunHooks::target_name`), on the display that
+/// shows it. Selected once; capture still checks the instance on every frame.
+fn private_scope(
+    windows_host: bool,
+    typed: &str,
+    hooks: &RunHooks,
+    backends: &Backends,
+) -> Result<CaptureScope, Failure> {
+    let display = select_private_display(
+        windows_host,
+        hooks.target,
+        &backends.capture.displays(),
+        &backends.capture.windows(),
+        typed,
+    )
+    .map_err(|e| Failure::setup(e).with_hint(format!("open {typed} so its window shows, then run this again")))?;
+    let name = hooks
+        .target_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or(typed);
+    Ok(CaptureScope::Private {
+        display,
+        binding: hooks.target,
+        name: name.to_string(),
+    })
+}
+
 /// What an OS binary adds to [`run`]: the real Private-mode target, the
 /// user-input monitor (low-level hooks on Windows) and the Ctrl-C flag.
 pub struct RunHooks {
     /// The app instance `--private NAME` binds to.
     pub target: TargetBinding,
+    /// That instance's name, as the client names apps (spec/app-name-vectors.json:
+    /// the exe stem on Windows; comm, or the exe file name, on Linux): the
+    /// session's `target_app`, so the brain's per-app policy and never-touch
+    /// list see `notepad` for `--private Notepad.exe`, a full path or
+    /// `pid:N`. None: the name as typed (fake runs).
+    pub target_name: Option<String>,
     /// User input from the OS monitor. The session owns it and polls it
     /// between brain messages and before every command (Esc twice stops
     /// everything, other input takes over).
@@ -266,15 +302,18 @@ impl RunHooks {
     pub fn fake() -> Self {
         RunHooks {
             target: FAKE_TARGET,
+            target_name: None,
             user_events: Box::new(Vec::new),
             interrupted: never,
         }
     }
 
-    /// The hooks of a real run: Ctrl-C stops it.
-    pub fn real(target: TargetBinding, user_events: UserMonitor) -> Self {
+    /// The hooks of a real run: Ctrl-C stops it. `target_name`: the bound
+    /// instance's name (None without `--private`).
+    pub fn real(target: TargetBinding, target_name: Option<String>, user_events: UserMonitor) -> Self {
         RunHooks {
             target,
+            target_name,
             user_events,
             interrupted: interrupt::requested,
         }
@@ -437,20 +476,7 @@ pub fn run_with_output(
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
     if let Some(name) = &a.private {
-        // Select once. Capture still checks the bound instance on every frame.
-        let display = select_private_display(
-            cfg.platform.as_deref() == Some("windows"),
-            hooks.target,
-            &backends.capture.displays(),
-            &backends.capture.windows(),
-            name,
-        )
-        .map_err(|e| Failure::setup(e).with_hint(format!("open {name} so its window shows, then run this again")))?;
-        cfg.scope = CaptureScope::Private {
-            display,
-            binding: hooks.target,
-            name: name.clone(),
-        };
+        cfg.scope = private_scope(cfg.platform.as_deref() == Some("windows"), name, &hooks, &backends)?;
     }
     report.line(cli::connecting_line(&a.brain));
     // A brain on this machine publishes its session token; prove we know it
@@ -514,6 +540,8 @@ fn first_frame_and_task<T: Transport, F: FnMut(String)>(
     interrupted: fn() -> bool,
 ) -> Result<Outcome, Failure> {
     c.capture_once().map_err(|e| report.run_failed(e))?;
+    // The app in front before the request: the gate checks the first line against it.
+    c.report_state().map_err(|e| report.run_failed(e))?;
     // Ctrl-C while connecting: the request never goes out, so the brain
     // never starts a task the user already stopped; a check-only run (no
     // --text) ends as stopped too, not as a passed check.
@@ -589,6 +617,8 @@ fn wait_for_task<T: Transport, F: FnMut(String)>(
             c.capture_once().map_err(|e| report.run_failed(e))?;
             last_frame = elapsed();
         }
+        // On change only, read at most every ClientConfig::state_interval.
+        c.report_state().map_err(|e| report.run_failed(e))?;
     }
     Err(cli::timeout_failure(budget.as_secs()))
 }
@@ -798,6 +828,123 @@ mod tests {
             }
             assert_eq!(lines, expected, "verbose {verbose}");
             assert!(c.results.is_empty() && c.said.is_empty() && c.log.is_empty() && c.labels.is_empty());
+        }
+    }
+
+    /// The kinds of the text events the client sent, in order.
+    fn sent_kinds(brain: &mut MemTransport) -> Vec<String> {
+        let mut kinds = Vec::new();
+        while let Ok(Some(m)) = brain.recv(Duration::ZERO) {
+            if let crate::transport::Incoming::Text(m) = m {
+                let v: serde_json::Value = serde_json::from_str(&m).unwrap();
+                kinds.push(v["type"].as_str().unwrap().to_string());
+            }
+        }
+        kinds
+    }
+
+    #[test]
+    fn the_app_in_front_is_reported_before_the_request_and_while_the_task_runs() {
+        let (transport, mut brain) = mem_pair();
+        let (mut backends, _h) = fakes::backends(None);
+        let front = fakes::FakeForeground::default();
+        *front.front.borrow_mut() = Some(crate::backend::FrontApp {
+            binding: None,
+            name: "notepad".into(),
+        });
+        backends.front = Some(Box::new(front.clone()));
+        let mut cfg = ClientConfig::new("skydive-windows/0.1");
+        cfg.state_interval = Duration::ZERO;
+        let mut c = Client::new(cfg, transport, backends);
+        let created = json!({"session": "s_1", "brain": "test"});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        let mut a = parse_args(&["--text".to_string(), "type hello".to_string()]).unwrap();
+        a.seconds = 5;
+        // The user brings another app forward while the task runs.
+        let switch = |name: &str| {
+            *front.front.borrow_mut() = Some(crate::backend::FrontApp {
+                binding: None,
+                name: name.into(),
+            })
+        };
+        let mut report = Report::new(|_| {}, false, "test");
+        send(
+            &mut brain,
+            ev::TASK_UPDATED,
+            2,
+            json!({"task_id": 1, "state": "active", "title": "t"}),
+        );
+        let mut t = Duration::ZERO;
+        let mut reads = 0;
+        let clock = || {
+            reads += 1;
+            if reads == 3 {
+                switch("firefox");
+            }
+            t += FRAME_INTERVAL;
+            t
+        };
+        assert_eq!(c.capture_once(), Ok(true));
+        c.report_state().unwrap();
+        c.send_text(a.text.as_deref().unwrap()).unwrap();
+        let outcome = wait_for_task(&mut c, FRAME_INTERVAL * 12, clock, &mut report, never);
+        assert_eq!(outcome, Err(cli::timeout_failure(3)));
+        drop(report);
+        let kinds = sent_kinds(&mut brain);
+        assert_eq!(
+            kinds.iter().filter(|k| *k == ev::CLIENT_STATE).count(),
+            2,
+            "notepad, then firefox while the task ran: {kinds:?}"
+        );
+        // The binaries' path: the first report goes out before the request,
+        // so the gate knows the app at the first line.
+        let (transport, mut brain) = mem_pair();
+        let (mut backends, _h) = fakes::backends(None);
+        backends.front = Some(Box::new(front.clone()));
+        let mut c = Client::new(ClientConfig::new("skydive-windows/0.1"), transport, backends);
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        send(
+            &mut brain,
+            ev::TASK_UPDATED,
+            2,
+            json!({"task_id": 1, "state": "done", "title": "t"}),
+        );
+        let mut report = Report::new(|_| {}, false, "test");
+        assert_eq!(first_frame_and_task(&mut c, &a, &mut report, never), Ok(Outcome::Done));
+        drop(report);
+        let kinds = sent_kinds(&mut brain);
+        let state = kinds.iter().position(|k| k == ev::CLIENT_STATE);
+        let request = kinds.iter().position(|k| k == ev::INPUT_TEXT_APPEND);
+        assert!(state.is_some() && state < request, "{kinds:?}");
+    }
+
+    #[test]
+    fn private_mode_reports_the_name_the_client_resolved_not_the_text_typed() {
+        let (backends, _h) = fakes::backends(Some(FAKE_TARGET));
+        let mut hooks = RunHooks::fake();
+        for (typed, resolved, expected) in [
+            ("Notepad.exe", Some("notepad"), "notepad"),
+            (r"C:\Windows\notepad.exe", Some("notepad"), "notepad"),
+            ("pid:4242", Some("gedit"), "gedit"),
+            ("FixtureApp", None, "FixtureApp"),
+        ] {
+            hooks.target_name = resolved.map(str::to_string);
+            let scope = private_scope(false, typed, &hooks, &backends).unwrap();
+            assert_eq!(
+                scope,
+                CaptureScope::Private {
+                    display: 1,
+                    binding: FAKE_TARGET,
+                    name: expected.into()
+                },
+                "{typed}"
+            );
         }
     }
 

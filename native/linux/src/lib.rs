@@ -79,6 +79,10 @@ pub fn disclosure(a: &Args) -> String {
 pub struct Real {
     pub backends: Backends,
     pub target: Option<TargetBinding>,
+    /// The bound app's name, which the session reports as `target_app`:
+    /// its first process name (comm, or the exe file name), not the text
+    /// `--private` was given (P-32).
+    pub target_name: Option<String>,
     pub monitor: Option<ChannelMonitor>,
 }
 
@@ -99,7 +103,11 @@ pub fn run_real(a: &Args, output: &mut dyn FnMut(String)) -> Result<Outcome, Fai
     let real = real_backends(a.mode, a.private.as_deref()).map_err(setup_failure)?;
     let monitor = require_monitor(a.mode, real.monitor).map_err(setup_failure)?;
     // The target is unused without --private (full screen binds nothing).
-    let hooks = RunHooks::real(real.target.unwrap_or(FAKE_TARGET), user_monitor(monitor));
+    let hooks = RunHooks::real(
+        real.target.unwrap_or(FAKE_TARGET),
+        real.target_name,
+        user_monitor(monitor),
+    );
     runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
 }
 
@@ -164,7 +172,7 @@ pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> 
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use skydive_client_core::backend::{Accessibility, AxAction, Input};
+    use skydive_client_core::backend::{Accessibility, AxAction, Foreground, Input};
     use skydive_client_core::privacy::{AxNode, ProcessProbe};
     use skydive_client_core::protocol::AxElement;
 
@@ -204,15 +212,21 @@ mod linux {
             DisplayServer::None => Err("no graphical session (DISPLAY or WAYLAND_DISPLAY is not set)".into()),
             DisplayServer::X11 => {
                 let x = x11::X11::connect()?;
-                let target = match (private, atspi.as_mut()) {
+                let (target, target_name) = match (private, atspi.as_mut()) {
                     (Some(name), Some(a)) => {
                         let mut candidates = x.candidates(&probe);
                         candidates.extend(atspi_candidates(a, &probe));
                         Some(target::resolve(name, &target::merge(candidates))?)
                     }
                     _ => None,
-                };
+                }
+                .unzip();
                 let capture = x11::X11Capture::new(x, target)?;
+                // The app in front for client.state, on its own connection;
+                // none (no report) if that connection fails.
+                let front = x11::X11::connect()
+                    .ok()
+                    .map(|x| Box::new(x11::X11Foreground::new(x)) as Box<dyn Foreground>);
                 let xtest = mode == Mode::Drive;
                 let input: Box<dyn Input> = if xtest {
                     Box::new(x11::XTestInput::new(x11::X11::connect()?)?)
@@ -228,16 +242,19 @@ mod linux {
                         input,
                         probe: Box::new(ProcProbe),
                         open: Some(Box::new(crate::open::LinuxOpener::system())),
+                        front,
                     },
                     target,
+                    target_name,
                     monitor,
                 })
             }
             DisplayServer::Wayland => {
-                let target = match (private, atspi.as_mut()) {
+                let (target, target_name) = match (private, atspi.as_mut()) {
                     (Some(name), Some(a)) => Some(target::resolve(name, &target::merge(atspi_candidates(a, &probe)))?),
                     _ => None,
-                };
+                }
+                .unzip();
                 let mut session = portal_dbus::Portal::connect()?.start(target.is_some(), mode == Mode::Drive)?;
                 let frames = frame_source(session.fd.take().ok_or("no PipeWire remote")?, session.stream.node)?;
                 let session = std::rc::Rc::new(session);
@@ -256,8 +273,11 @@ mod linux {
                         input,
                         probe: Box::new(ProcProbe),
                         open: Some(Box::new(crate::open::LinuxOpener::system())),
+                        // No Wayland protocol or portal says which app is in front.
+                        front: None,
                     },
                     target,
+                    target_name,
                     monitor,
                 })
             }

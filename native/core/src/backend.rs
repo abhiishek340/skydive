@@ -4,7 +4,7 @@
 use crate::open::{AppEntry, Catalog, OpenTarget};
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use crate::protocol::{AxElement, DisplayInfo, Mode};
+use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
 
 /// Encodes a grabbed frame's pixels as JPEG.
 pub type Encoder = Box<dyn FnOnce() -> Result<Vec<u8>, String>>;
@@ -105,6 +105,29 @@ pub trait Input {
     fn let_go(&mut self) -> Result<Vec<String>, String>;
 }
 
+/// The app that has the foreground, for `client.state` (`frontmost_app`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrontApp {
+    /// Its instance; None when its start time could not be read (it then
+    /// never counts as the Private-mode target).
+    pub binding: Option<TargetBinding>,
+    /// Its name as the client names apps for `--private`, the name the
+    /// session reports (spec/app-name-vectors.json): the executable's file
+    /// stem on Windows; on Linux /proc/PID/comm, or the executable's file
+    /// name when comm is the kernel's 15-byte cut of it.
+    pub name: String,
+}
+
+/// Which app is in front, read for `client.state`. Windows: the foreground
+/// window's process (a Store app's frame counts as the app). Linux on X11:
+/// the `_NET_ACTIVE_WINDOW`'s. Wayland has none (no protocol or portal says).
+pub trait Foreground {
+    /// The app in front now; None when no app is, or it cannot be told.
+    fn front_app(&mut self) -> Option<FrontApp>;
+    /// Where the pointer is, in global points; None when the OS does not say.
+    fn pointer(&mut self) -> Option<Point>;
+}
+
 /// `open "name"`: what names resolve against, and the launcher. The session
 /// resolves (crate::open), runs every check on what the name resolved to
 /// (never-touch, SkyDive itself, the Private-mode target), and only then
@@ -151,4 +174,7 @@ pub struct Backends {
     /// None: this client cannot open apps, folders or links (it does not
     /// declare the `open` capability, and the brain does not send `open`).
     pub open: Option<Box<dyn Opener>>,
+    /// None: this client cannot tell which app is in front, and sends no
+    /// `client.state`.
+    pub front: Option<Box<dyn Foreground>>,
 }

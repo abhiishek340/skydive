@@ -29,22 +29,45 @@ impl ProcessProbe for ProcProbe {
 }
 
 /// The names a process answers to for `--private`: /proc/PID/comm and the
-/// file name of /proc/PID/exe. Empty off Linux.
+/// file name of /proc/PID/exe, ordered by [`ordered_names`]. Empty off Linux.
 pub fn names(pid: u32) -> Vec<String> {
-    let mut out = Vec::new();
     if !cfg!(target_os = "linux") {
-        return out;
+        return Vec::new();
     }
-    if let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) {
-        out.push(comm.trim().to_string());
+    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok();
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
+    ordered_names(comm.as_deref(), exe.as_deref())
+}
+
+/// The kernel keeps at most this many bytes of a process name in comm
+/// (TASK_COMM_LEN, 16 with the NUL).
+const COMM_MAX: usize = 15;
+
+/// A process's names from its comm and exe link (either unreadable: None),
+/// in the order spec/app-name-vectors.json gives: comm, then the exe file
+/// name; but when comm is the kernel's 15-byte cut of the exe file name
+/// (`gnome-terminal-` for gnome-terminal-server) the full name comes first.
+/// The first is the app's name in a session (`target_app`, `frontmost_app`).
+pub fn ordered_names(comm: Option<&str>, exe_link: Option<&str>) -> Vec<String> {
+    let comm = comm.map(str::trim).filter(|c| !c.is_empty());
+    let exe = exe_link.and_then(exe_name);
+    let mut out: Vec<String> = Vec::new();
+    match (comm, exe) {
+        (Some(c), Some(e)) if c.len() == COMM_MAX && e.len() > COMM_MAX && e.starts_with(c) => {
+            out.push(e);
+            out.push(c.to_string());
+        }
+        (c, e) => {
+            out.extend(c.map(str::to_string));
+            if let Some(e) = e
+                && !out.contains(&e)
+            {
+                out.push(e);
+            }
+        }
     }
-    if let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe"))
-        && let Some(name) = exe_name(&exe.to_string_lossy())
-        && !out.contains(&name)
-    {
-        out.push(name);
-    }
-    out.retain(|n| !n.is_empty());
     out
 }
 
@@ -78,6 +101,23 @@ mod tests {
         for c in cases {
             let exe = c["exe"].as_str().unwrap();
             assert_eq!(exe_name(exe).as_deref(), c["name"].as_str(), "{exe}");
+        }
+    }
+
+    /// P-32: the first name is the one the session reports for the app.
+    #[test]
+    fn process_names_follow_the_shared_vectors() {
+        let cases = vectors()["linux"]["process"]["cases"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for c in cases {
+            let (comm, exe) = (c["comm"].as_str(), c["exe"].as_str());
+            let want: Vec<String> = c["names"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_str().unwrap().to_string())
+                .collect();
+            assert_eq!(ordered_names(comm, exe), want, "{comm:?} {exe:?}");
         }
     }
 
