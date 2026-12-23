@@ -487,7 +487,7 @@ public final class Executor {
         let app = AXNode.application(pid: pid)
 
         // AX first.
-        switch preferAX ? cmd : .wait(ms: 0) {
+        switch Self.axFirst(preferAX: preferAX, held: held) ? cmd : .wait(ms: 0) {
         case .click(_, _, let button, let count) where button == .left && count == 1:
             if let p = cursor, let hit = app.elementOrDeepest(at: p) {
                 if let out = axClick(hit, planned: planned, cursor: p) { return out }
@@ -521,6 +521,12 @@ public final class Executor {
         if let f = app.focused { observed.merge(f.summary.mapValues { $0 }, uniquingKeysWith: { a, _ in a }) }
         return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "pid-events", postedAt: t, observed: observed, planned: planned, cursor: cursor)
     }
+
+    /// Whether background mode tries AX before events. Never while a key is
+    /// held (`hold shift`): the held modifier makes a click a shift- or
+    /// cmd-click and typing a chord, and only events carry it; an AX press or
+    /// insert would drop it and act as a plain click or plain text.
+    static func axFirst(preferAX: Bool, held: HeldState) -> Bool { preferAX && held.keys.isEmpty }
 
     /// Press a button-like element, or focus a text element.
     func axClick(_ hit: AXNode, planned: [OSEvent], cursor: CGPoint) -> ExecOutcome? {
