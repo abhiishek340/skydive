@@ -249,8 +249,6 @@ struct ReceiptView: View {
                             }
                         }
                     }
-                    Label(ReceiptExport.footer, systemImage: "lock")
-                        .font(T.caption).foregroundStyle(P.secondaryText)
                 }
                 .padding(Theme.Space.xl)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -261,9 +259,11 @@ struct ReceiptView: View {
                     .menuStyle(.button)
                     .buttonStyle(.secondaryAction)
                     .fixedSize()
-                    .help("Typed text masked, keys redacted, no screenshots")
                     .axControl("Export", hint: "Copy the receipt, or save it as text or JSON. Typed text masked, keys redacted.")
-                Spacer()
+                // The privacy line stays in view, next to what it is about.
+                Label(ReceiptExport.footer, systemImage: "lock")
+                    .font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
+                Spacer(minLength: Theme.Space.s)
                 Button("Done") { dismiss() }.buttonStyle(.primaryAction).keyboardShortcut(.defaultAction)
             }
             .padding(Theme.Space.l)

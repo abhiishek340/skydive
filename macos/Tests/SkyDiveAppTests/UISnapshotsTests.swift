@@ -426,10 +426,12 @@ struct CompanionScene: View {
             }
             BuddyView(state: state, micLevel: state == .listening ? 0.6 : 0, time: time, breath: 0.5)
                 .position(x: tip.x - 3 + 14, y: tip.y - 3 + 14)
-            if let bubble {
-                SpeechBubble(bubble: bubble, time: time, tailOnLeft: true)
-                    .frame(width: 264, height: 140, alignment: .leading)
-                    .position(x: center.x + 16 + 132, y: center.y)
+            if let bubble {  // flips left near the edge, as on a real screen
+                let place = SpeechBubble.placement(center: center, width: 600)
+                SpeechBubble(bubble: bubble, time: time, tailOnLeft: !place.flipped)
+                    .frame(width: SpeechBubble.frame.width, height: SpeechBubble.frame.height,
+                           alignment: place.flipped ? .trailing : .leading)
+                    .position(place.center)
             }
             Group {
                 if confirm {

@@ -258,7 +258,8 @@ struct PopoverView: View {
             }
         }
         .padding(Theme.Space.m)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.fill))
+        // A hairline, not a fill: the bordered Copy and Insert keep their contrast.
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(P.separator, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L("Answer"))
     }

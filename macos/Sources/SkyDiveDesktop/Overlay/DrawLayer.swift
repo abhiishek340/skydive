@@ -501,7 +501,8 @@ struct AnswerCard: View {
             inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
         case .bullet(let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Circle().fill(accent).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                // Centred on the x-height of 13 pt text (half of it is about 3.5 pt above the baseline).
+                Circle().fill(accent).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3.5 }
                 inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .numbered(let n, let t):

@@ -6,7 +6,10 @@ import SwiftUI
 // Decorative art for the onboarding sky band.
 // All of it is hidden from VoiceOver; every fact it shows is also in text.
 
-private let paper = Color(nsColor: NSColor(hex: 0xFFFFFF))
+/// The tiles' white; a touch dimmer in Dark Mode so it doesn't glare on the night sky.
+private let paper = Color(nsColor: NSColor(name: nil) { a in
+    NSColor(hex: a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0xF2F3F5 : 0xFFFFFF)
+})
 private let paperInk = Color(nsColor: NSColor(hex: 0x15171C))
 private let paperInk2 = Color(nsColor: NSColor(hex: 0x50555F))
 private let paperLine = Color(nsColor: NSColor(hex: 0xD5D8DE))

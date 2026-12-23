@@ -345,6 +345,21 @@ public struct SpeechBubble: View {
     public let time: Double
     public let tailOnLeft: Bool
 
+    /// The frame the bubble is laid out in (it hugs its leading or trailing edge).
+    public static let frame = CGSize(width: 264, height: 140)
+    /// The widest the bubble itself gets: text, padding and tail.
+    static let widest: CGFloat = 240 - 24 + 12 + 12 + 8
+
+    /// Where the bubble goes beside the body centre `c` on a canvas `width`
+    /// wide: to the right, or to the left when the widest bubble would cross
+    /// the edge. The frame's centre, and whether it flipped (tail on the right).
+    public static func placement(center c: CGPoint, width: CGFloat) -> (center: CGPoint, flipped: Bool) {
+        // The tail tip sits 16 pt from the body centre (bubble edge 24 pt).
+        let flip = c.x + 16 + widest > width
+        let x = flip ? c.x - 16 - frame.width / 2 : c.x + 16 + frame.width / 2
+        return (CGPoint(x: x, y: c.y), flip)
+    }
+
     public init(bubble: BuddyModel.Bubble, time: Double, tailOnLeft: Bool) {
         self.bubble = bubble
         self.time = time

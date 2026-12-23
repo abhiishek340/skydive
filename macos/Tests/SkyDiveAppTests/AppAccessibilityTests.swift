@@ -130,7 +130,7 @@ private func labels(_ entries: [AccessibilityLog.Entry]) -> [String] { entries.m
             #expect(all.contains(want), "history: nothing labelled \"\(want)\"")
         }
         #expect(entries.first { $0.label == "Replay as Dry Run" }?.hint?.contains("clicks nothing") == true)
-        #expect(entries.contains { $0.label == "Search for Jev" && $0.value?.hasPrefix("done") == true })
+        #expect(entries.contains { $0.label == "Find Jev in Directory" && $0.value?.hasPrefix("done") == true })
         #expect(entries.contains { $0.label == "Send the weekly report to Anna" && $0.value?.hasPrefix("failed") == true })
     }
 
