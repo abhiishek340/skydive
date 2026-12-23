@@ -2704,6 +2704,10 @@ before and after the change):
 - Only clients that report password fields get pictures: new session capability `secure_rects` (spec, additive). The
   macOS client declares it when it captures and Accessibility is on. Windows, Linux, `skydive run` and local sessions
   get no pictures.
+- Only Private (one-app) sessions keep pictures (follow-up commit). The Mac client reads only the shared app's password
+  fields, so a whole-screen frame could show another window's field unreported. A whole-screen session with the
+  setting on keeps nothing, and the receipt's `not_kept` says so in plain words for both pictures. Still open for the
+  owner: read every visible window's password fields, or stay Private-only.
 - Retention: run logs are never pruned, so there was no run-log retention to reuse. Pictures get their own limits,
   `receipt_pictures_keep_days` (30) and `receipt_pictures_keep_mb` (100), applied with the audit log's rule
   (`policy/audit.prune`, which now takes a `suffix`). The limits apply each time pictures are saved and at every brain
@@ -2715,9 +2719,9 @@ before and after the change):
 
 | Check | Result |
 |---|---|
-| `engine/tests/agent/test_receipt_pictures.py` (new) | **33 passed**: saved, sized, owner-only and atomic; password fields on the frame, on a later frame, sent again during the wait, focus, meta never received; stopped run; retention by age and size, on save and at brain start; setting off, untrusted, validated, capability-gated; nothing reaches the planner or decider, including on a second task; `task.receipt` has no pictures; missing, damaged and path-escaping ids; a folder that cannot be made; a real session over the socket with and without a reported password field |
+| `engine/tests/agent/test_receipt_pictures.py` (new) | **36 passed** (33, then 3 more with the Private-only follow-up: a whole-screen session keeps nothing and says why, in the session settings and over the socket; Private keeps both): saved, sized, owner-only and atomic; password fields on the frame, on a later frame, sent again during the wait, focus, meta never received; stopped run; retention by age and size, on save and at brain start; setting off, untrusted, validated, capability-gated; nothing reaches the planner or decider, including on a second task; `task.receipt` has no pictures; missing, damaged and path-escaping ids; a folder that cannot be made; a real session over the socket with and without a reported password field |
 | Targeted mutation checks | each of 10 removed guards (wire strip, later-frame report, focus check, chmod, meta check, prune on save, meta marker, hub expire, temporary-file cleanup, capability gate) fails a test |
-| Python full suite | **6,431 passed, 27 skipped, 2 xfailed, 0 failed** |
+| Python full suite | **6,431 passed, 27 skipped, 2 xfailed, 0 failed**; after the Private-only follow-up **6,434 passed**, 27 skipped, 2 xfailed, 0 failed |
 | ruff check and format, mypy gate (`tools/ci/gate.py types`), `wire_types.py --check` | clean (the generated types are unchanged: `Receipt` did not change) |
 | Swift: full `macos/scripts/test.sh` (new `SecureRectsTests` case: the client declares `secure_rects` only when it captures and can read password fields), `make ci-swift-lint` | **917 passed** (311 + 362 + 244), lint clean |
 | Rust: `skydive-client-core` (reads the spec), `--test-threads=1` | **245 passed**, 2 ignored; no Rust file changed, so the other crates were not run |

@@ -18,6 +18,9 @@ a frame and counts a report on any later frame too. The picture is skipped,
 never blacked out: the rectangles cover only the shared or frontmost app's
 fields, arrive late, can be sent again for the same frame, and leave out
 what sits beside a field (a "show password" toggle, an autofill list).
+The client reads only the shared app's fields, so only a Private (one-app)
+session keeps pictures: a whole-screen session keeps none and its receipt
+says why (WHOLE_SCREEN), until every visible window's fields are read.
 
 Retention: run logs are not pruned, so pictures have their own limits
 (`receipt_pictures_keep_days`, `receipt_pictures_keep_mb`), applied with the
@@ -61,6 +64,13 @@ _ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{12}-(?:before|after)\.jpg")
 PASSWORD = "a password field may be on screen"
 UNCHECKED = "the screen was not checked for password fields yet"
 NOT_SAVED = "it could not be saved"
+# Until password fields in every visible window are read, only a Private
+# (one-app) session keeps pictures: the client reads the shared app's fields,
+# and a whole-screen frame can show another window's.
+WHOLE_SCREEN = (
+    "pictures are kept only in Private (one-app) sessions: on the whole screen, "
+    "a password field in another window would not be noticed"
+)
 
 
 def folder(data_dir: str | os.PathLike[str]) -> Path:

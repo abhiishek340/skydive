@@ -102,6 +102,9 @@ class BrainConfig:
     # "" = none kept. The front end sets it only when the user turned them
     # on and the frames come with password-field reports.
     pictures_dir: str = ""
+    # Pictures are on but this session keeps none: why, in plain words, for
+    # the receipt's `not_kept` (pictures.WHOLE_SCREEN).
+    pictures_off_reason: str = ""
     pictures_keep_days: int = 0
     pictures_keep_mb: int = 0
     # How long after a frame the brain waits for its password-field report

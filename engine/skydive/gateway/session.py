@@ -1163,12 +1163,17 @@ class Session:
         )
 
     def _pictures_config(self, app: bool) -> dict[str, Any]:
-        """Receipt pictures (P-25): kept only when the user turned them on
-        and the frames come from a client that reports their password
-        fields; frames without such reports could show one."""
+        """Receipt pictures (P-25): kept only when the user turned them on,
+        the frames come from a client that reports their password fields
+        (frames without such reports could show one), and the session is
+        Private: the client reads only the shared app's fields, so a
+        whole-screen frame could show another window's. A whole-screen
+        session says so on each receipt."""
         cfg = self.cfg
         if not (getattr(cfg, "receipt_pictures", False) and app and SECURE_RECTS in self.capabilities):
             return {}
+        if not self.private_capture:
+            return {"pictures_off_reason": pictures.WHOLE_SCREEN}
         return dict(
             pictures_dir=str(pictures.folder(cfg.data_dir)),
             pictures_keep_days=cfg.receipt_pictures_keep_days,

@@ -352,17 +352,21 @@ def test_with_pictures_off_nothing_is_written_and_the_receipt_has_no_pictures(tm
 
 
 @pytest.mark.parametrize(
-    ("on", "caps", "local", "kept"),
+    ("on", "caps", "local", "capture", "kept"),
     [
-        (True, {"secure_rects"}, False, True),
-        (False, {"secure_rects"}, False, False),
+        (True, {"secure_rects"}, False, "app", True),
+        (False, {"secure_rects"}, False, "app", False),
         # A client that does not report password fields: no frame can be cleared.
-        (True, set(), False, False),
+        (True, set(), False, "app", False),
         # Frames the brain captures itself carry no password-field report either.
-        (True, {"secure_rects"}, True, False),
+        (True, {"secure_rects"}, True, "app", False),
+        # Whole screen: other windows' password fields are not reported.
+        (True, {"secure_rects"}, False, "screen", False),
     ],
 )
-def test_a_session_keeps_pictures_only_when_on_and_the_client_reports_password_fields(tmp_path, on, caps, local, kept):
+def test_a_session_keeps_pictures_only_when_on_private_and_the_client_reports_password_fields(
+    tmp_path, on, caps, local, capture, kept
+):
     from skydive.gateway.session import Session
 
     async def go():
@@ -370,6 +374,8 @@ def test_a_session_keeps_pictures_only_when_on_and_the_client_reports_password_f
         try:
             s.capabilities = caps
             s.local = local
+            s.target_app = "FixtureApp"
+            s.capture_mode = capture
             return s._brain_config(guide=False)
         finally:
             await s.close()
@@ -378,6 +384,23 @@ def test_a_session_keeps_pictures_only_when_on_and_the_client_reports_password_f
     assert bc.pictures_dir == (str(pictures.folder(str(tmp_path))) if kept else "")
     if kept:
         assert bc.pictures_keep_days == 9
+    # Only the whole-screen case says why on the receipt: the user turned
+    # pictures on and this session is the reason none are kept.
+    assert bool(bc.pictures_off_reason) == (on and capture == "screen" and not local and bool(caps))
+
+
+def test_a_whole_screen_session_keeps_nothing_and_says_why(tmp_path):
+    brain, _, folder, _ = brain_with_pictures(tmp_path, SCRIPT)
+    brain.cfg.pictures_dir = ""
+    brain.cfg.pictures_off_reason = pictures.WHOLE_SCREEN
+    p = run(brain).receipt["pictures"]
+    assert p == {
+        "before": None,
+        "after": None,
+        "not_kept": {"before": pictures.WHOLE_SCREEN, "after": pictures.WHOLE_SCREEN},
+    }
+    assert "Private" in pictures.WHOLE_SCREEN and "password" in pictures.WHOLE_SCREEN
+    assert not folder.exists()
 
 
 @pytest.mark.parametrize("key", ["receipt_pictures_keep_days", "receipt_pictures_keep_mb"])
@@ -521,12 +544,13 @@ def test_a_pictures_folder_that_cannot_be_made_costs_the_pictures_not_the_task(t
 # ------------------------------------------------- a real session end to end
 
 
-@pytest.mark.parametrize(("secure", "kept"), [(False, 2), (True, 0)])
-def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path, monkeypatch, secure, kept):
+@pytest.mark.parametrize(("secure", "capture", "kept"), [(False, "app", 2), (True, "app", 0), (False, "screen", 0)])
+def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path, monkeypatch, secure, capture, kept):
     """The whole path: a client that reports password fields, a task the
     user typed (fake planner, Background, shared app), and the client's
     task.receipt. With a password field reported for the frame, nothing is
-    kept."""
+    kept; nor in a whole-screen session, whose receipt (in the run log)
+    says why."""
     from brain_host import as_brain_host
     from test_server import frame, send, until
     from ws_test_server import socket_dir, ws_connection
@@ -538,7 +562,16 @@ def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path,
     as_brain_host(monkeypatch, "macos")
     planner = FakeProvider(script=['click 10 10\ndone "x"\n'])
     monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
-    cfg = Config(provider="fake", decider="fake", stt="fake:search", data_dir=str(tmp_path), receipt_pictures=True)
+    runs = tmp_path / "runs"
+    cfg = Config(
+        provider="fake",
+        decider="fake",
+        stt="fake:search",
+        data_dir=str(tmp_path),
+        receipt_pictures=True,
+        log_sessions=True,
+        runs_dir=str(runs),
+    )
     folder = pictures.folder(str(tmp_path))
 
     async def go():
@@ -553,6 +586,7 @@ def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path,
                     modes=["dry-run", "background"],
                     platform="macos",
                     target_app="FixtureApp",
+                    capture=capture,
                     capabilities=["receipts", "secure_rects"],
                 )
                 await until(ws, "session.created")
@@ -586,3 +620,15 @@ def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path,
     assert not any(f.name in wire for f in files) and pictures.FOLDER not in wire
     planner_text = "\n".join(m.content for call in planner.calls for m in call["messages"])
     assert pictures.FOLDER not in planner_text and not any(f.name in planner_text for f in files)
+    logged = [
+        json.loads(line)
+        for log in runs.glob("*.jsonl")
+        for line in log.read_text().splitlines()
+        if '"type": "receipt"' in line
+    ]
+    assert len(logged) == 1
+    shots = logged[0]["pictures"]
+    if capture == "screen":
+        assert shots["not_kept"] == {"before": pictures.WHOLE_SCREEN, "after": pictures.WHOLE_SCREEN}
+    elif not secure:
+        assert shots["before"] and shots["after"] and "not_kept" not in shots

@@ -267,9 +267,9 @@ class Config:
     # Receipt pictures (P-25, storage/pictures.py): the screen before a
     # task's first action and after its last, downscaled, owner-only, in
     # data_dir/receipt-pictures, never sent anywhere. Off by default: run
-    # logs and history keep no screen content otherwise. Kept only from a
-    # client that reports password fields (capability `secure_rects`); a
-    # frame that could show one is skipped. Each brain start removes
+    # logs and history keep no screen content otherwise. Kept only in a
+    # Private (one-app) session from a client that reports password fields
+    # (capability `secure_rects`); a frame that could show one is skipped. Each brain start removes
     # pictures older than receipt_pictures_keep_days, then the oldest until
     # the folder fits receipt_pictures_keep_mb MiB (0 turns a limit off).
     receipt_pictures: bool = False

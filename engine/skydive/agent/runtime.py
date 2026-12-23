@@ -104,6 +104,8 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
         directory = self.cfg.pictures_dir
         if not directory:
             self._drop_before_picture()
+            if off := self.cfg.pictures_off_reason:
+                return {"before": None, "after": None, "not_kept": dict.fromkeys(pictures.WHICH, off)}
             return None
         judging, self._before_picture = self._before_picture, None
         out: dict[str, Any] = {"before": None, "after": None}

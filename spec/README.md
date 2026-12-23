@@ -147,8 +147,10 @@ into on its own).
   `secure_rects` (frames only, never values). With the user's
   `receipt_pictures` setting on, the brain then keeps the screen before a
   task's first action and after its last as small pictures on its own
-  machine, and skips any frame a report names a field in (on that frame or
-  one after it). A client without the capability gets no pictures kept. The
+  machine, in a Private (`capture: "app"`) session only, and skips any frame
+  a report names a field in (on that frame or one after it). A whole-screen
+  session keeps none, and its receipt says why. A client without the
+  capability gets no pictures kept. The
   pictures never go to a client: `task.receipt` leaves them out. The macOS
   client declares it when it captures and Accessibility is on; it reads the
   shared app, else the frontmost app, so a password field in another visible
