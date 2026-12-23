@@ -137,6 +137,15 @@ pub const BACKGROUND_REFUSAL: &str = "bad_command: background mode on Linux acts
 /// Background and dry-run input: posts nothing. Drive mode gets a real backend.
 pub struct ElementsOnly;
 
+/// Why [`ElementsOnly`] posts nothing in `mode`.
+fn refusal(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Background => BACKGROUND_REFUSAL,
+        Mode::Drive => "bad_command: drive mode was not set up for this session",
+        Mode::DryRun | Mode::Guide => "bad_command: this mode posts nothing",
+    }
+}
+
 impl Input for ElementsOnly {
     fn name(&self) -> &'static str {
         "at-spi"
@@ -147,11 +156,12 @@ impl Input for ElementsOnly {
         mode: Mode,
         _target: Option<TargetBinding>,
     ) -> Result<&'static str, String> {
-        match mode {
-            Mode::Background => Err(BACKGROUND_REFUSAL.into()),
-            Mode::Drive => Err("bad_command: drive mode was not set up for this session".into()),
-            Mode::DryRun | Mode::Guide => Err("bad_command: this mode posts nothing".into()),
-        }
+        Err(refusal(mode).into())
+    }
+    // It posts nothing in any mode: in Background the session fails a key or
+    // pointer line with BACKGROUND_REFUSAL before the password-field check.
+    fn never_posts(&self, mode: Mode) -> Option<String> {
+        Some(refusal(mode).into())
     }
     // It never posts, so it never holds anything.
     fn held(&self) -> Vec<String> {
@@ -310,5 +320,57 @@ mod tests {
         let r = i.post(&[PlannedEvent::MouseMove { x: 1.0, y: 1.0 }], Mode::Background, None);
         assert_eq!(r, Err(BACKGROUND_REFUSAL.into()));
         assert!(i.post(&[], Mode::Guide, None).is_err());
+        // It says so before any post, with the same refusal.
+        assert_eq!(i.never_posts(Mode::Background), Some(BACKGROUND_REFUSAL.into()));
+    }
+
+    /// S-16: a Background session with the real `ElementsOnly` (fake screen
+    /// and accessibility). `type` into a focused password field fails with
+    /// the Background refusal, not `secure_field`: the brain would otherwise
+    /// ask about a password field, and after a yes the line would fail anyway.
+    /// The focus is never read, even with the brain's `secure_ok`.
+    #[test]
+    fn background_typing_fails_before_the_password_field_check() {
+        use skydive_client_core::backend::FocusedField;
+        use skydive_client_core::privacy::CaptureScope;
+        use skydive_client_core::secure::SECURE_FIELD;
+        use skydive_client_core::transport::{Transport, mem_pair};
+        use skydive_client_core::{Client, ClientConfig, fakes};
+        use std::time::Duration;
+
+        let target = TargetBinding { pid: 9, start_time: 1 };
+        let (mut backends, h) = fakes::backends(Some(target));
+        backends.input = Box::new(ElementsOnly);
+        *h.focused.borrow_mut() = FocusedField::Password;
+        let (client_end, mut brain) = mem_pair();
+        let mut cfg = ClientConfig::new("skydive-linux/0.1");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: target,
+            name: "pid:9".into(),
+        };
+        let created = r#"{"type":"session.created","id":"e","session":"s_1","ts":1,
+            "data":{"session":"s_1","brain":"skydive/0.1"}}"#;
+        brain.send_text(created.into()).unwrap();
+        let mut c = Client::new(cfg, client_end, backends);
+        c.start(Duration::from_secs(1)).unwrap();
+        for (line, secure_ok) in [
+            ("type \\\"hunter2\\\"", false),
+            ("press a", false),
+            ("type \\\"hunter2\\\"", true),
+        ] {
+            let cmd = format!(
+                r#"{{"type":"computer.commands","id":"e","session":"s_1","ts":1,
+                "data":{{"cmds":[{{"cmd_id":"c","line":"{line}","mode":"background","secure_ok":{secure_ok}}}]}}}}"#
+            );
+            brain.send_text(cmd).unwrap();
+            c.pump(Duration::from_millis(200)).unwrap();
+            let r = c.results.last().unwrap();
+            assert_eq!(r.error.as_deref(), Some(BACKGROUND_REFUSAL), "{line}: {r:?}");
+            assert_ne!(r.error.as_deref(), Some(SECURE_FIELD));
+        }
+        assert!(h.focus_checks.borrow().is_empty(), "the focus is never read");
+        assert!(h.posted.borrow().is_empty());
     }
 }

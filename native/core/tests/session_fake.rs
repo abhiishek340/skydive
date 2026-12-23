@@ -1717,6 +1717,74 @@ fn background_checks_the_targets_own_focus() {
     assert_eq!(r[0]["observed"]["via"], json!("pid-events"), "{r:?}");
 }
 
+/// The Linux client's Background refusal (skydive-linux `input::BACKGROUND_REFUSAL`;
+/// that crate's own test runs the session with its real `ElementsOnly`).
+const LINUX_BACKGROUND: &str = "bad_command: background mode on Linux acts on elements only (press #N, type #N, focus #N); pointer and keys need drive mode";
+
+/// A Background session whose input never posts keys there (the Linux
+/// client): text into a focused password field fails with the Background
+/// refusal, not `secure_field`, so the brain never asks a question whose yes
+/// could not type anything. The focus is never read and nothing is posted.
+#[test]
+fn background_that_cannot_post_keys_fails_before_the_password_check() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    *h.never_posts.borrow_mut() = Some(LINUX_BACKGROUND.into());
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let line = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            line("c1", "type \"hunter2\""),
+            line("c2", "press a"),
+            line("c3", "press ctrl+v"),
+            secure("c4", "type \"hunter2\"", "background")
+        ]),
+    );
+    assert!(r.iter().all(|v| v["error"] == json!(LINUX_BACKGROUND)), "{r:?}");
+    assert!(!r.iter().any(|v| v.to_string().contains("secure_field")), "{r:?}");
+    assert!(h.focus_checks.borrow().is_empty(), "the focus is never read");
+    assert!(h.posted.borrow().is_empty(), "{}", posted_text(&h));
+    // What comes before it still does: a pointer line read from a frame the
+    // client never sent fails on its mapping first.
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "p1", "line": "click 10 20", "frame_seq": 99, "mode": "background"}]),
+    );
+    assert_eq!(r[0]["error"], json!("no_frame_mapping"), "{r:?}");
+}
+
+/// The same session in dry run plans as before: dry run comes before the
+/// Background refusal, as it comes before the password check.
+#[test]
+fn dry_run_still_plans_when_the_input_cannot_post_keys_in_background() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    *h.never_posts.borrow_mut() = Some(LINUX_BACKGROUND.into());
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(&mut brain, &mut c, json!([dry("d1", "type \"hi\"")]));
+    assert_eq!(r[0]["observed"]["via"], json!("dry-run"), "{r:?}");
+    assert!(h.focus_checks.borrow().is_empty());
+}
+
+/// Windows Background posts keys to the target: the password check still
+/// runs there and refuses with `secure_field`, whatever the fake would refuse
+/// in another mode.
+#[test]
+fn background_that_posts_keys_still_refuses_a_password_field() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let line = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+    let r = command(&mut brain, &mut c, json!([line("c1", "type \"hunter2\"")]));
+    assert_eq!(r[0]["error"], json!(SECURE_FIELD), "{r:?}");
+    assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::Target(APP)]);
+    assert!(h.posted.borrow().is_empty());
+}
+
 #[test]
 fn private_drive_checks_the_system_focus_with_the_target_named() {
     let (client_end, brain_end) = mem_pair();

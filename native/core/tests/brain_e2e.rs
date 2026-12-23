@@ -456,12 +456,23 @@ fn the_app_in_front_a_windows_client_reports_gets_its_policy_from_the_real_brain
 /// ends the task (no: nothing typed). Returns the run, how the task ended
 /// and what was typed; None when no brain is available.
 fn password_field_run(mode: Mode, approve: bool) -> Option<(Client<WsTransport>, String, fakes::FakeHandles)> {
+    password_field_run_with(mode, approve, None)
+}
+
+/// [`password_field_run`] with an input that, when `never_posts` is set,
+/// posts nothing in Background and refuses with it (the Linux client).
+fn password_field_run_with(
+    mode: Mode,
+    approve: bool,
+    never_posts: Option<&str>,
+) -> Option<(Client<WsTransport>, String, fakes::FakeHandles)> {
     use skydive_client_core::backend::FocusedField;
 
     let b = scripted("type \"hunter2\"\ndone \"typed\"\n")?;
     let private = mode == Mode::Background;
     let (backends, h) = fakes::backends(private.then_some(APP));
     *h.focused.borrow_mut() = FocusedField::Password;
+    *h.never_posts.borrow_mut() = never_posts.map(String::from);
     let mut cfg = ClientConfig::new("skydive-windows/0.1");
     cfg.session_token = Some(b.token.clone());
     cfg.mode = mode;
@@ -564,6 +575,36 @@ fn a_windows_client_refuses_a_password_field_and_a_no_types_nothing() {
     assert!(h.posted.borrow().is_empty(), "nothing typed: {}", typed(&h));
     assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::Target(APP)]);
     assert_ne!(ended, "done");
+}
+
+/// S-16 on Linux Background, which never posts keys: the model's `type`
+/// into a focused password field fails with the Background refusal before
+/// the client looks for a password field, so the real brain never asks "into
+/// a password field" (a yes could not have typed anything) and nothing is
+/// typed. Before the fix the client refused with `secure_field`, the brain
+/// asked, and after a yes the line failed anyway.
+#[test]
+fn a_linux_background_client_fails_typing_before_the_password_question() {
+    use skydive_client_core::secure::SECURE_FIELD;
+
+    const LINUX_BACKGROUND: &str = "bad_command: background mode on Linux acts on elements only (press #N, type #N, focus #N); pointer and keys need drive mode";
+    let Some((c, _ended, h)) = password_field_run_with(Mode::Background, true, Some(LINUX_BACKGROUND)) else {
+        return;
+    };
+    assert!(
+        c.results.iter().any(|r| r.error.as_deref() == Some(LINUX_BACKGROUND)),
+        "{:?}",
+        c.results
+    );
+    assert!(
+        !c.results.iter().any(|r| r.error.as_deref() == Some(SECURE_FIELD)),
+        "{:?}",
+        c.results
+    );
+    let asked: Vec<&String> = c.log.iter().filter(|l| l.starts_with("confirm ")).collect();
+    assert!(asked.is_empty(), "no question: {asked:?}");
+    assert!(h.focus_checks.borrow().is_empty(), "the focus is never read");
+    assert!(h.posted.borrow().is_empty(), "nothing typed: {}", typed(&h));
 }
 
 /// P-08: a client that lists windows declares `never_touch`, so the real

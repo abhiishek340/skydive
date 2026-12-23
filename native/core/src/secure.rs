@@ -8,7 +8,11 @@
 //! macOS client and this crate by `spec/secure-key-vectors.json`.
 //!
 //! The refusal never carries the text or the keys, and nothing is posted.
-//! Dry run plans as before: it never reaches the check.
+//! Dry run plans as before: it never reaches the check. Nor does a session
+//! whose input posts nothing in its mode (Linux Background,
+//! `Input::never_posts`): its line fails with that refusal first, since a
+//! `secure_field` there would make the brain ask a question whose yes could
+//! not type anything.
 
 use crate::backend::FocusedField;
 use crate::lines::{self, Line};

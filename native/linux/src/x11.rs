@@ -958,6 +958,15 @@ impl Input for XTestInput {
         Ok("hid-events")
     }
 
+    // Outside Drive it posts nothing, as ElementsOnly (S-16: refused before the password check).
+    fn never_posts(&self, mode: Mode) -> Option<String> {
+        if mode == Mode::Drive {
+            None
+        } else {
+            input::ElementsOnly.never_posts(mode)
+        }
+    }
+
     fn held(&self) -> Vec<String> {
         self.held.names()
     }

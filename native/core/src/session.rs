@@ -930,6 +930,15 @@ impl<T: Transport> Client<T> {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
+        // An input that posts nothing in this mode (Linux Background) fails
+        // the line here, before the password-field check: a `secure_field`
+        // refusal would make the brain ask a question whose yes cannot type
+        // (S-16). Nothing is posted after it, so it cannot skip the check
+        // for a line that goes out; an input that posts (Windows Background)
+        // returns None and keeps the check.
+        if let Some(refusal) = self.b.input.never_posts(self.cfg.mode) {
+            return Err(refusal);
+        }
         self.check_secure(&line, c.secure_ok == Some(true), target)?;
         match self.b.input.post(&events, self.cfg.mode, target) {
             Ok(via) => {

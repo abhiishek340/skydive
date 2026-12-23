@@ -2944,3 +2944,31 @@ Wayland desktops.
   (inspect's rectangle) are not drawn; the full drawing set and `draw` are not implemented.
 - `docs/architecture/file-inventory.md` not refreshed (it reads committed files; run `tools/docs/inventory.py` after
   this commit).
+
+### 2026-12-23 — S-16: Linux Background fails a typed line before the password question
+
+**Done:**
+- Defect (low): the Linux client posts no keys in Background (`ElementsOnly`), but the session ran the
+  password-field check before posting. A `type` (or a typing press, or a paste) into a focused password field got
+  `secure_field`, the real brain asked the user "into a password field", and after a yes the resent line failed
+  with the Background refusal anyway: a question whose yes could not work.
+- Fix: a new `Input::never_posts(mode)` (default `None`) says when a backend posts nothing at all in a mode, with
+  the refusal its `post` would return. `Client::run` fails the line with it after the dry-run return and right
+  before `check_secure`, so the order stays: stale mapping, plan, never-touch, dry run, (this refusal), the
+  password check, post. `ElementsOnly` returns its refusal for every mode (`BACKGROUND_REFUSAL` in Background);
+  `XTestInput` and `RemoteInput` return the same outside Drive. Windows (`WinInput`) keeps the default: its
+  Background posts keys to the target and keeps the check. No hole: the session never posts after a `Some`, so a
+  wrong answer fails lines and never types unchecked.
+
+**Results** (this Mac; worktree venv `.venv-t`, `SKYDIVE_PYTHON` set to it):
+
+| Check | Result |
+|---|---|
+| New tests, failing before the fix | core `session_fake.rs` `background_that_cannot_post_keys_fails_before_the_password_check` (text, a key, a paste and a `secure_ok` resend all get the Background refusal; the focus is never read; nothing posted; a pointer line from an unknown frame still fails on its mapping first); Linux `input::tests::background_typing_fails_before_the_password_field_check` (the session with the real `ElementsOnly`); real-brain `brain_e2e.rs` `a_linux_background_client_fails_typing_before_the_password_question` (before: `secure_field`, then the refusal after the yes; now: the refusal only, no `confirm`, nothing typed) |
+| New tests, passing before and after | `background_that_posts_keys_still_refuses_a_password_field` (Windows-like Background still gets `secure_field` on the target's focus); `dry_run_still_plans_when_the_input_cannot_post_keys_in_background`; the existing Windows real-brain ask/yes/no tests unchanged |
+| Rust: whole suite (`--test-threads=1`) | **438 passed**, 0 failed, 4 ignored |
+| `make check-windows`, `make check-linux`; clippy `-D warnings` for the host, Windows and Linux targets; `cargo fmt --check` | clean |
+
+**Not done or not measured:**
+- Nothing ran on real Windows or Linux; the Linux behaviour is tested with the real `ElementsOnly` and fakes.
+- `docs/architecture/file-inventory.md` not refreshed (run `tools/docs/inventory.py` after this commit).

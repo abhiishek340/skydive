@@ -348,6 +348,9 @@ pub struct FakeInput {
     /// Every release, with what it let go of.
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
+    /// Set: like the Linux client's input in Background, the fake posts
+    /// nothing in Background and refuses every event list there with this.
+    pub never_posts: Rc<RefCell<Option<String>>>,
 }
 
 impl Input for FakeInput {
@@ -364,6 +367,9 @@ impl Input for FakeInput {
             !mode.posts_nothing(),
             "dry-run and guide must never reach an input backend"
         );
+        if let Some(refusal) = self.never_posts(mode) {
+            return Err(refusal);
+        }
         let cut = self.fail_after.borrow_mut().take();
         for e in events.iter().take(cut.unwrap_or(usize::MAX)) {
             self.posted.borrow_mut().push((mode, e.clone()));
@@ -378,6 +384,9 @@ impl Input for FakeInput {
         } else {
             "hid-events"
         })
+    }
+    fn never_posts(&self, mode: Mode) -> Option<String> {
+        self.never_posts.borrow().clone().filter(|_| mode == Mode::Background)
     }
     fn held(&self) -> Vec<String> {
         self.held.borrow().names()
@@ -583,6 +592,7 @@ pub struct FakeHandles {
     pub held: Rc<RefCell<Held>>,
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
+    pub never_posts: Rc<RefCell<Option<String>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
     pub foreground: Rc<RefCell<Option<u64>>>,
     pub raises: Rc<RefCell<Option<u64>>>,
@@ -660,6 +670,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         held: input.held.clone(),
         released: input.released.clone(),
         fail_after: input.fail_after.clone(),
+        never_posts: input.never_posts.clone(),
         alive: probe.alive.clone(),
         foreground: ax.foreground.clone(),
         raises: ax.raises.clone(),

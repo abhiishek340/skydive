@@ -194,6 +194,17 @@ pub trait Input {
         mode: Mode,
         target: Option<TargetBinding>,
     ) -> Result<&'static str, String>;
+    /// `Some(refusal)` when this backend posts nothing at all in `mode`, so
+    /// that every `post` there would fail with that refusal (the Linux client
+    /// in Background acts on elements only). The session then fails a line
+    /// with it right before the password-field check (S-16): otherwise the
+    /// brain would ask about a password field, and after a yes the line would
+    /// fail anyway. The session never posts after a refusal, so a wrong
+    /// `Some` fails lines, never types unchecked. The default, `None`, keeps
+    /// the check (Windows Background posts keys to the target).
+    fn never_posts(&self, _mode: Mode) -> Option<String> {
+        None
+    }
     /// Keys and buttons the agent holds down now (`plan::Held::names`). A
     /// backend that posts system input tracks them, leaves them out of its
     /// "user holds a modifier" check, and lets go of them in `release_all`.
