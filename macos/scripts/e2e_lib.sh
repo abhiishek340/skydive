@@ -39,6 +39,14 @@ e2e_cleanup() {
   [ -n "$CLIENTPID" ] && kill "$CLIENTPID" 2>/dev/null || true
   [ -n "$BRAINPID" ] && kill "$BRAINPID" 2>/dev/null || true
   [ -n "$FIXPID" ] && kill "$FIXPID" 2>/dev/null || true
+  # The next scenario's brain takes the same port: let this one exit first
+  # (it removes its token file and control socket on the way out).
+  if [ -n "$BRAINPID" ]; then
+    for _ in $(seq 50); do
+      kill -0 "$BRAINPID" 2>/dev/null || break
+      sleep 0.1
+    done
+  fi
   CLIENTPID=""
   BRAINPID=""
   FIXPID=""
@@ -63,8 +71,10 @@ start_brain() {
     serve --config "$LOG/config.toml" --port "$PORT" --provider fake:scripted --decider local "$@" \
     >"$LOG/brain.log" 2>&1 &
   BRAINPID=$!
+  # "brain listening" comes before the port is bound and the session token
+  # written; the control socket comes after both.
   for _ in $(seq 100); do
-    grep -q "brain listening" "$LOG/brain.log" 2>/dev/null && return 0
+    grep -q "brain listening" "$LOG/brain.log" 2>/dev/null && [ -S "$HOME/.skydive/control-$PORT.sock" ] && return 0
     kill -0 "$BRAINPID" 2>/dev/null || break
     sleep 0.1
   done
