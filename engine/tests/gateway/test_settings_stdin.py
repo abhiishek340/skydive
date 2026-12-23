@@ -190,6 +190,59 @@ def test_a_brain_started_like_the_app_gets_the_apps_but_not_in_its_arguments():
         assert SECRET_APP not in out
 
 
+def brain_never_touch(home: Path, extra_args: list[str], settings: str | None) -> list[str]:
+    """Start a brain like the app does, with `extra_args` on its command line
+    and, when given, `settings` as the stdin line after the keys; return the
+    never-touch list its session.created carries."""
+    env = app_env(home)
+    if settings is None:
+        env.pop("SKYDIVE_SETTINGS_STDIN")
+    port, token = free_port(), new_token()
+    p = subprocess.Popen(
+        [*SERVE, "--port", str(port), *extra_args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        cwd=home,
+    )
+    try:
+        assert p.stdin is not None and p.stdout is not None
+        p.stdin.write(f"{token}\n{{}}\n".encode() + (f"{settings}\n".encode() if settings is not None else b""))
+        p.stdin.flush()
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            assert p.poll() is None, p.stdout.read().decode()
+            time.sleep(0.1)
+        else:
+            pytest.fail("brain did not start")
+        return session_never_touch(port, token)
+    finally:
+        p.stdin.close()
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        p.stdout.close()
+
+
+def test_apps_from_stdin_apply_exactly_like_the_flag():
+    # Padded, repeated, already in the config file, and in other scripts: the
+    # flag and the stdin line give the brain the same list, in the same order.
+    apps = [" 1Password ", SECRET_APP, "Keychain Access", "1Password", "com.example.bank", "Банк"]
+    with socket_dir() as tmp:
+        home = Path(tmp)
+        (home / ".config" / "skydive").mkdir(parents=True)
+        (home / ".config" / "skydive" / "config.toml").write_text('never_touch = ["Keychain Access"]\n')
+        by_flag = brain_never_touch(home, [f"--never-touch={a}" for a in apps], None)
+        by_stdin = brain_never_touch(home, [], json.dumps({"never_touch": apps}))
+    assert by_flag == ["Keychain Access", "1Password", SECRET_APP, "com.example.bank", "Банк"]
+    assert by_stdin == by_flag
+
+
 def test_a_bad_settings_line_stops_the_brain():
     with socket_dir() as tmp:
         r = subprocess.run(

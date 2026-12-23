@@ -2132,3 +2132,26 @@ engine-side copy pass for user-facing errors; a full visual review of all screen
 locally Python 5646, Rust 228, Swift 784 passed). Next round running: Stop latency during a long wait, a task that
 retries after its app quits, same-turn click-then-type into a password field, onboarding and accessibility, the
 Rust clients, and speed and long-session memory.
+
+### 2026-12-23 — Backlog P-31: never-touch apps reach the brain on stdin, not in its arguments
+
+**Done** (code in `5d866ad`, 22 Dec; the backlog row moved here now):
+- SkyDive.app no longer passes its never-touch apps as `--never-touch` arguments, which every process of the same
+  user can read (`ps`). It writes them as a third stdin line after the session token and the keys,
+  `{"never_touch": [...]}` (`BrainTuning.settingsLine`), announced by `SKYDIVE_SETTINGS_STDIN=1`; `BrainProcess`
+  restarts its brain when the list changes.
+- The brain reads the line before anything else (`gateway/auth.read_settings_line`): only the `never_touch` field,
+  a list of at most 256 names of 1-256 characters with no control or format character, stripped and de-duplicated.
+  Anything else, or a missing or cut-off line, stops the brain (exit 2) with an error that never contains a name.
+- The names are added to the config's list through the same `add_never_touch` as the flag, so they apply exactly
+  like it. `--never-touch` still works for `skydive serve` run by hand.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `test_settings_stdin.py` (19, one new) | passed: line parsing and refusals; the add-only rule; the flag by hand; a brain started like the app whose `ps eww` and argv show no app name while its `session.created` carries the list; a bad or missing line stops it; new: a brain given the names by flag and one given them on stdin report the same list, in the same order |
+| Mutation checks | the brain ignoring the line, or reordering it, fails the Python tests; the app putting the names back in `serveArguments` fails 5 Swift tests (BrainTuning, AppState, settings migration, control wiring) |
+| Python: whole suite | **5853 passed**, 27 skipped |
+| Swift: whole suite | **869 passed** (274 + 356 + 239), 3 skipped; the live repo-brain test `neverTouchAppsReachTheBrainButNotItsArguments` ran |
+| Rust: workspace tests against this brain | **295 passed**, 4 ignored |
