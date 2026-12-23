@@ -95,7 +95,10 @@ private let onlyAfter = #"{"before": null, "after": "\#(afterID)", "not_kept": {
         let d = try folder([afterID: jpeg()])
         defer { try? FileManager.default.removeItem(at: d) }
         let shots = ReceiptShot.all(try receiptTask(pictures: onlyAfter).receipt, folder: d)
-        #expect(shots[0].look == .notKept && shots[0].reason == "Not kept: \(whyNot).")
+        // The box says "Not kept"; the line under it gives only the reason, as a sentence.
+        #expect(shots[0].look == .notKept && shots[0].words == "Not kept")
+        #expect(shots[0].reason == whyNot.prefix(1).uppercased() + whyNot.dropFirst() + ".")
+        #expect(shots[0].reason?.contains("Not kept") == false)
         #expect(shots[0].spokenValue == "not kept, \(whyNot)")
         if case .picture = shots[1].look {} else { Issue.record("the after picture should show") }
         // Not kept with no reason given: still says it was not kept.

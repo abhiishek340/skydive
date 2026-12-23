@@ -417,7 +417,7 @@ struct ReceiptView: View {
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(P.separator))  // around the picture, not the space beside it
-                    .frame(maxWidth: .infinity, maxHeight: Self.shotHeight)
+                    .frame(maxWidth: .infinity, maxHeight: Self.shotHeight, alignment: .leading)  // under its label
             } else {
                 shape.fill(P.fill)
                     .overlay(Label(s.words ?? "Damaged", systemImage: s.look == .notKept ? "eye.slash" : "photo")
@@ -500,7 +500,7 @@ struct ReceiptShot: Equatable {
 
     let slot: Slot
     let look: Look
-    /// "Not kept: a password field may be on screen.", or nil.
+    /// "A password field may be on screen.", or nil: the box above already says "Not kept".
     let reason: String?
     /// The brain's words, for VoiceOver.
     private let rawReason: String?
@@ -510,7 +510,10 @@ struct ReceiptShot: Equatable {
         self.look = look
         let why = reason?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)
         rawReason = why.flatMap { $0.isEmpty ? nil : String($0) }
-        self.reason = rawReason.map { "Not kept: " + ($0.hasSuffix(".") ? $0 : $0 + ".") }
+        self.reason = rawReason.map { why in
+            let sentence = why.prefix(1).uppercased() + why.dropFirst()
+            return sentence.hasSuffix(".") ? sentence : sentence + "."
+        }
     }
 
     var title: String { slot == .before ? "Before" : "After" }
