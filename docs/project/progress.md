@@ -2879,3 +2879,68 @@ suspicions were then checked one by one:
 
 **Results:** full Python suite 6549 passed, 27 skipped, 2 xfailed; ruff clean. Not run on real Windows, X11 or
 Wayland desktops.
+
+### 2026-12-23 — Backlog B-R5: an overlay for the Windows and Linux clients
+
+**Done:**
+- **What is drawn:** `point X Y` (a ring and dot on the point), `point #N` (the element outlined 4 points out, and the
+  pointer mark on its centre), `circle`, `arrow` and `highlight` (an outline over a light fill), and `clear`. The
+  parser now returns these as `Line::Show(Mark)` with their frame pixels (`point "text"`, the pointer lane, still shows
+  nothing). Timings are the macOS client's: fade in 0.15 s, stay 6 s, fade out 0.8 s, at most 24 on screen.
+- **Where:** each mark goes through the frame it was read from (`frame_seq`), the mapping a click on that pixel uses:
+  one display, the Private-mode crop, or every display in one frame (each pixel through the display under it). A
+  frame that is gone, a moved target or a changed display arrangement is `no_frame_mapping` or `stale_target`, a point
+  outside the frame `bad_command`, as for pointer lines. Strokes scale with each display's DPI.
+- **Core (`native/core/src/overlay.rs`, pure):** placement, the board, per-display surfaces, a premultiplied BGRA
+  canvas (the format of a Windows layered window and of a 32-bit X11 window), and the overlay thread (`Driver`, `run`,
+  `ThreadOverlay`), which redraws as drawings fade, presents only what changed, and hides every window when the
+  session ends. The OS side only creates windows and puts the canvas on them (`Screen`).
+- **Never in a frame:** a new backend seam `Overlay` (`kept_out_of_capture(private)`, `show`, `clear`). The session
+  draws only when the overlay is kept out of that session's capture, and answers via `noop` otherwise, so the brain's
+  B-R5 path (tell the planner, answer in words) still applies there. Esc twice clears it. An overlay that fails turns
+  into `noop` for the rest of the session.
+- **Windows (`native/windows/src/overlay.rs`, `win/overlay.rs`):** a window per monitor with WS_EX_LAYERED,
+  WS_EX_TRANSPARENT, WS_EX_TOPMOST, WS_EX_NOACTIVATE and WS_EX_TOOLWINDOW; its procedure answers HTTRANSPARENT and
+  MA_NOACTIVATE; drawn with UpdateLayeredWindow; `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` read back with
+  GetWindowDisplayAffinity. Only when every window reads back exactly that value does a full-screen session draw; a
+  window that does not is set back to WDA_NONE (WDA_MONITOR, which older Windows may apply, would black out frames)
+  and then only Private mode draws (its capture reads only the target's windows). The window lists already count a
+  layered transparent window as click-through and see-through for never-touch apps.
+- **Linux (`native/linux/src/overlay.rs`, `x11_overlay.rs`):** on X11 with a compositing manager
+  (`_NET_WM_CM_S<n>` owned), a 32-bit TrueColor visual and XFixes: an override-redirect window per RandR monitor with
+  an empty input shape, drawn with PutImage in the server's byte order and in requests under its size limit. The
+  full-screen capture reads the root window, which shows every mapped window, and hiding the overlay for each grab
+  cannot be synchronised with the compositor, so only Private mode (the target's own window pixmaps) draws. Wayland
+  and X11 without a compositor have no overlay. If the compositor goes away, the windows are destroyed before the next
+  drawing.
+- **Never-touch fix found on the way:** the X11 window stack did not know input shapes, so a click-through overlay
+  (ours, or any other app's) counted as a window taking clicks over its whole rectangle; now a window whose input
+  shape is empty is `click_through` (`Stacked.input_empty`, read with the SHAPE extension).
+- **Capabilities:** neither client declares `draw` (the brain would then send the full drawing set, which these
+  clients do not implement, and every such line would fail) nor `draw.visible` (it promises the drawings are in the
+  frames; here they are kept out). The brief asked to declare them where they work; read against the spec's
+  `x-draw`, they work nowhere yet, so the overlay is signalled by `observed.via: overlay` alone.
+
+**Results** (this Mac; worktree venv `.venv-t`, `SKYDIVE_PYTHON` set to it):
+
+| Check | Result |
+|---|---|
+| New core tests (`overlay::tests`, 14; and what `lines::parse` returns for each show line) | placement (a point lands where a click on that pixel goes; sizes scale with the frame; rectangles cover whole pixels and clip to the frame; outside the frame refused; across two displays each mark goes through the display under it, radius by that display's scale; `point #N` outlines the element), fades and life, `clear` and the 24 limit, surfaces per display in their own pixels with strokes for their DPI (100% and 150%, a 2x backing store), the canvas (premultiplied, clears what it drew, every shape where it is), the driver (only the surface drawn on, whole at first then only the change, nothing re-presented while holding, hidden when done or cleared), the thread (hides everything when the session goes; a screen that cannot start is no overlay) |
+| New session tests (`core/tests/overlay_session.rs`, 10) | `draw` and `draw.visible` never declared, with or without an overlay, full screen or Private; without an overlay every show line is `noop`; with one kept out of the capture they are drawn in global points in Guide, dry-run and Background and post nothing; frame checks as for pointer lines; an overlay the full-screen capture would show is used only in Private mode; `point #N` and a moved target; all displays; Esc twice clears; an overlay that went away is `noop` from then on; a fake screen whose grabs would show the overlay never does |
+| New real-brain test | `guide_ink_lines_from_the_real_brain_are_drawn_on_an_overlay`: all four ink lines reach the client and are drawn, none refused as not shown |
+| New Windows and Linux tests | Windows (4): styles and window procedure answers; the window lists see the overlay as click-through and see-through; only a confirmed exclusion keeps full screen clear, anything else goes back to WDA_NONE; one surface per monitor with its scaling. Linux (5): an overlay only on X11 with a compositor, ARGB and XFixes; the root capture never keeps it out; surfaces per monitor; byte order and request size; a window with an empty input shape lets clicks through to a never-touch app or another app under it |
+| Mutation checks | each fails a test: drawing in full screen with an overlay the capture shows (2 tests), Esc twice not clearing, `click_through` not read from the input shape |
+| Rust: whole suite (`--test-threads=1`) | **433 passed**, 0 failed, 4 ignored |
+| `make check-windows`, `make check-linux`; clippy `-D warnings` for the host, Windows and Linux targets; `cargo fmt --check` | clean |
+| Python: whole suite (one brain comment changed, `gateway/wire.py`); ruff check, ruff format --check | **6521 passed**, 27 skipped, 2 xfailed; clean |
+
+**Not done or not measured:**
+- The Win32 and X11 overlay code has never run on a real Windows or X11 desktop: type-checked from macOS only. Not
+  verified there: that WDA_EXCLUDEFROMCAPTURE keeps the windows out of the Windows.Graphics.Capture monitor frames;
+  that WindowFromPoint (Private-mode input checks) skips a layered transparent window (if it does not, a click under
+  a showing overlay is refused as off the target, failing closed); the X11 input shape and stacking under real
+  compositors.
+- X11 full screen draws nothing (see above); a point's label text is not drawn; the brain's own `ink.draw` events
+  (inspect's rectangle) are not drawn; the full drawing set and `draw` are not implemented.
+- `docs/architecture/file-inventory.md` not refreshed (it reads committed files; run `tools/docs/inventory.py` after
+  this commit).
