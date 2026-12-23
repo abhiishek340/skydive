@@ -69,7 +69,7 @@ import Testing
     ]
     var running: [OpenTarget.RunningApp] = [
         .init(path: "/System/Library/CoreServices/Finder.app", names: ["com.apple.finder", "Finder", "Finder"]),
-        .init(path: "/Users/me/Downloads/Cool Tool.app", names: ["com.example.cooltool", "Cool Tool", "cooltool"]),
+        .init(path: "/Users/Shared/Downloads/Cool Tool.app", names: ["com.example.cooltool", "Cool Tool", "cooltool"]),
     ]
     var bundleNames: [String: [String]] = ["/Applications/Visual Studio Code.app": ["Code"]]
 
@@ -134,7 +134,7 @@ import Testing
 
     @Test func runningAppsAndBundleNamesAreExactNames() {
         #expect(resolve("finder") == .app(path: "/System/Library/CoreServices/Finder.app"))
-        #expect(resolve("com.example.cooltool") == .app(path: "/Users/me/Downloads/Cool Tool.app"))
+        #expect(resolve("com.example.cooltool") == .app(path: "/Users/Shared/Downloads/Cool Tool.app"))
         #expect(resolve("code") == .app(path: "/Applications/Visual Studio Code.app"))  // CFBundleName
         // A running app named like a folder beats the folder too.
         var t = self
@@ -159,7 +159,7 @@ import Testing
         #expect(resolve("studio code") == .app(path: "/Applications/Visual Studio Code.app"))
         #expect(resolve("word") == .app(path: "/Applications/Microsoft Word.app"))
         #expect(resolve("zoom") == .app(path: "/Applications/zoom.us.app"))
-        #expect(resolve("cool") == .app(path: "/Users/me/Downloads/Cool Tool.app"))  // a running app
+        #expect(resolve("cool") == .app(path: "/Users/Shared/Downloads/Cool Tool.app"))  // a running app
         #expect(resolve("term") == .app(path: "/System/Applications/Utilities/Terminal.app"))
         #expect(resolve("chrome app") == .app(path: "/Applications/Google Chrome.app"))
     }
