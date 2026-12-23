@@ -23,7 +23,10 @@
 
 A match becomes ordinary command lines. The session runs them through the
 safety gate and its mode (dry-run, background, drive) exactly like lines a
-model wrote. Anything else, including a phrase that only looks like one of
+model wrote. A polite question is the same request ("Can you open Chrome?",
+"could you scroll down?"): after "can/could/would/will you" its one final
+"?" is dropped, except for `type`, whose text may end in one. Anything
+else, including a phrase that only looks like one of
 these ("open the settings and turn on dark mode", "type a reply to Anna"),
 returns None and goes to the model as before. No model, network or key is
 needed for a match.
@@ -56,7 +59,12 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+skydive[,\s]+|skydive[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(r"^(?:please\s+|hey\s+skydive[,\s]+|skydive[,\s]+|(?:can|could|would|will)\s+you\s+)+", re.I)
+# A request put as a question ("Can you open Chrome?"): its one final "?" is
+# sentence punctuation, not part of what to act on. Not for `type`, whose
+# text may end in a question mark: that still goes to the model.
+_ASKED = re.compile(r"^(?:please\s+|hey\s+skydive[,\s]+|skydive[,\s]+)*(?:can|could|would|will)\s+you\s", re.I)
+_TYPE_VERB = re.compile(r"^type\b", re.I)
 _SCROLL = re.compile(
     r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     re.I,
@@ -143,7 +151,7 @@ def _quoted(s: str) -> str | None:
     s = s.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“":
         return s[1:-1]
-    if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
+    if len(s) >= 2 and (s[0], s[-1]) in (("“", "”"), ("‘", "'"), ("‘", "’")):  # match() reads ’ as '
         return s[1:-1]
     return None
 
@@ -166,7 +174,12 @@ def match(
     # Do this before stripping sentence punctuation: a final dot or ! may
     # belong to the address. Keep multi-part requests on the planner path.
     request = _POLITE.sub("", text.strip())
+    typing = bool(_TYPE_VERB.match(request))
+    if not typing and _ASKED.match(text.strip()):
+        request = re.sub(r"(?<![?\s])\s*\?$", "", request)  # one "?" only: "open it??" stays a question
     request = re.sub(r",?\s+please[.!]*$", "", request, flags=re.I)
+    if not typing:
+        request = re.sub(r",?\s+for\s+me(?:,?\s+please)?[.!]*$", "", request, flags=re.I)  # "open Chrome for me"
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
@@ -205,7 +218,8 @@ def match(
         return Intent("type", text=body)
 
     if verb == "open" and rest:
-        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        name = rest if (q := _quoted(rest)) is None else q.strip()  # open "Visual Studio Code"
+        name = re.sub(r"^(the|my)\s+", "", name, flags=re.I).strip()
         name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
         name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
         if (
@@ -215,7 +229,8 @@ def match(
             or not _OPEN_NAME.match(name)
             or _ARTICLE.match(name)
             or _TASKY.search(name)
-            or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+            or name.lower()
+            in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab", "app", "application", "folder"}
         ):
             return None
         return Intent("open", text=name)
