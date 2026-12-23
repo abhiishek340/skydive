@@ -407,3 +407,28 @@ def test_over_a_real_socket_the_saved_queue_comes_back_paused_after_each_restart
         view = asyncio.run(one_brain_run())
         assert view["title"] == "reply to Anna" and view["state"] == "queued" and view["paused"] is True
         assert [r.text for r in QueueStore(path).load()] == ["reply to Anna"]
+
+
+def test_a_guard_trip_keeps_the_saved_queue(tmp_path):
+    """Only a user's stop clears the saved queue: the frame guard ending the
+    session's work is not one, so what waited comes back after a restart."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        events: list = []
+        s, _script = new_session(tmp_path, store, events)
+        await connect(s)
+        await s.start("running", user=True)
+        await settle()
+        await s.start("reply to Anna", user=True)
+        await s.stop_for_guard()
+        await settle()
+        assert not s.queue  # nothing more runs in this session
+        assert [r.text for r in store.load()] == ["reply to Anna"]
+        await s.start("file the receipts", user=True)  # the session's later work is not saved over it
+        await settle()
+        assert [r.text for r in store.load()] == ["reply to Anna"]
+        await s.close()
+        assert [r.text for r in store.load()] == ["reply to Anna"]
+
+    asyncio.run(go())

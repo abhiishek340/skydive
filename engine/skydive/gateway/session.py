@@ -1900,6 +1900,11 @@ class Session:
         further model call happens in this session."""
         tripped = self.frame_guard.tripped if self.frame_guard is not None else None
         self.last_error = f"frame guard tripped: {tripped}"
+        if self.queue_store is not None:
+            # As at close: the stop below drops the waiting requests, but
+            # only a user's stop clears the saved queue (P-30), and the
+            # session's later work is not saved over it.
+            self.queue_store.release(self.id)
         await self.live_stop()
         await self.stop(False)
 
