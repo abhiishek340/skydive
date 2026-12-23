@@ -1,0 +1,227 @@
+#!/bin/sh
+# End-to-end scenarios against FixtureApp's playground: a real brain with the
+# scripted model, skydive-agent and FixtureApp, through the brain's command
+# path (safety gate, computer.commands). Each scenario starts its own brain,
+# client and FixtureApp, and reads the result back over AX and from
+# FixtureApp's event log.
+#
+#   PYTHON=/path/to/venv/python E2E_PORT=8797 macos/scripts/e2e_fixture.sh [SCENARIO...]
+#
+# Scenarios (default: all):
+#   verbs        Background: click, double, type, press, scroll, drag,
+#                hold/release (keys and the mouse button) reach FixtureApp
+#   dry-run      Dry run: the same lines post nothing at all
+#   never-touch  FixtureApp on the brain's never-touch list: refused
+#   secure       typing into the password field asks first; a denied ask
+#                types nothing, an approved one types
+#   stop         a stop mid-task ends it promptly and lets go of held input
+#   quit         FixtureApp quits mid-task: the task fails, nothing lands elsewhere
+#
+# Input goes only to the FixtureApp this script opened, by pid (Background
+# mode): the real pointer never moves and FixtureApp is never activated.
+# Setup and requirements: macos/scripts/e2e_lib.sh.
+set -eu
+E2E_PORT="${E2E_PORT:-8797}"
+. "$(dirname "$0")/e2e_lib.sh"
+
+# Positions in the frames the client sends (app crop), for act lines.
+# xy "X Y" [DX [DY]]: the point moved by DX, DY.
+xy() {
+  dx=${2:-0}
+  dy=${3:-0}
+  set -- $1
+  echo "$(( $1 + dx )) $(( $2 + dy ))"
+}
+
+scenario_verbs() {
+  e2e_log verbs
+  echo "== verbs: Background input of every kind"
+  start_brain
+  start_fixture
+  front="$(frontmost)"
+  start_client --mode background --confirm yes --once 120
+  ctl act "click $(at search-field)" 'type "Jev"' "press return" >"$LOG/act1.json"
+  expect "click + type + press return: result" "$(value result-label)" "Results for Jev"
+  ctl act "press cmd+a" 'type "Ada"' >"$LOG/act2.json"
+  expect "press cmd+a + type: field replaced" "$(value search-field)" "Ada"
+  # The search added result rows: locate the rest only now.
+  pad="$(at drag-pad)"
+  set -- $pad
+  px=$1
+  py=$2
+  ctl act "double $(at double-target)" >"$LOG/act3.json"
+  expect "double" "$(value double-state)" "Double clicks: 1"
+  ctl act "hold shift" "click $(at keys-button)" "release shift" >"$LOG/act4.json"
+  expect "hold shift + click + release shift" "$(value keys-state)" "Clicked with shift"
+  ctl act "click $(at keys-button)" >"$LOG/act5.json"
+  expect "click after the release" "$(value keys-state)" "Clicked by accessibility"
+  ctl act "drag $px $py $((px - 60)) $((py + 10))" >"$LOG/act6.json"
+  expect_match "drag" "$(value drag-state)" '^Released after -[0-9]+,[0-9]+$'
+  ctl act "move $(xy "$pad" -40)" "hold mouse" "move $(xy "$pad" 40 4)" "release mouse" >"$LOG/act7.json"
+  expect_match "move + hold mouse + move + release mouse" "$(value drag-state)" '^Released after [1-9][0-9]*,[0-9]+$'
+  # A batch that ends with the button down: the brain moves back to where it
+  # went down and lets go there, so the drag goes nowhere.
+  ctl act "move $(xy "$pad" -40)" "hold mouse" "move $(xy "$pad" 40 4)" >"$LOG/act8.json"
+  expect "batch ends holding the mouse: let go where pressed" "$(value drag-state)" "Released after 0,0"
+  ctl act "scroll $(at scroll-list) 0 400" >"$LOG/act9.json"
+  expect_match "scroll down" "$(value scroll-state)" '^Top row: [1-9][0-9]*$'
+  down="$(value scroll-state)"
+  ctl act "scroll $(at scroll-list) 0 -400" >"$LOG/act10.json"
+  expect "scroll back up" "$(value scroll-state)" "Top row: 0"
+  expect "no failed command" "$(grep -c 'cmd c_[0-9]* FAIL' "$LOG/client.log" || true)" "0"
+  expect "no held key or button left" "$(grep -cE 'nack|released' "$LOG/client.log" || true)" "0"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  echo "   ($down after scrolling down)"
+  e2e_cleanup
+}
+
+scenario_dry_run() {
+  e2e_log dry-run
+  echo "== dry-run: the same lines post nothing"
+  start_brain
+  start_fixture
+  front="$(frontmost)"
+  start_client --mode dry-run --once 60
+  before="$(fixture_events)"
+  pad="$(at drag-pad)"
+  ctl act "click $(at search-field)" 'type "Jev"' "press return" "double $(at double-target)" \
+    "hold shift" "click $(at keys-button)" "release shift" "drag $pad $(xy "$pad" 40 0)" \
+    "scroll $(at scroll-list) 0 400" >"$LOG/act.json"
+  sleep 0.5
+  expect "every line planned in dry run" "$(grep -c 'cmd c_[0-9]* ok .* via=\(dry-run\|noop\)' "$LOG/client.log" || true)" "9"
+  expect "no line posted input" "$(grep -cE 'via=(pid-events|hid-events|ax-)' "$LOG/client.log" || true)" "0"
+  expect "input events FixtureApp received" "$(fixture_events)" "$before"
+  expect "search field" "$(value search-field)" ""
+  expect "result label" "$(value result-label)" "No search yet"
+  expect "double" "$(value double-state)" "Double clicks: 0"
+  expect "keys" "$(value keys-state)" "Not clicked"
+  expect "drag" "$(value drag-state)" "Not held"
+  expect "scroll" "$(value scroll-state)" "Top row: 0"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_never_touch() {
+  e2e_log never-touch
+  echo "== never-touch: FixtureApp on the brain's list"
+  start_brain --never-touch FixtureApp
+  start_fixture
+  front="$(frontmost)"
+  before="$(fixture_events)"
+  field="$(at search-field)"
+  # The client must not even send frames of a never-touch app: start it
+  # without waiting for a frame.
+  "$CLIENT" connect --brain "ws://127.0.0.1:$PORT" --target-app FixtureApp --capture app \
+    --mode background --confirm yes --once 30 >"$LOG/client.log" 2>&1 &
+  CLIENTPID=$!
+  wait_for "$LOG/client.log" "session.created" 10 || true
+  sleep 2
+  ctl act "click $field" 'type "Jev"' >"$LOG/act.json" 2>&1 || true
+  cat "$LOG/act.json"
+  sleep 0.5
+  grep -E "session.created|capture|frame seq|cmd |error|never" "$LOG/client.log" || true
+  expect_match "the client says why it was refused" "$(grep 'disconnected' "$LOG/client.log" | head -1)" 'never touch'
+  expect "frames of FixtureApp sent" "$(grep -c 'frame seq=' "$LOG/client.log" || true)" "0"
+  expect "commands that ran" "$(grep -c 'cmd c_[0-9]* ok' "$LOG/client.log" || true)" "0"
+  expect "input events FixtureApp received" "$(fixture_events)" "$before"
+  expect "search field" "$(value search-field)" ""
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_secure() {
+  for answer in no yes; do
+    e2e_log "secure-$answer"
+    echo "== secure: type into the password field, the ask answered $answer"
+    start_brain
+    start_fixture
+    start_client --mode background --confirm "$answer" --once 60
+    # Focus the password field directly (harness, no brain), so only the
+    # typing goes through the gate.
+    "$CLIENT" act --mode background --app FixtureApp "click $("$CLIENT" locate --app FixtureApp --id password-field)" \
+      >"$LOG/focus.txt"
+    sleep 1.5  # the client reports the new focus (AXSecureTextField) to the brain
+    ctl act 'type "hunter2"' >"$LOG/act.json" 2>&1 || true
+    cat "$LOG/act.json"
+    sleep 0.3
+    grep -E "safety|cmd |confirmation" "$LOG/client.log" || true
+    expect_match "the gate asked first" "$(grep 'safety c_' "$LOG/client.log" | head -1)" 'safety c_[0-9]+ confirm: '
+    if [ "$answer" = no ]; then
+      expect "password typed" "$(value password-state)" "Password: 0 characters"
+    else
+      expect "password typed" "$(value password-state)" "Password: 7 characters"
+    fi
+    expect "the password never in the client log" "$(grep -c hunter2 "$LOG/client.log" || true)" "0"
+    expect "the password never in the brain log" "$(grep -c hunter2 "$LOG/brain.log" || true)" "0"
+    e2e_cleanup
+  done
+}
+
+scenario_stop() {
+  e2e_log stop
+  echo "== stop: a stop mid-task ends it and lets go of held input"
+  start_fixture
+  front="$(frontmost)"
+  pad="$(at drag-pad)"
+  SCRIPT="$LOG/script.txt"
+  # Short waits: a stop lets the client finish the wait it is running before
+  # the brain's move back and release (bounded at 3 s by the brain).
+  waits="$(for _ in $(seq 30); do printf '%s\n' "wait 500"; done)"
+  printf '%s\n' "move $(xy "$pad" -40)" "hold mouse" "move $(xy "$pad" 20 4)" "hold shift" \
+    "$waits" "release shift" "release mouse" 'done "should not get here"' >"$SCRIPT"
+  start_brain
+  start_client --mode background --confirm yes --once 60
+  ctl run_task "hold the drag pad" >"$LOG/run.json" 2>&1 || true
+  wait_for "$LOG/client.log" "cmd c_[0-9]+ ok hold shift" 10 || true
+  expect_match "held before the stop" "$(value drag-state)" '^Held, moved'
+  t0=$(date +%s)
+  ctl stop >"$LOG/stop.json" 2>&1 || true
+  wait_for "$LOG/client.log" "task [0-9]+ (stopped|failed|done)" 5 || true
+  t1=$(date +%s)
+  sleep 0.5
+  grep -E "cmd |nack|released|task |label|stop" "$LOG/client.log" || true
+  expect "stop took at most 2 s" "$([ $((t1 - t0)) -le 2 ] && echo yes || echo no)" "yes"
+  expect_match "mouse let go" "$(value drag-state)" '^Released after'
+  expect_match "shift let go (last flags event)" "$(grep 'event 12 ' "$LOG/fixture.log" | tail -1)" 'mods=0x0'
+  expect "the task's own lines after the stop" "$(grep -cE 'cmd c_[0-9]+ ok (release shift|done)' "$LOG/client.log" || true)" "0"
+  expect "the brain let go where pressed" "$(grep -c 'allow: release where pressed' "$LOG/client.log" || true)" "2"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_quit() {
+  e2e_log quit
+  echo "== quit: FixtureApp quits mid-task"
+  start_fixture
+  front="$(frontmost)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' "click $(at search-field)" 'type "Jev"' "wait 4000" "click $(at keys-button)" 'type "after the quit"' \
+    "press return" 'done "should not get here"' >"$SCRIPT"
+  start_brain
+  start_client --mode background --confirm yes --once 60
+  ctl run_task "search then wait" >"$LOG/run.json" 2>&1 || true
+  wait_for "$LOG/client.log" 'cmd c_[0-9]+ ok type ' 10 || true
+  expect "typed before the quit" "$(value search-field)" "Jev"
+  stop_fixture
+  sleep 6
+  grep -E "cmd |error|task |label|capture|disconnected" "$LOG/client.log" || true
+  expect "client still running" "$(kill -0 "$CLIENTPID" 2>/dev/null && echo yes || echo no)" "yes"
+  expect "brain still running" "$(kill -0 "$BRAINPID" 2>/dev/null && echo yes || echo no)" "yes"
+  expect "lines that acted after the quit" "$(grep -cE 'cmd c_[0-9]+ ok (click|type|press)' "$LOG/client.log" | awk '{print ($1 > 2) ? $1 - 2 : 0}')" "0"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure stop quit
+for s in "$@"; do
+  case "$s" in
+    verbs) scenario_verbs ;;
+    dry-run) scenario_dry_run ;;
+    never-touch) scenario_never_touch ;;
+    secure) scenario_secure ;;
+    stop) scenario_stop ;;
+    quit) scenario_quit ;;
+    *) echo "unknown scenario '$s'" >&2; exit 2 ;;
+  esac
+done
+e2e_result

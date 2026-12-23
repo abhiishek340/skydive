@@ -1,66 +1,43 @@
 #!/bin/sh
-# End-to-end: real brain (fake provider) + skydive-agent in background mode + FixtureApp.
+# End-to-end: real brain (scripted model) + skydive-agent in background mode + FixtureApp.
 # Types "Jev" into FixtureApp's search field and presses Search through the
-# brain's command path, then reads the result back over AX. Injects input
-# only into FixtureApp; never moves the real pointer.
+# brain's command path (safety gate, computer.commands), then reads the result
+# back over AX. Injects input only into FixtureApp; never moves the real
+# pointer and never brings FixtureApp forward.
 #
-#   PYTHON=/path/to/venv/python macos/scripts/e2e_background.sh
+#   PYTHON=/path/to/venv/python E2E_PORT=8798 macos/scripts/e2e_background.sh
 #
-# Needs: Python with the brain's deps (websockets, pillow), a debug build
-# (swift build --product skydive-agent) and build/FixtureApp.app (scripts/bundle.sh).
+# Setup and requirements: macos/scripts/e2e_lib.sh.
 set -eu
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-APP="$ROOT/app"
-PY="${PYTHON:-python3}"
-SKYDIVE_CLIENT="$APP/.build/debug/skydive-agent"
-LOG="${E2E_LOG:-$ROOT/.scratch/e2e}"
-mkdir -p "$LOG"
-cleanup() {
-  [ -n "${CLIENTPID:-}" ] && kill "$CLIENTPID" 2>/dev/null || true
-  [ -n "${BRAINPID:-}" ] && kill "$BRAINPID" 2>/dev/null || true
-  pkill -x FixtureApp 2>/dev/null || true
-}
-trap cleanup EXIT INT TERM
+E2E_PORT="${E2E_PORT:-8798}"
+. "$(dirname "$0")/e2e_lib.sh"
+e2e_log background
 
-echo "== brain: skydive serve --provider fake:scripted --decider local"
-PYTHONPATH="$ROOT/src" "$PY" -c 'import sys; from skydive.interfaces.cli import main; sys.exit(main())' \
-  serve --port 8765 --provider fake:scripted --decider local >"$LOG/brain.log" 2>&1 &
-BRAINPID=$!
-sleep 2
-
+echo "== brain: serve --provider fake:scripted --decider local (port $PORT)"
+start_brain
 echo "== FixtureApp (opened in the background, never activated)"
-pkill -x FixtureApp 2>/dev/null || true
-open -g -n "$APP/build/FixtureApp.app"
-sleep 2
-FIELD="$("$SKYDIVE_CLIENT" locate --app FixtureApp --id search-field --in-app-frame)"
-BUTTON="$("$SKYDIVE_CLIENT" locate --app FixtureApp --id search-button --in-app-frame)"
-echo "   search-field at frame px $FIELD, search-button at $BUTTON"
-FRONT_BEFORE="$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')"
+start_fixture
+FRONT_BEFORE="$(frontmost)"
 
-echo "== skydive-agent connect --mode background --target-app FixtureApp --capture app (Private mode)"
-"$SKYDIVE_CLIENT" connect --brain ws://127.0.0.1:8765 --mode background --target-app FixtureApp --capture app --confirm yes --once 40 \
-  >"$LOG/skydive-agent.log" 2>&1 &
-CLIENTPID=$!
-sleep 4
+echo "== skydive-agent connect --mode background --capture app (Private mode)"
+start_client --mode background --confirm yes --once 60
+FIELD="$(at search-field)"
+BUTTON="$(at search-button)"
+echo "   search-field at frame px $FIELD, search-button at $BUTTON"
 
 echo "== frame guard: frames must show only FixtureApp"
-SEND="$("$SKYDIVE_CLIENT" locate --app FixtureApp --id send-button)"
-PYTHONPATH="$ROOT/src" "$PY" "$APP/scripts/frame_guard.py" "$FIELD" "$BUTTON" "$SEND"
+WINDOW="$("$CLIENT" locate --app FixtureApp --id FixtureApp --rect --in-app-frame)"  # the window, by title
+SKYDIVE_PORT="$PORT" PYTHONPATH="$ROOT/engine" "$PY" "$MAC/scripts/frame_guard.py" "$WINDOW" "$FIELD" "$BUTTON"
 
 echo "== brain act (through the safety gate and computer.commands)"
-"$PY" "$APP/scripts/brain_ctl.py" act "click $FIELD" 'type "Jev"' "click $BUTTON" | tee "$LOG/act.json"
-sleep 1
+ctl act "click $FIELD" 'type "Jev"' "click $BUTTON" >"$LOG/act.json"
+cat "$LOG/act.json"
+sleep 0.5
 
-FRONT_AFTER="$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')"
-VALUE="$("$SKYDIVE_CLIENT" read --app FixtureApp --id search-field)"
-RESULT="$("$SKYDIVE_CLIENT" read --app FixtureApp --id result-label)"
 echo "== client log"
-grep -E "session.created|cmd |nack|error|safety" "$LOG/skydive-agent.log" || true
-echo "== AX read-back: field=[$VALUE] result=[$RESULT]"
-echo "== frontmost before=[$FRONT_BEFORE] after=[$FRONT_AFTER]"
-if [ "$RESULT" = "Results for Jev" ] && [ "$FRONT_AFTER" != "FixtureApp" ]; then
-  echo "PASS"
-else
-  echo "FAIL"
-  exit 1
-fi
+grep -E "session.created|cmd |nack|error|safety" "$LOG/client.log" || true
+echo "== AX read-back"
+expect "search field" "$(value search-field)" "Jev"
+expect "result label" "$(value result-label)" "Results for Jev"
+expect "frontmost unchanged" "$(frontmost)" "$FRONT_BEFORE"
+e2e_result

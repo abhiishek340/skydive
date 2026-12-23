@@ -79,7 +79,7 @@ clean:
 # .venv for tests only.
 CLIENTS := native/Cargo.toml
 
-.PHONY: venv wire-types line-vectors test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv wire-types line-vectors test-all test-brain test-protocol test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux e2e-macos appimage-linux
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -142,6 +142,16 @@ check-linux:
 # Linux only: Xvfb, at-spi2-core and the GTK fixture (native/linux/scripts/e2e.sh).
 e2e-linux: venv
 	SKYDIVE_PYTHON=$(abspath $(PY)) native/linux/scripts/e2e.sh
+
+# macOS only: a real brain (scripted model, its own port) with skydive-agent
+# and FixtureApp in Background, Guide and Dry run (macos/scripts/e2e_*.sh).
+# Needs macos/build/FixtureApp.app (SKYDIVE_CONFIG=debug macos/scripts/bundle.sh).
+# Input goes to that FixtureApp only, by pid: the pointer never moves.
+e2e-macos: venv
+	swift build --package-path macos --product skydive-agent
+	PYTHON=$(abspath $(PY)) macos/scripts/e2e_background.sh
+	PYTHON=$(abspath $(PY)) macos/scripts/e2e_guide.sh
+	PYTHON=$(abspath $(PY)) macos/scripts/e2e_fixture.sh
 
 # Linux x86_64 only: builds .scratch/appimage/SkyDive-x86_64.AppImage. Never publishes.
 appimage-linux:

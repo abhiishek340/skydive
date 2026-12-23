@@ -31,6 +31,7 @@ make app                               # macos/build/SkyDive.app with the engine
 | One Swift suite | `macos/scripts/test.sh --filter SessionAuthTests` |
 | Protocol checks, all three languages | `make test-protocol` |
 | Type-check Windows/Linux backends from macOS | `make check-windows`, `make check-linux` |
+| macOS end to end against FixtureApp (Background input of every kind, Guide, Dry run, never touch, password field, Stop, app quits) | `make e2e-macos`, or one scenario: `E2E_PORT=8797 macos/scripts/e2e_fixture.sh stop` |
 | Format and safe lint fixes | `make fmt` |
 | Everything CI runs | `make ci` |
 | Safe demo, no key | `make demo` |
