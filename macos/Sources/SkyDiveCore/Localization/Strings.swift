@@ -75,7 +75,9 @@ public enum Strings {
         return "en"
     }
 
-    public static let current = language()
+    /// The language the app shows. Set once at launch; UI snapshots switch
+    /// it to render the Spanish and French popover.
+    nonisolated(unsafe) public static var current = language()
 
     /// `english` in `language`, or the English text itself.
     public static func text(_ english: String, language: String = current) -> String {

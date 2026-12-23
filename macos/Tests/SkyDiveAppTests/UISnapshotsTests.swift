@@ -122,6 +122,7 @@ final class SnapshotHarness {
     func renderAll() {
         for dark in [false, true] {
             popovers(dark)
+            translated(dark)
             settings(dark)
             history(dark)
             onboarding(dark)
@@ -190,6 +191,26 @@ final class SnapshotHarness {
                 t.steps = [Step(id: "c11", line: #"open "Google Chrome""#, text: "Opened Google Chrome", status: .done)]
                 s.tasks.insert(t, at: 0)
             }),
+            ("popover-up-next-paused", { s in  // Up Next after a restart: one paused (P-30), one waiting
+                s.tasks.insert(TaskRecord(id: "12", run: "shots/12", title: "Book the hotel in Lisbon", state: "queued",
+                                          started: Date(), mode: "background"), at: 0)
+                var paused = TaskRecord(id: "13", run: "shots/13", title: "Reply to Sam about the Thursday design review and attach the deck",
+                                        state: "queued", started: Date(), mode: "background")
+                paused.paused = true
+                s.tasks.insert(paused, at: 0)
+            }),
+            ("popover-long", { s in  // long titles, steps, app name and confirm summary
+                s.captureMode = .app
+                s.privateApp = "Microsoft Remote Desktop Connection"
+                if let i = s.tasks.firstIndex(where: { $0.state == "active" }) {
+                    s.tasks[i].title = "Find every invoice from Kitehouse Studio in Mail and save them as PDFs in the Accounts folder"
+                    s.tasks[i].steps.append(Step(id: "long", line: "click 1 1", text: "Clicked “Export all selected messages as PDF documents”",
+                                                 status: .done))
+                }
+                s.overlay.model.requestConfirm(id: "shot", summary: "Send the message to everyone on the Design team list", countdown: 8)
+                s.tasks.insert(TaskRecord(id: "14", run: "shots/14", title: "Archive every newsletter older than a week in the Promotions folder",
+                                          state: "queued", started: Date(), mode: "background"), at: 0)
+            }),
         ]
         for (name, setup) in shapes {
             let s = state(setup)
@@ -198,6 +219,35 @@ final class SnapshotHarness {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.popover))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.hairline, lineWidth: 0.5))
             render(view, name, dark)
+        }
+    }
+
+    /// The popover in Spanish and French (the translated views), with a
+    /// request in that language: running, Up Next, Watching, an answer.
+    func translated(_ dark: Bool) {
+        let before = Strings.current
+        defer { Strings.current = before }
+        let samples: [(String, String, String, String)] = [
+            ("es", "Reserva el hotel en Lisboa para el próximo jueves", "cuando termine la compilación",
+             "Tu próxima reunión es la revisión de diseño a las 15:00 con Sam y Jev."),
+            ("fr", "Réserve l’hôtel à Lisbonne pour jeudi prochain", "quand la compilation sera terminée",
+             "Ta prochaine réunion est la revue de design à 15 h avec Sam et Jev."),
+        ]
+        for (lang, request, watch, answer) in samples {
+            Strings.current = lang
+            let s = state { s in
+                var paused = TaskRecord(id: "20", run: "shots/20", title: request, state: "queued", started: Date(), mode: "background")
+                paused.paused = true
+                s.tasks.insert(paused, at: 0)
+                s.watches = [WatchUpdated(watchID: "w1", condition: watch, state: "watching")]
+                s.answer = answer
+                s.live = true
+            }
+            let view = PopoverView(state: s)
+                .background(P.surface)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.popover))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.hairline, lineWidth: 0.5))
+            render(view, "popover-\(lang)", dark)
         }
     }
 
@@ -276,6 +326,19 @@ final class SnapshotHarness {
         shot.receipt?.pictures = ReceiptPictures(before: "\(stem)-before.jpg", after: nil,
                                                  not_kept: .init(after: "a password field may be on screen"))
         render(ReceiptView(task: shot, picturesFolder: pics), "receipt-pictures", dark)
+        // Both pictures kept, on a task that landed.
+        try? Self.samplePicture().write(to: pics.appendingPathComponent("\(stem)-after.jpg"))
+        var landed = shot
+        landed.ending = TaskEnding(status: "done", reason: "Sent the report to Anna.")
+        landed.receipt?.pictures = ReceiptPictures(before: "\(stem)-before.jpg", after: "\(stem)-after.jpg", not_kept: nil)
+        render(ReceiptView(task: landed, picturesFolder: pics), "receipt-pictures-both", dark)
+        // A long title and reason, in History.
+        let long = state { s in
+            if let i = s.tasks.firstIndex(where: { $0.id == "f1" }) {
+                s.tasks[i].title = "Send the weekly report to Anna, Sam and everyone on the Design team list before the Friday review"
+            }
+        }
+        render(HistoryView(state: long, selection: "f1"), "history-long", dark, .window())
     }
 
     /// A window-like picture for the receipt shot: a title bar and two panes.
