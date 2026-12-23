@@ -262,3 +262,12 @@ private func freshStore(_ suite: String) -> UserDefaults {
     s.companion.microphoneUID = "usb"  // not a shortcut: nothing to register
     #expect(registered == 2)
 }
+
+// MARK: - Empty states
+
+/// An empty Memory sheet says what will appear there, not only "No Memories".
+@Test func anEmptyMemorySheetSaysWhatWillAppear() {
+    let hint = MemorySheet.emptyHint
+    #expect(hint.contains("recent tasks") && hint.contains("preferences"))
+    #expect(hint.hasSuffix("."))
+}

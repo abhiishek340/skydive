@@ -298,11 +298,18 @@ struct MemorySheet: View {
     @ViewState private var contents = MemoryStore.Contents()
     @ViewState private var confirmClear = false
 
+    /// Under "No Memories": what will appear here, as History's empty state says.
+    static let emptyHint = "Your recent tasks and preferences show up here."
+
     var body: some View {
         VStack(spacing: 0) {
             if contents.isEmpty {
-                ContentUnavailableView("No Memories", systemImage: "brain")
-                    .frame(height: 160)
+                ContentUnavailableView {
+                    Label("No Memories", systemImage: "brain")
+                } description: {
+                    Text(Self.emptyHint)
+                }
+                .frame(height: 240)
             } else {
                 memories
             }
