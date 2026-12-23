@@ -377,10 +377,9 @@ fn a_never_touch_app_cannot_be_shared() {
     };
     // The user is told why, in the brain's words.
     let err = connect(&b, private(&b, "1Password"), vec![]).err().expect("refused");
-    assert_eq!(
-        err,
-        "brain closed the session: never touch: the shared app is on the never-touch list"
-    );
+    // The "never touch" prefix is what cli::session_refused reads (exit 4 and its hint).
+    assert!(err.starts_with("brain closed the session: never touch: "), "{err}");
+    assert!(err.contains("never-touch list"), "{err}");
     let err = connect(&b, dry_run(&b), vec![]).err().expect("refused");
     assert!(err.contains("cannot black out never-touch apps"), "{err}");
     // Another app is fine.
@@ -415,14 +414,16 @@ fn a_never_touch_app_is_never_opened() {
     assert_eq!(ending(&t).0, "stopped", "{t:?}");
     assert!(r.lines().is_empty(), "the open never went out: {:?}", r.lines());
     assert!(r.h.posted.borrow().is_empty());
-    // The ending says why, not a generic "command failed or denied".
-    assert_eq!(
-        r.errors(),
-        [(
-            "stopped".into(),
-            "The safety check blocked open \"1Password\" ('1Password' is on your never-touch list)".into()
-        )]
-    );
+    // The ending says why, not a generic "command failed or denied": the
+    // line, the app and the list that blocked it.
+    let errors = r.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let (code, message) = &errors[0];
+    assert_eq!(code, "stopped", "{message}");
+    assert!(message.contains("open \"1Password\""), "{message}");
+    assert!(message.contains("never-touch list"), "{message}");
+    assert!(!message.contains("command failed"), "{message}");
+    assert_eq!(&ending(&t).1, message, "the ending and the error say the same");
 }
 
 /// Private mode stays on its target: opening another app is refused by the

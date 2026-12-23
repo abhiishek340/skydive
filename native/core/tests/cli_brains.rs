@@ -409,6 +409,42 @@ fn ctrl_c_while_the_brain_hangs_is_a_stop_not_a_connection_failure() {
 }
 
 #[test]
+fn a_screen_that_cannot_be_captured_exits_5() {
+    use skydive_client_core::fakes;
+    use skydive_client_core::runner::{RunHooks, parse_args, run_with_output};
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    interrupt::reset();
+    let b = brain(Box::new(|ws, nonce| {
+        created(ws, nonce);
+        request(ws);
+        task(ws, "active", None);
+        std::thread::sleep(Duration::from_secs(3));
+    }));
+    let args: Vec<String> = [
+        "--fake",
+        "--brain",
+        &b.url,
+        "--token-file",
+        &token_file(),
+        "--seconds",
+        "10",
+    ]
+    .iter()
+    .chain(&["--text", "type hello"])
+    .map(|s| s.to_string())
+    .collect();
+    let a = parse_args(&args).unwrap();
+    let (backends, h) = fakes::backends(None);
+    *h.fail_grabs.borrow_mut() = 1000; // every grab fails, past the retry budget
+    let mut out = vec![];
+    let f = run_with_output("skydive-linux/0.1", &a, backends, RunHooks::fake(), |l| out.push(l)).unwrap_err();
+    assert_eq!(f.exit.code(), 5, "{f:?} {out:?}");
+    assert!(f.message.starts_with("capture failed 6 times in a row"), "{f:?}");
+    assert!(f.hint.unwrap().contains("permission"));
+    b.events();
+}
+
+#[test]
 fn bad_flags_exit_2_before_any_brain_is_contacted() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     interrupt::reset();
