@@ -500,6 +500,8 @@ final class AppState: ObservableObject {
 
     let defaults: UserDefaults
     let overlay = OverlayController()
+    /// Writes history.json: soon while a task runs, at once when it ends.
+    var history = HistorySaver()
     let brain = BrainProcess()
     /// Keychain read for the brain we start; `--self-test` reads nothing.
     var brainKeys: ([String]) -> [String: String] = { KeychainStore.keys(for: $0) }
@@ -1110,7 +1112,7 @@ final class AppState: ObservableObject {
             self.brainSession = created.session
             self.watches = []  // a new brain session starts with none
             if TaskBook.stopStale(session: created.session, in: &self.tasks) {
-                HistoryStore.save(self.tasks, session: created.session)
+                self.history.now(self.tasks, session: created.session)
             }
             self.brainReportsVoiceLocal = created.voice_local
             self.rememberedTaskIDs.removeAll()
@@ -1137,7 +1139,7 @@ final class AppState: ObservableObject {
             self.routines.disconnected()
             self.label = .idle  // no task runs without a session
             if TaskBook.stopOnDisconnect(session: self.brainSession, why: why, in: &self.tasks) {
-                HistoryStore.save(self.tasks, session: self.brainSession)
+                self.history.now(self.tasks, session: self.brainSession)
             }
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
@@ -1169,7 +1171,7 @@ final class AppState: ObservableObject {
         s.events.receipt = { [weak self] r in
             guard let self else { return }
             TaskBook.attach(r, session: self.brainSession, in: &self.tasks)
-            HistoryStore.save(self.tasks, session: self.brainSession)
+            self.history.now(self.tasks, session: self.brainSession)
         }
         s.events.commandDone = { [weak self] c, out in
             if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
@@ -1596,7 +1598,12 @@ final class AppState: ObservableObject {
            rememberedTaskIDs.insert(t.task_id).inserted {
             remember(task: t.title)
         }
-        HistoryStore.save(tasks, session: brainSession)
+        // A task's end is written at once; its progress while it runs, soon.
+        if t.state == "done" || t.state == "stopped" {
+            history.now(tasks, session: brainSession)
+        } else {
+            history.later(tasks, session: brainSession)
+        }
         demoProgress(t)
         // A task that went well clears the last problem (T10.4).
         if t.state == "done", t.ending.map({ $0.status == "done" || $0.status == "asked" }) ?? true { lastProblem = nil }
@@ -1623,7 +1630,7 @@ final class AppState: ObservableObject {
         tasks[i].steps[j].act = c.disp
         tasks[i].steps[j].app = c.app
         tasks[i].steps[j].check = c.fb
-        HistoryStore.save(tasks, session: brainSession)
+        history.later(tasks, session: brainSession)  // a clock comes with every step
     }
 }
 
@@ -1703,6 +1710,76 @@ extension TaskRecord {
         }
         r.receipt = receipt?.masked
         return r
+    }
+}
+
+/// Coalesces History saves. A running task changes its record several times
+/// a step (progress, each command's clocks), and each save masks and encodes
+/// all of History (up to 200 records) and rewrites history.json: about 0.13 s
+/// per save on the main thread with a full History of 40-step tasks (debug
+/// build). Changes while a task runs are written at most once per `delay`;
+/// a task's end, a disconnect and quitting are written at once. Masking,
+/// encoding and the file write run in order on a serial queue, off the main
+/// thread. `later`, `now` and `flush` are called on the main thread.
+final class HistorySaver {
+    typealias Write = ([TaskRecord], String?) -> Void
+    private let write: Write
+    private let enabled: () -> Bool
+    private let delay: TimeInterval
+    private let queue = DispatchQueue(label: "ai.skydive.history-save", qos: .utility)
+    private var pending: DispatchWorkItem?
+    private var latest: ([TaskRecord], String?)?
+
+    /// `enabled` is read on the caller's thread (HistoryStore.enabled is off
+    /// in tests, `--self-test` and `--shot`); `write` runs on the queue.
+    init(delay: TimeInterval = 1.0, enabled: @escaping () -> Bool = { HistoryStore.enabled },
+         write: @escaping Write = { HistoryStore.save($0, session: $1, to: HistoryStore.url) }) {
+        self.delay = delay
+        self.enabled = enabled
+        self.write = write
+    }
+
+    /// Save these records soon: one write per `delay` however often it is
+    /// called, with the newest records it was given.
+    func later(_ tasks: [TaskRecord], session: String?) {
+        guard enabled() else { return }
+        latest = (tasks, session)
+        guard pending == nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pending = nil
+            if let (t, s) = self.latest {
+                self.latest = nil
+                self.enqueue(t, s)
+            }
+        }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// Save these records now (a task ended): replaces a pending save.
+    func now(_ tasks: [TaskRecord], session: String?) {
+        pending?.cancel()
+        pending = nil
+        latest = nil
+        guard enabled() else { return }
+        enqueue(tasks, session)
+    }
+
+    /// Before quitting: write a pending save and wait for every write.
+    func flush() {
+        pending?.cancel()
+        pending = nil
+        if let (t, s) = latest {
+            latest = nil
+            enqueue(t, s)
+        }
+        queue.sync {}
+    }
+
+    private func enqueue(_ tasks: [TaskRecord], _ session: String?) {
+        let write = self.write
+        queue.async { write(tasks, session) }
     }
 }
 

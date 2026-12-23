@@ -267,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ n: Notification) {
+        state.history.flush()  // a running task's last progress
         state.session?.close()
         state.brain.stop()  // only stops a brain this app started
     }
