@@ -70,6 +70,7 @@ fn hand_written(kind: &str, data: &Value) -> Option<Value> {
         ev::SESSION_CREATED => rt::<protocol::SessionCreated>(data),
         ev::LABEL_UPDATED => rt::<protocol::LabelUpdated>(data),
         ev::COMMANDS => rt::<protocol::Commands>(data),
+        ev::COMMANDS_CANCEL => rt::<protocol::CommandsCancel>(data),
         ev::CONFIRM_REQUEST => rt::<protocol::ConfirmRequest>(data),
         ev::SAY => rt::<protocol::Say>(data),
         ev::ERROR => rt::<protocol::ErrorEvent>(data),
@@ -115,6 +116,7 @@ fn every_brain_example_round_trips_through_the_generated_types() {
         let back = match &decoded {
             wire::BrainData::AXQuery(v) => serde_json::to_value(v),
             wire::BrainData::ClockReport(v) => serde_json::to_value(v),
+            wire::BrainData::CommandsCancel(v) => serde_json::to_value(v),
             wire::BrainData::CommandsEvent(v) => serde_json::to_value(v),
             wire::BrainData::ConfirmClosed(v) => serde_json::to_value(v),
             wire::BrainData::ConfirmRequest(v) => serde_json::to_value(v),
@@ -146,7 +148,7 @@ fn every_brain_example_round_trips_through_the_generated_types() {
         }
     }
     // Every event the hand-written client decodes into its own type was compared.
-    assert_eq!(compared.len(), 8, "{compared:?}");
+    assert_eq!(compared.len(), 9, "{compared:?}");
 }
 
 #[test]

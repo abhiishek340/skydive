@@ -324,6 +324,12 @@ pub struct CommandAction {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct CommandsCancel {
+    pub cmd_ids: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct CommandsEvent {
     pub cmds: Vec<WireCommand>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -670,6 +676,7 @@ pub struct WireCommandTarget {
 pub enum BrainData {
     AXQuery(AXQuery),
     ClockReport(ClockReport),
+    CommandsCancel(CommandsCancel),
     CommandsEvent(CommandsEvent),
     ConfirmClosed(ConfirmClosed),
     ConfirmRequest(ConfirmRequest),
@@ -691,10 +698,11 @@ pub enum BrainData {
 }
 
 /// Event name and payload type name, for every brain-to-client event.
-pub const BRAIN_EVENTS: [(&str, &str); 21] = [
+pub const BRAIN_EVENTS: [(&str, &str); 22] = [
     ("ax.query", "AXQuery"),
     ("clock.report", "ClockReport"),
     ("computer.commands", "CommandsEvent"),
+    ("computer.commands.cancel", "CommandsCancel"),
     ("computer.label.updated", "LabelUpdated"),
     ("computer.safety.finished", "SafetyEvent"),
     ("computer.safety.started", "SafetyEvent"),
@@ -723,6 +731,7 @@ pub fn decode(event: &str, data: &Value) -> Result<Option<BrainData>, String> {
     Ok(Some(match event {
         "ax.query" => BrainData::AXQuery(de(event, data)?),
         "clock.report" => BrainData::ClockReport(de(event, data)?),
+        "computer.commands.cancel" => BrainData::CommandsCancel(de(event, data)?),
         "computer.commands" => BrainData::CommandsEvent(de(event, data)?),
         "confirm.closed" => BrainData::ConfirmClosed(de(event, data)?),
         "confirm.request" => BrainData::ConfirmRequest(de(event, data)?),

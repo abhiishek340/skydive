@@ -270,6 +270,18 @@ extension Wire {
         }
     }
 
+    public struct CommandsCancel: Codable, Equatable, Sendable {
+        public var cmdIds: [String]
+
+        public init(cmdIds: [String]) {
+            self.cmdIds = cmdIds
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case cmdIds = "cmd_ids"
+        }
+    }
+
     public struct CommandsEvent: Codable, Equatable, Sendable {
         public var cmds: [WireCommand]
         public var turn: String?
@@ -928,6 +940,7 @@ extension Wire {
     public enum BrainData: Equatable, Sendable {
         case axQuery(AXQuery)
         case clockReport(ClockReport)
+        case commandsCancel(CommandsCancel)
         case commandsEvent(CommandsEvent)
         case confirmClosed(ConfirmClosed)
         case confirmRequest(ConfirmRequest)
@@ -953,6 +966,7 @@ extension Wire {
         "ax.query": "AXQuery",
         "clock.report": "ClockReport",
         "computer.commands": "CommandsEvent",
+        "computer.commands.cancel": "CommandsCancel",
         "computer.label.updated": "LabelUpdated",
         "computer.safety.finished": "SafetyEvent",
         "computer.safety.started": "SafetyEvent",
@@ -979,6 +993,7 @@ extension Wire {
         switch event {
         case "ax.query": return .axQuery(try d.decode(AXQuery.self, from: data))
         case "clock.report": return .clockReport(try d.decode(ClockReport.self, from: data))
+        case "computer.commands.cancel": return .commandsCancel(try d.decode(CommandsCancel.self, from: data))
         case "computer.commands": return .commandsEvent(try d.decode(CommandsEvent.self, from: data))
         case "confirm.closed": return .confirmClosed(try d.decode(ConfirmClosed.self, from: data))
         case "confirm.request": return .confirmRequest(try d.decode(ConfirmRequest.self, from: data))

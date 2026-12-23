@@ -484,6 +484,7 @@ impl<T: Transport> Client<T> {
                 self.queue.extend(c.cmds.iter().cloned());
                 self.run_queue()?;
             }
+            BrainEvent::CommandsCancel(c) => self.cancel_wait(&c.cmd_ids)?,
             BrainEvent::ConfirmRequest(r) => {
                 let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
@@ -552,6 +553,36 @@ impl<T: Transport> Client<T> {
             self.queue.pop_front();
         }
         self.send_results()
+    }
+
+    /// `computer.commands.cancel`: the brain stopped the run while a `wait`
+    /// of it is running (the front of the queue, its wake time set). The wait
+    /// ends now and the next line runs at once: the brain moving a held
+    /// button back to where it went down and letting go there, which used to
+    /// queue behind the wait. A line that posts input is never cut short.
+    fn cancel_wait(&mut self, ids: &[String]) -> Result<(), String> {
+        let waiting = self.wake.is_some()
+            && self
+                .queue
+                .front()
+                .is_some_and(|c| ids.contains(&c.cmd_id) && matches!(lines::parse(&c.line), Ok(Line::Wait { .. })));
+        if !waiting {
+            return Ok(());
+        }
+        let Some(c) = self.queue.pop_front() else {
+            return Ok(());
+        };
+        self.wake = None;
+        let at = self.now();
+        self.log.push(format!("cmd {}: wait cancelled by the brain", c.cmd_id));
+        self.finished.push(CommandResult {
+            cmd_id: c.cmd_id,
+            ok: false,
+            at,
+            error: Some("bad_command: wait cancelled by the brain".into()),
+            observed: None,
+        });
+        self.run_queue()
     }
 
     fn send_results(&mut self) -> Result<(), String> {

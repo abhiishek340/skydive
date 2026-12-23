@@ -64,6 +64,8 @@ ACK_TIMEOUT_S = 30.0
 CONFIRM_TIMEOUT_S = 60
 NO_ACK = "no acknowledgement"  # ExecResult error: the client never answered the command
 NO_ANSWER = "no answer in time"  # added to a confirmation's reason when nobody answered it
+# Lines a stop cuts short on the client (computer.commands.cancel): they post nothing.
+CANCELLABLE = frozenset({"wait"})
 
 
 # Clients send a frame at least about once a second while a task runs (the
@@ -486,7 +488,16 @@ class WireSink(Executor):
         decided = s.clock.now()
         await s.label("Working")
         s.sent_cmd_id = s.cmd_id
-        reply = await s.request(cmd_id, "computer.commands", ACK_TIMEOUT_S, cmds=[item])
+        try:
+            reply = await s.request(cmd_id, "computer.commands", ACK_TIMEOUT_S, cmds=[item])
+        except asyncio.CancelledError:
+            if cmd.verb in CANCELLABLE:
+                # Stopped while the client waits: it ends the wait now, so
+                # what the stop sends next (the move back and release of a
+                # held button) runs at once instead of queueing behind it.
+                with suppress(Exception):  # the client may be gone
+                    await s.emit("computer.commands.cancel", cmd_ids=[cmd_id])
+            raise
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or NO_ACK)
         if cmd.verb in SHOW_VERBS and shown_nothing(reply):

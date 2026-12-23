@@ -169,6 +169,9 @@ public final class ClientSession {
 
     var queue: [WireCommand] = []
     var inFlight: WireCommand?
+    /// cmd_id of the `wait` running off the input queue, which a
+    /// `computer.commands.cancel` may end early.
+    var waitingCmd: String?
     let work = DispatchQueue(label: "skydive.exec")
     let axWork = DispatchQueue(label: "skydive.ax")
     public private(set) var live: LiveState?
@@ -852,6 +855,8 @@ public final class ClientSession {
                 queue += c.cmds.map { var w = $0; if w.frame_seq == nil { w.frame_seq = c.frame_seq }; return w }
                 pump()
             }
+        case EventType.commandsCancel:
+            if let c = try? env.payload(CommandsCancel.self) { cancelWait(c.cmd_ids) }
         case EventType.safetyStarted, EventType.safetyFinished:
             if let s = try? env.payload(SafetyEvent.self) {
                 if env.type == EventType.safetyStarted { preview(s) }
@@ -1206,6 +1211,7 @@ public final class ClientSession {
         }
         // Never block the serial input queue (and therefore Stop) on a wait.
         if case .wait(let ms) = command {
+            waitingCmd = cmd.cmd_id
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in
                 guard let self, self.generation == ticket else { return }
                 self.finish(cmd, ExecOutcome(ok: true, via: "noop", postedAt: self.clock.now()))
@@ -1286,8 +1292,9 @@ public final class ClientSession {
     }
 
     func finish(_ cmd: WireCommand, _ out: ExecOutcome) {
-        guard inFlight?.cmd_id == cmd.cmd_id else { return }  // NACKed meanwhile
+        guard inFlight?.cmd_id == cmd.cmd_id else { return }  // NACKed or cancelled meanwhile
         inFlight = nil
+        waitingCmd = nil
         busy = !queue.isEmpty
         lastRanCmd = cmd.cmd_id
         send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out)]))
@@ -1302,6 +1309,18 @@ public final class ClientSession {
         if !queue.isEmpty {
             DispatchQueue.main.async { [weak self] in self?.pump() }
         }
+    }
+
+    /// `computer.commands.cancel`: the brain stopped the run (Stop, Esc
+    /// twice, a takeover, a timeout) while this client runs one of its
+    /// `wait` lines. The wait ends now and the next line runs at once: that
+    /// is the brain moving a held button back to where it went down and
+    /// letting go there, which used to queue behind the wait until the brain
+    /// gave up on it. A line that posts input is never cut short.
+    func cancelWait(_ ids: [String]) {
+        guard let cmd = inFlight, let waiting = waitingCmd, cmd.cmd_id == waiting, ids.contains(waiting) else { return }
+        events.log("cmd \(waiting): wait cancelled by the brain")
+        finish(cmd, ExecOutcome(ok: false, error: "bad_command: wait cancelled by the brain", via: "none"))
     }
 
     // MARK: - Stop paths
@@ -1335,6 +1354,7 @@ public final class ClientSession {
             escapePressed()
         }
         inFlight = nil
+        waitingCmd = nil
         busy = false
         generation = UUID()
         let released = releaseHeld()

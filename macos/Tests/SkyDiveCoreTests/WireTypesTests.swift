@@ -57,6 +57,7 @@ import Testing
         switch data {
         case .axQuery(let v): return try json(v)
         case .clockReport(let v): return try json(v)
+        case .commandsCancel(let v): return try json(v)
         case .commandsEvent(let v): return try json(v)
         case .confirmClosed(let v): return try json(v)
         case .confirmRequest(let v): return try json(v)
@@ -85,6 +86,7 @@ import Testing
     /// x-swift name -> the hand-written type, decoded and encoded again.
     static let handWritten: [String: (Data) throws -> Any] = [
         "AXQuery": rt(AXQuery.self), "ClockReport": rt(ClockReport.self), "CommandsEvent": rt(CommandsEvent.self),
+        "CommandsCancel": rt(CommandsCancel.self),
         "ConfirmClosed": rt(ConfirmClosed.self), "ConfirmRequest": rt(ConfirmRequest.self),
         "ErrorEvent": rt(ErrorEvent.self), "HandsFreeState": rt(HandsFreeState.self), "InkDraw": rt(InkDraw.self),
         "LabelUpdated": rt(LabelUpdated.self), "LiveActivity": rt(LiveActivity.self),

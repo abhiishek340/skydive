@@ -45,6 +45,7 @@ import Testing
         "TaskReceipt": { _ = try JSONDecoder().decode(TaskReceipt.self, from: $0) },
         "WatchUpdated": { _ = try JSONDecoder().decode(WatchUpdated.self, from: $0) },
         "WatchCancel": { _ = try JSONDecoder().decode(WatchCancel.self, from: $0) },
+        "CommandsCancel": { _ = try JSONDecoder().decode(CommandsCancel.self, from: $0) },
         "Receipt": { _ = try JSONDecoder().decode(Receipt.self, from: $0) },
         "ReceiptLine": { _ = try JSONDecoder().decode(ReceiptLine.self, from: $0) },
         "LiveStart": { _ = try JSONDecoder().decode(LiveStart.self, from: $0) },

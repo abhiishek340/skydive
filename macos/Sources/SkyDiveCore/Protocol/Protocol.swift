@@ -41,6 +41,8 @@ public enum EventType {
     public static let sessionCreated = "session.created"
     public static let labelUpdated = "computer.label.updated"
     public static let commands = "computer.commands"
+    /// The brain stopped the run: a `wait` it names that is running ends now.
+    public static let commandsCancel = "computer.commands.cancel"
     public static let safetyStarted = "computer.safety.started"
     public static let safetyFinished = "computer.safety.finished"
     public static let confirmRequest = "confirm.request"
@@ -645,6 +647,16 @@ public struct CommandsEvent: Codable, Equatable, Sendable {
         self.cmds = cmds
         self.turn = turn
         self.frame_seq = frameSeq
+    }
+}
+
+/// The brain stopped the run these lines belong to (Stop, Esc twice, a
+/// takeover, a timeout): a `wait` among them that is running ends now, so the
+/// brain's release of a held button does not queue behind it.
+public struct CommandsCancel: Codable, Equatable, Sendable {
+    public var cmd_ids: [String]
+    public init(cmdIDs: [String]) {
+        self.cmd_ids = cmdIDs
     }
 }
 

@@ -164,23 +164,26 @@ scenario_stop() {
   front="$(frontmost)"
   pad="$(at drag-pad)"
   SCRIPT="$LOG/script.txt"
-  # Short waits: a stop lets the client finish the wait it is running before
-  # the brain's move back and release (bounded at 3 s by the brain).
-  waits="$(for _ in $(seq 30); do printf '%s\n' "wait 500"; done)"
+  # Long waits: the stop comes during one. The brain cancels it
+  # (computer.commands.cancel), so its move back and release run at once
+  # instead of after the wait (which the brain gave up on after 3 s).
   printf '%s\n' "move $(xy "$pad" -40)" "hold mouse" "move $(xy "$pad" 20 4)" "hold shift" \
-    "$waits" "release shift" "release mouse" 'done "should not get here"' >"$SCRIPT"
+    "wait 5000" "wait 5000" "wait 5000" "release shift" "release mouse" 'done "should not get here"' >"$SCRIPT"
   start_brain
   start_client --mode background --confirm yes --once 60
   ctl run_task "hold the drag pad" >"$LOG/run.json" 2>&1 || true
   wait_for "$LOG/client.log" "cmd c_[0-9]+ ok hold shift" 10 || true
   expect_match "held before the stop" "$(value drag-state)" '^Held, moved'
-  t0=$(date +%s)
+  sleep 0.3  # the first wait is running
+  t0=$(now_ms)
   ctl stop >"$LOG/stop.json" 2>&1 || true
   wait_for "$LOG/client.log" "task [0-9]+ (stopped|failed|done)" 5 || true
-  t1=$(date +%s)
+  t1=$(now_ms)
   sleep 0.5
   grep -E "cmd |nack|released|task |label|stop" "$LOG/client.log" || true
-  expect "stop took at most 2 s" "$([ $((t1 - t0)) -le 2 ] && echo yes || echo no)" "yes"
+  echo "   (stop took $((t1 - t0)) ms, the control channel's start included)"
+  expect "stop took at most 1 s, mid-wait" "$([ $((t1 - t0)) -le 1000 ] && echo yes || echo no)" "yes"
+  expect "the running wait was cancelled" "$(grep -cE 'cmd c_[0-9]+ FAIL wait 5000 .*wait cancelled by the brain' "$LOG/client.log" || true)" "1"
   expect_match "mouse let go" "$(value drag-state)" '^Released after'
   expect_match "shift let go (last flags event)" "$(grep 'event 12 ' "$LOG/fixture.log" | tail -1)" 'mods=0x0'
   expect "the task's own lines after the stop" "$(grep -cE 'cmd c_[0-9]+ ok (release shift|done)' "$LOG/client.log" || true)" "0"

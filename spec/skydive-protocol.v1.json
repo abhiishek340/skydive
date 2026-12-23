@@ -75,7 +75,7 @@
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "handsfree.start", "handsfree.stop", "watch.cancel",
-          "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
+          "session.created", "computer.label.updated", "computer.commands", "computer.commands.cancel", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "confirm.closed", "ink.draw", "say", "task.updated", "clock.report", "error",
           "live.state", "live.transcript", "live.activity", "ax.query", "handsfree.state", "voice.heard", "voice.transcript", "task.receipt", "watch.updated"
         ]},
@@ -113,6 +113,7 @@
         {"if": {"properties": {"type": {"const": "voice.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/VoiceTranscript"}}}},
         {"if": {"properties": {"type": {"const": "task.receipt"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskReceipt"}}}},
         {"if": {"properties": {"type": {"const": "watch.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/WatchUpdated"}}}},
+        {"if": {"properties": {"type": {"const": "computer.commands.cancel"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/CommandsCancel"}}}},
         {"if": {"properties": {"type": {"const": "watch.cancel"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/WatchCancel"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/HandsFreeStart"}}}},
         {"if": {"properties": {"type": {"const": "handsfree.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
@@ -441,6 +442,15 @@
       },
       "examples": [{"cmds": [{"cmd_id": "0001", "line": "click 640 360", "seq": 17, "frame_seq": 17, "mode": "dry-run", "target": {"x": 640, "y": 360, "display": 1}}]},
                    {"cmds": [{"cmd_id": "0002", "line": "open \"Safari\"", "seq": 18, "frame_seq": 18, "mode": "background", "front": true}]}]
+    },
+    "CommandsCancel": {
+      "x-events": ["computer.commands.cancel"], "x-direction": "brain-to-client", "x-swift": "CommandsCancel",
+      "description": "The brain stopped the run these lines belong to (Stop, Esc twice, a takeover, a timeout) while the client may still be running one of them. A `wait` the client is running ends now: the client acknowledges it with ok false and runs the next line at once, so the brain's own release of a held button (a move back, then `release mouse`) does not queue behind the wait. A line that posts input is never cut short, and an id the client is not running is ignored. Additive in v1: a client that does not know it lets the wait run out, as before.",
+      "type": "object", "required": ["cmd_ids"], "additionalProperties": false,
+      "properties": {
+        "cmd_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64}
+      },
+      "examples": [{"cmd_ids": ["c_000000000012"]}]
     },
     "WireCommand": {
       "x-swift": "WireCommand", "x-direction": "brain-to-client",

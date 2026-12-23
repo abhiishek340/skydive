@@ -160,6 +160,9 @@ expect_match() {
   fi
 }
 
+# Milliseconds since the epoch (date +%s counts whole seconds only).
+now_ms() { "$PY" -c 'import time; print(int(time.time() * 1000))'; }
+
 # Wait until FILE has a line matching ERE (up to SECONDS, default 10).
 wait_for() {
   n=$(( ${3:-10} * 10 ))

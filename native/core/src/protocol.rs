@@ -42,6 +42,8 @@ pub mod ev {
     pub const SESSION_CREATED: &str = "session.created";
     pub const LABEL_UPDATED: &str = "computer.label.updated";
     pub const COMMANDS: &str = "computer.commands";
+    /// The brain stopped the run: a `wait` it names that is running ends now.
+    pub const COMMANDS_CANCEL: &str = "computer.commands.cancel";
     pub const SAFETY_STARTED: &str = "computer.safety.started";
     pub const SAFETY_FINISHED: &str = "computer.safety.finished";
     pub const CONFIRM_REQUEST: &str = "confirm.request";
@@ -92,10 +94,11 @@ pub const CLIENT_TO_BRAIN: [&str; 22] = [
     ev::HANDSFREE_STOP,
     ev::WATCH_CANCEL,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 21] = [
+pub const BRAIN_TO_CLIENT: [&str; 22] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
+    ev::COMMANDS_CANCEL,
     ev::SAFETY_STARTED,
     ev::SAFETY_FINISHED,
     ev::CONFIRM_REQUEST,
@@ -426,6 +429,14 @@ pub struct Commands {
     pub frame_seq: Option<u32>,
 }
 
+/// The brain stopped the run these lines belong to (Stop, Esc twice, a
+/// takeover, a timeout): a `wait` among them that is running ends now, so
+/// the brain's release of a held button does not queue behind it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct CommandsCancel {
+    pub cmd_ids: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ConfirmRequest {
     pub confirm_id: String,
@@ -476,6 +487,7 @@ pub enum BrainEvent {
     SessionCreated(SessionCreated),
     Label(LabelUpdated),
     Commands(Commands),
+    CommandsCancel(CommandsCancel),
     ConfirmRequest(ConfirmRequest),
     Say(Say),
     Error(ErrorEvent),
@@ -504,6 +516,7 @@ impl BrainEvent {
                 }
                 BrainEvent::Commands(batch)
             }
+            ev::COMMANDS_CANCEL => BrainEvent::CommandsCancel(data(&env)?),
             ev::CONFIRM_REQUEST => BrainEvent::ConfirmRequest(data(&env)?),
             ev::SAY => BrainEvent::Say(data(&env)?),
             ev::ERROR => BrainEvent::Error(data(&env)?),

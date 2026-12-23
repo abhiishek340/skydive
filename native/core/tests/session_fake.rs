@@ -1175,3 +1175,56 @@ fn a_new_capture_region_starts_with_a_whole_frame_change() {
     assert_eq!(next_rect(&mut c, &mut brain), Some(json!([0, 0, 1280, 800])));
     assert_eq!(next_rect(&mut c, &mut brain), None);
 }
+
+#[test]
+fn a_cancelled_wait_lets_the_brains_release_run_at_once() {
+    // The brain stops while the client waits with the button down: it
+    // cancels the wait, then sends its release. The release used to queue
+    // behind the wait until the brain gave up on it (3 s).
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    let ids = |v: Value| -> Vec<Value> {
+        let results = v["results"].as_array().unwrap();
+        results.iter().map(|r| r["cmd_id"].clone()).collect()
+    };
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [dry("c1", "hold mouse"), dry("c2", "wait 5000")]}),
+    );
+    c.pump(T).unwrap();
+    assert_eq!(ids(brain.expect("computer.command.results")), ["c1"]);
+    let start = Instant::now();
+    brain.say("computer.commands.cancel", json!({"cmd_ids": ["c2"]}));
+    c.pump(T).unwrap();
+    let cancelled = brain.expect("computer.command.results")["results"][0].clone();
+    assert_eq!(cancelled["cmd_id"], json!("c2"));
+    assert_eq!(cancelled["ok"], json!(false));
+    assert_eq!(cancelled["error"], json!("bad_command: wait cancelled by the brain"));
+    let results = command(&mut brain, &mut c, json!([dry("c3", "release mouse")]));
+    assert_eq!(results[0]["cmd_id"], json!("c3"));
+    assert_eq!(results[0]["ok"], json!(true));
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_cancel_for_another_line_leaves_the_wait_running() {
+    let (mut c, mut brain, _) = session(Mode::DryRun, false);
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [dry("c1", "wait 100"), dry("c2", "say \"b\"")]}),
+    );
+    c.pump(T).unwrap();
+    brain.say("computer.commands.cancel", json!({"cmd_ids": ["c2", "c0"]}));
+    c.pump(Duration::from_millis(20)).unwrap();
+    assert!(brain.idle(), "the wait is not over and c2 is not a running wait");
+    while c.results.len() < 2 {
+        c.pump(Duration::from_secs(5)).unwrap();
+    }
+    let results = brain.expect("computer.command.results")["results"].clone();
+    assert_eq!(results[0]["ok"], json!(true));
+    assert_eq!(results[1]["ok"], json!(true));
+}
+
+/// A line with no mode: dry run, as the session's own mode.
+fn dry(id: &str, line: &str) -> Value {
+    json!({"cmd_id": id, "line": line})
+}
