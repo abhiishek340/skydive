@@ -432,3 +432,53 @@ def test_a_guard_trip_keeps_the_saved_queue(tmp_path):
         assert [r.text for r in store.load()] == ["reply to Anna"]
 
     asyncio.run(go())
+
+
+def test_a_second_session_takes_the_saved_queue_once_the_first_lets_go(tmp_path):
+    """A reconnect before the old session's close is handled: the new
+    session gets the saved queue, paused, once the old one lets go, and its
+    own queue is saved from then on."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None)])
+        events: list = []
+        a, _ = new_session(tmp_path, store, events)
+        b, script_b = new_session(tmp_path, store, events)
+        await connect(a)
+        await connect(b)
+        assert not b.queue
+        await b.start("running", user=True)
+        await settle()
+        await b.start("file the receipts", user=True)
+        await a.close()
+        await settle()
+        assert store.owns(b.id)
+        assert [q.text for q in b.queue] == ["file the receipts", "reply to Anna"]
+        assert task_views(events)["reply to Anna"]["paused"] is True
+        assert [r.text for r in store.load()] == ["file the receipts", "reply to Anna"]
+        script_b.finish("running")
+        await settle(60)
+        assert script_b.started == ["running"]  # what came back waits for the user, as after a restart
+        await b.close()
+        assert [r.text for r in store.load()] == ["file the receipts", "reply to Anna"]
+
+    asyncio.run(go())
+
+
+def test_a_session_without_the_capability_never_takes_the_saved_queue_later(tmp_path):
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None)])
+        events: list = []
+        a, _ = new_session(tmp_path, store, events)
+        b, _ = new_session(tmp_path, store, events)
+        await connect(a)
+        await connect(b, capabilities=())
+        await a.close()
+        await settle()
+        assert store.owner is None and not b.queue
+        await b.close()
+        assert [r.text for r in store.load()] == ["reply to Anna"]
+
+    asyncio.run(go())

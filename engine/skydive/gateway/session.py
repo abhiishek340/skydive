@@ -1377,16 +1377,23 @@ class Session:
         """The requests that were waiting when the brain or the app last
         stopped (P-30), queued again, paused: nothing runs on its own after a
         restart; the user starts or removes them. Only for a client that
-        shows them (QUEUE_RESTORE), and only one live session at a time."""
+        shows them (QUEUE_RESTORE), and only one live session at a time:
+        while another has them (a reconnect before the old session's close
+        is handled), this one takes them once it lets go, behind its own."""
         store = self.queue_store
-        if store is None or QUEUE_RESTORE not in self.capabilities or not store.claim(self.id):
+        if store is None or QUEUE_RESTORE not in self.capabilities or self.closed:
             return
-        for r in store.load()[:MAX_QUEUED]:
+        if not store.claim(self.id, lambda: self._in_background(self._restore_queue())):
+            return
+        restored = 0
+        for r in store.load()[: MAX_QUEUED - len(self.queue)]:
             t = self.tasks.add(r.text, queued=True)
             self.task_service.user_tasks.add(t.id)
             self.tasks.waiting.add(t.id)
             self.queue.append(Queued(t.id, r.text, r.mode, None, r.scheduled, r.run_key))
-        if self.queue:
+            restored += 1
+        self._save_queue()  # this session's own waiting requests too, from now on
+        if restored:
             self.queue_paused = True
             await self.publish_tasks()
 
