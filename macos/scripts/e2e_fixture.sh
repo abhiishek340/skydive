@@ -625,12 +625,11 @@ scenario_routine() {
   expect "the model never ran for a replay" "$(grep -c 'the planner ran' "$LOG/client.log" || true)" "0"
   expect "planner turns in the run log (the first task only)" \
     "$(cat "$LOG"/data/runs/*.jsonl | grep -c '"type": "turn"' || true)" "1"
-  # The Run button with a name that is not saved: refused, nothing runs
-  # (the brain's words for it are the generic ones).
+  # The Run button with a name that is not saved: refused, nothing runs.
   request "@routine no such routine"
   sleep 1
   expect "an unknown routine is refused" "$(grep 'error ' "$LOG/client.log" | tail -1 | sed 's/^\[[ 0-9.]*\] //')" \
-    "error bad_event: SkyDive could not handle that request"
+    "error bad_event: No routine named “no such routine”."
   expect "no task for it" "$(grep -c 'task [0-9]* active "run no such routine"' "$LOG/client.log" || true)" "0"
   expect "frontmost unchanged" "$(frontmost)" "$front"
   e2e_cleanup
