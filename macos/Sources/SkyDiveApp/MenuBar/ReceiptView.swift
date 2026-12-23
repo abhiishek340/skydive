@@ -59,6 +59,10 @@ struct ReceiptExport: Codable, Equatable {
     var pictures: [String: String]?
 
     static let footer = "Typed text masked. Keys redacted. No screenshots."
+    /// The sheet's privacy line when it shows a kept picture (P-25): the
+    /// exports still carry none unless asked for by name, so `footer` stays
+    /// true of them.
+    static let footerWithPictures = "Typed text masked. Keys redacted. Pictures stay on this Mac."
 
     init(_ task: TaskRecord) {
         let t = task.forDisk
@@ -300,6 +304,11 @@ struct ReceiptView: View {
     static var picturesFolder = ReceiptPictureFile.defaultFolder
     static let shotHeight: CGFloat = 132
 
+    /// The privacy line beside Export: it never says "No screenshots." above a picture.
+    var privacyLine: String {
+        shots.contains(where: \.isPicture) ? ReceiptExport.footerWithPictures : ReceiptExport.footer
+    }
+
     init(task: TaskRecord, problem: String? = nil, picturesFolder: URL = ReceiptView.picturesFolder) {
         self.task = task
         shots = ReceiptShot.all(task.receipt, folder: picturesFolder)
@@ -367,7 +376,7 @@ struct ReceiptView: View {
                     NoticeRow(.critical, why, actions: [.dismiss { problem = nil }])
                 } else {
                     // The privacy line stays in view, next to what it is about.
-                    Label(ReceiptExport.footer, systemImage: "lock")
+                    Label(privacyLine, systemImage: "lock")
                         .font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: Theme.Space.s)

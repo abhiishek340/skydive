@@ -104,6 +104,17 @@ private let onlyAfter = #"{"before": null, "after": "\#(afterID)", "not_kept": {
         #expect(bare.map(\.words) == ["Not kept", "Not kept"])
     }
 
+    @Test func thePrivacyLineNeverSaysNoScreenshotsAboveAPicture() throws {
+        let d = try folder([afterID: jpeg()])
+        defer { try? FileManager.default.removeItem(at: d) }
+        let shown = ReceiptView(task: try receiptTask(pictures: both), picturesFolder: d)
+        #expect(shown.privacyLine == ReceiptExport.footerWithPictures)
+        let none = ReceiptView(task: try receiptTask(pictures: #"{"before": null, "after": null}"#), picturesFolder: d)
+        #expect(none.privacyLine == ReceiptExport.footer)
+        let off = ReceiptView(task: try receiptTask(pictures: nil), picturesFolder: d)
+        #expect(off.privacyLine == ReceiptExport.footer)
+    }
+
     @Test func noPicturesSectionWithoutPictures() throws {
         let d = try folder([:])
         defer { try? FileManager.default.removeItem(at: d) }
