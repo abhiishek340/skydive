@@ -292,6 +292,11 @@ pub fn ending_reason(t: &TaskUpdated) -> Option<&str> {
 
 /// The last stdout line of a task that is done.
 pub fn done_line(t: &TaskUpdated) -> String {
+    // The model needs the user (status "asked"): its question is not a result.
+    if t.ending.as_ref().is_some_and(|e| e.status == "asked") {
+        let question = ending_reason(t).unwrap_or("it needs more from you");
+        return format!("asked: {question} (answer with a new --text request)");
+    }
     match ending_reason(t) {
         // The brain's reason often says "Done: …" itself.
         Some(reason) if reason.to_lowercase().starts_with("done") => reason.to_string(),
@@ -647,6 +652,15 @@ mod tests {
             "ending": {"status": "done", "reason": "Done: dry run finished"}}));
         assert_eq!(done_line(&said_done), "Done: dry run finished");
         assert_eq!(done_line(&active), "done");
+        let asked = task(json!({"task_id": 3, "state": "done", "title": "x",
+            "ending": {"status": "asked", "reason": "Which file do you mean?"}}));
+        assert_eq!(
+            done_line(&asked),
+            "asked: Which file do you mean? (answer with a new --text request)"
+        );
+        let blank = task(json!({"task_id": 3, "state": "done", "title": "x",
+            "ending": {"status": "asked", "reason": ""}}));
+        assert!(done_line(&blank).starts_with("asked: "), "{}", done_line(&blank));
         let stopped = task(json!({"task_id": 1, "state": "stopped", "title": "t",
             "ending": {"status": "timeout", "reason": "Task exceeded its time limit"}}));
         assert_eq!(stop_message(&stopped), "task stopped: Task exceeded its time limit");

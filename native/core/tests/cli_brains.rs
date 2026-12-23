@@ -189,6 +189,26 @@ fn a_task_done_exits_0_and_a_connection_check_too() {
 }
 
 #[test]
+fn a_question_from_the_model_is_shown_as_one_not_as_done() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    interrupt::reset();
+    let b = brain(Box::new(|ws, nonce| {
+        created(ws, nonce);
+        request(ws);
+        task(ws, "active", None);
+        send(ws, "say", json!({"text": "Which file do you mean?"}));
+        task(ws, "done", Some(("asked", "Which file do you mean?")));
+    }));
+    let (code, out, err) = main_on(&b.url.clone(), &REQUEST);
+    assert_eq!(code, 0, "{out:?} {err:?}");
+    assert_eq!(
+        out.last().unwrap(),
+        "asked: Which file do you mean? (answer with a new --text request)"
+    );
+    b.events();
+}
+
+#[test]
 fn a_task_the_brain_stops_or_that_runs_out_of_time_exits_1() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     interrupt::reset();
