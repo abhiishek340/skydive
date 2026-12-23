@@ -127,6 +127,12 @@ func errorLine(_ text: String) -> some View {
 
 struct PrivacySettings: View {
     @ObservedObject var state: AppState
+
+    /// A change made during a task waits for it (reconnecting now would end it).
+    var waitingNotice: NoticeRow? {
+        guard state.settingsWaitForTask else { return nil }
+        return NoticeRow(.info, "Applies after this task.", actions: [.button("Stop Task") { state.stop() }])
+    }
     @StateObject private var mic = MicrophonePermission()
     @StateObject private var permissions = PermissionsModel()
     @StateObject private var appNotes = AppNotesModel()
@@ -138,6 +144,7 @@ struct PrivacySettings: View {
 
     var body: some View {
         Form {
+            if let waitingNotice { Section { waitingNotice } }
             Section {
                 Picker("Share", selection: Binding(get: { state.shareScope }, set: { state.shareScope = $0 })) {
                     ForEach(ShareScope.allCases) { Text($0.title).tag($0) }

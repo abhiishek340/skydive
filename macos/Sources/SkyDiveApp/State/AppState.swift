@@ -376,7 +376,7 @@ final class AppState: ObservableObject {
     @Published var pointerTolerance: PointerTolerance {
         didSet {
             defaults.set(pointerTolerance.rawValue, forKey: "pointerTolerance")
-            if pointerTolerance != oldValue, session != nil { connect() }  // the input tap reads it at session start
+            if pointerTolerance != oldValue { sessionSettingsChanged() }  // the input tap reads it at session start
         }
     }
 
@@ -759,7 +759,28 @@ final class AppState: ObservableObject {
 
     /// A capture change takes effect on a fresh session.
     func captureChanged(_ changed: Bool) {
-        guard changed, session != nil, !holdingCaptureChanges else { return }
+        guard changed, !holdingCaptureChanges else { return }
+        sessionSettingsChanged()
+    }
+
+    /// A setting the session reads when it starts (Share, "Ask before…",
+    /// Pointer) changed. A fresh session picks it up, but reconnecting would
+    /// end the running task and drop queued requests, so then it waits for
+    /// them to finish (`applyWaitingSettings`).
+    func sessionSettingsChanged() {
+        guard session != nil else { return }
+        if taskInFlight { settingsWaitForTask = true } else { connect() }
+    }
+
+    /// Set while a changed setting waits for the running task (Settings says so).
+    @Published var settingsWaitForTask = false
+
+    /// A task runs or waits in this session: a reconnect would end it.
+    var taskInFlight: Bool { current != nil || !waiting.isEmpty }
+
+    /// After a task update: applies a waiting setting once nothing runs or waits.
+    func applyWaitingSettings() {
+        guard settingsWaitForTask, !taskInFlight else { return }
         connect()
     }
     private var holdingCaptureChanges = false
@@ -881,6 +902,7 @@ final class AppState: ObservableObject {
     func connect() {
         let attempt = UUID()
         connectionAttempt = attempt
+        settingsWaitForTask = false  // the new session reads every setting
         session?.close()
         session = nil
         label = .idle  // the closed session's label no longer applies
@@ -1521,6 +1543,7 @@ final class AppState: ObservableObject {
         demoProgress(t)
         // A task that went well clears the last problem (T10.4).
         if t.state == "done", t.ending.map({ $0.status == "done" || $0.status == "asked" }) ?? true { lastProblem = nil }
+        applyWaitingSettings()
     }
 
     /// Memory goes to the model with later plans: a request that carries

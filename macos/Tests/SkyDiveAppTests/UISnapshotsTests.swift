@@ -216,6 +216,13 @@ final class SnapshotHarness {
                 renderController(controller, "settings-\(tab.rawValue)\(open ? "-open" : "")", dark, .settings)
             }
         }
+        // Share changed while a task runs: it applies after the task.
+        let waiting = state { s in
+            s.settingsTab = .privacy
+            s.settingsWaitForTask = true
+        }
+        renderController(SettingsTabController(state: waiting, snapshot: true, expanded: false, speechPreview: speech),
+                         "settings-privacy-waiting", dark, .settings)
         // A second model picked while the first downloads: it waits its turn.
         let queued = SpeechModels(preview: speech, queued: "whisper:turbo")
         render(Form { Section { SpeechModelPicker(state: state(), models: queued) } }.formStyle(.grouped).sheetFrame(width: 500),

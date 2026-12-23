@@ -702,3 +702,68 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         #expect(m.candidates.map(\.title) == ["A"])
     }
 }
+
+// Share, "Ask before…" and Pointer reach the brain in a new session; while a
+// task runs (or waits), the reconnect waits for it instead of ending it.
+@MainActor
+@Suite struct SettingsDuringATaskTests {
+    fileprivate func running(_ rig: Rig, queued: Bool = false) -> AppState {
+        let s = rig.consented()
+        s.session = ClientSession(config: SessionConfig())  // never started
+        s.brainSession = "s1"
+        s.tasks = [TaskRecord(id: "a", run: TaskBook.run(session: "s1", task: "1"), title: "Book the hotel", state: queued ? "queued" : "active",
+                              started: Date(), mode: "background")]
+        return s
+    }
+
+    @Test func changesWaitForTheRunningTaskThenApply() {
+        let rig = Rig("settings-wait")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        let session = s.session
+        s.confirmRisky.toggle()
+        s.shareScope = .allDisplays
+        s.pointerTolerance = .assistive
+        #expect(rig.brainStarts == 0 && s.session === session)  // the task keeps its session
+        #expect(s.settingsWaitForTask)
+        s.applyWaitingSettings()  // a task update while it still runs: nothing yet
+        #expect(rig.brainStarts == 0)
+        s.tasks[0].state = "done"
+        s.applyWaitingSettings()
+        #expect(rig.brainStarts == 1 && !s.settingsWaitForTask)  // one reconnect, with every change
+        s.session = nil
+    }
+
+    @Test func aQueuedRequestAlsoHoldsTheChange() {
+        let rig = Rig("settings-wait-queued")
+        defer { rig.tearDown() }
+        let s = running(rig, queued: true)
+        s.confirmRisky.toggle()
+        s.applyWaitingSettings()
+        #expect(rig.brainStarts == 0 && s.settingsWaitForTask)
+        s.session = nil
+    }
+
+    @Test func withNoTaskTheChangeAppliesAtOnce() {
+        let rig = Rig("settings-now")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.tasks = []
+        s.pointerTolerance = .sensitive
+        #expect(rig.brainStarts == 1 && !s.settingsWaitForTask)
+        s.session = nil
+    }
+
+    @Test func stopTaskInSettingsStopsTheTask() {
+        let rig = Rig("settings-stop")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.confirmRisky.toggle()
+        let row = PrivacySettings(state: s).waitingNotice
+        #expect(row?.text == "Applies after this task.")
+        s.pendingText = [PendingText(text: "next")]
+        row?.actions.first?.perform()  // Stop Task: the brain ends the task, and its update applies the change
+        #expect(s.pendingText.isEmpty)
+        s.session = nil
+    }
+}
