@@ -94,8 +94,8 @@ def test_a_fresh_report_of_a_password_field_asks_in_the_next_turn(monkeypatch):
         step_done=0.0,
         delay_s=0.05,
     )
-    assert len(asked) == 1 and asked[0].startswith('type "hunter2"'), asked
-    assert UNKNOWN not in asked[0]  # it asks because the report names a password field
+    # It asks because the report names a password field, and never shows the text.
+    assert asked == ["type 7 characters (into a password field)"], asked
     assert 'type "hunter2"' not in ran
 
 

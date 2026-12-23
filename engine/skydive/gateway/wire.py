@@ -31,7 +31,8 @@ from skydive.control.grammar import (
 )
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
-from skydive.policy.gate import MODIFIER_KEYS, PASSWORD_FIELD, SafetyGate, Verdict
+from skydive.policy.categories import Category
+from skydive.policy.gate import MODIFIER_KEYS, PASSWORD_FIELD, TEXT_VERBS, SafetyGate, Verdict
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
 from skydive.system.telemetry import mask_inputs
@@ -126,6 +127,24 @@ def prompt_words(reason: str) -> str:
     if m := UNSURE.fullmatch(reason):
         return f"only {m[1]} sure this is what you meant; the app labels it {m[2]}"
     return reason.replace(" (untrusted app text)", " (the app's words)")
+
+
+def secret_text(cmd: Command, verdict: Verdict) -> bool:
+    """Typed text the confirmation must not show: it goes into a password
+    field (named, the stand-in after a click inside a client-reported one,
+    or a focus report) or a credential field."""
+    return cmd.verb in TEXT_VERBS and (verdict.reason == PASSWORD_FIELD or Category.CREDENTIALS in verdict.categories)
+
+
+def shown_line(cmd: Command, secret: bool) -> str:
+    """The line as the confirmation shows it: with secret typed text, only
+    how many characters it types (`type 7 characters`, `type #3 7
+    characters`); otherwise the line itself."""
+    if not secret:
+        return cmd.raw
+    n = len(cmd.args["text"])
+    where = f" #{cmd.args['el']}" if cmd.verb == "el_type" else ""
+    return f"type{where} {n} character{'' if n == 1 else 's'}"
 
 
 def stop_reason(cmd: Command, timing: ActionTiming) -> str:
@@ -286,16 +305,19 @@ class WireGate(SafetyGate):
         # (button "Delete selected")`, `press #2 (button "OK" in dialog ...)`.
         # The target's name and dialog are the app's own words (S-14): say so,
         # so a button that calls itself "Cancel" reads as the app's label.
+        # Text typed into a password or credential field never reaches the
+        # screen: the prompt says how many characters, not which.
+        line = shown_line(cmd, secret_text(cmd, verdict))
         if verdict.reason.startswith("target is "):
-            what = f"{cmd.raw} (the app labels it {verdict.reason.removeprefix('target is ')})"
+            what = f"{line} (the app labels it {verdict.reason.removeprefix('target is ')})"
         elif verdict.reason.startswith("the focused element") or verdict.stage == "unsure":
-            what = f"{cmd.raw} ({prompt_words(verdict.reason)})"
+            what = f"{line} ({prompt_words(verdict.reason)})"
         elif verdict.reason == PASSWORD_FIELD:
-            what = f"{cmd.raw} (into a password field)"
+            what = f"{line} (into a password field)"
         elif label := element_text(cmd):
-            what = f"{cmd.raw} (the app labels it {label})"
+            what = f"{line} (the app labels it {label})"
         else:
-            what = cmd.raw
+            what = line
         if verdict.target_check:
             # The pre-send target check (T8.3): who the app shows as the recipient.
             what += f" — recipient {verdict.target_check}"
