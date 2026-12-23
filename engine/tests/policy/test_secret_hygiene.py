@@ -130,6 +130,24 @@ def test_scrub_keeps_structure():
     assert scrub({"n": 3, "ok": True, "xs": [None, 1.5]}) == {"n": 3, "ok": True, "xs": [None, 1.5]}
 
 
+def test_an_event_reads_the_secret_values_once_and_scrubs_every_string(monkeypatch):
+    from skydive.policy import redaction
+
+    monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
+    reads = []
+    real = redaction.proxy_passwords
+    monkeypatch.setattr(redaction, "proxy_passwords", lambda: reads.append(1) or real())
+    event = {"a": f"bad key {OPENAI_KEY}", "b": [f"key={OPENAI_KEY}", {"c": f'type "{PASSWORD}"'}], "n": 3}
+    out = scrub(event)
+    assert len(reads) == 1
+    assert OPENAI_KEY not in str(out) and PASSWORD not in str(out) and out["n"] == 3
+    # The same result as scrubbing each string on its own.
+    assert out["a"] == scrub(event["a"]) and out["b"][0] == scrub(event["b"][0])
+    assert redact(f"x {OPENAI_KEY}", secrets=redaction.secrets_in_use()) == redact(f"x {OPENAI_KEY}")
+    # Values passed as extra still count when the secrets were read earlier.
+    assert "extra-secret-value" not in redact("an extra-secret-value", ["extra-secret-value"], secrets=[])
+
+
 def test_run_logs_default_to_the_data_folder_not_the_current_one(tmp_path):
     cfg = Config(data_dir=str(tmp_path / "data"))
     assert cfg.runs_path == tmp_path / "data" / "runs"

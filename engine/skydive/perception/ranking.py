@@ -19,8 +19,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 from skydive.control.grammar import element_dialog, element_name, element_names, element_role
 
@@ -138,11 +139,37 @@ def words(s: str) -> set[str]:
 def _near(a: str, b: str) -> bool:
     """One word close to another: a shared prefix of four letters or more
     ("archive" and "archived"), or nearly the same spelling ("Arhive")."""
-    if min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)):
+    la, lb = len(a), len(b)
+    if min(la, lb) >= 4 and (a.startswith(b) or b.startswith(a)):
         return True
-    return min(len(a), len(b)) >= 5 and SequenceMatcher(None, a, b).ratio() >= 0.8
+    if min(la, lb) < 5 or not _could_match(a, b):
+        return False
+    return SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
+def _could_match(a: str, b: str) -> bool:
+    """False when ratio() of the two surely stays under 0.8. ratio() is
+    2 * matches / (len(a) + len(b)), and matches are at most the shorter
+    length (real_quick_ratio) and at most the letters the two have in common
+    (quick_ratio): both bounds, counted without building a SequenceMatcher,
+    which is what took the time against hundreds of index words."""
+    total = len(a) + len(b)
+    if 10 * min(len(a), len(b)) < 4 * total:
+        return False
+    left: dict[str, int] = {}
+    for ch in a:
+        left[ch] = left.get(ch, 0) + 1
+    shared = 0
+    for ch in b:
+        if left.get(ch, 0) > 0:
+            left[ch] -= 1
+            shared += 1
+    return 10 * shared >= 4 * total
+
+
+# A pure function of a request word, asked again on every turn: cached.
+# Only request words are kept (the user's own task text), never app text.
+@lru_cache(maxsize=4096)
 def related_words(w: str) -> frozenset[str]:
     """The words RELATED_GROUPS puts with `w` (or with a word near it), less
     `w` itself; empty for a word in no group."""
@@ -168,6 +195,11 @@ class Request:
     # Per request word, its related words (RELATED_GROUPS); words with none
     # are left out.
     related: tuple[tuple[str, frozenset[str]], ...] = ()
+    # `related` as a dict, built once instead of for every row scored.
+    _related: dict[str, frozenset[str]] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_related", dict(self.related))
 
     @classmethod
     def of(cls, *texts: str) -> Request:
@@ -188,27 +220,46 @@ def row_text(el: dict) -> str:
     return " ".join([*names, value] if value and value not in names else names)
 
 
-def score(el: dict, req: Request) -> float:
+def score(el: dict, req: Request, pairs: dict[tuple[str, str], int] | None = None) -> float:
     """3 per task word the row's names or value carry, 1.5 per near word, 1
     per word with only a related word there ("remove" on Delete), plus 2 when
     the task names the row's kind of control ("button", "field"); 0 with no
-    overlap. A disabled row scores half."""
+    overlap. A disabled row scores half. `pairs`: how the words of this same
+    `req` compare with row words, already worked out for other rows of the
+    table (rows share words), filled in as it goes."""
     have = words(row_text(el))
-    rel = dict(req.related)
+    memo = {} if pairs is None else pairs
     s = 0.0
     for w in req.words:
         if w in have:
             s += 3
-        elif any(_near(w, h) for h in have):
-            s += 1.5
-        elif (r := rel.get(w)) and any(h in r or any(_same_stem(h, x) for x in r) for h in have):
-            s += 1
+            continue
+        best = 0
+        for h in have:
+            found = memo.get((w, h))
+            if found is None:
+                found = memo[(w, h)] = _pair(w, h, req._related.get(w))
+            if found > best:
+                best = found
+                if best == 2:
+                    break
+        s += (0.0, 1.0, 1.5)[best]
     role = element_role(el)
     if role in req.words or any(role in ROLE_WORDS.get(w, ()) for w in req.words):
         s += 2
     if el.get("enabled") is False:
         s /= 2
     return s
+
+
+def _pair(w: str, h: str, related: frozenset[str] | None) -> int:
+    """2 when row word `h` is near request word `w`, else 1 when it is or
+    shares a stem with one of `w`'s related words, else 0."""
+    if _near(w, h):
+        return 2
+    if related and (h in related or any(_same_stem(h, x) for x in related)):
+        return 1
+    return 0
 
 
 def named_in_task(el: dict, req: Request) -> bool:
@@ -265,7 +316,8 @@ def rank(
             or any(same_element(el, k) for k in recent)
         )
 
-    scores = {n: score(elements[n], req) for n in ids}
+    pairs: dict[tuple[str, str], int] = {}  # for this call only: app words are not kept
+    scores = {n: score(elements[n], req, pairs) for n in ids}
 
     def reading(n: int) -> tuple[float, int, int, int]:
         el = elements[n]

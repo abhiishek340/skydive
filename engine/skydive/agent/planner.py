@@ -23,7 +23,7 @@ from skydive.control.grammar import (
 )
 from skydive.models.deciders import base as dq
 from skydive.models.providers.base import Message, ProviderError
-from skydive.perception.elements import ElementTable
+from skydive.perception.elements import ElementStore, ElementTable
 from skydive.perception.layout import elsewhere
 from skydive.perception.marks import marked_frame
 from skydive.perception.ocr import TextCache, shared_reader
@@ -36,6 +36,25 @@ from skydive.system.types import Frame
 MAX_EMPTY_REPLIES = 2
 
 
+def text_cache(store: ElementStore, setting: str) -> TextCache | None:
+    """The store's cache of words read from frames, for this host's reader
+    (one per process, perception/ocr.py); None when this host reads no text."""
+    reader = shared_reader(setting)
+    if reader is None:
+        return None
+    if store.text_cache is None or store.text_cache.reader is not reader:
+        store.text_cache = TextCache(reader)
+    return store.text_cache
+
+
+def wants_screen_text(table: ElementTable | None, frame: Frame, setting: str, min_elements: int) -> bool:
+    """A turn on `frame` with `table` lists words read from the frame too:
+    the table is for this frame size and thinner than `min_elements`."""
+    return (
+        table is not None and setting != "off" and len(table) < min_elements and table.fits(frame.width, frame.height)
+    )
+
+
 class Planner(BrainState):
     """One planner turn: the prompt, the streamed reply and its lines, a
     cut-off reply, a turn that only asks, and the stale-plan watch."""
@@ -44,10 +63,15 @@ class Planner(BrainState):
         """The rows this turn's prompt shows (perception/ranking.py): all of
         them under the budget, else the best matches for the task and the
         newest note, keeping the focused element and recent rows."""
+        budget = self.cfg.element_budget if budget is None else budget
+        if budget <= 0 or len(table.elements) <= budget:
+            # Every row, in the client's order (what rank returns here):
+            # the request words are not worked out for nothing.
+            return Ranked(list(table.elements), 0)
         return rank(
             table.elements,
             rank_texts(self.task, notes),
-            budget=self.cfg.element_budget if budget is None else budget,
+            budget=budget,
             focus=self.client_focus(),
             recent=self.recent_elements,
         )
@@ -68,16 +92,13 @@ class Planner(BrainState):
         """The table plus words read from this frame (perception/ocr.py), when
         the app exposes few elements and this host can read text. A failed
         read leaves the table as it was: it never ends the turn."""
-        reader = shared_reader(self.cfg.ocr)
-        if reader is None or not table.fits(frame.width, frame.height):
+        if not table.fits(frame.width, frame.height) or self.elements is None:
             return table
-        if self._text_cache is None or self._text_cache.reader is not reader:
-            self._text_cache = TextCache(reader)
-        cache = self._text_cache
+        cache = text_cache(self.elements, self.cfg.ocr)
+        if cache is None:
+            return table
         try:
-            rows = await asyncio.to_thread(
-                cache.rows, frame.jpeg, frame.seq, frame.width, frame.height, table.elements, table.table
-            )
+            rows = await cache.read(frame.jpeg, frame.seq, frame.width, frame.height, table.elements, table.table)
         except Exception as exc:
             self.print(f"text recognition failed: {error_text(exc)}")
             return table
@@ -94,7 +115,7 @@ class Planner(BrainState):
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
-        if self.table is not None and self.cfg.ocr != "off" and len(self.table) < self.cfg.ocr_min_elements:
+        if self.table is not None and wants_screen_text(self.table, frame, self.cfg.ocr, self.cfg.ocr_min_elements):
             self.table = await self._with_screen_text(self.table, frame)
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.

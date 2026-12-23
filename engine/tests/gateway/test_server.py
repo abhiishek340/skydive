@@ -321,6 +321,52 @@ def test_wire_gate_still_asks_in_live_modes_with_risk_check_off(mode):
         s.tasks.close()
 
 
+def test_a_truncated_or_broken_frame_is_refused_and_a_whole_one_keeps_its_full_size():
+    # The size check decodes at reduced scale (draft): it must still read the
+    # image to its end, so a cut-off or garbled frame never reaches the ring.
+    import random
+
+    from skydive.gateway.session import _jpeg_size
+
+    buf = BytesIO()
+    rng = random.Random(3)
+    im = Image.effect_noise((1440, 900), 60).convert("RGB")
+    im.save(buf, "JPEG", quality=80)
+    jpeg = buf.getvalue()
+    assert _jpeg_size(jpeg) == (1440, 900)
+    for cut in (len(jpeg) // 2, len(jpeg) - 16):
+        with pytest.raises(OSError):
+            _jpeg_size(jpeg[:cut])
+    s = Session(Config())
+    try:
+        s.media(frame())
+        with pytest.raises(OSError):
+            s.media(HEADER.pack(1, 0.5, 18) + jpeg[: len(jpeg) // 2])
+        assert s.ring.newest().seq == 17 and (s.ring.newest().width, s.ring.newest().height) == (128, 96)
+    finally:
+        s.tasks.close()
+
+    def full_decode_refuses(data: bytes) -> bool:
+        try:
+            with Image.open(BytesIO(data), formats=["JPEG"]) as im:
+                im.load()
+        except OSError:
+            return True
+        return False
+
+    # Garbled frames: refused exactly when a full-size decode refuses them.
+    for _ in range(12):
+        garbled = bytearray(jpeg)
+        for _ in range(64):
+            garbled[rng.randrange(600, len(garbled) - 4)] = rng.randrange(256)
+        try:
+            _jpeg_size(bytes(garbled))
+            refused = False
+        except OSError:
+            refused = True
+        assert refused == full_decode_refuses(bytes(garbled))
+
+
 def test_region_freshness():
     s = Session(Config())
     s.media(frame())

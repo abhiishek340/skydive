@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 
 MARK = "[redacted]"
 
@@ -166,18 +167,32 @@ def proxy_passwords() -> list[str]:
     return sorted(out)
 
 
-def redact(text: str, extra: tuple[str, ...] | list[str] = ()) -> str:
+def secrets_in_use(extra: Sequence[str] = ()) -> list[str]:
+    """The values redact replaces: configured key values, the passwords of
+    the proxies in use and `extra`, longest first across all of them
+    (replacing a short prefix value first would leave the tail of a longer
+    secret it prefixes visible). Reading them costs more than the scrub of a
+    short text: a caller scrubbing many texts at once (telemetry.scrub) works
+    them out once and passes them to each redact."""
+    candidates = (*proxy_passwords(), *extra)
+    return sorted(
+        {*configured_secrets(), *(v for v in candidates if v and len(v) >= _MIN_SECRET_LEN)}, key=len, reverse=True
+    )
+
+
+def redact(text: str, extra: Sequence[str] = (), *, secrets: Sequence[str] | None = None) -> str:
     """`text` with configured key values, the passwords of the proxies in use,
-    `extra` values, URL credentials and token shapes scrubbed."""
+    `extra` values, URL credentials and token shapes scrubbed. `secrets`:
+    what secrets_in_use() gave just now, instead of reading them again."""
     if not text:
         return text
     text = text[:MAX_SCAN]
-    # Longest first across ALL sources: replacing a short prefix value first
-    # would leave the tail of a longer secret it prefixes visible.
-    candidates = (*proxy_passwords(), *extra)
-    values = sorted(
-        {*configured_secrets(), *(v for v in candidates if v and len(v) >= _MIN_SECRET_LEN)}, key=len, reverse=True
-    )
+    if secrets is None:
+        values = secrets_in_use(extra)
+    elif extra:
+        values = sorted({*secrets, *(v for v in extra if v and len(v) >= _MIN_SECRET_LEN)}, key=len, reverse=True)
+    else:
+        values = list(secrets)
     for value in values:
         if value in text:
             text = text.replace(value, MARK)

@@ -29,6 +29,7 @@ from PIL import Image
 from skydive.agent import BrainConfig
 from skydive.agent.config import RunResult, same_app
 from skydive.agent.external_tools import ExternalTools
+from skydive.agent.planner import text_cache, wants_screen_text
 from skydive.agent.prompts import BACKGROUND_HINT
 from skydive.agent.receipt import ending_reason
 from skydive.agent.undo import UndoJournal, UndoPlan
@@ -244,17 +245,22 @@ def failure_message(result: RunResult) -> str:
 
 
 def _jpeg_size(payload: bytes) -> tuple[int, int]:
-    """Width and height of a frame's JPEG, decoded in full so a broken one is
-    refused; ValueError for one too large."""
+    """Width and height of a frame's JPEG, decoded to the end so a broken or
+    truncated one is refused; ValueError for one too large. Only the size is
+    kept, so the pixels are decoded at 1/8 scale (draft mode): every byte of
+    the image data is still read, at less than half the time of a Retina
+    frame decoded at full size."""
     try:
         image = Image.open(BytesIO(payload), formats=["JPEG"])
     except Image.DecompressionBombError as exc:
         raise ValueError("frame too large") from exc
     with image as im:
-        if im.width * im.height > 16000000:
+        size = im.size
+        if size[0] * size[1] > 16000000:
             raise ValueError("frame too large")
+        im.draft(im.mode, (max(1, size[0] // 8), max(1, size[1] // 8)))
         im.load()
-        return im.size
+        return size
 
 
 def _valid_capture(cap: object, ts: object) -> TypeGuard[float]:
@@ -387,6 +393,7 @@ class Session:
         self.ax_windows: list[list[Any]] = []  # target window rects from the last ax.result, frame px
         self.ax_frame: Any = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        self.text_reads: set[asyncio.Task] = set()  # early screen-text reads (prefetch_screen_text)
         self.planning: SessionBrain | None = None  # the Brain of the running task, for draw.event feedback
         # B-R5: the client answered a show line with via "noop" (wire.NOT_SHOWN).
         self.no_overlay = False
@@ -669,6 +676,8 @@ class Session:
             elif self.handsfree.on:
                 self.handsfree.feed(payload)  # T9.8: the open microphone
             else:
+                if not self.voice.buffer:
+                    self.prefetch_screen_text()  # the press started: read the screen while the user speaks
                 self.voice.feed(payload)
             return
         if kind != 1 or (self.ring.newest() and seq <= self.ring.seq):
@@ -716,6 +725,40 @@ class Session:
 
     def guard_tripped(self) -> bool:
         return self.frame_guard is not None and bool(self.frame_guard.tripped)
+
+    def prefetch_screen_text(self) -> None:
+        """Start reading the words on the newest frame (perception/ocr.py)
+        while the user speaks and the speech is transcribed, when a turn on
+        that frame would read them: the target app's table for it is thinner
+        than ocr_min_elements. The turn awaits this read instead of starting
+        its own, so the recognizer's tens of milliseconds are no longer
+        between the request and the first command. The words stay in the
+        session's element store, as the turn's own read would leave them."""
+        if self.local or not self.target_app or self.guard_tripped():
+            return
+        frame = self.ring.newest()
+        if frame is None:
+            return
+        table = self.elements.for_frame(frame.width, frame.height)
+        setting = getattr(self.cfg, "ocr", "auto")
+        if table is None or not wants_screen_text(table, frame, setting, getattr(self.cfg, "ocr_min_elements", 10)):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # no event loop (unit tests)
+        if (cache := text_cache(self.elements, setting)) is None:
+            return
+        read = loop.create_task(
+            cache.read(frame.jpeg, frame.seq, frame.width, frame.height, table.elements, table.table)
+        )
+        self.text_reads.add(read)
+        read.add_done_callback(self._text_read_done)
+
+    def _text_read_done(self, read: asyncio.Task) -> None:
+        self.text_reads.discard(read)
+        if not read.cancelled():
+            read.exception()  # a failed early read is the turn's to retry, not an error here
 
     # --------------------------------------------------------- client events
     async def receive(self, msg: str | bytes) -> None:
@@ -1665,6 +1708,8 @@ class Session:
                 cleanup.push_async_callback(self.live_stop, notify=False)
                 cleanup.push_async_callback(self.handsfree.stop, "session closed", False)
                 cleanup.push_async_callback(self.watchers.close)
+                for read in list(self.text_reads):
+                    read.cancel()
                 if self.warming and not self.warming.done():
                     self.warming.cancel()  # a half-started app-server is closed by shared_client
                     with suppress(asyncio.CancelledError):

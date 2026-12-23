@@ -162,3 +162,66 @@ def test_a_negative_budget_is_refused(tmp_path):
     p.write_text("element_budget = -1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="element_budget"):
         load_config(p)
+
+
+def test_the_fast_near_word_check_answers_like_the_plain_one():
+    # _near skips building a SequenceMatcher when the lengths or the letters
+    # in common already keep ratio() under 0.8: the answers must not change.
+    import random
+    from difflib import SequenceMatcher
+
+    from skydive.perception import ranking
+
+    def plain(a, b):
+        if min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)):
+            return True
+        return min(len(a), len(b)) >= 5 and SequenceMatcher(None, a, b).ratio() >= 0.8
+
+    rng = random.Random(7)
+    vocab = sorted(ranking._RELATED_INDEX) + ["archived", "arhive", "serach", "setings", "quarterly", "deleted"]
+    pairs = [(rng.choice(vocab), rng.choice(vocab)) for _ in range(4000)]
+    # Misspellings: a letter dropped, doubled or swapped.
+    for w in vocab:
+        i = rng.randrange(len(w))
+        pairs += [
+            (w, w[:i] + w[i + 1 :]),
+            (w, w[:i] + w[i] + w[i:]),
+            (w, w[:i] + w[i + 1 : i + 2] + w[i : i + 1] + w[i + 2 :]),
+        ]
+    assert any(plain(a, b) and a != b for a, b in pairs)
+    for a, b in pairs:
+        assert ranking._near(a, b) == plain(a, b), (a, b)
+
+
+def test_scores_shared_across_rows_equal_scores_worked_out_alone():
+    els = big_table(
+        extra=[row(5, title="Delete"), row(6, title="Archived mail"), row(7, title="Setings"), row(8, title="Trash")]
+    )
+    req = rank_texts("remove the archive settings from the bin", ["moved to trash"])
+    pairs: dict = {}
+    for el in els.values():
+        assert score(el, req, pairs) == score(el, req)
+    assert score(els[5], req) > 0 and score(els[6], req) > 0 and score(els[7], req) > 0
+
+
+def test_the_planner_skips_request_words_under_the_budget(monkeypatch):
+    from skydive.agent import planner as planner_mod
+
+    def boom(*_a, **_k):
+        raise AssertionError("ranked under the budget")
+
+    monkeypatch.setattr(planner_mod, "rank_texts", boom)
+    table = parse_table(
+        dict(table="t", frame_seq=1, frame=[1280, 1000], elements=[row(1, title="B"), row(2, title="A")])
+    )
+
+    class Fake:
+        cfg = type("C", (), {"element_budget": 80})()
+        task = "press A"
+        recent_elements = ()
+
+        def client_focus(self):
+            return None
+
+    r = planner_mod.Planner._rank(Fake(), table, [])
+    assert r.shown == [1, 2] and r.dropped == 0

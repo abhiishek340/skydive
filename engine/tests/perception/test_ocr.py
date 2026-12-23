@@ -61,6 +61,100 @@ def test_cache_reads_each_frame_once():
     assert Reader.calls == 2
 
 
+def test_a_read_in_flight_is_awaited_and_a_resent_picture_is_not_read_again():
+    reader = FakeReader([box("Go", 5, 5)])
+
+    async def run():
+        c = TextCache(reader)
+        early = asyncio.create_task(c.read(b"pic", 3, W, H, {}, "t1"))
+        await asyncio.sleep(0)
+        rows = await c.read(b"pic", 3, W, H, {}, "t1")  # the turn finds the early read
+        assert reader.calls == 1 and await early == rows and rows
+        # The client resent the same picture as a newer frame: same words.
+        assert await c.read(b"pic", 4, W, H, {}, "t1") == rows and reader.calls == 1
+        await c.read(b"pic", 5, W, H, {}, "t2")  # another table: read again
+        await c.read(b"new", 6, W, H, {}, "t2")  # another picture: read again
+        assert reader.calls == 3
+
+    asyncio.run(run())
+
+
+def test_a_failed_early_read_is_tried_again_by_the_turn():
+    class Flaky(FakeReader):
+        def read(self, jpeg, width, height):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("vision broke")
+            return list(self.boxes)
+
+    reader = Flaky([box("Go", 5, 5)])
+
+    async def run():
+        c = TextCache(reader)
+        with pytest.raises(RuntimeError):
+            await c.read(b"pic", 3, W, H, {}, "t1")
+        assert await c.read(b"pic", 3, W, H, {}, "t1") and reader.calls == 2
+
+    asyncio.run(run())
+
+
+def test_a_spoken_request_reads_the_screen_while_the_user_speaks(monkeypatch):
+    import array
+    import math
+
+    from skydive.gateway.session import HEADER
+    from skydive.models.providers.fake import FakeProvider
+
+    reader = FakeReader([box("Archive", 40, 60)])
+    planner = FakeProvider(script=["press #1001\n", 'done "archived"\n'])
+    monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
+    monkeypatch.setattr("skydive.agent.planner.shared_reader", lambda setting="auto": reader)
+    voiced = array.array("h", (int(8000 * math.sin(i / 8)) for i in range(24000 // 2))).tobytes()
+
+    async def run():
+        async with client(decider="fake") as (ws, s):
+            await send(ws, "ax.elements", **payload(BUTTON, size=(W, H)))
+            await asyncio.sleep(0.05)
+            await ws.send(HEADER.pack(2, 0, 1) + voiced)  # the press starts
+            async with asyncio.timeout(3):
+                while reader.calls == 0:
+                    await asyncio.sleep(0.01)
+            assert s.tasks.list() == []  # read before any task exists
+            await send(ws, "input.audio.end")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == "click 55 65 left"
+            assert reader.calls == 1  # the turn used the words read during the press
+            assert '#1001 text "Archive"' in planner.calls[0]["messages"][1].content
+
+    asyncio.run(run())
+
+
+def test_no_early_read_for_a_full_table_or_without_a_reader(monkeypatch):
+    import array
+    import math
+
+    from skydive.gateway.session import HEADER
+
+    reader = FakeReader([box("Archive", 40, 60)])
+    monkeypatch.setattr("skydive.agent.planner.shared_reader", lambda setting="auto": reader)
+    voiced = array.array("h", (int(8000 * math.sin(i / 8)) for i in range(2400))).tobytes()
+    els = [dict(BUTTON, n=i, title=f"B{i}", x=i, y=1, w=2, h=2) for i in range(1, 12)]
+
+    async def run():
+        async with client(decider="fake") as (ws, s):
+            await send(ws, "ax.elements", **payload(*els, size=(W, H)))
+            await asyncio.sleep(0.05)
+            await ws.send(HEADER.pack(2, 0, 1) + voiced)
+            await asyncio.sleep(0.1)
+            assert reader.calls == 0 and not s.text_reads
+        async with client(decider="fake", target=None) as (ws, s):  # no target app: no tables, no words
+            await ws.send(HEADER.pack(2, 0, 1) + voiced)
+            await asyncio.sleep(0.1)
+            assert reader.calls == 0 and not s.text_reads
+
+    asyncio.run(run())
+
+
 def table_with_text(rows):
     return parse_table(payload(BUTTON)).with_text(rows)
 

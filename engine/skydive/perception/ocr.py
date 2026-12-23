@@ -21,6 +21,7 @@ the Mac that the screenshot did not already carry.
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import threading
 import time
@@ -148,22 +149,60 @@ def text_rows(boxes: list[TextBox], elements: dict[int, dict], width: int, heigh
 
 
 class TextCache:
-    """Text rows per frame: a turn on the same frame reads it once."""
+    """Text rows per frame: a turn on the same frame reads it once. One per
+    element store (so per session), shared by its brains: `read` may start
+    while the user is still speaking, and the turn that plans on that frame
+    awaits the same read instead of starting its own."""
 
     def __init__(self, reader: TextReader) -> None:
         self.reader = reader
-        self._key: tuple[int, int, int, str] | None = None
-        self._rows: dict[int, dict] = {}
+        # ((seq, width, height, table), jpeg, rows), set in one assignment:
+        # reads for two frames may finish on two threads at once.
+        self._entry: tuple[tuple[int, int, int, str], bytes, dict[int, dict]] | None = None
+        # The read in flight: its key, its picture and its future.
+        self._pending: tuple[tuple[int, int, int, str], bytes, asyncio.Future[dict[int, dict]]] | None = None
         self.last_ms = 0.0
 
     def rows(
         self, jpeg: bytes, seq: int, width: int, height: int, elements: dict[int, dict], table: str = ""
     ) -> dict[int, dict]:
         key = (seq, width, height, table)
-        if key != self._key:
-            t0 = time.perf_counter()
-            boxes = self.reader.read(jpeg, width, height)
-            self.last_ms = (time.perf_counter() - t0) * 1000
-            self._rows = text_rows(boxes, elements, width, height)
-            self._key = key
-        return self._rows
+        entry = self._entry
+        if entry is not None and entry[0] == key:
+            return entry[2]
+        t0 = time.perf_counter()
+        boxes = self.reader.read(jpeg, width, height)
+        self.last_ms = (time.perf_counter() - t0) * 1000
+        rows = text_rows(boxes, elements, width, height)
+        self._entry = (key, jpeg, rows)
+        return rows
+
+    async def read(
+        self, jpeg: bytes, seq: int, width: int, height: int, elements: dict[int, dict], table: str = ""
+    ) -> dict[int, dict]:
+        """`rows` off the event loop. A newer frame with the very same picture
+        (the client resends an unchanged screen) and the same table reuses the
+        rows already read, and a read of it already in flight is awaited, not
+        started again. Raises what the reader raised."""
+        key = (seq, width, height, table)
+
+        def same(k: tuple[int, int, int, str], picture: bytes) -> bool:
+            return k == key or (k[1:] == key[1:] and picture == jpeg)
+
+        entry = self._entry
+        if entry is not None and same(entry[0], entry[1]):
+            return entry[2]
+        pending = self._pending
+        if pending is None or pending[2].done() or not same(pending[0], pending[1]):
+            future = asyncio.ensure_future(asyncio.to_thread(self.rows, jpeg, seq, width, height, elements, table))
+            future.add_done_callback(_retrieved)
+            self._pending = pending = (key, jpeg, future)
+        # A cancelled turn leaves the read running for the next one.
+        return await asyncio.shield(pending[2])
+
+
+def _retrieved(future: asyncio.Future) -> None:
+    """A read nobody awaited (the turn planned on another frame) may fail:
+    its error is taken here, never logged as unretrieved."""
+    if not future.cancelled():
+        future.exception()

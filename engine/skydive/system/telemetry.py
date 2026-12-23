@@ -20,13 +20,13 @@ import sys
 import time
 import uuid
 from codecs import BOM_UTF8
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from skydive.control.grammar import VERB_ALIASES
-from skydive.policy.redaction import redact
+from skydive.policy.redaction import redact, secrets_in_use
 from skydive.system.clock import SessionClock
 
 TYPED_PLACEHOLDER = '"[typed text]"'
@@ -103,14 +103,18 @@ def mask_inputs(text: str) -> str:
     return mask_tool_args(mask_typed(text))
 
 
-def scrub(value: Any) -> Any:
-    """`value` with secrets redacted, and typed text and tool arguments masked, in every string inside it."""
+def scrub(value: Any, secrets: Sequence[str] | None = None) -> Any:
+    """`value` with secrets redacted, and typed text and tool arguments masked,
+    in every string inside it. The secret values are read once per call
+    (`secrets`: already read), not once per string."""
     if isinstance(value, str):
-        return mask_inputs(redact(value))
+        return mask_inputs(redact(value, secrets=secrets))
+    if isinstance(value, (dict, list, tuple)) and secrets is None:
+        secrets = secrets_in_use()
     if isinstance(value, dict):
-        return {k: scrub(v) for k, v in value.items()}
+        return {k: scrub(v, secrets) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [scrub(v) for v in value]
+        return [scrub(v, secrets) for v in value]
     return value
 
 

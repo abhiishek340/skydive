@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from skydive.agent.undo import UndoJournal
     from skydive.models.costs import CostMeter
     from skydive.perception.elements import ElementStore, ElementTable
-    from skydive.perception.ocr import TextCache
     from skydive.pointer import Pointer
     from skydive.storage.app_notes import AppNotes
 
@@ -95,7 +94,6 @@ class BrainState:
         # (role, name) of the rows recent element lines named: ranking keeps
         # them in the prompt (perception/ranking.py).
         self.recent_elements: deque[tuple[str, str]] = deque(maxlen=8)
-        self._text_cache: TextCache | None = None  # words read per frame (perception/ocr.py)
         # This turn's line points, and whether a line lands wherever focus is
         # (the per-display stale check, perception/layout.py).
         self._turn_points: list[tuple[float, float]] = []

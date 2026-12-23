@@ -408,3 +408,24 @@ def test_client_clock_mapping_needs_both_clocks():
     assert client_to_session(None, f) is None
     assert client_to_session(4.5, None) is None
     assert client_to_session(4.5, Frame(b"", 1, 1, 10.0)) is None
+
+
+def test_plain_ascii_text_is_cleaned_like_any_other_text():
+    # _clean_text skips the per-character pass for printable ASCII: the
+    # result must be what the full pass gives.
+    import random
+    import string
+    import unicodedata
+
+    from skydive.perception.elements import MAX_TEXT, _clean_text
+
+    def full(v):
+        kept = (ch for ch in v if unicodedata.category(ch) != "Cf")
+        return " ".join("".join(ch if ch.isprintable() else " " for ch in kept).split())[:MAX_TEXT] or None
+
+    rng = random.Random(5)
+    alphabet = string.printable + "\u200b\u00ad\u200e\u00e9\u4e2d\u0301\x00\x7f\u2028\u00a0"
+    samples = ["", " ", "  Save   as\u2026 ", "x" * 300, "\t", "Se\u200bnd"]
+    samples += ["".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 260))) for _ in range(3000)]
+    for v in samples:
+        assert _clean_text(v) == full(v), repr(v)

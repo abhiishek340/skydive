@@ -16,7 +16,17 @@ from __future__ import annotations
 
 import array
 import math
+import operator
 from dataclasses import dataclass, field
+
+
+def _sum_squares(s: array.array) -> int:
+    """The exact sum of the squared samples, in C: math.sumprod (Python 3.12+),
+    else map over operator.mul. Both are exact for ints, like a Python loop."""
+    sumprod = getattr(math, "sumprod", None)
+    if sumprod is not None:
+        return int(sumprod(s, s))
+    return sum(map(operator.mul, s, s))
 
 
 def rms_dbfs(pcm: bytes) -> float:
@@ -24,7 +34,7 @@ def rms_dbfs(pcm: bytes) -> float:
     s.frombytes(pcm[: len(pcm) // 2 * 2])
     if not s:
         return -120.0
-    acc = sum(x * x for x in s) / len(s)
+    acc = _sum_squares(s) / len(s)
     if acc <= 0:
         return -120.0
     return 20 * math.log10(math.sqrt(acc) / 32768.0)

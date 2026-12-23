@@ -114,6 +114,8 @@ class VoiceService:
             return
         # Where a spoken "click" lands: the pointer when the talk keys were
         # released (instant commands), for this request only.
+        if not dictation:
+            self.s.prefetch_screen_text()  # the newest frame, while the speech is transcribed
         self.transcription = asyncio.create_task(self.listen(bytes(self.buffer), dictation, pointer))
         self.buffer.clear()
 

@@ -19,9 +19,12 @@ import asyncio
 import time
 import unicodedata
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from skydive.control.grammar import element_name, element_role, quote
+
+if TYPE_CHECKING:
+    from skydive.perception.ocr import TextCache
 
 MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this many
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
@@ -60,6 +63,10 @@ def _clean_text(v: Any) -> str | None:
     the safety gate instead of "Se nd"."""
     if not isinstance(v, str):
         return None
+    if v.isascii() and v.isprintable():
+        # The common case, without a look at every character: ASCII holds no
+        # format characters, and a printable string has nothing to space out.
+        return " ".join(v.split())[:MAX_TEXT] or None
     kept = (ch for ch in v if unicodedata.category(ch) != "Cf")
     s = " ".join("".join(ch if ch.isprintable() else " " for ch in kept).split())
     return s[:MAX_TEXT] or None
@@ -188,6 +195,10 @@ class ElementStore:
         self._changed = asyncio.Event()  # frame updates, including unchanged tables
         self._replaced = asyncio.Event()  # Live lookups wait for new contents only
         self.received = 0
+        # Words read from the frames these tables go with (perception/ocr.py),
+        # for every brain of the session: a read started early is found by
+        # the turn (agent/planner.py text_cache).
+        self.text_cache: TextCache | None = None
 
     def put(self, table: ElementTable) -> None:
         self.latest = table
