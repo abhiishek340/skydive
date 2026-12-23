@@ -13,6 +13,8 @@ final class SpeechModels: ObservableObject {
     @Published var available = true
     @Published var needsRuntime = false  // this brain has no local-stt extra: nothing to download into
     @Published private(set) var removing: String?  // the model being removed
+    /// Remove asked for while a status check ran: it runs once the check ends.
+    @Published private(set) var pendingRemoval: String?
     @Published private(set) var removalErrors: [String: String] = [:]  // why the last remove failed, by model
     /// Picked while another download, removal or check ran: it downloads next.
     @Published private(set) var queued: String?
@@ -30,8 +32,8 @@ final class SpeechModels: ObservableObject {
     }
 
     func state(_ id: String) -> SpeechModelState { flow.state(id) }
-    /// The model being downloaded or removed.
-    var working: String? { flow.working ?? removing }
+    /// The model being downloaded or removed (or waiting to be removed).
+    var working: String? { flow.working ?? removing ?? pendingRemoval }
 
     func refresh() {
         needsRuntime = false
@@ -61,8 +63,14 @@ final class SpeechModels: ObservableObject {
         }
     }
 
+    /// Removes a downloaded model. During a status check it waits for the
+    /// check (the picker has already left the model), never dropped.
     func remove(_ id: String) {
-        guard process == nil, working == nil else { return }
+        guard working == nil else { return }
+        if process != nil {
+            pendingRemoval = id
+            return
+        }
         removing = id
         removalErrors[id] = nil
         var output: [String] = []
@@ -87,6 +95,7 @@ final class SpeechModels: ObservableObject {
     /// Stops the download or removal under way, and drops the queued one.
     func cancel() {
         unqueue()
+        pendingRemoval = nil
         process?.terminate()
         process = nil
         removing = nil
@@ -94,6 +103,10 @@ final class SpeechModels: ObservableObject {
     }
 
     private func startQueued() {
+        if process == nil, let id = pendingRemoval {  // before a queued download: it was asked for first
+            pendingRemoval = nil
+            return remove(id)
+        }
         guard process == nil, let id = queued, let done = queuedDone else { return }
         unqueue()
         install(id, then: done)

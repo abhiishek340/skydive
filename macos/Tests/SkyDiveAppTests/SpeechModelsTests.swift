@@ -100,3 +100,24 @@ import Testing
         #expect(m.state("whisper:turbo") == .missing)
     }
 }
+
+extension SpeechModelsTests {
+    @Test func removeDuringAStatusCheckRunsOnceTheCheckEnds() async throws {
+        let log = dir.appendingPathComponent("calls").path
+        let m = try models("""
+        echo "$2 $3" >> '\(log)'
+        case "$2" in
+          status) sleep 0.3; echo "whisper:small ready";;
+          remove) echo removed;;
+        esac
+        """)
+        m.refresh()  // the check is running
+        await wait(m) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("status") == true }
+        m.remove("whisper:small")
+        #expect(m.working == "whisper:small")  // shown as under way, not dropped
+        await wait(m) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("remove") == true && m.working == nil }
+        #expect(try String(contentsOfFile: log, encoding: .utf8) == "status \nremove whisper:small\n")
+        #expect(m.state("whisper:small") == .missing)
+        #expect(m.pendingRemoval == nil)
+    }
+}
