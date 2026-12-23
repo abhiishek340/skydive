@@ -303,6 +303,11 @@ struct ReceiptView: View {
     /// Where the brain the app starts keeps receipt pictures (its default data_dir).
     static var picturesFolder = ReceiptPictureFile.defaultFolder
     static let shotHeight: CGFloat = 132
+    /// Section titles in Title Case, as History, Routines and Settings write theirs.
+    static let askedTitle = "Asked or Blocked"
+    /// The evidence is text the app showed: SkyDive did not check it (the tooltip says so).
+    static let evidenceTitle = "Evidence (Unverified)"
+    static let sectionTitles = ["Screen", "Steps", askedTitle, evidenceTitle]
 
     /// The privacy line beside Export: it never says "No screenshots." above a picture.
     var privacyLine: String {
@@ -322,13 +327,13 @@ struct ReceiptView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     header(r)
                     if !shots.isEmpty {
-                        DetailSection("Screen") {
+                        DetailSection(Self.sectionTitles[0]) {
                             HStack(alignment: .top, spacing: Theme.Space.m) {
                                 ForEach(shots, id: \.slot) { shotTile($0) }
                             }
                         }
                     }
-                    DetailSection("Steps") {
+                    DetailSection(Self.sectionTitles[1]) {
                         if r.steps.isEmpty {
                             Text("No steps recorded.").font(T.secondary).foregroundStyle(P.secondaryText)
                                 .frame(minHeight: Theme.Metric.row)
@@ -342,7 +347,7 @@ struct ReceiptView: View {
                     // Only asks and denials: allowed lines repeat the steps above (the export has them all).
                     let asked = ReceiptExport.notable(r.policy)
                     if let m = r.summary, !asked.isEmpty {
-                        DetailSection("Asked or blocked") {
+                        DetailSection(Self.askedTitle) {
                             ForEach(Array(asked.enumerated()), id: \.offset) { i, l in
                                 policyRow(l)
                                 if i < asked.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
@@ -354,10 +359,11 @@ struct ReceiptView: View {
                         }
                     }
                     if !r.evidence.isEmpty {
-                        DetailSection("Evidence (unverified app text)") {
+                        DetailSection(Self.evidenceTitle) {
                             ForEach(Array(r.evidence.enumerated()), id: \.offset) { _, e in
                                 Text(e).font(T.secondary).foregroundStyle(P.text).textSelection(.enabled)
                                     .frame(minHeight: Theme.Metric.row, alignment: .leading)
+                                    .help("Text read from the app. SkyDive did not check it.")
                             }
                         }
                     }

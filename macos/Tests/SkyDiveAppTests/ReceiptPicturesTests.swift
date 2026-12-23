@@ -176,3 +176,16 @@ private let onlyAfter = #"{"before": null, "after": "\#(afterID)", "not_kept": {
         #expect(ReceiptFormat.json.fileName(started: Date(timeIntervalSince1970: 0), withPictures: true).hasSuffix(" with pictures.json"))
     }
 }
+
+/// The receipt sheet's section titles follow the app's Title Case
+/// ("Recent Tasks", "On This Mac", "Up Next"), in a few words.
+@Test func receiptSectionTitlesAreTitleCase() {
+    let small: Set<String> = ["a", "an", "and", "or", "of", "the", "to", "in", "on"]
+    for title in ReceiptView.sectionTitles {
+        for word in title.split(separator: " ").map({ $0.trimmingCharacters(in: CharacterSet(charactersIn: "()")) })
+        where !small.contains(word) {
+            #expect(word.first?.isUppercase == true, "\(title): \(word)")
+        }
+        #expect(title.split(separator: " ").count <= 3, "\(title)")
+    }
+}
