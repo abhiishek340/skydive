@@ -403,8 +403,12 @@ struct ReceiptView: View {
             if let e = r.ending, e.status != "done" {
                 NoticeRow(Self.tone(e.status), HistoryView.endingWords(e.headline, e.reason))
             } else if let e = r.ending {
-                Label(e.reason.isEmpty ? e.headline : HistoryView.endingWords(e.headline, e.reason), systemImage: "checkmark.circle.fill")
-                    .font(T.secondary).foregroundStyle(P.text)
+                Label {
+                    Text(e.reason.isEmpty ? e.headline : HistoryView.endingWords(e.headline, e.reason)).foregroundStyle(P.text)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(P.accent)  // the teal of every done tick
+                }
+                .font(T.secondary)
             } else {
                 Text("Ended (\(r.state)).").font(T.secondary).foregroundStyle(P.secondaryText)
             }
