@@ -926,8 +926,17 @@ scenario_idle() {
   request "look at the app"
   wait_endings 2 20 || true
   expect_match "a planned request ran" "$(ending_of "look at the app")" '^done: '
-  expect "the brain asked for a new picture first" \
-    "$([ "$(grep -c 'taking a new picture' "$LOG/client.log" || true)" -gt "$asked" ] && echo yes || echo no)" "yes"
+  # Pixels that did not change can still be a new capture (ScreenCaptureKit
+  # sends one now and then): the brain asks for a new picture only when the
+  # newest was captured over 2 s before (wire.PICTURE_FRESH_S).
+  age="$(grep 'picture age' "$LOG/client.log" | tail -1 | sed 's/.*picture age \([0-9.]*\) s.*/\1/')"
+  new="$([ "$(grep -c 'taking a new picture' "$LOG/client.log" || true)" -gt "$asked" ] && echo yes || echo no)"
+  echo "   (the newest picture was captured $age s before the request)"
+  case "$("$PY" -c 'import sys; a = float(sys.argv[1] or "nan"); print("old" if a > 2.3 else "fresh" if a < 1.7 else "edge")' "$age")" in
+    old) expect "an old picture: the brain asked for a new one first" "$new" "yes" ;;
+    fresh) expect "a fresh picture: no new one needed" "$new" "no" ;;
+    *) echo "   (about 2 s old: either way is right)" ;;
+  esac
   expect "nobody read a stopped screen" "$(grep -c 'stopped updating' "$LOG/client.log" "$LOG/brain.log" | awk -F: '{n += $2} END {print n}')" "0"
   e2e_cleanup
 }

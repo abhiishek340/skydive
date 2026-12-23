@@ -106,6 +106,7 @@ enum Connect {
                 }
             }
         }
+        var newestCaptured = -Double.infinity  // the newest pixels sent (session clock)
         var offered: RoutinePlan?  // the last routine the brain offered (task.updated `routine`)
         var saved: [NamedRoutine] = []
         s.events.task = { t in
@@ -156,6 +157,11 @@ enum Connect {
                     s.runRoutine(name)
                 } else {
                     log("input.text.append \"\(line)\"")
+                    // How old the newest picture is: the brain asks for a new
+                    // one when it is over 2 s (media.frame.request).
+                    if newestCaptured.isFinite {
+                        log(String(format: "picture age %.2f s at the request", s.clock.now() - newestCaptured))
+                    }
                     s.sendText(line)
                 }
             }
@@ -179,6 +185,7 @@ enum Connect {
         }
         s.events.safety = { e, done in if done { log("safety \(e.cmd_id) \(e.outcome ?? "?")\(e.reason.map { ": \($0)" } ?? "")") } }
         s.events.frame = { f in
+            if let c = f.captured { newestCaptured = max(newestCaptured, c) }
             frames += 1
             if frames == 1 || frames % 20 == 0 { log("frame seq=\(f.seq) \(f.width)x\(f.height) \(f.jpeg.count / 1024) KB") }
         }
