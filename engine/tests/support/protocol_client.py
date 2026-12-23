@@ -64,8 +64,12 @@ class ProtocolClient:
         elements: list[dict] | None = None,
         size=(1280, 831),
         observed: dict | None = None,
+        captures: bool = False,
     ):
         self.ws = ws
+        # Each frame says its pixels were captured as it was sent (`captured`),
+        # as a client that grabs every frame afresh would.
+        self.captures = captures
         self.approve = approve
         # What each acknowledgement says happened (`observed`), e.g. {"via": "ax-press"}.
         self.observed = observed or {"via": "dry-run"}
@@ -90,8 +94,10 @@ class ProtocolClient:
         """One screen frame and its metadata, as a client streams them."""
         self.seq += 1
         w, h = self.size
-        await self.ws.send(HEADER.pack(1, self.now(), self.seq) + jpeg(w, h, color))
-        await self.send("media.frame.meta", seq=self.seq, width=w, height=h, display=1, scale=1.0)
+        ts = self.now()
+        await self.ws.send(HEADER.pack(1, ts, self.seq) + jpeg(w, h, color))
+        captured = {"captured": ts} if self.captures else {}
+        await self.send("media.frame.meta", seq=self.seq, width=w, height=h, display=1, scale=1.0, **captured)
 
     async def audio(self, pcm: bytes) -> None:
         await self.ws.send(HEADER.pack(2, self.now(), 0) + pcm)

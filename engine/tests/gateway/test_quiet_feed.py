@@ -16,12 +16,16 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from gateway_client import Client, gateway
 from jsonschema import Draft202012Validator
 from PIL import Image
+from test_routine_steps import BUTTON, FIELD, SEND
+from test_routines import App
 
 from skydive.gateway import wire
 from skydive.gateway.session import HEADER
+from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
 from skydive.system.config import Config
 from skydive.system.types import Frame
@@ -258,3 +262,304 @@ def test_picture_lag_counts_only_a_stated_capture_time():
     assert wire.picture_lag(f) == 5.0
     f.meta["captured"] = 7.5
     assert wire.picture_lag(f) == 0.0
+
+
+# ------------------------------------------ the direct paths: MCP act, Live act, Insert, instant
+# B-M11: these run lines the brain did not plan (the MCP caller, the Live
+# model, the user), but each line is still gated and aimed through the newest
+# frame: its size, its display mapping and its element table. On a still
+# screen that frame may be a heartbeat repeating a picture taken long before,
+# so a line that acts on or aims at the screen asks for a new picture first,
+# as a model turn does.
+
+PATHS = ["mcp", "live", "insert", "instant"]
+
+
+async def direct(c: Client, path: str) -> object:
+    """Run one batch down `path`; returns its result or the exception it raised."""
+    s = c.session
+    try:
+        if path == "mcp":
+            return await s.call("act", lines=["click 10 10"])
+        if path == "live":
+            return await s.live_act(["click 10 10"])
+        if path == "insert":
+            job = await s.insert_answer("hello")
+            assert job is not None
+            return await job
+        await c.send("input.text.append", text="scroll down")
+        return await c.ended()
+    except Exception as exc:
+        return exc
+
+
+def stopped_updating(path: str, c: Client, out: object) -> bool:
+    if path == "instant":
+        errors = [e["message"] for e in c.of("error")]
+        return out["state"] != "done" and any(m.startswith("The screen stopped updating") for m in errors)
+    return isinstance(out, wire.ScreenFeedStopped) and str(out).startswith("the screen stopped updating for ")
+
+
+async def still(connect, answer: str | None = "fresh", capabilities=("frame.request",)) -> tuple[Client, StillScreen]:
+    c = await connect("background", target_app="FixtureApp", capabilities=list(capabilities))
+    screen = StillScreen(c, answer=answer)
+    await screen.picture()
+    return c, screen
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_a_direct_batch_on_an_old_picture_asks_for_a_new_one_and_aims_through_it(monkeypatch, tmp_path, path):
+    short(monkeypatch)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen = await still(connect)
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.6)  # the picture is older than PICTURE_FRESH_S
+                asked_at = screen.seq
+                out = await direct(c, path)
+            finally:
+                beat.cancel()
+            assert not isinstance(out, Exception), out
+            assert len(c.of("media.frame.request")) == 1, "one new picture before the batch"
+            cmds = [cmd for e in c.of("computer.commands") for cmd in e["cmds"]]
+            assert cmds, "the batch ran"
+            # Aimed through the new picture, never the heartbeat repeating the old one.
+            assert all(cmd["frame_seq"] > asked_at for cmd in cmds), (asked_at, cmds)
+            assert_spec(c)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("answer", ["repeat", None])
+@pytest.mark.parametrize("path", PATHS)
+def test_a_direct_batch_with_no_new_picture_stops_and_acts_on_nothing(monkeypatch, tmp_path, path, answer):
+    short(monkeypatch)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen = await still(connect, answer=answer)
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.6)
+                started = time.monotonic()
+                out = await direct(c, path)
+                waited = time.monotonic() - started
+            finally:
+                beat.cancel()
+            assert stopped_updating(path, c, out), (out, c.of("error"))
+            assert c.of("media.frame.request")
+            assert not c.of("computer.commands"), "acted on an old picture"
+            assert waited < wire.FRAME_REQUEST_WAIT_S + 1.0, "the wait is bounded"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_a_direct_batch_on_a_recent_picture_does_not_ask_or_wait(monkeypatch, tmp_path, path):
+    short(monkeypatch)
+    monkeypatch.setattr(wire, "PICTURE_FRESH_S", 5.0)
+    monkeypatch.setattr(wire, "FRAME_REQUEST_WAIT_S", 3.0)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen = await still(connect, answer=None)  # a request would wait the whole 3 s
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.5)
+                started = time.monotonic()
+                out = await direct(c, path)
+                waited = time.monotonic() - started
+            finally:
+                beat.cancel()
+            assert not isinstance(out, Exception), out
+            assert not c.of("media.frame.request")
+            assert c.of("computer.commands")
+            assert waited < 1.5, waited
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_a_direct_batch_from_a_client_without_the_capability_runs_as_before(monkeypatch, tmp_path, path):
+    short(monkeypatch)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen = await still(connect, capabilities=["ax.query"])
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.6)
+                out = await direct(c, path)
+            finally:
+                beat.cancel()
+            assert not isinstance(out, Exception), out
+            assert not c.of("media.frame.request")
+            assert c.of("computer.commands")
+
+    asyncio.run(run())
+
+
+def test_a_batch_that_only_speaks_or_notes_needs_no_new_picture(monkeypatch, tmp_path):
+    """Nothing in it acts on or aims at the screen: no request, no wait."""
+    short(monkeypatch)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen = await still(connect, answer=None)
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.6)
+                out = await c.session.call("act", lines=['say "on it"', 'note "blue"'])
+            finally:
+                beat.cancel()
+            assert out == ['say "on it" (ok)', 'note "blue" (ok)'], out
+            assert not c.of("media.frame.request")
+
+    asyncio.run(run())
+
+
+# ------------------------------------------ Live: a target found by the grounder on the picture
+# Live's `@"target"` asks the client's accessibility tree first (read live),
+# then a grounding model that looks at the newest frame: that look must be at
+# a new picture, not a heartbeat repeating one taken long before.
+
+
+class Grounder:
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.frames: list[Frame] = []
+
+    async def locate(self, target: str, frame: Frame) -> tuple[int, int]:
+        self.frames.append(frame)
+        return 20, 30
+
+
+async def live_on_still(connect, monkeypatch, answer: str | None) -> tuple[Client, StillScreen, Grounder]:
+    c, screen = await still(connect, answer=answer)
+    await c.session.live_start("fake:fixture")
+    grounder = Grounder()
+    monkeypatch.setattr(c.session.live.resolver, "grounder", grounder)
+    return c, screen, grounder
+
+
+def test_live_grounds_a_target_on_a_new_picture(monkeypatch, tmp_path):
+    short(monkeypatch)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen, grounder = await live_on_still(connect, monkeypatch, "fresh")
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.6)
+                asked_at = screen.seq
+                found = await c.session.live.tool_find("the Look up button")
+            finally:
+                beat.cancel()
+                await c.session.live_stop()
+            assert found["found"], found
+            assert len(c.of("media.frame.request")) == 1
+            assert [f.seq > asked_at for f in grounder.frames] == [True], (asked_at, grounder.frames)
+
+    asyncio.run(run())
+
+
+def test_live_does_not_ground_a_target_on_an_old_picture(monkeypatch, tmp_path):
+    short(monkeypatch)
+
+    async def run():
+        async with gateway(cfg(tmp_path)) as connect:
+            c, screen, grounder = await live_on_still(connect, monkeypatch, None)
+            beat = asyncio.create_task(screen.run())
+            try:
+                await asyncio.sleep(0.6)
+                # The Live tool call answers the model with the error (LiveAgent._tool).
+                with pytest.raises(wire.ScreenFeedStopped):
+                    await c.session.live.tool_find("the Look up button")
+                with pytest.raises(wire.ScreenFeedStopped):
+                    await c.session.live.tool_act(['click @"the Look up button"'])
+            finally:
+                beat.cancel()
+                await c.session.live_stop()
+            assert grounder.frames == [], "looked at an old picture"
+            assert not c.of("computer.commands")
+
+    asyncio.run(run())
+
+
+# ------------------------------------------ a saved routine replays without a model turn
+# Each replayed step is gated and sent against the newest frame, before any
+# model turn could ask: a still screen gets a new picture first here too.
+
+
+class StillApp(App):
+    """The routine tests' synthetic app, with `frame.request`: its pictures
+    say when they were captured, and it answers a request with a new one
+    when `answer` is set."""
+
+    def __init__(self, tmp_path, answer: bool):
+        super().__init__(tmp_path)
+        self.answer = answer
+        self.requests = 0
+        self.fresh_seq: int | None = None
+
+    def picture(self, captured: float) -> None:
+        self.frame(FIELD, BUTTON, SEND)
+        self.session.ring.newest().meta["captured"] = captured  # client clock: the frame's ts is 0.1
+
+    async def send(self, message):
+        kind = json.loads(message)["type"]
+        if kind == "computer.commands":
+            self.picture(0.1)  # the app reacted: a new picture, before the acknowledgement
+        await super().send(message)
+        if kind == "media.frame.request":
+            self.requests += 1
+            if self.answer:
+                self.picture(0.1)  # taken now
+                self.fresh_seq = self.session.ring.seq
+
+
+async def replay_on_still(tmp_path, monkeypatch, answer: bool) -> StillApp:
+    short(monkeypatch)
+
+    def unexpected(*args):
+        pytest.fail("a clean replay must not construct a planner")
+
+    monkeypatch.setattr("skydive.gateway.session.get_provider", unexpected)
+    monkeypatch.setattr("skydive.gateway.session.get_decider", lambda *_: FakeDecider({"step_done": 1.0}))
+    client = StillApp(tmp_path, answer)
+    try:
+        await client.session.create(
+            dict(
+                mode="background",
+                modes=["background"],
+                target_app="FixtureApp",
+                capabilities=["routines", "frame.request"],
+            )
+        )
+        client.picture(-30.0)  # captured 30 s before it was sent: a heartbeat of an old picture
+        await client.register()  # type into Search, then press Search
+        await client.receive("input.text.append", text="run weekly report")
+        await asyncio.wait_for(client.session.job, timeout=4)
+    finally:
+        await client.session.close()
+    return client
+
+
+def test_a_routine_on_an_old_picture_asks_for_a_new_one_and_replays_on_it(tmp_path, monkeypatch):
+    client = asyncio.run(replay_on_still(tmp_path, monkeypatch, answer=True))
+    assert client.data("task.updated")[-1]["state"] == "done", client.data("task.updated")[-1]
+    assert client.requests == 1
+    assert client.lines == ['type #1 "Jev"', "press #2"]
+    assert client.commands[0]["frame_seq"] == client.fresh_seq
+
+
+def test_a_routine_with_no_new_picture_stops_before_its_first_step(tmp_path, monkeypatch):
+    client = asyncio.run(replay_on_still(tmp_path, monkeypatch, answer=False))
+    view = client.data("task.updated")[-1]
+    assert view["state"] != "done", view
+    assert client.data("error")[-1]["message"].startswith("The screen stopped updating"), client.data("error")
+    assert client.requests == 1
+    assert client.lines == [], "acted on an old picture"

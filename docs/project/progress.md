@@ -2450,3 +2450,42 @@ out after 3 s.
 | Swift: whole suite | **914 passed** (309 + 361 + 244), 9 skipped (the repo-brain tests: no `.venv` in this worktree) |
 | Rust: fmt, clippy `-D warnings` (host and `x86_64-pc-windows-msvc`), workspace tests against this brain | **311 passed**, 4 ignored |
 | `make ci-swift-lint`, ruff check and format, `wire_types.py --check` | clean |
+
+### 2026-12-23 — Backlog B-M11: direct commands ask for a new picture too
+
+**Done:**
+- Only a model turn asked a `frame.request` client for a new picture when its newest was older than
+  `PICTURE_FRESH_S` (2 s). The other paths that gate or aim input through a frame read the newest one as it was,
+  which on a still screen may be a heartbeat repeating a picture taken long before. Each path:
+  - **MCP act, Live act, Insert and instant commands** (`SessionBrain.raw`): the lines were written elsewhere, but
+    each is gated against the frame (the decider's picture, the password-field rectangles reported for it) and sent
+    with its `frame_seq`, which the macOS client maps through that frame's geometry. A window that moved while
+    ScreenCaptureKit sent nothing would take the click at its old place. Now a batch with a line that acts on or
+    aims at the screen (`MUTATING`, coordinate and element-reference verbs: `wire.ON_SCREEN`) first goes through
+    the same check (`wire.check_picture`, which wraps `feed_stalled` and `stale_picture`), then is read and aimed
+    through the newest frame, the new picture. A batch that only speaks, notes or waits asks nothing.
+  - **Saved routine replay** (`routine_runner.replay`): it runs before any model turn and gates and sends each step
+    against the newest frame; each step now gets the same check (it also gained the dead-feed check it lacked).
+  - **Live `@"target"` through the grounding model** (`Resolver.find`, opt-in `grounder`): the model located the
+    target on the newest frame. It now gets a recent picture first (`Resolver(fresh=...)`, wired in
+    `LiveService`). The accessibility tiers read the app live and are unchanged.
+  - Not changed: the model turn's planner and dispatcher (after the turn's check), the post-action verifier and
+    Live's `check` (they read the screen, they do not aim input), Live's frame stream to its model (the lines are
+    planned there; the act's own check covers their aim), the let-go `release mouse` (no point).
+- No new picture in time (`FRAME_REQUEST_WAIT_S`, 3 s): the batch raises `ScreenFeedStopped`, "The screen stopped
+  updating for N s: check Screen Recording for SkyDive", and nothing is sent. MCP act returns that error, Insert
+  reports "Insert did not run", an instant command or routine stops its task with those words, and the Live tool
+  answers its model with them.
+- A recent picture, a local session and a client without `frame.request` (the Rust clients, older apps) return
+  at once, as before: no request and no wait.
+- The model turn's check now calls `check_picture` too (same behaviour, one copy of the rule).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `test_quiet_feed.py`, 25 new (32 in all): on each of MCP act, Live act, Insert and an instant command, an old picture gets one request and the commands go with the new picture's `frame_seq`; a repeated old picture or no answer stops it, nothing sent, within the bounded wait; a recent picture asks nothing and runs in well under the wait; a client without the capability runs as before; a speak-and-note batch asks nothing; Live grounds a target on the new picture, and on no answer neither grounds nor acts; a routine replays on the new picture, or stops before its first step | passed; **16 failed before the change** (the old-picture and no-answer cases on every path, Live and routines); the 9 guards passed before and after |
+| `test_speed_budget.py`: new test, a `frame.request` client whose pictures are recent (the protocol client can now say when each frame was captured): turns and instant commands start in a few ms, with no request | 9 passed |
+| Python: whole suite | **6207 passed**, 27 skipped (before the speed test was added; the e2e files and `test_model_unavailable.py` rerun after it: 23 passed); ruff check and format clean |
+| Swift, Rust | **not run**: no Swift or Rust file changed (no spec change) |
+| Not run | a real macOS client with a moved window and no frames (the tests use fake clients); `docs/architecture/file-inventory.md` line counts not refreshed |

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from skydive.agent.runtime import RunResult
-from skydive.gateway.wire import SessionBrain, recoverable
+from skydive.gateway.wire import SessionBrain, check_picture, recoverable
 from skydive.storage.routines import Routine
 from skydive.system.clock import ActionTiming
 from skydive.system.types import Frame
@@ -68,8 +68,13 @@ async def replay(brain: SessionBrain, routine: Routine) -> RunResult | None:
     for index, step in enumerate(routine.steps, 1):
         if session.guard_tripped() or session.stopping or brain.killswitch.stopped or brain.interrupted.is_set():
             return RunResult("stopped")
+        if step.action == "plan":
+            return None
+        # No model turn checks the picture here: each step is gated and sent
+        # against the newest frame, so it gets a recent one as a turn would.
+        await check_picture(session)
         frame = brain.ring.newest()
-        if not frame or not brain.elements or step.action == "plan":
+        if not frame or not brain.elements:
             return None
         table = await brain.elements.wait_for(frame.seq, frame.width, frame.height)
         if session.guard_tripped() or session.stopping:

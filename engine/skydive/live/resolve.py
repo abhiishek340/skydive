@@ -263,8 +263,12 @@ class Resolver:
         max_choices: int = 40,
         *,
         elements: ElementStore | None = None,
+        fresh: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.ax_query = ax_query
+        # Before the grounder looks at the frame: a recent picture, or it
+        # raises (wire.check_picture). The AX tiers read the app live.
+        self.fresh = fresh
         self.elements = elements
         self.grounder = grounder
         self.frame = frame
@@ -358,6 +362,8 @@ class Resolver:
             if chosen is not None:
                 self.stats["ax_choice"] += 1
                 return self._found(chosen, "ax+choice", t0, 0.8)
+        if self.grounder is not None and self.fresh is not None:
+            await self.fresh()
         frame = self.frame()
         if self.grounder is not None and frame is not None:
             try:

@@ -174,6 +174,21 @@ async def stale_picture(s: Session) -> float | None:
     return late if late is not None and math.isfinite(late) else s.clock.now() - asked
 
 
+async def check_picture(s: Session, *, ask: bool = True) -> None:
+    """Raise ScreenFeedStopped ("The screen stopped updating ...") when the
+    client's frames stopped, or (`ask`) when a picture older than
+    PICTURE_FRESH_S got no new one in time (stale_picture). A recent picture,
+    a local session and a client without FRAME_REQUEST return at once."""
+    if (age := await feed_stalled(s)) is not None or (ask and (age := await stale_picture(s)) is not None):
+        raise ScreenFeedStopped(age)
+
+
+# Lines aimed at or acting on the screen, whose gate and coordinates or
+# element table go through a frame: a direct batch with one needs a recent
+# picture. Lines that only speak, note or wait do not.
+ON_SCREEN = MUTATING | COORD_VERBS | ELEMENT_REF_VERBS
+
+
 def decider_trouble(v: Verdict) -> str:
     """Why a confirmation was asked because the safety model failed, in the
     user's words, or "": a check that cannot be done asks (fail closed), and
@@ -956,9 +971,10 @@ class SessionBrain(Brain):
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
-        s = self.executor.s
-        if (age := await feed_stalled(s)) is not None or (age := await stale_picture(s)) is not None:
-            self.killswitch.trigger(str(ScreenFeedStopped(age)))  # "The screen stopped updating ..."
+        try:
+            await check_picture(self.executor.s)
+        except ScreenFeedStopped as exc:
+            self.killswitch.trigger(str(exc))  # "The screen stopped updating ..."
             return 0, True
         result = await super()._turn(turn)
         await self.report_updates()
@@ -969,12 +985,7 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines: list[str]) -> list[str]:
-        frame = self.ring.newest()
-        if not frame or not lines:
-            raise ValueError("need a frame and at least one command")
-        if (age := await feed_stalled(self.executor.s)) is not None:
-            raise ScreenFeedStopped(age)
+    def _parse_batch(self, lines: list[str], frame: Frame) -> list[Command]:
         table = self.elements.for_frame(frame.width, frame.height) if self.elements else None
         commands: list[Command] = []
         for line in lines:
@@ -982,6 +993,22 @@ class SessionBrain(Brain):
             if not isinstance(c, Command) or "\n" in line or "\r" in line:
                 raise ValueError("invalid command batch")
             commands.append(c)
+        return commands
+
+    async def raw(self, lines: list[str]) -> list[str]:
+        """MCP act, Live act, Insert and instant commands: lines planned
+        elsewhere, gated and aimed through the newest frame. A batch with a
+        line on the screen first gets a recent picture, as a model turn does
+        (B-M11): the newest frame may be a heartbeat repeating one taken long
+        before, and the window may have moved since."""
+        frame = self.ring.newest()
+        if not frame or not lines:
+            raise ValueError("need a frame and at least one command")
+        commands = self._parse_batch(lines, frame)
+        await check_picture(self.executor.s, ask=any(c.verb in ON_SCREEN for c in commands))
+        if (newest := self.ring.newest()) is not None and newest is not frame:
+            frame = newest  # aim through the new picture, not the one the batch was read against
+            commands = self._parse_batch(lines, frame)
         self.task = "Direct commands"
         try:
             for i, cmd in enumerate(commands, 1):

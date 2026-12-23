@@ -122,6 +122,29 @@ def test_a_screen_that_reacts_starts_the_next_turn_at_once(tmp_path, script):
     assert statistics.median(gaps) < min(400, timeout_s * 1000 / 3), gaps
 
 
+def test_a_recent_picture_costs_a_client_that_takes_one_on_request_no_wait(tmp_path, script):
+    """A client with `frame.request` whose pictures are recent (a screen
+    that streams) is never asked for one: model turns, and an instant
+    command (the direct path MCP act, Live act and Insert share), start as
+    fast as for a client without it."""
+    script(THREE_TURNS)
+
+    async def run():
+        async with brain(config(tmp_path)) as (_, url, token):
+            async with session(url, token, capabilities=["frame.request"], captures=True) as c:
+                runs = [await run_task(c, f"do thing {i}") for i in range(4)]
+                instant = [(await run_task(c, "scroll down"))[0] for _ in range(4)]
+                return runs, instant, c.seen("media.frame.request")
+
+    runs, instant, asked = asyncio.run(run())
+    gaps = [g for _, gs in runs for g in gs]
+    assert not asked, asked
+    assert len(gaps) == 8, gaps
+    assert statistics.median(f for f, _ in runs) < 150, runs
+    assert statistics.median(gaps) < 150, gaps
+    assert statistics.median(instant) < 150, instant
+
+
 def background_gaps(tmp_path, tasks: int, **opts) -> tuple[float, list[float]]:
     """Background, the screen never changes: (app_response_timeout_s, ms
     from each acknowledgement to the next turn's command)."""
