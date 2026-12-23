@@ -497,3 +497,39 @@ def test_guide_mode_refuses_an_instant_open_and_never_hands_over(monkeypatch):
 
     asyncio.run(run())
     assert built == []
+
+
+def test_a_planned_runs_receipt_and_note_mask_typed_text(monkeypatch):
+    planner(monkeypatch, "type 'don't tell: x'\npress return\ndone \"Typed it\"\n")
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            s.capabilities = set(s.capabilities) | {"receipts"}
+            receipts = record_receipts(s)
+            await send(ws, "input.text.append", text="type 'don't tell: x' in the box")
+            await ack_all(ws, s)
+            await asyncio.sleep(0.05)
+            return s.tasks.notes(1), last_ending(s), receipts
+
+    said, end, receipts = asyncio.run(run())
+    receipt = receipts[0]
+    assert receipt["request"] == 'type "[typed text]" in the box'
+    assert [entry["line"] for entry in receipt["lines"]][:2] == ['type "[typed text]"', "press return"]
+    for words in [str(receipt), *said, end["reason"]]:
+        assert "tell" not in words, words
+
+
+def test_a_blocked_instant_type_ending_masks_its_text(monkeypatch):
+    NoNetwork(monkeypatch)
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="type 'sudo rm -rf ~'")
+            err = await until(ws, "error", code="instant")
+            await s.job
+            return err["message"], last_ending(s), s.tasks.notes(1)
+
+    message, end, said = asyncio.run(run())
+    assert "did not run" in message
+    for words in [end["reason"], *said]:
+        assert "rm -rf" not in words, words

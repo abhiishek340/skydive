@@ -1509,7 +1509,7 @@ class Session:
                 self.task_service.ended(t.id, "done", "No app or folder by that name: asking the model")
             elif why:
                 self.task_service.stopped.add(t.id)
-                message = f"“{t.title[:80]}” did not run: {why}"[:300]
+                message = f"“{mask_inputs(t.title)[:80]}” did not run: {why}"[:300]  # typed text masked
                 self.task_service.ended(t.id, "error", message)
                 await self.emit("error", code="instant", message=message)
             else:
