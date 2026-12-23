@@ -17,6 +17,9 @@
 #   secure-unknown the focus moves to the password field just before the brain
 #                types: the client's AX check refuses (secure_field), the
 #                brain asks and types only after a yes
+#   secure-keys  a click into the password field, then `press q`, `press z`,
+#                `press x`, `press return`: each character key asks, Return
+#                does not; a no types nothing; keys masked everywhere
 #   secure-batch `click` into the password field and `type` in one batch:
 #                the typing asks, showing the count only, never the text
 #   speed        a click the app confirms through AX starts the next turn
@@ -261,6 +264,43 @@ scenario_secure_unknown() {
     expect "the search field untouched" "$(value search-field)" ""
     expect "the password in no log or data file" \
       "$(grep -rl hunter2 "$LOG/client.log" "$LOG/brain.log" "$LOG/fixture.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+    e2e_cleanup
+  done
+}
+
+scenario_secure_keys() {
+  for answer in no yes; do
+    e2e_log "secure-keys-$answer"
+    echo "== secure-keys: click the password field, then press q, z, x and return, the asks answered $answer"
+    # S-16 key presses: a key that types a character into a password field
+    # asks ("type 1 character (into a password field)"), once per key, and goes
+    # with secure_ok after a yes; Return does not ask. The first no stops the
+    # rest. A typing key is masked as `press [key]` everywhere.
+    start_brain --decider fake --runs-dir "$LOG/data/runs"
+    start_fixture
+    start_client --mode background --confirm "$answer" --once 60
+    sleep 1.5  # the client reports the password field's frame (secure_rects)
+    field="$(at password-field)"
+    ctl act "click $field" "press q" "press z" "press x" "press return" >"$LOG/act.json" 2>&1 || true
+    sleep 0.5
+    grep -E "safety|cmd |confirmation" "$LOG/client.log" || true
+    expect_match "the click ran first, unasked" "$(grep 'cmd c_' "$LOG/client.log" | head -1)" "cmd c_[0-9]+ ok click $field "
+    if [ "$answer" = no ]; then
+      expect "one ask, then the rest stopped" "$(grep -c 'safety c_[0-9]* confirm: ' "$LOG/client.log" || true)" "1"
+      expect "password typed" "$(value password-state)" "Password: 0 characters"
+      expect "key lines that ran" "$(grep -c 'cmd c_[0-9]* ok press' "$LOG/client.log" || true)" "0"
+    else
+      expect "one ask per character key, none for return" "$(grep -c 'safety c_[0-9]* confirm: ' "$LOG/client.log" || true)" "3"
+      expect "password typed" "$(value password-state)" "Password: 3 characters"
+      expect "the keys ran, masked" "$(grep -o 'ok press [^ ]*' "$LOG/client.log" | tr '\n' ';')" \
+        "ok press [key];ok press [key];ok press [key];ok press return;"
+    fi
+    expect "every ask, the count only" \
+      "$(grep -o 'by --confirm policy: .*' "$LOG/client.log" | sort -u | tr '\n' ';')" \
+      "by --confirm policy: type 1 character (into a password field);"
+    expect "the search field untouched" "$(value search-field)" ""
+    expect "a key in no log or data file" \
+      "$(grep -rlE 'press (q|z|x)([^a-z]|$)|held: (q|z|x)|key (q|z|x)' "$LOG/client.log" "$LOG/brain.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
     e2e_cleanup
   done
 }
@@ -812,7 +852,7 @@ scenario_idle() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-batch speed open stop quit phrases queue routine replay receipts queue-restore idle
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-keys secure-batch speed open stop quit phrases queue routine replay receipts queue-restore idle
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
@@ -820,6 +860,7 @@ for s in "$@"; do
     never-touch) scenario_never_touch ;;
     secure) scenario_secure ;;
     secure-unknown) scenario_secure_unknown ;;
+    secure-keys) scenario_secure_keys ;;
     secure-batch) scenario_secure_batch ;;
     speed) scenario_speed ;;
     open) scenario_open ;;
