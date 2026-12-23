@@ -1035,6 +1035,7 @@ dependencies = [
 name = "skydive-windows"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "skydive-client-core",
  "windows",
 ]

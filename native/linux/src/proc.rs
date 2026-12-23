@@ -58,6 +58,29 @@ pub fn exe_name(path: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// spec/app-name-vectors.json, shared with `skydive run`'s reader of the
+    /// app in front (engine/skydive/policy/front_app.py).
+    fn vectors() -> serde_json::Value {
+        let mut dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        loop {
+            let p = dir.join("spec/app-name-vectors.json");
+            if p.is_file() {
+                return serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+            }
+            assert!(dir.pop(), "spec/app-name-vectors.json not found");
+        }
+    }
+
+    #[test]
+    fn exe_names_follow_the_shared_vectors() {
+        let cases = vectors()["linux"]["exe"].as_array().unwrap().clone();
+        assert!(!cases.is_empty());
+        for c in cases {
+            let exe = c["exe"].as_str().unwrap();
+            assert_eq!(exe_name(exe).as_deref(), c["name"].as_str(), "{exe}");
+        }
+    }
+
     #[test]
     fn exe_names() {
         assert_eq!(exe_name("/usr/bin/gedit"), Some("gedit".into()));

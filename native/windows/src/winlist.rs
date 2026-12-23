@@ -128,20 +128,23 @@ pub fn first_window(candidates: &[isize], fallback: isize) -> isize {
     candidates.iter().copied().find(|h| *h != 0).unwrap_or(fallback)
 }
 
+/// An app's name on Windows: the file stem of an executable path (after the
+/// last `\\` or `/`, without `.exe` in any case). `skydive run` names the app
+/// in front the same way (engine/skydive/policy/front_app.py; both checked
+/// against spec/app-name-vectors.json).
+pub fn exe_stem(path: &str) -> &str {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    match file.len().checked_sub(4) {
+        Some(i) if file.is_char_boundary(i) && file[i..].eq_ignore_ascii_case(".exe") => &file[..i],
+        _ => file,
+    }
+}
+
 /// `--private NAME`: the executable's file stem, case-insensitive
 /// (`notepad`, `Notepad.exe` and a full path all match notepad.exe).
 pub fn exe_matches(image_path: &str, name: &str) -> bool {
-    let file = image_path.rsplit(['\\', '/']).next().unwrap_or(image_path);
-    let stem = file
-        .strip_suffix(".exe")
-        .or_else(|| file.strip_suffix(".EXE"))
-        .unwrap_or(file);
-    let want = name.rsplit(['\\', '/']).next().unwrap_or(name);
-    let want = want
-        .strip_suffix(".exe")
-        .or_else(|| want.strip_suffix(".EXE"))
-        .unwrap_or(want);
-    !want.is_empty() && stem.eq_ignore_ascii_case(want)
+    let want = exe_stem(name);
+    !want.is_empty() && exe_stem(image_path).eq_ignore_ascii_case(want)
 }
 
 /// Pick the app instance for `--private NAME`: the process of the topmost
@@ -341,5 +344,38 @@ mod tests {
         };
         assert_eq!(find_target(&list, "notepad", &image).unwrap(), a);
         assert!(find_target(&list, "word", &image).is_err());
+    }
+
+    /// spec/app-name-vectors.json: the names `skydive run` gives the app in
+    /// front on Windows match the apps `--private` matches here.
+    #[test]
+    fn names_apps_as_the_shared_vectors_say() {
+        let mut dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let doc: serde_json::Value = loop {
+            let p = dir.join("spec/app-name-vectors.json");
+            if p.is_file() {
+                break serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+            }
+            assert!(dir.pop(), "spec/app-name-vectors.json not found");
+        };
+        let apps = doc["windows"]["apps"].as_array().unwrap();
+        assert!(!apps.is_empty());
+        let strs = |v: &serde_json::Value| -> Vec<String> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().to_string())
+                .collect()
+        };
+        for app in apps {
+            let image = app["image"].as_str().unwrap();
+            assert_eq!(exe_stem(image), app["stem"].as_str().unwrap(), "{image}");
+            for name in strs(&app["names"]) {
+                assert!(exe_matches(image, &name), "{name:?} names {image}");
+            }
+            for name in strs(&app["not"]) {
+                assert!(!exe_matches(image, &name), "{name:?} does not name {image}");
+            }
+        }
     }
 }

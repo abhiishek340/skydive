@@ -106,4 +106,46 @@ mod tests {
         assert!(resolve("vim", &list).is_err());
         assert!(resolve(" ", &list).is_err());
     }
+
+    /// spec/app-name-vectors.json, shared with `skydive run`'s reader of the
+    /// app in front (engine/skydive/policy/front_app.py).
+    fn vectors() -> serde_json::Value {
+        let mut dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        loop {
+            let p = dir.join("spec/app-name-vectors.json");
+            if p.is_file() {
+                return serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+            }
+            assert!(dir.pop(), "spec/app-name-vectors.json not found");
+        }
+    }
+
+    #[test]
+    fn names_apps_as_the_shared_vectors_say() {
+        let apps = vectors()["linux"]["apps"].as_array().unwrap().clone();
+        assert!(!apps.is_empty());
+        let strs = |v: &serde_json::Value| -> Vec<String> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().to_string())
+                .collect()
+        };
+        for app in apps {
+            let names = strs(&app["names"]);
+            let one = [Candidate {
+                binding: TargetBinding {
+                    pid: 4242,
+                    start_time: 1,
+                },
+                names: names.clone(),
+            }];
+            for q in strs(&app["names_it"]) {
+                assert_eq!(resolve(&q, &one).map(|b| b.pid), Ok(4242), "{q:?} names {names:?}");
+            }
+            for q in strs(&app["not"]) {
+                assert!(resolve(&q, &one).is_err(), "{q:?} does not name {names:?}");
+            }
+        }
+    }
 }
