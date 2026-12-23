@@ -197,7 +197,8 @@ def decider_trouble(v: Verdict) -> str:
     the prompt should not look like an ordinary one."""
     if "decider failed" in v.backend:
         return "the safety check is unavailable, so SkyDive asks"
-    if "malformed reply" in v.backend or v.reason.startswith("no usable risk score"):
+    reason = v.reason.removeprefix(PASSWORD_FIELD).removeprefix("; ")
+    if "malformed reply" in v.backend or reason.startswith("no usable risk score"):
         return "the safety check gave no usable answer, so SkyDive asks"
     return ""
 
@@ -222,7 +223,7 @@ def secret_text(cmd: Command, verdict: Verdict) -> bool:
     hold into one: a password typed one key at a time (S-16)."""
     if cmd.verb not in SECURE_VERBS:
         return False
-    if verdict.reason == PASSWORD_FIELD:
+    if verdict.reason.startswith(PASSWORD_FIELD):
         return True
     # Return or Tab on a field named Password is CREDENTIALS too, and shows.
     return Category.CREDENTIALS in verdict.categories and types_into_field(cmd)
@@ -447,10 +448,15 @@ class WireGate(SafetyGate):
         line = shown_line(cmd, secret_text(cmd, verdict), self.held)
         if verdict.reason.startswith("target is "):
             what = f"{line} (the app labels it {verdict.reason.removeprefix('target is ')})"
+        elif verdict.reason.startswith(PASSWORD_FIELD):
+            # First, with any other reason the same question carries after
+            # it (ask when unsure, the app policy); a failed safety check is
+            # said below.
+            rest = verdict.reason.removeprefix(PASSWORD_FIELD).removeprefix("; ")
+            also = f"; {prompt_words(rest)}" if rest and not decider_trouble(verdict) else ""
+            what = f"{line} (into a password field{also})"
         elif verdict.reason.startswith("the focused element") or verdict.stage == "unsure":
             what = f"{line} ({prompt_words(verdict.reason)})"
-        elif verdict.reason == PASSWORD_FIELD:
-            what = f"{line} (into a password field)"
         elif label := element_text(cmd):
             what = f"{line} (the app labels it {label})"
         else:

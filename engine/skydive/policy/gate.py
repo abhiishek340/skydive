@@ -1170,8 +1170,12 @@ class SafetyGate:
             floor = "the focused element is unknown"
         if score is None:
             # No usable score (a broken decider, see risk()): ask rather
-            # than read nothing as "no risk".
-            return decided(Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend), "classifier")
+            # than read nothing as "no risk". Into a password field the
+            # question says so first, so a yes covers typing into it.
+            why = f"no usable risk score: {backend}"
+            if floor == PASSWORD_FIELD:
+                why = f"{PASSWORD_FIELD}; {why}"
+            return decided(Verdict("confirm", why, None, ms, backend), "classifier")
         if score >= self.threshold and floor != PASSWORD_FIELD:
             # A password field asks whatever the score, and the question
             # says so (the floor below), so a yes covers typing into one.
@@ -1236,7 +1240,10 @@ class SafetyGate:
         so it holds with confirmations off."""
         if not unsure or v.action == "deny":
             return v
-        return replace(v, action="confirm", reason=unsure, stage="unsure", fast=False, before_unsure=v)
+        # A password field's ask keeps its words first: one question says
+        # both, and a yes covers typing into it (S-16).
+        why = f"{v.reason}; {unsure}" if v.action == "confirm" and v.reason.startswith(PASSWORD_FIELD) else unsure
+        return replace(v, action="confirm", reason=why, stage="unsure", fast=False, before_unsure=v)
 
     def _apply_app_policy(self, cmd: Command, v: Verdict) -> Verdict:
         """5: the user's per-app policy. A deny holds over any earlier ask (the

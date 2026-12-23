@@ -29,14 +29,21 @@ tests/gateway/test_dictation.py.
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from brain_host import as_brain_host
 from test_server import frame, send, until
 from ws_test_server import socket_dir, ws_connection
 
+from skydive.agent.dispatcher import secure_ok
+from skydive.control.grammar import parse_line
 from skydive.gateway.hub import Hub
+from skydive.gateway.wire import WireGate
+from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
+from skydive.policy.gate import PASSWORD_FIELD
 from skydive.system.config import Config
 
 LOW = 0.1 * 4
@@ -304,6 +311,69 @@ def test_a_known_password_field_says_so_whatever_the_risk_score(monkeypatch):
     )
     assert asked == [ASKED] and ran == ['type "hunter2"'], (ran, asked)
     assert [c.get("secure_ok") for c in typed_lines(out)] == [True]
+
+
+def test_a_known_password_field_without_a_risk_score_asks_once_and_says_both(monkeypatch):
+    """A decider with no usable score asked with that alone, without the
+    words "password field"; a yes then left the line without secure_ok, the
+    client refused it, and the user was asked a second time. One question
+    now carries both reasons, the password field first."""
+    out: dict = {}
+    ran, asked = asyncio.run(
+        drive(
+            monkeypatch,
+            "background",
+            "mcp",
+            ['type "hunter2"'],
+            focus=SECURE,
+            secure=True,
+            approve=True,
+            out=out,
+            risk=float("nan"),  # an unusable score
+        )
+    )
+    assert asked == [ASKED + " — the safety check gave no usable answer, so SkyDive asks"], asked
+    assert ran == ['type "hunter2"'] and [c.get("secure_ok") for c in typed_lines(out)] == [True], ran
+
+
+def test_a_known_password_field_the_decider_is_unsure_of_says_both(monkeypatch):
+    """Ask when unsure replaced the password-field reason with its own: the
+    question did not say "password field", and a yes did not cover typing
+    into one (asked again after the client's refusal). Its reason now
+    follows the password field's, in one question."""
+    as_brain_host(monkeypatch, "macos")
+    unsure = 'unsure which element you meant: about 60% sure it is field "Password" (untrusted app text)'
+    s = SimpleNamespace(
+        cfg=Config(provider="fake", decider="fake"),
+        mode="background",
+        held=set(),
+        state={},
+        target_app=None,
+        platform="macos",
+        capabilities=set(),
+    )
+    g = WireGate(s, FakeDecider({"risk": 0}))
+    cmd = parse_line('type "hunter2"', width=1000, height=800)
+    v = asyncio.run(g.assess(cmd, None, "Task: x", targets=[SECURE], unsure=unsure))
+    assert (v.action, v.stage, v.reason) == ("confirm", "unsure", f"{PASSWORD_FIELD}; {unsure}"), v
+    assert v.before_unsure is not None and v.before_unsure.reason == PASSWORD_FIELD
+    # The question says both, and never the text.
+    asked: list = []
+
+    async def request(key, kind, timeout, **data):
+        asked.append(data["summary"])
+        return True
+
+    async def label(_):
+        pass
+
+    s.request, s.label, s.cmd_id, s.open_confirm = request, label, "c1", None
+    assert asyncio.run(g.ask(cmd, v))
+    assert asked == [
+        ASKED.removesuffix(")") + '; only 60% sure this is what you meant; the app labels it field "Password")'
+    ]
+    # A yes covers typing into the password field: the line goes with secure_ok.
+    assert secure_ok(cmd, replace(v, action="allow", reason=v.reason + " (confirmed by user)"))
 
 
 def test_ordinary_lines_never_carry_secure_ok(monkeypatch):
