@@ -242,3 +242,91 @@ import Testing
     let clash = try JSONDecoder().decode(CompanionSettings.self, from: JSONEncoder().encode(s))
     #expect(clash.dictate == nil)
 }
+
+/// memory.json that was damaged, cut off, hand-edited or written by another
+/// version; and what clear leaves behind.
+@Suite struct MemoryFileTests {
+    func temp() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("memory-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    func write(_ body: String, in dir: URL) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try Data(body.utf8).write(to: dir.appendingPathComponent("memory.json"))
+    }
+
+    @Test func aBadEntryDoesNotLoseTheOthers() throws {
+        let dir = temp()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write(#"{"version":1,"tasks":[{"text":"open mail","at":"2026-01-01T00:00:00Z"},{"text":5},{"text":"open notes","at":"2026-01-02T00:00:00Z"}],"preferences":[]}"#, in: dir)
+        #expect(MemoryStore(directory: dir).contents.tasks.map(\.text) == ["open mail", "open notes"])
+    }
+
+    @Test func anOlderOrNewerFileShapeLoads() throws {
+        let dir = temp()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write(#"{"version":3,"extra":true,"preferences":[{"text":"I use Arc","at":"2026-01-01T00:00:00Z","why":"x"}]}"#, in: dir)
+        let m = MemoryStore(directory: dir)
+        #expect(m.contents.preferences.map(\.text) == ["I use Arc"] && m.contents.tasks.isEmpty)
+    }
+
+    @Test func aHandEditedFileCannotSmuggleTypedTextSecretsOrMoreThanTheCap() throws {
+        let dir = temp()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rows = (0..<40).map { #"{"text":"task \#($0)","at":"2026-01-01T00:00:00Z"}"# }
+            + [#"{"text":"type \"hunter2\" into the box","at":"2026-01-01T00:00:00Z"}"#,
+               #"{"text":"my password is hunter2","at":"2026-01-01T00:00:00Z"}"#]
+        try write(#"{"tasks":[\#((rows.reversed()).joined(separator: ","))]}"#, in: dir)
+        let m = MemoryStore(directory: dir)
+        #expect(m.contents.tasks.count == MemoryStore.maxTasks)
+        #expect(!m.context().contains("hunter2"))
+    }
+
+    @Test(arguments: ["", "{", "[]", "null", "\u{0}"])
+    func anUnreadableFileIsEmptyMemoryAndNeverCrashes(_ body: String) throws {
+        let dir = temp()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write(body, in: dir)
+        let m = MemoryStore(directory: dir)
+        #expect(m.contents.isEmpty)
+        m.record(task: "open mail")
+        #expect(MemoryStore(directory: dir).contents.tasks.map(\.text) == ["open mail"])
+    }
+
+    @Test func typedTextIsNeverStoredEvenWhenAskedDirectly() {
+        let dir = temp()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let m = MemoryStore(directory: dir)
+        m.record(task: "type \"canary-5512\" into the search field")
+        m.record(task: "remember to type \"canary-5512\" every morning")
+        #expect(m.contents.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: m.url.path) || !((try? String(contentsOf: m.url, encoding: .utf8)) ?? "").contains("canary"))
+    }
+
+    @Test func clearAlsoRemovesALeftoverTempFile() throws {
+        let dir = temp()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let m = MemoryStore(directory: dir)
+        m.record(task: "open mail")
+        let tmp = dir.appendingPathComponent(".memory.json.tmp")
+        try Data(#"{"tasks":[{"text":"open mail","at":"2026-01-01T00:00:00Z"}]}"#.utf8).write(to: tmp)  // a crashed save
+        try m.clear()
+        #expect(!FileManager.default.fileExists(atPath: tmp.path))
+        #expect(!FileManager.default.fileExists(atPath: m.url.path))
+    }
+
+    @Test func aReadOnlyFolderFailsTheSaveWithoutLosingTheFile() throws {
+        let dir = temp()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let m = MemoryStore(directory: dir)
+        m.record(task: "open mail")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        m.record(task: "open notes")  // never throws or crashes
+        #expect(throws: (any Error).self) { try m.clear() }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        #expect(MemoryStore(directory: dir).contents.tasks.map(\.text) == ["open mail"])
+    }
+}

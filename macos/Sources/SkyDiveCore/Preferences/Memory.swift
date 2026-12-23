@@ -22,6 +22,28 @@ public final class MemoryStore {
         public var preferences: [Entry] = []
         public init() {}
         public var isEmpty: Bool { tasks.isEmpty && preferences.isEmpty }
+
+        enum CodingKeys: String, CodingKey { case version, tasks, preferences }
+
+        /// A missing list (an older or hand-written file) is empty, and an
+        /// entry that cannot be read is dropped on its own; what is kept goes
+        /// through the same limits as a new entry (one line, capped, no
+        /// typed text or secret), so a hand edit cannot put more in the prompt.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+            func entries(_ key: CodingKeys, max: Int) -> [Entry] {
+                let rows = ((try? c.decodeIfPresent([LenientEntry].self, forKey: key)) ?? []).compactMap(\.value)
+                return Array(rows.compactMap { e in MemoryStore.clean(e.text).map { Entry(text: $0, at: e.at) } }.prefix(max))
+            }
+            tasks = entries(.tasks, max: MemoryStore.maxTasks)
+            preferences = entries(.preferences, max: MemoryStore.maxPreferences)
+        }
+    }
+
+    private struct LenientEntry: Decodable {
+        let value: Entry?
+        init(from decoder: Decoder) throws { value = try? Entry(from: decoder) }
     }
 
     public static let maxTasks = 12
@@ -61,8 +83,11 @@ public final class MemoryStore {
         try? save()
     }
 
+    /// Forgets everything: the file and any temp copy a crashed save left.
     public func clear() throws {
         contents = Contents()
+        let tmp = directory.appendingPathComponent(".memory.json.tmp")
+        if FileManager.default.fileExists(atPath: tmp.path) { try? FileManager.default.removeItem(at: tmp) }
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
@@ -115,8 +140,10 @@ public final class MemoryStore {
         return nil
     }
 
-    /// One line, capped, with anything that looks like a key or password dropped.
+    /// One line, capped, with anything that looks like a key or password
+    /// dropped. A request that carries typed text (`type "..."`) is never kept.
     static func clean(_ text: String) -> String? {
+        if TypedText.hidesText(text) { return nil }
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init).filter { !looksSecret($0) }
         let lower = text.lowercased()
         if ["password", "passcode", "api key", "secret", "token"].contains(where: lower.contains) { return nil }
