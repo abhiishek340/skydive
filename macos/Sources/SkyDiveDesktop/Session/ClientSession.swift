@@ -660,7 +660,7 @@ public final class ClientSession {
             guard let self, !self.stopped else { return }
             seq &+= 1
             self.sendFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: self.clock.now(), width: map.shotW, height: map.shotH,
-                                         display: display))
+                                         display: display), blank: true)
         }
         tick()
         blankTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in tick() }
@@ -680,7 +680,9 @@ public final class ClientSession {
     /// The last frame number sent this session.
     var lastFrameSeq: UInt32 = 0
 
-    func sendFrame(_ captured: CapturedFrame) {
+    /// `blank`: a gray placeholder frame (no pixels from the screen): it
+    /// carries no password fields and starts no read of them.
+    func sendFrame(_ captured: CapturedFrame, blank: Bool = false) {
         guard connection.isOpen else { return }
         // A capturer restarted after the target app relaunches counts from 1
         // again, and the brain rejects any seq that does not increase.
@@ -689,13 +691,98 @@ public final class ClientSession {
         lastFrameSeq = f.seq
         lastCaptureFailure = nil
         connection.send(media: MediaFrame(kind: .jpeg, ts: f.ts, seq: f.seq, payload: f.jpeg))
+        // The password fields as last read, in this frame's pixels (nil: none).
+        let secure = blank ? [] : SecureFields.pixelRects(secureFields, mapping: f.mapping)
+        f.secureRects = secure.isEmpty ? nil : secure
         send(EventType.mediaFrameMeta, f.meta)
+        lastSentMeta = blank ? nil : (f.meta, f.mapping)
+        if !blank, f.changedRect.map({ !$0.isEmpty }) ?? true { refreshSecureFields() }
         history.record(seq: f.seq, ts: f.ts, changedRect: f.changedRect)
         frames[f.seq] = f.mapping
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
         events.frame(f)
         refreshElements(seq: f.seq, mapping: f.mapping)
+    }
+
+    // MARK: password fields (media.frame.meta secure_rects)
+
+    /// Password-field frames (global points) of the shared app, else the
+    /// frontmost app, as last read. Each frame's meta carries them in its
+    /// pixels, so the brain asks before typing after a click inside one.
+    /// Frames only, never values.
+    var secureFields: [CGRect] = []
+    var readingSecure = false
+    var secureAgain = false  // the screen changed while a read ran
+    var secureScheduled = false  // a read waits out the gap
+    var secureReadAt = -Double.infinity  // session clock, when the last read started
+    /// The shortest time between two reads: a playing video changes every
+    /// frame, and each read walks the app's accessibility tree.
+    static let secureReadGap = 0.5
+    /// The last frame's meta and mapping: sent again when a read changes the list.
+    var lastSentMeta: (meta: FrameMeta, mapping: Mapping)?
+
+    /// The password fields of an app (frames only). Tests replace it so they
+    /// never read the real screen.
+    public var secureFieldLookup: (_ pid: pid_t?) -> [CGRect] = { pid in
+        guard let pid, AXPermission.trusted else { return [] }
+        return SecureFields.rects(pid: pid)
+    }
+
+    /// After a frame that changed, read the password fields again: off the
+    /// main thread, one read at a time, at most one per `secureReadGap`
+    /// (unchanged frames reuse the last read). When the list changed, the
+    /// newest frame's meta goes again with it (`[]`: they are gone).
+    func refreshSecureFields() {
+        guard !stopped else { return }
+        if readingSecure {
+            secureAgain = true
+            return
+        }
+        let wait = secureReadAt + Self.secureReadGap - clock.now()
+        if wait > 0 {
+            guard !secureScheduled else { return }
+            secureScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                self?.secureScheduled = false
+                self?.refreshSecureFields()
+            }
+            return
+        }
+        readingSecure = true
+        secureReadAt = clock.now()
+        // The app AX may read: the shared app (in Private mode only the bound
+        // process), else the frontmost app; never a never-touch app.
+        let bound = capturer?.bound
+        let app = config.isPrivate && bound == nil ? nil
+            : AXSearch.app(target: config.targetApp, bound: bound, neverTouch: neverTouch)
+        let pid = app?.processIdentifier
+        let lookup = secureFieldLookup
+        axWork.async { [weak self] in
+            let found = lookup(pid)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.readingSecure = false
+                if found != self.secureFields {
+                    self.secureFields = found
+                    self.resendSecureRects()
+                }
+                if self.secureAgain {
+                    self.secureAgain = false
+                    self.refreshSecureFields()
+                }
+            }
+        }
+    }
+
+    /// The newest frame's meta again, with the password fields just read.
+    func resendSecureRects() {
+        guard connection.isOpen, !stopped, var last = lastSentMeta else { return }
+        let rects = SecureFields.pixelRects(secureFields, mapping: last.mapping)
+        guard rects != (last.meta.secure_rects ?? []) else { return }
+        last.meta.secure_rects = rects
+        lastSentMeta = last
+        send(EventType.mediaFrameMeta, last.meta)
     }
 
     // MARK: element tables (ax.elements)
@@ -1113,7 +1200,7 @@ public final class ClientSession {
         let center = CGPoint(x: place.rect.midX, y: place.rect.midY)
         axWork.async { [weak self] in
             // The window it sits on (it follows that window), and that app's
-            // password fields: frames only, never values, never sent.
+            // password fields: frames only, never values.
             guard let self else { return }
             let pid = target.flatMap { Apps.find($0)?.processIdentifier } ?? element?.node.pid
             let found = free ? (window: nil, fields: []) : self.drawLookup(center, pid, element == nil)

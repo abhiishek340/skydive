@@ -497,8 +497,13 @@ public struct FrameMeta: Codable, Equatable, Sendable {
     /// All displays in one frame (T7.5): where each display sits in it, in
     /// frame pixels, and which one holds the pointer.
     public var displays: [FrameDisplay]?
+    /// Password fields in this frame, each `[x, y, w, h]` in frame pixels,
+    /// clipped to the frame, at most 32 (frames only, never values). The
+    /// brain asks before typed text that follows a click inside one. Nil:
+    /// none known; `[]` (in a re-sent meta): they are gone.
+    public var secure_rects: [[Int]]?
     public init(seq: UInt32, width: Int, height: Int, display: UInt32, scale: Double, changedRect: [Int]?, region: [Double]? = nil,
-                windows: Int? = nil, captured: Double? = nil, displays: [FrameDisplay]? = nil) {
+                windows: Int? = nil, captured: Double? = nil, displays: [FrameDisplay]? = nil, secureRects: [[Int]]? = nil) {
         self.seq = seq
         self.width = width
         self.height = height
@@ -509,6 +514,7 @@ public struct FrameMeta: Codable, Equatable, Sendable {
         self.windows = windows
         self.captured = captured
         self.displays = displays
+        self.secure_rects = secureRects
     }
 }
 

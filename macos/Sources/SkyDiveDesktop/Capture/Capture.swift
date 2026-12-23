@@ -26,12 +26,15 @@ public struct CapturedFrame: Sendable {
     public var captured: Double?
     /// All displays in one frame (T7.5): where each display sits in it.
     public var displays: [FrameDisplay]?
+    /// Password fields in the frame, `[x, y, w, h]` in its pixels
+    /// (`SecureFields.pixelRects`); nil when none are known.
+    public var secureRects: [[Int]]?
 
     public var mapping: Mapping { Mapping(shotW: width, shotH: height, display: display) }
     public var meta: FrameMeta {
         FrameMeta(seq: seq, width: width, height: height, display: display.id, scale: display.scale, changedRect: changedRect,
                   region: cropped ? [display.x, display.y, display.widthPt, display.heightPt] : nil, windows: windows,
-                  captured: captured.map { min($0, ts) }, displays: displays)
+                  captured: captured.map { min($0, ts) }, displays: displays, secureRects: secureRects)
     }
 }
 

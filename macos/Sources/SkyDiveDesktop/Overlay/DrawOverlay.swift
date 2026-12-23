@@ -481,8 +481,33 @@ final class BlockMenuItem: NSMenuItem {
 }
 
 /// Password fields of an app: their frames only (never their values), so
-/// nothing is drawn over one.
+/// nothing is drawn over one, and so the brain asks before typing after a
+/// click inside one (`media.frame.meta` `secure_rects`).
 public enum SecureFields {
+    /// At most this many go out with a frame (the spec's maxItems).
+    public static let maxSent = 32
+
+    /// Password-field frames (global points) as `[x, y, w, h]` in a frame's
+    /// pixels: clipped to the frame, those off it dropped, at most `maxSent`.
+    /// Empty when none is on the frame.
+    public static func pixelRects(_ rects: [CGRect], mapping m: Mapping) -> [[Int]] {
+        let d = m.display
+        guard m.shotW > 0, m.shotH > 0, d.widthPt > 0, d.heightPt > 0 else { return [] }
+        let sx = Double(m.shotW) / d.widthPt, sy = Double(m.shotH) / d.heightPt
+        // Clamped as Doubles first: a huge or odd frame never traps in Int().
+        func px(_ v: Double, _ limit: Int) -> Int { Int(min(max(v, 0), Double(limit))) }
+        var out: [[Int]] = []
+        for r in rects where out.count < maxSent {
+            guard r.width > 0, r.height > 0, r.minX.isFinite, r.minY.isFinite, r.maxX.isFinite, r.maxY.isFinite else { continue }
+            let x0 = px(((Double(r.minX) - d.x) * sx).rounded(.down), m.shotW)
+            let y0 = px(((Double(r.minY) - d.y) * sy).rounded(.down), m.shotH)
+            let x1 = px(((Double(r.maxX) - d.x) * sx).rounded(.up), m.shotW)
+            let y1 = px(((Double(r.maxY) - d.y) * sy).rounded(.up), m.shotH)
+            if x1 > x0, y1 > y0 { out.append([x0, y0, x1 - x0, y1 - y0]) }
+        }
+        return out
+    }
+
     public static func rects(pid: pid_t, maxNodes: Int = 3000) -> [CGRect] {
         var out: [CGRect] = []
         var seen = 0

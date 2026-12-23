@@ -104,7 +104,7 @@ import Testing
         #expect(try keys(state.ax_focus!) == Set(focusProps?.keys ?? [:].keys))
         #expect(try keys(state).isSubset(of: known("ClientState")))
         let meta = FrameMeta(seq: 1, width: 2, height: 3, display: 1, scale: 2, changedRect: [], region: [0, 0, 1, 1], windows: 1,
-                             captured: 0.5)
+                             captured: 0.5, secureRects: [[0, 0, 1, 1]])
         #expect(try keys(meta).isSubset(of: known("FrameMeta")))
         let end = InputAudioEnd(pointer: ClientState.Point(x: 1, y: 2), dictation: true)
         #expect(try keys(end) == known("InputAudioEnd"))
