@@ -25,7 +25,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from skydive.control.grammar import VERB_ALIASES
+from skydive.control.grammar import VERB_ALIASES, Command, Rejected, parse_line
 from skydive.policy.redaction import redact, secrets_in_use
 from skydive.system.clock import SessionClock
 
@@ -45,15 +45,71 @@ _TYPE_WORD = "(?:" + "|".join(re.escape(w) for w in _TYPE_WORDS) + ")"
 # word character is an apostrophe, as in the grammar's _quoted_end: the text
 # of `type 'don't tell'` and `type don't tell` runs past it.
 _TYPED = re.compile(
-    rf"""((?:\b{_TYPE_WORD}\b(?:[ \t]*[:(][ \t]*:?[ \t]*|[ \t]+)|(?<!["'])\b{_TYPE_WORD}(?=["'#]))"""
+    rf"""((?:\b{_TYPE_WORD}\b(?:[ \t]*[:(][ \t]*:?[ \t]*|[ \t]+)|(?<!["'])\b{_TYPE_WORD}(?=["'#\u201c\u2018]))"""
     r"""(?:#\d+\b[ \t]*:?[ \t]*)?)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.|'(?=\w))*'?|(?:[^\n"']|'(?=\w))+)""",
     re.I,
 )
 
 
+# The verb at the start of a line the grammar reads (its list prefixes, see
+# grammar._PREFIX) and an element number after it: what a typing line keeps.
+_LINE_VERB = re.compile(
+    rf"""^(\s*(?:[-*\u2022>]+\s*|\d+[.)]\s+|`+)?{_TYPE_WORD}\b(?:[ \t]*[:(])?[ \t]*:?[ \t]*(?:#\d+\b[ \t]*:?)?)""", re.I
+)
+_HAS_TYPE_WORD = re.compile(_TYPE_WORD, re.I)
+_CURLY = str.maketrans({"\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2018": "'", "\u2019": "'"})  # as grammar._SMART
+
+
+def _typing_parse(line: str) -> Command | Rejected | None:
+    """What the grammar makes of `line` when it reads it as a `type` command
+    or refuses one (too long, words after the quote, no element table);
+    None for any other line."""
+    if not _HAS_TYPE_WORD.search(line):
+        return None
+    parsed = parse_line(line)
+    if isinstance(parsed, Command):
+        return parsed if parsed.verb in ("type", "el_type") else None
+    if isinstance(parsed, Rejected):
+        word = re.match(r"[A-Za-z_]+", parsed.raw)
+        verb = word.group(0).lower() if word else ""
+        return parsed if VERB_ALIASES.get(verb, verb) == "type" else None
+    return None
+
+
+def typing_line(line: str) -> bool:
+    """Whether the line after the verb is text meant to be typed: the grammar
+    reads `line` as a `type` command, or refuses one."""
+    return _typing_parse(line) is not None
+
+
+def _mask_line(line: str) -> str:
+    masked = _TYPED.sub(lambda m: m.group(1) + TYPED_PLACEHOLDER, line)
+    parsed = _typing_parse(line)
+    if parsed is None:
+        return masked
+    # As macos TypedText.maskedLine: the pattern stops at the first closing
+    # quote, but the grammar's argument is all of the line after the verb.
+    # When that is one quoted span (`type "a" then "b"` types or refuses
+    # `a" then "b`, `type 'O''Brien x'`), or the typed text is still there
+    # (`type“pw”`), nothing after the verb is kept.
+    verb = _LINE_VERB.match(line)
+    if verb is None:
+        return "type " + TYPED_PLACEHOLDER
+    arg = line[verb.end() :].translate(_CURLY).strip().rstrip(")`;")
+    one_span = len(arg) >= 2 and arg[0] in "\"'" and arg[-1] == arg[0]
+    text = parsed.args.get("text", "") if isinstance(parsed, Command) else ""
+    left = bool(text) and text in masked and TYPED_PLACEHOLDER not in text
+    if not (one_span or left):
+        return masked
+    return verb.group(1).rstrip(" \t:(") + " " + TYPED_PLACEHOLDER
+
+
 def mask_typed(text: str) -> str:
-    """`text` with the argument of every `type` command replaced by a placeholder."""
-    return _TYPED.sub(lambda m: m.group(1) + TYPED_PLACEHOLDER, text)
+    """`text` with the argument of every `type` command replaced by a
+    placeholder, also where the grammar's argument runs past a closing quote."""
+    if not _HAS_TYPE_WORD.search(text):
+        return text
+    return "\n".join(_mask_line(line) for line in text.split("\n"))
 
 
 TOOL_ARGS_PLACEHOLDER = "[tool arguments]"

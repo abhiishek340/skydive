@@ -30,10 +30,17 @@ from skydive.perception.ocr import TextCache, shared_reader
 from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
+from skydive.system.telemetry import typing_line
 from skydive.system.types import Frame
 
 # Planner replies in a row with no text at all before the task ends with an error.
 MAX_EMPTY_REPLIES = 2
+
+
+def rejected_reason(p: Rejected) -> str:
+    """Why `p` was refused, as the run log keeps it: for a type line, without
+    the words the grammar quotes back to the model (they are typed text)."""
+    return p.reason.split(":", 1)[0] if typing_line(p.raw) else p.reason
 
 
 def text_cache(store: ElementStore, setting: str) -> TextCache | None:
@@ -302,7 +309,7 @@ class Planner(BrainState):
                 if isinstance(p, Rejected):
                     self.print(f"rejected: {p.raw!r} ({p.reason})")
                     self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
-                    self._log("rejected", raw=p.raw, reason=p.reason)
+                    self._log("rejected", raw=p.raw, reason=rejected_reason(p))
                     if not self._turn_rejected:
                         self._turn_rejected = True
                         self.feedback.append(

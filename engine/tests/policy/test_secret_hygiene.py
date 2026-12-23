@@ -195,6 +195,28 @@ def test_a_cli_run_leaks_no_secret_or_typed_text(monkeypatch, tmp_path, capsys):
         assert os.stat(logs[0]).st_mode & 0o077 == 0
 
 
+def test_a_refused_type_line_leaves_no_typed_text_in_the_run_log(monkeypatch, tmp_path, capsys):
+    """The model writes a password with an unescaped quote in it: the grammar
+    refuses the line, and its `rejected` row kept the words after the quote
+    (in the line and in the reason quoting them back)."""
+    monkeypatch.chdir(tmp_path)
+    _fake_capture(monkeypatch)
+    lines = [f'type "{PASSWORD[:4]}" then "{PASSWORD[4:]}"\n', f"type 'O''{PASSWORD}'\n", 'done "ok"\n']
+    planner = FakeProvider(script=["".join(lines)])
+    monkeypatch.setattr("skydive.models.providers.get_provider", lambda *_: planner)
+    cfg = Config(provider="fake:scripted", decider="fake", data_dir=str(tmp_path / "data"), max_turns=2)
+    monkeypatch.setattr(args_cmd, "load_config", lambda *_: cfg)
+
+    cli.main(["run", "--text", "log in", "--no-tap", "--dry-run"])
+
+    capsys.readouterr()
+    (log,) = (tmp_path / "data" / "runs").glob("*.jsonl")
+    events = read_run(log)
+    assert sum(e["type"] == "rejected" for e in events) >= 1
+    record = log.read_text()
+    assert PASSWORD[4:] not in record and PASSWORD not in record
+
+
 # Every spelling the grammar turns into a `type` command (review round): the
 # `write` alias in any case, a colon with no space, the bracket form, no space
 # at all, and element lines.
@@ -249,7 +271,54 @@ def test_an_apostrophe_does_not_end_the_masked_text(line, secret):
 
 def test_the_mask_ends_where_the_grammar_ends_the_quote():
     assert mask_typed("type 'it' then") == f"type {TYPED_PLACEHOLDER} then"
-    assert mask_typed("type 'no' and 'x'") == f"type {TYPED_PLACEHOLDER} and 'x'"
+    # Unless the words after it end in a quote too: the grammar's argument is
+    # one quoted span, `no' and 'x`, so none of it is kept (as in Swift).
+    assert mask_typed("type 'no' and 'x'") == f"type {TYPED_PLACEHOLDER}"
+    assert mask_typed("so type 'no' and 'x'") == f"so type {TYPED_PLACEHOLDER} and 'x'"  # prose: not a command
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # Refused for the words after the quote, the words ending in a quote:
+        # the run log's `rejected` row kept the second quoted span (Swift's
+        # TypedText masks all of it after the verb).
+        'type "a" then "Zq9xK"',
+        "type 'x' 'Zq9xK'",
+        "type 'O''Brien Zq9xK'",
+        'type #3 "a" then "Zq9xK"',
+        "- write: 'a' 'Zq9xK'",
+        # Typed as written: everything after the verb is the text.
+        'type:#3 "a" then "Zq9xK"',
+        "type: #3 'a''Zq9xK'",
+        # Curly quotes: the grammar straightens them and types the text.
+        "type\u201cZq9xK\u201d",
+        "type\u2018don\u2019t Zq9xK\u2019",
+        "click 1 2\ntype 'x' 'Zq9xK'\npress return",
+    ],
+)
+def test_a_type_line_whose_argument_is_one_quoted_span_keeps_nothing_after_the_verb(line):
+    from skydive.control.grammar import Command, parse_line
+
+    for one in line.splitlines():
+        cmd = parse_line(one)
+        assert not (isinstance(cmd, Command) and cmd.verb == "type") or "Zq9xK" in cmd.args["text"]
+    out = mask_typed(line)
+    assert "Zq9xK" not in out and TYPED_PLACEHOLDER in out, out
+    assert mask_typed(out) == out  # masking twice changes nothing more
+
+
+def test_the_rejected_row_of_a_type_line_keeps_no_text(tmp_path, monkeypatch):
+    """The grammar's reason quotes the words after the quote back to the
+    model; the run log keeps only why the line was refused."""
+    from skydive.agent.planner import rejected_reason
+    from skydive.control.grammar import parse_line
+
+    p = parse_line(f'type "a" then "{PASSWORD}"')
+    assert PASSWORD in p.reason  # the model is told what was wrong
+    assert PASSWORD not in rejected_reason(p) and rejected_reason(p).startswith("unexpected words")
+    other = parse_line('say "a" then "b"')
+    assert rejected_reason(other) == other.reason
 
 
 def test_every_type_alias_of_the_grammar_is_masked():
