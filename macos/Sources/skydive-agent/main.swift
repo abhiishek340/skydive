@@ -18,42 +18,14 @@ import SkyDiveCore
 //   skydive-agent doctor                                            permissions and displays
 //   skydive-agent update check|install|brain|rollback --app APP [--profile DIR] [--python PY]   built-in updates, no UI
 
-struct Args {
-    var positional: [String] = []
-    var options: [String: String] = [:]
-    var flags: Set<String> = []
+typealias Args = AgentArgs
 
-    init(_ argv: [String]) {
-        var i = 0
-        let flagNames: Set<String> = ["overlay", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display", "live", "speak", "rect"]
-        while i < argv.count {
-            let a = argv[i]
-            if a.hasPrefix("--") {
-                let key = String(a.dropFirst(2))
-                if let eq = key.firstIndex(of: "=") {
-                    options[String(key[..<eq])] = String(key[key.index(after: eq)...])
-                } else if flagNames.contains(key) {
-                    flags.insert(key)
-                } else if i + 1 < argv.count {
-                    options[key] = argv[i + 1]
-                    i += 1
-                } else {
-                    flags.insert(key)
-                }
-            } else {
-                positional.append(a)
-            }
-            i += 1
-        }
-    }
-
+extension AgentArgs {
     func mode(default d: InputMode = .dryRun) -> InputMode {
         guard let m = options["mode"] else { return d }
         guard let mode = InputMode(rawValue: m) else { fail("unknown mode '\(m)' (dry-run|background|drive|guide)") }
         return mode
     }
-
-    var app: String? { options["app"] ?? options["target-app"] }
 }
 
 let usage = """
@@ -70,6 +42,27 @@ usage: skydive-agent <command> [options]
   update       check, download, install or roll back an update
 """
 
+/// Each command's options, for `skydive-agent COMMAND --help`.
+let commandUsage: [String: String] = [
+    "connect": """
+    usage: skydive-agent connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME]
+                   [--capture screen|app] [--confirmations on|off] [--confirm yes|no] [--fps 4] [--text "task"]
+                   [--overlay] [--drive-consent] [--once SECONDS] [--tts system|openai|off]
+                   [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
+      Without --brain it connects to the app's brain (ws://127.0.0.1:8765).
+    """,
+    "act": "usage: skydive-agent act [--mode dry-run|background|guide] [--target-app NAME] [--no-ax] LINE...",
+    "ax": "usage: skydive-agent ax --app NAME [--depth N]",
+    "locate": "usage: skydive-agent locate --app NAME --id IDENT [--in-app-frame] [--rect]",
+    "read": "usage: skydive-agent read --app NAME --id IDENT",
+    "hit": "usage: skydive-agent hit --app NAME X Y",
+    "elements": "usage: skydive-agent elements --app NAME [--mode dry-run|background] [LINE...]",
+    "overlay-demo": "usage: skydive-agent overlay-demo [--seconds N] [--state all|...]",
+    "draw-shots": "usage: skydive-agent draw-shots --fixture PNG [--fixture-dark PNG] --out DIR",
+    "doctor": "usage: skydive-agent doctor",
+    "update": "usage: skydive-agent update check|install|brain|rollback --app APP [--profile DIR] [--python PY]",
+]
+
 var argv = Array(CommandLine.arguments.dropFirst())
 guard let sub = argv.first else {
     print(usage)
@@ -77,6 +70,12 @@ guard let sub = argv.first else {
 }
 argv.removeFirst()
 let args = Args(argv)
+
+// `skydive-agent COMMAND --help`: the usage, and nothing runs (no brain, no capture).
+if args.wantsHelp {
+    print(commandUsage[sub] ?? usage)
+    exit(0)
+}
 
 switch sub {
 case "ax":
