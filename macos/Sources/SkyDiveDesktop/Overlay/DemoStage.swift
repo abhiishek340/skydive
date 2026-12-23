@@ -148,7 +148,9 @@ public struct CardSheetView: View {
     func column<B: View, C: View>(_ background: B, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 20) { content() }
             .padding(28)
-            .frame(width: 460, height: 320, alignment: .topLeading)
+            // Wide enough for a two-line confirm pill (text cap + Cancel + Allow);
+            // at 460 its Allow ran under the next column.
+            .frame(width: 540, height: 320, alignment: .topLeading)
             .background(background)
     }
 }
