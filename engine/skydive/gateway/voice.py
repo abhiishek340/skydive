@@ -171,11 +171,20 @@ class VoiceService:
         """Report `exc` as the receive loop reports a typed request's refusal,
         when it is one with its own words. False when it is not (nothing sent)."""
         from skydive.gateway.session import NoFreshFrame, Refused, report_failure  # session imports this module
-        from skydive.gateway.wire import DryRunOnly, ScreenFeedStopped
+        from skydive.gateway.wire import DryRunOnly, ModelUnavailable, ScreenFeedStopped
         from skydive.models.costs import BudgetExceeded
         from skydive.policy.gate import DeciderRequired
 
-        worded = (DryRunOnly, DeciderRequired, BudgetExceeded, Refused, NoFreshFrame, ScreenFeedStopped)
+        # ModelUnavailable: a misspelt provider (opnai:gpt) says so, spoken or typed.
+        worded = (
+            DryRunOnly,
+            DeciderRequired,
+            BudgetExceeded,
+            Refused,
+            NoFreshFrame,
+            ScreenFeedStopped,
+            ModelUnavailable,
+        )
         return isinstance(exc, worded) and await report_failure(self.s.emit, exc)
 
     async def failed(self, exc: Exception, failure: str | None) -> None:

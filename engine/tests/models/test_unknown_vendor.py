@@ -73,3 +73,32 @@ def test_a_misspelt_fallback_is_named_not_left_out_for_a_missing_key(monkeypatch
 
 def test_every_known_vendor_passes_the_check():
     assert all(unknown_vendor(f"{v}:m") == "" for v in VENDORS)
+
+
+def test_a_spoken_request_says_unknown_provider_like_a_typed_one(monkeypatch, tmp_path):
+    from gateway_client import gateway
+
+    from skydive.gateway.session import HEADER
+
+    speech = HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 400  # not silence: it is transcribed
+
+    class Hears:
+        async def transcribe(self, pcm, rate):
+            return "draft the report"
+
+    cfg = Config(provider=TYPO, decider="fake", data_dir=str(tmp_path))
+
+    async def run():
+        async with gateway(cfg) as connect:
+            c = await connect(mode="dry-run")
+            monkeypatch.setattr("skydive.gateway.voice.make_stt", lambda *a: Hears())
+            await c.ws.send(speech)
+            await c.send("input.audio.end")
+            spoken = await c.wait("error")
+            c.events.clear()
+            await c.send("input.text.append", text="draft the report")
+            typed = await c.wait("error")
+            assert spoken == typed and spoken["code"] == "task", spoken
+            assert "unknown provider vendor 'opnai'" in spoken["message"] and "No key" not in spoken["message"]
+
+    asyncio.run(run())
