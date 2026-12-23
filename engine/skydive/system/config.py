@@ -559,6 +559,9 @@ def _apply_presets(cfg: Config, value: Any) -> None:
         if key_env is not None:
             if not isinstance(key_env, str) or not key_env.strip():
                 raise ValueError(f"config 'presets.{name}.key_env' must be an env var name")
+            from skydive.policy.redaction import remember_env
+
+            remember_env(key_env.strip())  # scrubbed from errors, kept from MCP servers
             cfg.key_envs[name] = [key_env.strip()]
 
 

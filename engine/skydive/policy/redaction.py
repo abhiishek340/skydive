@@ -131,7 +131,9 @@ def remember_env(name: str) -> None:
         _extra_envs.add(name)
 
 
-def _secret_env_names() -> set[str]:
+def secret_env_names() -> set[str]:
+    """Names of the env vars that hold a secret: the key envs, any named with
+    remember_env, and every set *_API_KEY, *_KEY, *_TOKEN or *_SECRET."""
     from skydive.system.config import DEFAULT_KEY_ENVS
 
     names = {n for envs in DEFAULT_KEY_ENVS.values() for n in envs} | _extra_envs
@@ -141,7 +143,7 @@ def _secret_env_names() -> set[str]:
 
 def configured_secrets() -> list[str]:
     """Values of every key env var that is set, longest first."""
-    values = {os.environ.get(n, "") for n in _secret_env_names()}
+    values = {os.environ.get(n, "") for n in secret_env_names()}
     return sorted((v for v in values if len(v) >= _MIN_SECRET_LEN), key=len, reverse=True)
 
 

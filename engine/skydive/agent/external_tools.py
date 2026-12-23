@@ -36,6 +36,17 @@ CALL_TIMEOUT_S = 30.0
 START_TIMEOUT_S = 15.0
 
 
+def server_environment() -> dict[str, str]:
+    """The environment a server starts with: the brain's own, without any
+    secret: the key env vars (SKYDIVE_DEXTER_KEY, --key-env names, a preset's
+    key_env) and every *_API_KEY, *_KEY, *_TOKEN or *_SECRET, in any case,
+    as policy.redaction names them."""
+    from skydive.policy.redaction import secret_env_names
+
+    secret = {name.upper() for name in secret_env_names()}
+    return {k: v for k, v in os.environ.items() if k.upper() not in secret}
+
+
 @dataclass
 class ServerSpec:
     name: str
@@ -95,8 +106,7 @@ class _Server:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
 
-        # The server gets a plain environment: never the brain's API keys.
-        env = {k: v for k, v in os.environ.items() if not k.endswith(("_API_KEY", "_TOKEN"))}
+        env = server_environment()
         params = StdioServerParameters(command=self.spec.command[0], args=self.spec.command[1:], env=env)
         pending: list[asyncio.Future] = []
         try:
@@ -127,8 +137,19 @@ class _Server:
         await self.requests.put((name, arguments, fut))
         return await asyncio.wait_for(fut, CALL_TIMEOUT_S)
 
+    async def abort(self) -> None:
+        """Stop a server that never got ready (failed or too slow to start):
+        there is nothing to wind down, so it is not waited for."""
+        if self.task is not None and not self.task.done():
+            self.task.cancel()
+        if self.task is not None:
+            await asyncio.gather(self.task, return_exceptions=True)
+
     async def close(self) -> None:
         if self.task is None:
+            return
+        if self.task.done():  # failed, or aborted (a cancelled task re-raises when awaited)
+            await asyncio.gather(self.task, return_exceptions=True)
             return
         await self.requests.put(None)
         try:
@@ -165,21 +186,30 @@ class ExternalTools:
             if self._started:
                 return
             self._started = True
+            loop = asyncio.get_running_loop()
             for spec in self.specs.values():
                 server = _Server(spec)
-                server.task = asyncio.get_running_loop().create_task(server.run())
+                server.task = loop.create_task(server.run())
                 self._servers[spec.name] = server
-                try:
-                    listed = await asyncio.wait_for(asyncio.shield(server.ready), START_TIMEOUT_S)
-                except Exception as exc:
-                    self.failed[spec.name] = type(exc).__name__
-                    await server.close()
-                    continue
-                for t in listed:
+            # All at once: a slow server costs START_TIMEOUT_S once, not once per server.
+            listed = await asyncio.gather(*(self._ready(s) for s in self._servers.values()))
+            for server, tools in zip(self._servers.values(), listed, strict=True):
+                spec = server.spec
+                for t in tools:
                     if t.name in spec.allow:
                         desc = " ".join((t.description or "").split())[:MAX_DESCRIPTION]
                         tool = Tool(spec.name, t.name, desc, dict(t.input_schema or {}))
                         self.tools[tool.qualified] = tool
+
+    async def _ready(self, server: _Server) -> list[Any]:
+        """The server's tools once it is up, or [] when it failed or did not
+        start within START_TIMEOUT_S (it is then stopped and left out)."""
+        try:
+            return await asyncio.wait_for(asyncio.shield(server.ready), START_TIMEOUT_S)
+        except Exception as exc:
+            self.failed[server.spec.name] = type(exc).__name__
+            await server.abort()
+            return []
 
     def start_soon(self) -> None:
         """Start the servers in the background, once, and never wait for them:
@@ -220,8 +250,10 @@ class ExternalTools:
         is not offered and RuntimeError when the call fails (its server is
         then dropped)."""
         tool = self.tools.get(qualified)
-        if tool is None or tool.server in self.failed:
+        if tool is None:
             raise ValueError(f"no allowed tool {qualified!r}")
+        if tool.server in self.failed:
+            raise ValueError(f"{qualified} is unavailable: its server stopped ({self.failed[tool.server]})")
         try:
             result = await self._servers[tool.server].call(tool.name, arguments)
         except Exception as exc:

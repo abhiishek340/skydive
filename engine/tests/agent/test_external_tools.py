@@ -226,3 +226,81 @@ def test_start_soon_never_waits_and_the_planner_still_gets_every_tool():
         assert stopped._starting is not None and stopped._starting.done()
 
     run(go())
+
+
+def test_no_secret_reaches_a_server(monkeypatch):
+    """Not only *_API_KEY: the dexter key, a --key-env name, a preset's
+    key_env and any *_KEY, *_TOKEN or *_SECRET stay in the brain."""
+    from skydive.agent.external_tools import server_environment
+    from skydive.system.config import Config
+
+    secrets = {
+        "SKYDIVE_DEXTER_KEY": "dexter-secret-value",
+        "MY_CLAUDE_KEY_ENV": "sk-ant-custom-value",
+        "AWS_SECRET_ACCESS_KEY": "aws-secret-value",
+        "SOME_SECRET": "some-secret-value",
+        "lower_api_key": "lower-secret-value",
+    }
+    for name, value in secrets.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PLAIN_SETTING", "kept")
+    Config().set_key_env("anthropic", "MY_CLAUDE_KEY_ENV")  # --key-env anthropic=MY_CLAUDE_KEY_ENV
+    env = server_environment()
+    assert not set(secrets) & set(env) and env["PLAIN_SETTING"] == "kept"
+
+
+def test_a_preset_key_env_is_a_secret(tmp_path, monkeypatch):
+    from skydive.agent.external_tools import server_environment
+
+    monkeypatch.setenv("MY_GATEWAY_CREDENTIAL", "gateway-secret-value")
+    path = tmp_path / "c.toml"
+    path.write_text('[presets.gw]\nbase_url = "https://gw.example/v1"\nkey_env = "MY_GATEWAY_CREDENTIAL"\n')
+    load_config(path)
+    assert "MY_GATEWAY_CREDENTIAL" not in server_environment()
+
+
+def test_servers_start_together_and_a_slow_one_is_dropped(monkeypatch):
+    """A server past START_TIMEOUT_S is stopped and left out without holding
+    up the others: they start at the same time, not one after another."""
+    import time
+
+    import skydive.agent.external_tools as et
+
+    monkeypatch.setattr(et, "START_TIMEOUT_S", 3.0)
+    slow = str(Path(SERVER).with_name("slow_mcp_server.py"))
+
+    async def go():
+        t = ExternalTools(
+            {
+                "slow1": {"command": [sys.executable, slow, "30"], "allow": ["ping"]},
+                "slow2": {"command": [sys.executable, slow, "30"], "allow": ["ping"]},
+                "quick": {"command": [sys.executable, slow, "0"], "allow": ["ping"]},
+            }
+        )
+        try:
+            t0 = time.monotonic()
+            await t.start()
+            took = time.monotonic() - t0
+            assert set(t.failed) == {"slow1", "slow2"} and [x.qualified for x in t.offered()] == ["quick.ping"]
+            assert await t.call("quick.ping", {}) == "pong"
+            with pytest.raises(ValueError, match="no allowed tool"):
+                await t.call("slow1.ping", {})
+            return took
+        finally:
+            await t.close()
+
+    assert run(go()) < 3.0 * 2  # one timeout, not one per slow server
+
+
+def test_a_tool_of_a_dropped_server_says_why():
+    async def go():
+        t = tools(allow=["read_file", "broken"])
+        try:
+            await t.start()
+            t.failed["fake"] = "TimeoutError"  # e.g. an earlier call timed out
+            with pytest.raises(ValueError, match="fake.read_file is unavailable: its server stopped"):
+                await t.call("fake.read_file", {"path": "x"})
+        finally:
+            await t.close()
+
+    run(go())
