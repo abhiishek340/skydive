@@ -301,15 +301,17 @@ struct PopoverView: View {
                 HStack(spacing: Theme.Space.s) {
                     Image(systemName: t.paused ? "pause.circle" : "clock").font(.system(size: Theme.Metric.icon))
                         .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
-                    if t.paused {
-                        Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
+                    if t.paused {  // dimmed: it does not run until started
+                        Text(t.title).font(T.body).foregroundStyle(P.secondaryText).lineLimit(1).truncationMode(.middle)
+                            .help("Paused until you start it")
                             .axText(t.title, value: "paused: waits for you to start it")
                     } else {
                         Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 0)
                     if t.paused {
-                        IconButton("play.fill", help: "Start “\(t.title)” now") { state.startWaiting(t) }
+                        // Outlined, as Routines' Run.
+                        IconButton("play", help: "Start “\(t.title)” now") { state.startWaiting(t) }
                     }
                     IconButton("xmark", help: "Remove “\(t.title)” from Up Next") { state.dropWaiting(t) }.padding(.trailing, -Theme.Space.xs)
                 }
