@@ -7,7 +7,7 @@ import asyncio
 import json
 
 import pytest
-from test_instant import NoNetwork, ack, client, send
+from test_instant import NoNetwork, ack, client, send, until
 
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, parse_line
@@ -341,3 +341,159 @@ def test_an_unverified_dry_run_never_claims_the_summary(monkeypatch):
     end, said = asyncio.run(run())
     assert end["status"] == "unverified"
     assert "Opened Google Chrome" not in said, said
+
+
+@pytest.mark.parametrize("text", ["can you open chorme", "Can you open Chrome?"])
+def test_a_failed_open_goes_to_the_model_when_one_is_ready(monkeypatch, text):
+    built = planner(monkeypatch)
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text=text)
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"].startswith("open ")
+            await ack(ws, c, ok=False, error="open_not_found")
+            await until(ws, "computer.label.updated", label="Thinking")
+            await ack_all(ws, s)
+            first, last = list(s.task_service.endings.values())
+            assert first["reason"] == "No app or folder by that name: asking the model"
+            assert last["status"] == "done"
+
+    asyncio.run(run())
+    assert built == ["openai:gpt-6-luna"]
+
+
+def test_with_no_key_a_failed_open_fails_as_before(monkeypatch):
+    built = planner(monkeypatch, key=False)
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, c, ok=False, error="open_not_found")
+            err = await until(ws, "error", code="instant")
+            assert err["message"] == "“can you open chorme” did not run: no app or folder by that name"
+            await s.job
+            await asyncio.sleep(0.05)
+            assert not s.turn_busy() and len(s.task_service.endings) == 1
+            assert last_ending(s)["status"] == "error"
+
+    asyncio.run(run())
+    assert built == []
+
+
+def test_a_scripted_provider_never_takes_a_failed_open(monkeypatch):
+    built = planner(monkeypatch)
+
+    async def run():
+        async with client("dry-run", provider="fake:demo", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, c, ok=False, error="open_not_found")
+            assert "no app or folder" in (await until(ws, "error", code="instant"))["message"]
+            await s.job
+            await asyncio.sleep(0.05)
+            assert len(s.task_service.endings) == 1 and not s.turn_busy()
+
+    asyncio.run(run())
+    assert built == []
+
+
+def test_other_open_failures_are_not_handed_over(monkeypatch):
+    built = planner(monkeypatch)
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="open Safari")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, c, ok=False, error="off_target_app")
+            assert "outside the shared app" in (await until(ws, "error", code="instant"))["message"]
+            await s.job
+            await asyncio.sleep(0.05)
+            assert len(s.task_service.endings) == 1
+
+    asyncio.run(run())
+    assert built == []
+
+
+def test_a_request_queued_behind_the_open_runs_after_the_models_turn(monkeypatch):
+    built = planner(monkeypatch, 'say "Opening Chrome"\ndone "ok"\n')
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(ws, "input.text.append", text="scroll down")  # waits: the turn is busy
+            async with asyncio.timeout(3):
+                while not s.queue:
+                    await asyncio.sleep(0.01)
+            await ack(ws, c, ok=False, error="open_not_found")
+            await until(ws, "computer.label.updated", label="Thinking")
+            order = []
+            async with asyncio.timeout(5):
+                while not any(line.startswith("scroll") for line in order):
+                    event = await until(ws, "computer.commands")
+                    for cmd in event["cmds"]:
+                        order.append(cmd["line"])
+                        await ack(ws, cmd)
+            await s.job
+            assert order[0].startswith("say ") and order[-1] == "scroll 64 48 0 360", order
+            titles = [s.tasks.get(i).title for i in s.task_service.endings]
+            assert titles == ["can you open chorme", "can you open chorme", "scroll down"], titles
+
+    asyncio.run(run())
+    assert built == ["openai:gpt-6-luna"]
+
+
+def test_esc_as_the_open_hands_over_stops_it(monkeypatch):
+    """Before: Esc after the failed open, before the model's turn began,
+    was lost: the model still started the request."""
+    built = planner(monkeypatch)
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            instant_job = s.job
+            await ack(ws, c, ok=False, error="open_not_found")
+            await instant_job
+            await s.stop()  # Esc before the handoff's turn
+            await asyncio.sleep(0.2)
+            assert s.job is instant_job and not s.turn_busy()
+            assert last_ending(s) == {"status": "stopped", "reason": "Stopped by you"}
+
+    asyncio.run(run())
+    assert built == []
+
+
+def test_esc_during_the_instant_open_never_hands_over(monkeypatch):
+    built = planner(monkeypatch)
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            await until(ws, "computer.commands")
+            await s.stop()  # before the app answers
+            await asyncio.sleep(0.2)
+            assert not s.turn_busy()
+            assert last_ending(s)["status"] == "stopped"
+
+    asyncio.run(run())
+    assert built == []
+
+
+def test_guide_mode_refuses_an_instant_open_and_never_hands_over(monkeypatch):
+    built = planner(monkeypatch)
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            in_guide(s)
+            await send(ws, "input.text.append", text="Can you open Chrome?")
+            err = await until(ws, "error", code="instant")
+            assert "Guide mode never acts" in err["message"]
+            await s.job
+            await asyncio.sleep(0.05)
+            assert len(s.task_service.endings) == 1 and not s.acted
+
+    asyncio.run(run())
+    assert built == []

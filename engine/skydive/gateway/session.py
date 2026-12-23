@@ -342,6 +342,7 @@ class Session:
         self._mode_job: asyncio.Task[Any] | None = None  # the task task_mode belongs to
         self.modes = {"dry-run"}
         self._handoffs: set[asyncio.Task[None]] = set()  # instant opens handed to the model
+        self.stops = 0  # Esc presses so far: a handoff decided before the latest one never starts
         self.consent = False
         self.serial = 0
         self.cmd_id: str | None = None  # the command the turn is on (wire.py numbers them)
@@ -1531,7 +1532,8 @@ class Session:
         self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
         if handoff and retry and (job := asyncio.current_task()) is not None:
             # Once this task has ended, so the model's task owns the turn.
-            job.add_done_callback(lambda _job: self._start_hand_over(retry, decider, pointer))
+            stops = self.stops
+            job.add_done_callback(lambda _job: self._start_hand_over(retry, decider, pointer, t.id, stops))
         else:
             self.after_task(t)
 
@@ -1547,16 +1549,32 @@ class Session:
         return True
 
     def _start_hand_over(
-        self, retry: tuple[str, str | None, bool], decider: str | None, pointer: dict[str, float] | None
+        self,
+        retry: tuple[str, str | None, bool],
+        decider: str | None,
+        pointer: dict[str, float] | None,
+        task_id: int,
+        stops: int,
     ) -> None:
-        handoff = asyncio.get_running_loop().create_task(self._hand_over(retry, decider, pointer))
+        handoff = asyncio.get_running_loop().create_task(self._hand_over(retry, decider, pointer, task_id, stops))
         self._handoffs.add(handoff)  # held until it ends: the loop keeps only a weak reference
         handoff.add_done_callback(self._handoffs.discard)
 
     async def _hand_over(
-        self, retry: tuple[str, str | None, bool], decider: str | None, pointer: dict[str, float] | None
+        self,
+        retry: tuple[str, str | None, bool],
+        decider: str | None,
+        pointer: dict[str, float] | None,
+        task_id: int,
+        stops: int,
     ) -> None:
         text, mode, user = retry
+        if self.stops != stops:
+            # Esc between the failed open and the model's turn: the user
+            # stopped this request, so the model never starts it.
+            self.task_service.ended(task_id, "stopped", "Stopped by you")
+            await self.publish_tasks()
+            return
         try:
             await self.start(text, mode, decider=decider, user=user, pointer=pointer, instant_ok=False)
         except Exception as exc:
@@ -1729,6 +1747,7 @@ class Session:
         cancelled, all before anything is sent (a closed socket must not keep
         them running). Returns the jobs to wait for."""
         self.stopping = True
+        self.stops += 1
         self._drop_queue("Not started: you stopped")
         self.voice.reset()
         if self.live is not None:
