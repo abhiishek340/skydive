@@ -47,6 +47,12 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
 
 
+def dry_run_ending(planned: str = "") -> str:
+    """A dry run that planned actions: nothing was done, and what it would have done."""
+    what = f" (planned: {planned.strip().rstrip('.')})" if planned.strip() else ""
+    return f"Dry Run, nothing was done{what}. Choose Background or Drive to act."[:MAX_REASON]
+
+
 def ending_reason(result: RunResult, dry_run: bool = False) -> str:
     """The run's ending in plain words, with the error when there is one
     (secrets redacted), at most 300 characters. The apps show it after their
@@ -58,8 +64,7 @@ def ending_reason(result: RunResult, dry_run: bool = False) -> str:
     summary = redact(result.summary or "").strip()
     status = result.status
     if status == "done" and dry_run and planned_action(result.timings):
-        planned = f" (planned: {summary.rstrip('.')})" if summary and summary != "done" else ""
-        text = f"Dry Run, nothing was done{planned}. Choose Background or Drive to act."
+        text = dry_run_ending(summary if summary != "done" else "")
     elif status == "done":
         text = summary if summary and summary != "done" else "Done"
     elif status == "asked":

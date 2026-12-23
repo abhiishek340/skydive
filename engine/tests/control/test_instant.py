@@ -513,3 +513,20 @@ def test_press_keeps_a_trailing_plus_key(text):
     lines = instant.plan(intent, 640, 400)
     command = parse_line(lines[0])
     assert isinstance(command, Command) and command.args["keys"] == ["cmd", "+"]
+
+
+def test_an_instant_command_in_dry_run_says_nothing_was_done(monkeypatch):
+    """Before: "open Chrome" in Dry Run ended "Done", so History claimed it
+    opened when nothing was sent."""
+
+    async def run():
+        async with client("dry-run") as (ws, s):
+            await send(ws, "input.text.append", text="open Safari")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Safari"' and c["mode"] == "dry-run"
+            await ack(ws, c)
+            await asyncio.wait_for(s.job, 3)
+            reason = list(s.task_service.endings.values())[-1]["reason"]
+            assert reason.startswith("Dry Run, nothing was done (planned: open")
+
+    asyncio.run(run())

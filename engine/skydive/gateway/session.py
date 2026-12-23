@@ -31,7 +31,7 @@ from skydive.agent.config import RunResult, same_app
 from skydive.agent.external_tools import ExternalTools
 from skydive.agent.planner import text_cache, wants_screen_text
 from skydive.agent.prompts import BACKGROUND_HINT
-from skydive.agent.receipt import ending_reason, planned_action, sentence
+from skydive.agent.receipt import dry_run_ending, ending_reason, planned_action, sentence
 from skydive.agent.undo import UndoJournal, UndoPlan
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
@@ -78,6 +78,7 @@ from skydive.models.providers.router import get_planner
 from skydive.perception.elements import ElementStore
 from skydive.perception.frame_ring import FrameRing
 from skydive.perception.layout import checked_displays
+from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.audit import AuditLog
 from skydive.policy.gate import DeciderRequired, Verdict, decider_sees_screen
 from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
@@ -1481,7 +1482,12 @@ class Session:
                 self.task_service.ended(t.id, "error", message)
                 await self.emit("error", code="instant", message=message)
             else:
-                self.task_service.ended(t.id, "done", "Done")
+                acted = [ln for ln in lines if KINDS.get(ln.split(" ", 1)[0], NON_INPUT) != NON_INPUT]
+                if getattr(b.cfg, "dry_run", False) is True and acted:
+                    # Typed text stays masked: the reason reaches History.
+                    self.task_service.ended(t.id, "done", dry_run_ending(mask_inputs("; ".join(acted))))
+                else:
+                    self.task_service.ended(t.id, "done", "Done")
         except instant.InstantError as exc:
             self.task_service.fail(t.id, redact(str(exc)), status=exc.status)
             await self.emit("error", code="instant", message=redact(str(exc)))
