@@ -401,7 +401,9 @@ private func action(_ title: String, of row: NoticeRow?) -> NoticeAction? {
         #expect(!rig.reload().brainArguments.contains("--receipt-pictures=off"))
         // The switch's sentence: where they stay and when they are not kept.
         let note = PrivacySettings.receiptPicturesNote
-        for words in ["this Mac", "one-app", "password", "30 days"] { #expect(note.contains(words), "\(words)") }
+        // "One App" is the Share choice's own name, not "one-app sessions"; one short line pair, not three.
+        for words in ["this Mac", "One App", "password", "30 days"] { #expect(note.contains(words), "\(words)") }
+        #expect(note.count <= 100)
     }
 
     @Test func driveOffLeavesDriveModeAndIsSaved() {

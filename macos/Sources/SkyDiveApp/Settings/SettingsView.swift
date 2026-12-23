@@ -208,7 +208,7 @@ struct PrivacySettings: View {
                 }
             }
             Section {
-                Toggle("Keep before and after pictures with receipts", isOn: $state.receiptPictures)
+                Toggle("Keep before and after pictures", isOn: $state.receiptPictures)  // the header says "Receipts"
                     .help("History shows them on the task's receipt. Export leaves them out unless you choose Save Receipt with Pictures.")
             } header: {
                 Text("Receipts")
@@ -243,8 +243,7 @@ struct PrivacySettings: View {
     /// Under the receipt pictures switch (P-25): the brain's rules in one
     /// sentence (engine/skydive/storage/pictures.py; 30 days is
     /// receipt_pictures_keep_days' default).
-    static let receiptPicturesNote =
-        "Pictures stay on this Mac, only for one-app sessions, never with a password field on screen, and are deleted after 30 days."
+    static let receiptPicturesNote = "Only when sharing One App, never with a password field showing. Kept on this Mac for 30 days."
 
     /// The live disclosure in its idle form: what goes where while SkyDive
     /// works. "Sending…" is for the indicators that show it happening.

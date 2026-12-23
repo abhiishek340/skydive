@@ -116,7 +116,7 @@ public struct BrainTuning: Equatable, Sendable {
         return text
     }
 
-    /// Settings > Privacy "Keep before and after pictures with receipts"
+    /// Settings > Privacy > Receipts "Keep before and after pictures"
     /// (P-25) for the brain the app starts: always passed, on or off, so the
     /// switch decides whatever the brain's config file or environment says.
     /// Not secret (the never-touch apps are), so a `serve` flag like the

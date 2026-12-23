@@ -355,7 +355,7 @@ final class AppState: ObservableObject {
     @Published var drawingOn: Bool {
         didSet { defaults.set(drawingOn, forKey: "drawingOn"); overlay.drawing.store.setPaused(!drawingOn) }
     }
-    /// Settings > Privacy "Keep before and after pictures with receipts"
+    /// Settings > Privacy > Receipts "Keep before and after pictures"
     /// (P-25), off by default: the brain we start keeps two small pictures
     /// per task on this Mac (`--receipt-pictures`), only in one-app sessions
     /// and never when a password field may show. A session setting: turning

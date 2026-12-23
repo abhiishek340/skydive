@@ -321,8 +321,8 @@ import Testing
         b.stop()
     }
 
-    /// P-25: Settings > Privacy "Keep before and after pictures with
-    /// receipts" reaches our brain as a serve flag, and a change restarts it.
+    /// P-25: Settings > Privacy > Receipts "Keep before and after pictures"
+    /// reaches our brain as a serve flag, and a change restarts it.
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func receiptPicturesReachTheBrainAndRestartIt() throws {
         let b = repoBrain("receipt-pictures")
         let port = freePort()
