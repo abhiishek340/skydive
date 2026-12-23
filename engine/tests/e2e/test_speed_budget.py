@@ -166,7 +166,8 @@ def test_an_unconfirmed_click_with_no_visible_change_still_waits_once(tmp_path, 
     t0 = time.perf_counter()
     timeout_s, gaps = background_gaps(tmp_path, 1, observed={"via": "pid-events"})
     took = time.perf_counter() - t0
-    assert len(gaps) == 2 and min(gaps) >= timeout_s * 1000, gaps
+    # 90%: Windows' clock ticks every ~16 ms (CI measured 1497.9 ms for 1.5 s); the short wait is 0.3 s.
+    assert len(gaps) == 2 and min(gaps) >= 0.9 * timeout_s * 1000, gaps
     assert took < 3 * timeout_s, took
 
 

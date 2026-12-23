@@ -49,7 +49,7 @@ extension MainThreadTimingTests {
         let (s, sent) = session(gate: gate, entered: entered)
         // The old stop waited for the command; let it go eventually so a
         // regression fails on the time limit instead of hanging the run.
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(400)) { gate.signal() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(2000)) { gate.signal() }
         s.queue = [WireCommand(cmdID: "hung", line: "open Notes", frameSeq: nil, mode: "dry-run")]
         s.pump()
         #expect(await started(entered))
@@ -57,9 +57,9 @@ extension MainThreadTimingTests {
         let start = Date()
         s.userInput(.killAll)
         let took = Date().timeIntervalSince(start)
-        // Thread Sanitizer slows everything several times (CI runs the suite
-        // under it too); the regression this guards took 400 ms.
-        let limit = ProcessInfo.processInfo.environment["TSAN_OPTIONS"] == nil ? 0.1 : 0.3
+        // The hang lasts 2 s, so a regression (waiting for the command) takes
+        // 2 s; the limits leave room for CI's slow runner and Thread Sanitizer.
+        let limit = ProcessInfo.processInfo.environment["TSAN_OPTIONS"] == nil ? 0.5 : 0.8
         #expect(took < limit, "Esc twice took \(Int(took * 1000)) ms")
         #expect(s.stopped && !s.busy && s.inFlight == nil)
         // The brain hears about the stop now, with the command it cancelled.
@@ -70,7 +70,7 @@ extension MainThreadTimingTests {
 
         // When the command returns: shift is let go, logged, and the
         // cancelled command sends no result.
-        for _ in 0..<100 where !s.executor.held.isEmpty || !sent.logs.contains(where: { $0.hasPrefix("released after stop") }) {
+        for _ in 0..<300 where !s.executor.held.isEmpty || !sent.logs.contains(where: { $0.hasPrefix("released after stop") }) {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         #expect(s.executor.held.isEmpty)
@@ -82,16 +82,16 @@ extension MainThreadTimingTests {
     @MainActor @Test func aTakeoverWhileACommandHangsAlsoAnswersAtOnce() async throws {
         let gate = DispatchSemaphore(value: 0), entered = DispatchSemaphore(value: 0)
         let (s, sent) = session(gate: gate, entered: entered)
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(400)) { gate.signal() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(2000)) { gate.signal() }
         s.queue = [WireCommand(cmdID: "hung", line: "open Notes", frameSeq: nil, mode: "dry-run")]
         s.pump()
         #expect(await started(entered))
         let start = Date()
         s.userInput(.interrupt)
-        #expect(Date().timeIntervalSince(start) < 0.1)
+        #expect(Date().timeIntervalSince(start) < (ProcessInfo.processInfo.environment["TSAN_OPTIONS"] == nil ? 0.5 : 0.8))
         let nack = try #require(sent.nacks.first)
         #expect(nack.scope == .userInput && nack.cmd_ids == ["hung"])
-        for _ in 0..<100 where !s.executor.held.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<300 where !s.executor.held.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         #expect(s.executor.held.isEmpty)
     }
 
