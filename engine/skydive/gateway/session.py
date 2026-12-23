@@ -1203,6 +1203,7 @@ class Session:
                 self.task_service.fail(entry.task_id, f"Not started: {why}"[:300], status="stopped")
                 self.tasks.done(entry.task_id)
                 await self.publish_tasks()
+                self.queue_next()  # no job started: the next waiting request goes now
                 return self.describe(self.tasks.get(entry.task_id))
             if first:
                 mode = "dry-run"

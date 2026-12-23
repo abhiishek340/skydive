@@ -24,7 +24,7 @@ def private(s, routine):
     s.ring.push(Frame(b"\xff\xd8jpeg", 640, 400, s.clock.now()))
 
 
-def run_queued(tmp_path, change, prior_runs=0):
+def run_queued(tmp_path, change, prior_runs=0, also_queue=()):
     """A scheduled run queued behind "first task"; `change(s)` runs while it waits."""
     result = {}
 
@@ -38,7 +38,9 @@ def run_queued(tmp_path, change, prior_runs=0):
             await s.start("first task", user=True)
             await settle()
             await s._on_text({"text": "run weekly report", "routine_only": True, "scheduled": True}, "")
-            assert len(s.queue) == 1
+            for extra in also_queue:
+                await s.start(extra, user=True)
+            assert len(s.queue) == 1 + len(also_queue)
             change(s)
             script.finish("first task")
             await settle(200)
@@ -84,3 +86,10 @@ def test_a_screen_locked_while_the_scheduled_run_waits_skips_it(tmp_path):
     queued = [v for v in r["views"] if v["title"] == "run weekly report"][0]
     assert queued["state"] == "stopped" and "locked" in queued["notes"][-1]
     assert r["counts"] == {run_key("run weekly report", plan()): 1}
+
+
+def test_a_skipped_scheduled_run_lets_the_next_request_start(tmp_path):
+    """Before: the skipped run started no job and never moved the queue on,
+    so a request waiting behind it sat there until some other task ended."""
+    r = run_queued(tmp_path, lambda s: setattr(s, "routines", {}), prior_runs=1, also_queue=("second task",))
+    assert r["started"] == ["first task", "second task"]
