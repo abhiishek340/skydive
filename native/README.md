@@ -133,9 +133,11 @@ then a well-known folder (Downloads, Documents, Music), then the one app
 whose name words start with what was said (at least 3 letters). An
 ambiguous or unknown name is `open_not_found`, and the brain hands the
 request to the model. Links are http, https and mailto only. Before anything
-launches, the client refuses a never-touch app (`never_touch`), SkyDive
-itself (`own_window`) and, in Private mode, anything but the shared app
-(`off_target_app`). Dry-run resolves and reports the kind only.
+launches, the client refuses SkyDive itself (`own_window`) and, in Private
+mode, anything but the shared app (`off_target_app`). The brain refuses an
+`open` of a never-touch app by name; the client's own check on what a name
+resolves to only runs once it declares `never_touch` (it does not yet, as it
+cannot black those apps out of frames). Dry-run resolves and reports the kind only.
 
 | | Windows | Linux |
 |---|---|---|

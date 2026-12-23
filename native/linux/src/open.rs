@@ -359,9 +359,15 @@ pub trait Spawner {
 }
 
 /// std::process::Command with argv, stdio closed, SkyDive's own variables
-/// (SKYDIVE_*) removed. A process that exits with an error within
+/// (SKYDIVE_*) and the AppImage runtime's removed, in a process group of its
+/// own (so Ctrl-C or closing SkyDive's terminal does not take it down). A process that exits with an error within
 /// `watch` is a failure; one still running is reaped by a thread.
 pub struct ProcessSpawner;
+
+/// Set by the AppImage runtime and SkyDive's AppRun, never meant for apps it
+/// opens (APPIMAGE can make an Electron updater treat SkyDive as its own file;
+/// PYTHONNOUSERSITE hides a Python app's user packages).
+const APPIMAGE_VARS: [&str; 5] = ["APPIMAGE", "APPDIR", "ARGV0", "OWD", "PYTHONNOUSERSITE"];
 
 impl Spawner for ProcessSpawner {
     fn spawn(&mut self, s: &Spawn) -> Result<(), SpawnError> {
@@ -379,6 +385,16 @@ impl Spawner for ProcessSpawner {
             if key.to_string_lossy().starts_with("SKYDIVE_") {
                 cmd.env_remove(key);
             }
+        }
+        for key in APPIMAGE_VARS {
+            cmd.env_remove(key);
+        }
+        #[cfg(unix)]
+        {
+            // Out of SkyDive's process group: the terminal's SIGINT (Ctrl-C)
+            // and SIGHUP (closing it) go to that group, not to apps it opened.
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
         }
         if !s.activate {
             cmd.env_remove("XDG_ACTIVATION_TOKEN").env_remove("DESKTOP_STARTUP_ID");
@@ -549,6 +565,27 @@ impl Opener for LinuxOpener {
 
 #[cfg(test)]
 mod tests {
+
+    /// Ctrl-C in SkyDive's terminal goes to its process group: an app it
+    /// opened must be in a group of its own, or it dies with SkyDive.
+    #[cfg(unix)]
+    #[test]
+    fn an_opened_app_runs_in_its_own_process_group() {
+        let ours = std::process::Command::new("ps")
+            .args(["-o", "pgid=", "-p", &std::process::id().to_string()])
+            .output()
+            .expect("ps");
+        let ours = String::from_utf8_lossy(&ours.stdout).trim().to_string();
+        assert!(!ours.is_empty());
+        let check = format!("[ \"$(ps -o pgid= -p $$ | tr -d ' ')\" != \"{ours}\" ]");
+        let run = Spawn {
+            argv: vec!["/bin/sh".into(), "-c".into(), check],
+            activate: false,
+            watch: Duration::from_secs(5),
+        };
+        assert_eq!(ProcessSpawner.spawn(&run), Ok(()));
+    }
+
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;

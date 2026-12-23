@@ -514,14 +514,15 @@ fn first_frame_and_task<T: Transport, F: FnMut(String)>(
     interrupted: fn() -> bool,
 ) -> Result<Outcome, Failure> {
     c.capture_once().map_err(|e| report.run_failed(e))?;
-    let Some(text) = &a.text else {
-        return Ok(Outcome::Checked);
-    };
     // Ctrl-C while connecting: the request never goes out, so the brain
-    // never starts a task the user already stopped.
+    // never starts a task the user already stopped; a check-only run (no
+    // --text) ends as stopped too, not as a passed check.
     if interrupted() {
         return Ok(Outcome::Stopped(StopBy::interrupt()));
     }
+    let Some(text) = &a.text else {
+        return Ok(Outcome::Checked);
+    };
     c.send_text(text).map_err(|e| report.run_failed(e))?;
     let start = Instant::now();
     wait_for_task(
