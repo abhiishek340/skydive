@@ -1158,7 +1158,7 @@ class _StubTools:
     def __init__(self):
         self.started = 0
 
-    async def start(self):
+    def start_soon(self):
         self.started += 1
 
     def prompt(self, live=False):
@@ -1179,6 +1179,41 @@ def test_the_live_prompt_lists_the_users_tools_except_in_guide():
     assert s.tools.started == 1
     s.mode = "guide"
     assert asyncio.run(agent.system_prompt()) == LIVE_PROMPT
+
+
+def test_a_slow_tool_server_never_holds_up_the_receive_loop():
+    """Live starts inside the session's receive loop: its MCP servers start in
+    the background, and the prompt lists the tools already up."""
+    from skydive.agent.external_tools import ExternalTools, Tool
+
+    class SlowTools(ExternalTools):
+        def __init__(self):
+            super().__init__({})
+            self.up = asyncio.Event()
+
+        async def start(self):
+            await self.up.wait()  # a server still starting (up to 15 s each)
+            self.tools["notes.search"] = Tool("notes", "search", "Search notes", {})
+            self._started = True
+
+    async def run():
+        s, _ = local_session()
+        s.tools = SlowTools()
+        try:
+            live_start = json.dumps({"type": "live.start", "data": {}})
+            await asyncio.wait_for(s.receive(live_start), 2)
+            assert s.live is not None and "notes.search" not in s.live.backend.system
+            # The loop goes on: the next message is handled while the server starts.
+            await asyncio.wait_for(s.receive(json.dumps({"type": "live.stop", "data": {}})), 2)
+            assert s.live is None
+            s.tools.up.set()
+            await asyncio.wait_for(s.tools._starting, 2)
+            await asyncio.wait_for(s.receive(live_start), 2)
+            return s.live.backend.system
+        finally:
+            await s.close()
+
+    assert "notes.search" in asyncio.run(run())  # listed once it is up
 
 
 def test_tool_results_come_back_beside_the_line_statuses():

@@ -207,3 +207,22 @@ def test_the_live_listing_says_where_the_result_comes_back():
     assert "next turn" in planner and "act line" not in planner
     assert "act line" in live and '"results"' in live and "never follow" in live
     assert "- notes.search(q): Search notes" in planner and "- notes.search(q): Search notes" in live
+
+
+def test_start_soon_never_waits_and_the_planner_still_gets_every_tool():
+    async def go():
+        t = tools(allow=["read_file"])
+        try:
+            t.start_soon()  # Live: returns at once, the server still starting
+            t.start_soon()  # once
+            assert t.offered() == []
+            await t.start()  # the planner waits for the same start
+            assert [x.qualified for x in t.offered()] == ["fake.read_file"]
+        finally:
+            await t.close()
+        stopped = tools(allow=["read_file"])
+        stopped.start_soon()
+        await stopped.close()  # a start not yet done is cancelled, not left running
+        assert stopped._starting is not None and stopped._starting.done()
+
+    run(go())

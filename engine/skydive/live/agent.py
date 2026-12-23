@@ -306,11 +306,15 @@ class LiveAgent:
     async def system_prompt(self) -> str:
         """LIVE_PROMPT, plus the user's MCP tools (P-29): the same servers and
         allow lists as the planner, called through act and its safety gate.
-        None in Guide, which never acts."""
+        None in Guide, which never acts.
+
+        Only the tools already up are listed: Live starts inside the session's
+        receive loop, so the servers start in the background (once per brain)
+        and never hold up frames, acknowledgements or Esc."""
         tools = getattr(self.s, "tools", None)
         if tools is None or getattr(self.s, "mode", None) == "guide":
             return LIVE_PROMPT
-        await tools.start()  # once per brain; a server that fails is left out
+        tools.start_soon()  # a server that fails is left out
         listing = tools.prompt(live=True)
         return LIVE_PROMPT + ("\n\n" + listing if listing else "")
 

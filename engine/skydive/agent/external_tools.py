@@ -151,6 +151,7 @@ class ExternalTools:
         self._servers: dict[str, _Server] = {}
         self._started = False
         self._lock: asyncio.Lock | None = None
+        self._starting: asyncio.Task | None = None  # start_soon's task
 
     @property
     def trusted(self) -> set[str]:
@@ -179,6 +180,16 @@ class ExternalTools:
                         desc = " ".join((t.description or "").split())[:MAX_DESCRIPTION]
                         tool = Tool(spec.name, t.name, desc, dict(t.input_schema or {}))
                         self.tools[tool.qualified] = tool
+
+    def start_soon(self) -> None:
+        """Start the servers in the background, once, and never wait for them:
+        Live lists the tools already up (each server may take up to
+        START_TIMEOUT_S, and Live starts inside the session's receive loop)."""
+        if self._started or self._starting is not None:
+            return
+        self._starting = asyncio.get_running_loop().create_task(self.start())
+        # start() catches each server's failure; anything else is left out too.
+        self._starting.add_done_callback(lambda task: task.cancelled() or task.exception())
 
     def offered(self) -> list[Tool]:
         return [t for t in self.tools.values() if t.server not in self.failed]
@@ -223,5 +234,8 @@ class ExternalTools:
         return text[:MAX_RESULT]
 
     async def close(self) -> None:
-        for server in self._servers.values():
+        if self._starting is not None and not self._starting.done():
+            self._starting.cancel()
+            await asyncio.gather(self._starting, return_exceptions=True)
+        for server in list(self._servers.values()):
             await server.close()
