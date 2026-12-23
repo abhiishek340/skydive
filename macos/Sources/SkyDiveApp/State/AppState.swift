@@ -98,6 +98,23 @@ struct PendingText: Equatable, ExpressibleByStringLiteral {
     init(stringLiteral value: String) { self.init(text: value) }
 }
 
+/// A push-to-talk press waiting for the brain, as `PendingText` waits for a
+/// typed one: its audio so far, and how it ended (nil: still talking).
+struct PendingSpeech: Equatable {
+    /// 60 seconds of 24 kHz PCM16; audio past that is dropped.
+    static let maxBytes = 24_000 * 2 * 60
+    var chunks: [Data] = []
+    var bytes = 0
+    /// The release's dictation flag, once the talk key is up.
+    var endedAsDictation: Bool?
+
+    mutating func add(_ chunk: Data) {
+        guard bytes + chunk.count <= Self.maxBytes else { return }
+        chunks.append(chunk)
+        bytes += chunk.count
+    }
+}
+
 /// History bookkeeping: brain events land on the record of their own run.
 enum TaskBook {
     static func run(session: String?, task: String) -> String { "\(session ?? "")/\(task)" }
@@ -514,9 +531,15 @@ final class AppState: ObservableObject {
     /// permission, records nothing, draws nothing on screen and stays silent.
     var quietSessions = false
     var pendingText: [PendingText] = []
+    /// Push-to-talk presses made before the session was up, oldest first; the
+    /// last one may still be going (sent once `session.created` arrives).
+    var pendingSpeech: [PendingSpeech] = []
     var forcedMode: InputMode?
     var session: ClientSession?
-    let mic = MicStreamer()
+    /// Replaced in tests by a fake that never opens the microphone.
+    var mic: MicInput = MicStreamer()
+    /// Connects a new session; replaced in tests so no socket opens.
+    var startSession: (ClientSession) -> Void = { $0.start() }
     var audioSeq: UInt32 = 0
     var confirmStarted: [String: Date] = [:]
     /// The brain session task and command ids belong to (set on connect).
@@ -1055,6 +1078,7 @@ final class AppState: ObservableObject {
 
     func failPending(_ why: String) {
         pendingText.removeAll()
+        pendingSpeech.removeAll()
         if demo == .running {
             demo = .failed(why)
             forcedMode = nil  // the next session uses the mode the user picked
@@ -1121,6 +1145,7 @@ final class AppState: ObservableObject {
             let queued = self.pendingText
             self.pendingText.removeAll()
             queued.forEach { self.session?.sendText($0.text, replay: $0.replay) }
+            self.sendPendingSpeech(to: s)
             // Hands-free turned on while connecting, or kept on across a reconnect.
             if self.handsFree {
                 s.setHandsFree(true, wakeWord: self.handsFreeWakeWord, cloudOK: self.handsFreeCloudOK)
@@ -1190,7 +1215,21 @@ final class AppState: ObservableObject {
         takeoverNote = nil
         status = .connecting
         session = s
-        s.start()
+        startSession(s)
+    }
+
+    /// Push-to-talk audio held while the session connected, in order, each
+    /// press with its end; a press still held streams on from here.
+    func sendPendingSpeech(to s: ClientSession) {
+        let held = pendingSpeech
+        pendingSpeech.removeAll()
+        for speech in held {
+            for chunk in speech.chunks {
+                audioSeq &+= 1
+                s.sendAudio(chunk, seq: audioSeq)
+            }
+            if let dictation = speech.endedAsDictation { s.endAudio(dictation: dictation) }
+        }
     }
 
     /// `replay`: History's "Replay in Dry-run". The title may have been written
@@ -1200,13 +1239,9 @@ final class AppState: ObservableObject {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         stoppedForSettings = false  // a new task: the note was about the last one
-        // The user's own request is never part of the first-run dry run: it
-        // ends it and goes to a session in the mode the user picked.
-        if demo == .running {
-            failPending("The dry run ended for your request.")
-            pendingText.append(PendingText(text: t, replay: replay))
+        if endFirstRunDryRun() {
+            pendingText.append(PendingText(text: t, replay: replay))  // sent once the new session is up
             draft = ""
-            connect()
             return
         }
         if let session, status == .connected, disclosureAccepted {
@@ -1220,6 +1255,18 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - First-run dry run
+
+    /// The user's own request (typed, push to talk, hands-free or Live) is
+    /// never part of the first-run dry run: it ends the dry run and reconnects
+    /// in the mode the user picked, and the request goes to that session.
+    /// True when it did.
+    @discardableResult
+    func endFirstRunDryRun() -> Bool {
+        guard demo == .running else { return false }
+        failPending("The dry run ended for your request.")
+        connect()
+        return true
+    }
 
     var demoSaid = ""
     var demoTaskID: String?
@@ -1277,6 +1324,7 @@ final class AppState: ObservableObject {
 
     func stop() {
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
+        pendingSpeech.removeAll()
         session?.userStop()
         endHandsFree(notify: true, reason: "Off: stopped")  // Esc twice and Stop end hands-free too
     }
@@ -1317,6 +1365,7 @@ final class AppState: ObservableObject {
         }
         live = true
         liveDetail = "Starting"
+        endFirstRunDryRun()  // the connected callback starts Live on the new session
         if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
@@ -1404,6 +1453,7 @@ final class AppState: ObservableObject {
         }
         handsFree = true
         handsFreeNote = handsFreeWakeWord ? "Listening for “SkyDive, …”" : "Listening"
+        endFirstRunDryRun()  // the connected callback turns hands-free on at the new session
         if let session, status == .connected {
             session.setHandsFree(true, wakeWord: handsFreeWakeWord, cloudOK: handsFreeCloudOK)
         } else if status != .connecting {
@@ -1491,11 +1541,19 @@ final class AppState: ObservableObject {
         session?.stopSpeaking()  // the talk shortcut silences SkyDive at once
         guard !listening, !live else { return }
         guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
-        if session == nil || status != .connected { connect() }
+        if !endFirstRunDryRun() && (session == nil || status != .connected) { connect() }
         session?.resumeInput()
+        // Until the session is up its socket drops audio, so the press waits
+        // here and goes out once it is (sendPendingSpeech).
+        let waits = status == .connecting
+        if waits { pendingSpeech.append(PendingSpeech()) }
         mic.onLevel = { [weak self] lv in self?.overlay.model.setMicLevel(lv) }  // on main
         mic.onChunk = { [weak self] c in
             guard let self else { return }
+            if waits, !self.pendingSpeech.isEmpty, self.pendingSpeech[self.pendingSpeech.count - 1].endedAsDictation == nil {
+                self.pendingSpeech[self.pendingSpeech.count - 1].add(c)
+                return
+            }
             self.audioSeq &+= 1
             self.session?.sendAudio(c, seq: self.audioSeq)
         }
@@ -1505,15 +1563,20 @@ final class AppState: ObservableObject {
             listening = true
             overlay.model.set(state: .listening)
         } catch {
+            if waits { pendingSpeech.removeLast() }
             overlay.model.showError("Microphone unavailable")
         }
     }
 
     func stopListening() {
         guard listening, !live else { return }
-        mic.stop()
+        mic.stop()  // hands over the last chunks first
         listening = false
-        session?.endAudio(dictation: dictating)
+        if let last = pendingSpeech.indices.last, pendingSpeech[last].endedAsDictation == nil {
+            pendingSpeech[last].endedAsDictation = dictating  // ends with its audio, once the session is up
+        } else {
+            session?.endAudio(dictation: dictating)
+        }
         dictating = false
         overlay.model.set(state: .thinking)
     }

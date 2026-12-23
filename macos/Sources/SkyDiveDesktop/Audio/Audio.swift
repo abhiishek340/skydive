@@ -134,6 +134,17 @@ public final class MicrophonePermission: ObservableObject {
     }
 }
 
+/// The microphone as the app uses it: `MicStreamer`, or a fake in tests that
+/// hands over chunks without opening a microphone. `stop` delivers the last
+/// chunks through `onChunk` before it returns.
+public protocol MicInput: AnyObject {
+    var onChunk: ((Data) -> Void)? { get set }
+    var onLevel: ((Double) -> Void)? { get set }
+    var deviceID: UInt32? { get set }
+    func start() throws
+    func stop()
+}
+
 /// Microphone -> 24 kHz mono PCM16 chunks. Starting it opens the mic (and may
 /// prompt for permission); nothing starts it until the user holds the talk key.
 ///
@@ -142,7 +153,7 @@ public final class MicrophonePermission: ObservableObject {
 /// came in. `stop` hands over every chunk not yet delivered, then the tail,
 /// before it returns, so the brain gets them all before the end of the
 /// utterance (B-M4).
-public final class MicStreamer {
+public final class MicStreamer: MicInput {
     let engine = AVAudioEngine()
     /// Converting and chunking, one buffer at a time.
     let work = DispatchQueue(label: "skydive.mic")

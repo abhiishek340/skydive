@@ -1,5 +1,5 @@
 import Foundation
-import SkyDiveDesktop
+@testable import SkyDiveDesktop
 import SkyDiveCore
 import Testing
 @testable import SkyDiveApp
@@ -54,6 +54,85 @@ private func expectNotStuck(_ s: AppState, _ context: Comment) {
     #expect(s.mode == .background, context)
     #expect(s.effectiveMode == .background, context)
     #expect(s.defaults.string(forKey: "mode") != InputMode.dryRun.rawValue, context)
+}
+
+/// A microphone that never opens: the test speaks chunks through it, and
+/// `stop` hands over the tail first, as MicStreamer does.
+private final class FakeMic: MicInput {
+    var onChunk: ((Data) -> Void)?
+    var onLevel: ((Double) -> Void)?
+    var deviceID: UInt32?
+    var running = false
+    var tail: Data?
+    func start() throws { running = true }
+    func stop() {
+        running = false
+        if let t = tail { tail = nil; onChunk?(t) }
+    }
+    func speak(_ bytes: [UInt8]) { onChunk?(Data(bytes)) }
+}
+
+/// What each session the app opened sent, in order: "text <words>",
+/// "audio <first byte>", "end" / "end dictation", or the event type.
+@MainActor
+private final class SessionLog {
+    var sessions: [ClientSession] = []
+    var sent: [[String]] = []
+
+    func opened(_ s: ClientSession) {
+        let i = sessions.count
+        sessions.append(s)
+        sent.append([])
+        s.connection.sentTap = { [unowned self] env in
+            switch env.type {
+            case EventType.inputTextAppend:
+                let text = (try? env.data.decode(InputTextAppend.self))?.text ?? "?"
+                self.sent[i].append("text \(text)")
+            case EventType.inputAudioEnd:
+                let end = try? env.data.decode(InputAudioEnd.self)
+                self.sent[i].append(end?.dictation == true ? "end dictation" : "end")
+            case EventType.memorySet:
+                break  // every new session gets the memory first
+            default:
+                self.sent[i].append(env.type)
+            }
+        }
+        s.connection.mediaTap = { [unowned self] m in self.sent[i].append("audio \(m.payload.first ?? 0)") }
+    }
+}
+
+/// A first run whose sessions really open (in the mode the app picks) but
+/// never connect a socket: a remote brain address, so no brain starts and no
+/// token is read, and `startSession` only records the session.
+@MainActor
+private func talkingState(_ suite: String) -> (AppState, FakeMic, SessionLog) {
+    let s = firstRunState(suite)
+    s.brainURL = "ws://brain.invalid:9/v1/session"
+    s.quietSessions = true
+    let mic = FakeMic()
+    s.mic = mic
+    let log = SessionLog()
+    s.startSession = { log.opened($0) }
+    agree(s)
+    return (s, mic, log)
+}
+
+/// The brain accepted session `i`: what `session.created` sets off.
+@MainActor
+private func brainAccepts(_ log: SessionLog, _ i: Int) {
+    let created = try! JSONDecoder().decode(SessionCreated.self, from: Data(#"{"session":"s\#(i)"}"#.utf8))
+    log.sessions[i].events.connected(created)
+}
+
+/// The instant dry run, up and planning in session 0.
+@MainActor
+private func dryRunPlanning(_ s: AppState, _ log: SessionLog) {
+    s.runInstantDemo()
+    #expect(log.sessions.count == 1 && log.sessions[0].config.mode == .dryRun)
+    brainAccepts(log, 0)
+    #expect(log.sent[0] == ["text \(AppState.instantDemoText)"])
+    brainSays(s, "active")
+    #expect(s.demo == .running)
 }
 
 @MainActor
@@ -253,6 +332,134 @@ private func expectNotStuck(_ s: AppState, _ context: Comment) {
         #expect(s.demo == .failed("The mode changed before the dry run finished."))
         #expect(s.forcedMode == nil && s.effectiveMode == .guide)
         #expect(s.defaults.string(forKey: "mode") == "guide")
+    }
+
+    // MARK: Speaking during the dry run
+
+    /// Push to talk while the first-run dry run plans: the press ends the
+    /// dry run, the app reconnects in the user's mode, and the whole request
+    /// reaches that session once it is up. Before the fix the audio streamed
+    /// into the dry-run session (planned as a dry run, then dropped when the
+    /// demo reconnected).
+    @Test func aSpokenRequestDuringTheDryRunReachesASessionInTheUsersMode() {
+        let (s, mic, log) = talkingState("ai.skydive.tests.first-run.talk")
+        dryRunPlanning(s, log)
+
+        s.startListening()
+        #expect(s.listening && mic.running)
+        #expect(s.demo == .failed("The dry run ended for your request."))
+        expectNotStuck(s, "talk key during the dry run")
+        #expect(log.sessions.count == 2 && log.sessions[1].config.mode == .background)
+        #expect(s.status == .connecting)
+        mic.speak([1])
+        mic.speak([2])
+        mic.tail = Data([3])
+        s.stopListening()
+
+        #expect(log.sent[0] == ["text \(AppState.instantDemoText)"])  // nothing spoken reached the dry run
+        #expect(log.sent[1].isEmpty)  // the new session is still connecting
+        brainAccepts(log, 1)
+        #expect(log.sent[1] == ["audio 1", "audio 2", "audio 3", "end"])
+        #expect(s.pendingSpeech.isEmpty)
+        expectNotStuck(s, "after the spoken request")
+    }
+
+    /// Still holding the key when the new session comes up: what was said so
+    /// far goes first, the rest streams on, then the release. Dictation keys
+    /// keep their meaning across the reconnect.
+    @Test func holdingTheKeyAcrossTheReconnectLosesNothing() {
+        let (s, mic, log) = talkingState("ai.skydive.tests.first-run.talk-held")
+        dryRunPlanning(s, log)
+
+        s.startDictating()
+        #expect(s.dictating && s.demo != .running)
+        mic.speak([1])
+        brainAccepts(log, 1)
+        #expect(log.sent[1] == ["audio 1"])
+        mic.speak([2])
+        s.stopListening()
+        #expect(log.sent[1] == ["audio 1", "audio 2", "end dictation"])
+        #expect(log.sent[0] == ["text \(AppState.instantDemoText)"])
+        #expect(s.pendingSpeech.isEmpty)
+    }
+
+    /// A late report from the dry run's task does not reconnect again and
+    /// throw the spoken request away.
+    @Test func theDryRunsLateEndingDoesNotDropTheSpokenRequest() {
+        let (s, mic, log) = talkingState("ai.skydive.tests.first-run.talk-late")
+        dryRunPlanning(s, log)
+        s.startListening()
+        mic.speak([7])
+        s.stopListening()
+        brainSays(s, "done")  // the closed dry-run session's last word
+        #expect(log.sessions.count == 2)
+        brainAccepts(log, 1)
+        #expect(log.sent[1] == ["audio 7", "end"])
+    }
+
+    /// Hands-free turned on during the dry run listens in the user's mode.
+    @Test func handsFreeDuringTheDryRunListensInTheUsersMode() {
+        let (s, _, log) = talkingState("ai.skydive.tests.first-run.hands-free")
+        s.voiceLocal = true  // on-device speech: no cloud warning to answer
+        dryRunPlanning(s, log)
+        s.setHandsFree(true)
+        #expect(s.handsFree && s.demo != .running)
+        expectNotStuck(s, "hands-free during the dry run")
+        #expect(log.sessions.count == 2 && log.sessions[1].config.mode == .background)
+        brainAccepts(log, 1)
+        #expect(log.sent[1] == [EventType.handsFreeStart])
+        #expect(log.sent[0] == ["text \(AppState.instantDemoText)"])
+        s.endHandsFree(notify: false, reason: nil)
+    }
+
+    /// Live turned on during the dry run starts in the user's mode.
+    @Test func liveDuringTheDryRunStartsInTheUsersMode() {
+        let (s, _, log) = talkingState("ai.skydive.tests.first-run.live")
+        s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: true)))
+        dryRunPlanning(s, log)
+        s.setLive(true)
+        #expect(s.live && s.demo != .running)
+        expectNotStuck(s, "Live during the dry run")
+        #expect(log.sessions.count == 2 && log.sessions[1].config.mode == .background)
+        brainAccepts(log, 1)
+        #expect(log.sent[1] == [EventType.liveStart])
+        s.endLive(notify: false)
+    }
+
+    // MARK: Speaking before the session is up
+
+    /// Any press made while the app connects waits for the session, as a
+    /// typed request does, instead of streaming into a socket that drops it.
+    @Test func pressesWhileConnectingWaitForTheSessionInOrder() {
+        let (s, mic, log) = talkingState("ai.skydive.tests.first-run.talk-connecting")
+        s.startListening()
+        #expect(s.status == .connecting && log.sessions.count == 1)
+        mic.speak([1])
+        s.stopListening()
+        s.startListening()  // a second press before the brain answered (reconnects)
+        mic.speak([2])
+        s.stopListening()
+        #expect(s.pendingSpeech.count == 2)
+        let last = log.sessions.count - 1
+        brainAccepts(log, last)
+        #expect(log.sent[last] == ["audio 1", "end", "audio 2", "end"])
+        #expect(s.pendingSpeech.isEmpty)
+    }
+
+    /// A press that cannot be sent (the brain went away, or Stop) is dropped,
+    /// never sent to a later session.
+    @Test func aWaitingPressIsDroppedWhenTheConnectionFailsOrOnStop() {
+        let (s, mic, _) = talkingState("ai.skydive.tests.first-run.talk-fail")
+        s.startListening()
+        mic.speak([1])
+        s.stopListening()
+        s.failPending("The brain stopped.")
+        #expect(s.pendingSpeech.isEmpty)
+        s.startListening()
+        mic.speak([2])
+        s.stopListening()
+        s.stop()
+        #expect(s.pendingSpeech.isEmpty)
     }
 
     // MARK: Finishing and re-opening onboarding

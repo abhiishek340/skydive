@@ -47,6 +47,8 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
 
     /// Tests read outgoing events here (no socket needed).
     var sentTap: ((Envelope) -> Void)?
+    /// And outgoing media frames here.
+    var mediaTap: ((MediaFrame) -> Void)?
 
     public func send(_ env: Envelope) {
         if let only = onlyEventTypes, !only.contains(env.type) { return }
@@ -62,6 +64,7 @@ public final class BrainConnection: NSObject, URLSessionWebSocketDelegate {
     public func send(media: MediaFrame) {
         if onlyEventTypes != nil { return }
         sentFrames += 1
+        mediaTap?(media)
         let t = task
         t?.send(.data(media.encoded())) { [weak self] err in
             if let err, let t { self?.closed("send failed: \(err.localizedDescription)", task: t) }
