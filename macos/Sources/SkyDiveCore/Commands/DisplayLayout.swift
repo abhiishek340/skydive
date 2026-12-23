@@ -54,6 +54,14 @@ public struct DisplayLayout: Equatable, Sendable {
         return [x, y, max(1, Int((Double(rect[2]) * sx).rounded(.up))), max(1, Int((Double(rect[3]) * sy).rounded(.up)))]
     }
 
+    /// The pointer's display when it is one of the frame's `shown` displays,
+    /// else nil (the frame then names its first display). The brain refuses a
+    /// frame whose pointer display is not in its list: one that went quiet
+    /// drops out of the frame while the pointer may still be on it.
+    public static func pointerDisplay(_ pointer: UInt32?, shown: [DisplayGeometry]) -> UInt32? {
+        pointer.flatMap { p in shown.contains { $0.id == p } ? p : nil }
+    }
+
     /// The frame metadata's display list, marking the pointer's display.
     public func frameDisplays(pointer: UInt32?) -> [FrameDisplay] {
         rects.map { FrameDisplay(id: $0.id, rect: $0.rect, pointer: $0.id == pointer) }

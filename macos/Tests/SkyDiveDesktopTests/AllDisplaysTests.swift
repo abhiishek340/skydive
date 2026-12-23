@@ -39,6 +39,12 @@ import Testing
         #expect(l.frameDisplays(pointer: 2).map(\.pointer) == [false, true])
     }
 
+    @Test func thePointersDisplayIsOneOfTheFramesOrNone() {
+        #expect(DisplayLayout.pointerDisplay(2, shown: [Self.laptop, Self.monitor]) == 2)
+        #expect(DisplayLayout.pointerDisplay(2, shown: [Self.laptop]) == nil)  // the monitor went quiet
+        #expect(DisplayLayout.pointerDisplay(nil, shown: [Self.laptop]) == nil)  // the pointer is in a gap
+    }
+
     static func solid(_ w: Int, _ h: Int, _ v: UInt8) -> Data {
         let img = MaskTests.image(w, h) { _, _ in v }
         return ScreenCapturer.jpeg(img, quality: 0.9, context: CIContext())!
@@ -85,6 +91,7 @@ import Testing
         // A display that went quiet drops out instead of freezing in every frame.
         parent.part(frame(Self.laptop, 200, ts: now + 10, changed: [0, 0, 5, 5]))
         #expect(sent.last?.displays?.map(\.id) == [1])
+        #expect(sent.allSatisfy { f in f.displays?.contains { $0.id == f.meta.display } == true })
         parent.stop()
     }
 }

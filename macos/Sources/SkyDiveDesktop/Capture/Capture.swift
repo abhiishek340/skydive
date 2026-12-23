@@ -268,7 +268,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         all = all.filter { newest - $0.ts < 3 * max(options.heartbeat, 0.5) }
         guard !all.isEmpty else { return }
         if f.changedRect == [], !f.fresh, clock.now() - lastSent < options.heartbeat { return }
-        let pointer = Displays.containing(Displays.pointer)?.id
+        let pointer = DisplayLayout.pointerDisplay(Displays.containing(Displays.pointer)?.id, shown: all.map(\.display))
         let pxPerPt = all.map { Double($0.width) / max(1, $0.display.widthPt) }.min() ?? 1
         guard let layout = DisplayLayout.of(all.map(\.display), pxPerPt: pxPerPt,
                                             maxEdge: min(options.allDisplaysMaxEdge, options.maxEdge * all.count),
