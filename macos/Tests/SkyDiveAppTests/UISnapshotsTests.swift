@@ -263,7 +263,8 @@ final class SnapshotHarness {
                "history-routines-suggested", dark, .window())
         render(HistoryView(state: state(), tab: .routines), "history-routines-empty", dark, .window())
         render(ReceiptView(task: Self.failedTask()), "receipt-failed", dark)  // a sheet over History
-        render(ReceiptView(task: Self.failedTask(), problem: "Couldn't save the receipt. You don't have permission to save the file."),
+        render(ReceiptView(task: Self.failedTask(),
+                           problem: ReceiptMenuItems.failure(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError))),
                "receipt-save-failed", dark)
     }
 

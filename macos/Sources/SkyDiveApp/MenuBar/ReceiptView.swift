@@ -210,8 +210,25 @@ struct ReceiptMenuItems: View {
             try text.write(to: url, atomically: true, encoding: .utf8)
             return nil
         } catch {
-            return "Couldn't save the receipt. \(error.localizedDescription)"
+            return failure(error)
         }
+    }
+
+    /// One line that fits beside Export: the common causes in a few words.
+    /// macOS's own sentence repeats "couldn't be saved" and both file and
+    /// folder names, so it is kept only for causes without a short form.
+    static func failure(_ error: Error) -> String {
+        let e = error as NSError
+        if e.domain == NSCocoaErrorDomain {
+            switch e.code {
+            case NSFileWriteNoPermissionError: return "Couldn't save there: no permission."
+            case NSFileNoSuchFileError, NSFileWriteInvalidFileNameError: return "Couldn't save: the folder is gone."
+            case NSFileWriteOutOfSpaceError: return "Couldn't save: the disk is full."
+            case NSFileWriteVolumeReadOnlyError: return "Couldn't save: the disk is read-only."
+            default: break
+            }
+        }
+        return "Couldn't save the receipt. \(error.localizedDescription)"
     }
 
     @MainActor static func copy(_ t: TaskRecord, as f: ReceiptFormat, to pasteboard: PasteboardWriting = SystemPasteboard()) -> String? {

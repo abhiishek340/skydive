@@ -147,7 +147,24 @@ private final class BrokenPasteboard: PasteboardWriting {
     #expect(try String(contentsOf: ok, encoding: .utf8) == "receipt\n")
     // A folder that is not there: the save fails, and says so.
     let why = ReceiptMenuItems.write("receipt\n", to: dir.appendingPathComponent("missing/r.txt"))
-    #expect(why?.hasPrefix("Couldn't save the receipt.") == true)
+    #expect(why?.hasPrefix("Couldn't save") == true)
+    #expect(why?.contains("r.txt") == false, "\(why ?? "")")  // a short cause, not macOS's long sentence
+}
+
+/// The notice sits on one line beside Export and Done: the usual causes in
+/// a few words, macOS's sentence only for the rest.
+@Test func aFailedSaveSaysWhyInAFewWords() {
+    func why(_ code: Int) -> String { ReceiptMenuItems.failure(NSError(domain: NSCocoaErrorDomain, code: code)) }
+    #expect(why(NSFileWriteNoPermissionError) == "Couldn't save there: no permission.")
+    #expect(why(NSFileNoSuchFileError) == "Couldn't save: the folder is gone.")
+    #expect(why(NSFileWriteOutOfSpaceError) == "Couldn't save: the disk is full.")
+    #expect(why(NSFileWriteVolumeReadOnlyError) == "Couldn't save: the disk is read-only.")
+    for code in [NSFileWriteNoPermissionError, NSFileNoSuchFileError, NSFileWriteOutOfSpaceError, NSFileWriteVolumeReadOnlyError] {
+        #expect(why(code).count <= 40)
+    }
+    let other = ReceiptMenuItems.failure(NSError(domain: NSPOSIXErrorDomain, code: 5,
+                                                 userInfo: [NSLocalizedDescriptionKey: "Input/output error."]))
+    #expect(other == "Couldn't save the receipt. Input/output error.")
 }
 
 @MainActor @Test func copyingAReceiptReportsAPasteboardError() throws {
