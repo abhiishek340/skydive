@@ -354,9 +354,9 @@ class Model:
 
     def _cap_decoding(self) -> None:
         """Bound each Whisper pass by `budget` (onnx-asr 0.13 decodes in `_decoding`)."""
-        inner = getattr(self.asr, "asr", None)
+        inner: Any = getattr(self.asr, "asr", None)
         decoding = getattr(inner, "_decoding", None)
-        if decoding is None:
+        if inner is None or decoding is None:
             return
 
         def capped(features: Any, tokens: Any, max_length: int = 448) -> Any:
