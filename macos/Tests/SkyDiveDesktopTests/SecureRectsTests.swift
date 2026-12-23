@@ -10,7 +10,7 @@ import Testing
 /// off the main thread after a frame that changed, at most once per gap;
 /// unchanged frames reuse the last read. Offline: a fake lookup, no screen.
 @MainActor @Suite struct SecureRectsTests {
-    final class Box { var metas: [FrameMeta] = []; var lookups = 0 }
+    final class Box { var metas: [FrameMeta] = []; var lookups = 0; var lookupTimes: [Date] = [] }
 
     /// 640 x 400 points shown as 1280 x 800 pixels: 2 px per point.
     let display = DisplayGeometry(id: 1, x: 100, y: 50, widthPt: 640, heightPt: 400, scale: 2)
@@ -29,7 +29,8 @@ import Testing
             if env.type == EventType.mediaFrameMeta, let m = try? env.payload(FrameMeta.self) { box.metas.append(m) }
         }
         s.secureFieldLookup = { _ in
-            DispatchQueue.main.async { box.lookups += 1 }
+            let at = Date()  // when the read ran, not when main got to it
+            DispatchQueue.main.async { box.lookups += 1; box.lookupTimes.append(at) }
             return fields()
         }
         return (s, box)
@@ -106,10 +107,11 @@ import Testing
     @Test func readsAreSpacedOutWhileTheScreenKeepsChanging() async throws {
         let (s, box) = session { [] }
         for i: UInt32 in 1...6 { s.sendFrame(frame(i)) }
-        try await Task.sleep(nanoseconds: 100_000_000)
-        #expect(box.lookups == 1)  // one read; the next waits out the gap
         try await settle { box.lookups >= 2 }
-        #expect(box.lookups == 2)
+        // Six changed frames at once: the second read waits out the 0.5 s gap
+        // (timed from the reads themselves, so a slow runner cannot fake it).
+        let gap = box.lookupTimes[1].timeIntervalSince(box.lookupTimes[0])
+        #expect(gap >= 0.45, "reads \(Int(gap * 1000)) ms apart")
     }
 
     @Test func blankFramesNeitherReadNorCarryFields() async throws {

@@ -563,12 +563,13 @@ impl Opener for LinuxOpener {
     }
 }
 
-#[cfg(test)]
+// The tests use Unix paths and spawn /bin/sh: CI also builds this crate's
+// tests on Windows, where they do not apply.
+#[cfg(all(test, unix))]
 mod tests {
 
     /// Ctrl-C in SkyDive's terminal goes to its process group: an app it
     /// opened must be in a group of its own, or it dies with SkyDive.
-    #[cfg(unix)]
     #[test]
     fn an_opened_app_runs_in_its_own_process_group() {
         let ours = std::process::Command::new("ps")
