@@ -20,6 +20,9 @@ struct ShortcutRecorder: View {
     @ViewState private var monitor: Any?
     @ViewState private var problem: ShortcutRules.Conflict?
 
+    /// The clear ✕'s width inside the recorder.
+    static let clearWidth: CGFloat = 16
+
     private var conflict: ShortcutRules.Conflict? {
         problem ?? current.flatMap { ShortcutRules.conflict($0, others: others.compactMap { $0 }) }
     }
@@ -39,19 +42,31 @@ struct ShortcutRecorder: View {
                         .font(recording ? T.secondary : T.body.monospacedDigit())
                         .foregroundStyle(recording || current == nil ? P.secondaryText : P.text)
                         .frame(minWidth: 88)
+                        .padding(.horizontal, Self.clearWidth)  // room for the clear ✕, kept even, so the keys stay centred
                 }
                 .help(recording ? "Press the new keys, or Esc to cancel." : "Click, then press the new keys.")
                 .axControl(recording ? "Recording shortcut" : "Shortcut",
                            hint: recording ? "Press the new keys, or Escape to cancel" : "Press to record a new shortcut",
                            value: current?.words ?? "None")
-                // The slot is kept when empty, so every recorder lines up.
-                if clearable, current != nil, !recording {
-                    IconButton("xmark.circle.fill", help: "Remove Shortcut") {
-                        problem = nil
-                        onSet(nil)
+                // The clear ✕ sits inside the recorder's trailing edge, as in System Settings > Keyboard,
+                // so every recorder ends where the row's other controls do.
+                .overlay(alignment: .trailing) {
+                    if clearable, current != nil, !recording {
+                        Button {
+                            problem = nil
+                            onSet(nil)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: Theme.Metric.icon))
+                                .foregroundStyle(P.secondaryText)
+                                .frame(width: Self.clearWidth, height: SettingsView.rowControl)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .padding(.trailing, Theme.Space.xs)
+                        .help("Remove Shortcut")
+                        .axControl("Remove Shortcut")
                     }
-                } else {
-                    Color.clear.frame(width: Theme.Metric.iconHit, height: SettingsView.rowControl).accessibilityHidden(true)
                 }
             }
             .inRow()
