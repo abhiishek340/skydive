@@ -395,7 +395,7 @@ fn the_app_in_front_a_windows_client_reports_gets_its_policy_from_the_real_brain
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("app policy for 'notepad.exe' denies every input")),
+            .any(|e| e.contains("app policy for 'Notepad.exe' denies every input")),
         "{errors:?}"
     );
     for front in [Some("firefox"), None] {
