@@ -125,6 +125,37 @@ import Testing
         #expect(twelve == "Mon, Fri at 11:00 PM")
     }
 
+    /// A hand-edited routines.json: out-of-range values go through the same
+    /// limits as the app's own, and summary never indexes past the week.
+    @Test func decodingAppliesTheLimits() throws {
+        func decode(_ weekdays: String, hour: Int = 9, minute: Int = 30) throws -> RoutineSchedule {
+            let json = #"{"id":"\#(UUID().uuidString)","routine":"r","hour":\#(hour),"minute":\#(minute),"weekdays":\#(weekdays)}"#
+            return try JSONDecoder().decode(RoutineSchedule.self, from: Data(json.utf8))
+        }
+        let s = try decode("[0, 2, 8]", hour: 30, minute: 75)
+        #expect(s.weekdays == [2] && s.hour == 23 && s.minute == 59)
+        #expect(s.summary(calendar: Self.utc, locale: Locale(identifier: "en_GB")) == "Mon at 23:59")
+        #expect(try decode("[]").weekdays.isEmpty)  // every day, as saved
+        // Only bad weekdays left: refused, never widened to every day.
+        #expect(throws: DecodingError.self) { try decode("[0, 8]") }
+    }
+
+    @Test func aBadScheduleDoesNotLoseTheLibrary() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("routines-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("routines.json")
+        var lib = RoutineLibrary()
+        lib.save(name: "weekly report", plan: Self.plan)
+        lib.addSchedule(RoutineSchedule(routine: "weekly report", hour: 7, minute: 30, weekdays: [2]))
+        try lib.save(to: url)
+        let good = try String(contentsOf: url, encoding: .utf8)
+        let bad = #"{"hour":8,"id":"\#(UUID().uuidString)","minute":0,"routine":"weekly report","weekdays":[0,8]}"#
+        try good.replacingOccurrences(of: #""schedules":["#, with: #""schedules":["# + bad + ",").write(to: url, atomically: true, encoding: .utf8)
+        #expect(try String(contentsOf: url, encoding: .utf8).contains(#""weekdays":[0,8]"#))
+        let loaded = RoutineLibrary.load(from: url)
+        #expect(loaded == lib)  // the bad schedule is dropped; the routine and the good schedule stay
+    }
+
     @Test func dueOnlyInsideTheWindowAndNeverCaughtUp() {
         var lib = RoutineLibrary()
         lib.save(name: "daily", plan: Self.plan)

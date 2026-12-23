@@ -23,6 +23,23 @@ public struct RoutineSchedule: Codable, Equatable, Identifiable, Sendable {
         self.weekdays = Array(Set(weekdays.filter { (1...7).contains($0) })).sorted()
     }
 
+    enum CodingKeys: String, CodingKey { case id, routine, hour, minute, weekdays }
+
+    /// A hand-edited or damaged routines.json goes through the limits above:
+    /// hour and minute are clamped, weekdays outside 1...7 dropped. Only a
+    /// list of weekdays with none valid left is refused, since an empty list
+    /// would mean every day.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let weekdays = try c.decode([Int].self, forKey: .weekdays)
+        self.init(id: try c.decode(UUID.self, forKey: .id), routine: try c.decode(String.self, forKey: .routine),
+                  hour: try c.decode(Int.self, forKey: .hour), minute: try c.decode(Int.self, forKey: .minute),
+                  weekdays: weekdays)
+        if !weekdays.isEmpty, self.weekdays.isEmpty {
+            throw DecodingError.dataCorruptedError(forKey: .weekdays, in: c, debugDescription: "no valid weekday")
+        }
+    }
+
     /// "Every day at 9:30 AM", "Mon, Fri at 6:05 PM": the time in the user's
     /// locale (12- or 24-hour), as History shows task times.
     public func summary(calendar: Calendar = .current, locale: Locale = .current) -> String {
@@ -74,6 +91,16 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
     public init(routines: [NamedRoutine] = [], schedules: [RoutineSchedule] = []) {
         self.routines = routines
         self.schedules = schedules
+    }
+
+    enum CodingKeys: String, CodingKey { case routines, schedules }
+
+    /// A schedule that cannot be read is dropped on its own: the routines
+    /// and the other schedules still load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        routines = try c.decode([NamedRoutine].self, forKey: .routines)
+        schedules = try c.decode([Lenient<RoutineSchedule>].self, forKey: .schedules).compactMap(\.value)
     }
 
     /// The brain's lookup key: words joined by one space, case folded
@@ -191,4 +218,10 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
         try enc.encode(self).write(to: url, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
+}
+
+/// Decodes `T`, or nil when that one value is bad.
+private struct Lenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
