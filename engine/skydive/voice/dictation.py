@@ -65,8 +65,17 @@ def tidy(text: str, language: str = "") -> str:
 
     s = _SAY.sub(keep, text)
     s = re.sub(rf"(?<![\w'])(?:{_FILLERS})(?![\w'])[,.]?", "", s, flags=re.IGNORECASE)
-    for spoken, mark in _marks(language):
-        s = re.sub(rf"(?<!\w)[,.]?\s*{re.escape(spoken)}(?!\w)[,.]?", mark, s, flags=re.IGNORECASE)
+    # One pass, so a mark already put in is never taken for the recognizer's.
+    # The recognizer's own punctuation around a spoken mark gives way to it
+    # ("you? Question mark." -> "you?"); before a line break it stays.
+    marks = dict((spoken.lower(), mark) for spoken, mark in _marks(language))
+    spoken_marks = "|".join(re.escape(spoken) for spoken in marks)
+
+    def put(m: re.Match[str]) -> str:
+        mark = marks[" ".join(m.group(2).lower().split())]
+        return (m.group(1) if mark.isspace() else "") + mark
+
+    s = re.sub(rf"\s*([,.?!;:]?)\s*(?<!\w)({spoken_marks})(?!\w)[,.?!;:]?", put, s, flags=re.IGNORECASE)
     s = re.sub(r"[ \t]+([,.;:?!])", r"\1", s)  # no space before a mark
     s = re.sub(r"([,.;:?!])(?=[^\s\d,.;:?!\"\n])", r"\1 ", s)  # one space after it
     s = re.sub(r"[ \t]*\n[ \t]*", "\n", s)

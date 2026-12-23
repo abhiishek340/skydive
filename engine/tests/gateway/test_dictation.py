@@ -27,6 +27,15 @@ from skydive.voice.dictation import tidy
         ("pi is 3.14 period", "Pi is 3.14."),
         ("umbrella and summer", "Umbrella and summer"),  # fillers are whole words only
         ("", ""),
+        # Punctuating recognizers (on-device Whisper wrote the first one) add
+        # their own marks around the spoken ones: one mark, not two.
+        (
+            "Hello, comma, how are you? Question mark new line. I'll see you tomorrow. Period.",
+            "Hello, how are you?\nI'll see you tomorrow.",
+        ),
+        ("Great! Exclamation mark.", "Great!"),
+        ("How are you? New line. Fine.", "How are you?\nFine."),
+        ("Dear Anna, comma. New paragraph. See you soon! Exclamation point.", "Dear Anna,\n\nSee you soon!"),
     ],
 )
 def test_tidy(heard, typed):
@@ -35,6 +44,7 @@ def test_tidy(heard, typed):
 
 def test_spanish_marks_only_in_spanish():
     assert tidy("hola coma qué tal punto", "es") == "Hola, qué tal."
+    assert tidy("Hola, coma, qué tal. Punto.", "es") == "Hola, qué tal."
     assert tidy("hola coma qué tal", "en") == "Hola coma qué tal"
 
 
