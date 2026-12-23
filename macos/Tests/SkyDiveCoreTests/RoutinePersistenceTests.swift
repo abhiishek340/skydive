@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import SkyDiveCore
 
-/// routines.json on disk: a damaged, partial, hand-edited or newer file
-/// never costs the user the routines that can still be read.
+/// routines.json on disk, and schedules across sleep and clock changes:
+/// a damaged, partial, hand-edited or newer file never costs the user the
+/// routines that can still be read, and a schedule fires once at its time.
 @Suite struct RoutinePersistenceTests {
     static let plan = RoutineLibraryTests.plan
 
@@ -106,5 +107,84 @@ import Testing
         more.save(name: "b", plan: Self.plan)
         #expect(throws: (any Error).self) { try more.save(to: url) }
         #expect(RoutineLibrary.load(from: url) == lib)
+    }
+
+    // MARK: - Schedules over sleep and clock changes
+
+    static func cal(_ tz: String) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: tz)!
+        return c
+    }
+
+    static func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+
+    /// Ticks every `step` seconds from `from` to `to` like the app's timer; the names sent.
+    static func run(_ lib: RoutineLibrary, from: Date, to: Date, step: TimeInterval = 20, calendar: Calendar) -> [(Date, String)] {
+        var sent: [(Date, String)] = []
+        var last = from
+        var t = from
+        while t < to {
+            t = t.addingTimeInterval(step)
+            sent += lib.due(from: last, to: t, calendar: calendar).map { (t, $0) }
+            last = t
+        }
+        return sent
+    }
+
+    @Test func afterSleepingPastSeveralTimesOnlyOneJustMissedStillRuns() {
+        var lib = RoutineLibrary()
+        lib.save(name: "daily", plan: Self.plan)
+        lib.addSchedule(RoutineSchedule(routine: "daily", hour: 9, minute: 0))
+        let utc = Self.cal("UTC")
+        // Asleep from Monday 08:00 to Tuesday 09:01: Monday's 09:00 is a day late
+        // and skipped, Tuesday's was a minute ago and runs.
+        #expect(lib.due(from: Self.date("2026-12-21T08:00:00Z"), to: Self.date("2026-12-22T09:01:00Z"), calendar: utc) == ["daily"])
+        // Woken at 09:03, both are too late.
+        #expect(lib.due(from: Self.date("2026-12-21T08:00:00Z"), to: Self.date("2026-12-22T09:03:00Z"), calendar: utc).isEmpty)
+        // Exactly the grace late still runs; it never runs twice.
+        #expect(lib.due(from: Self.date("2026-12-22T08:00:00Z"), to: Self.date("2026-12-22T09:02:00Z"), calendar: utc) == ["daily"])
+        #expect(lib.due(from: Self.date("2026-12-22T09:02:00Z"), to: Self.date("2026-12-22T09:02:20Z"), calendar: utc).isEmpty)
+    }
+
+    @Test func aClockSetBackNeverRunsTwiceInOneTick() {
+        var lib = RoutineLibrary()
+        lib.save(name: "daily", plan: Self.plan)
+        lib.addSchedule(RoutineSchedule(routine: "daily", hour: 9, minute: 0))
+        let utc = Self.cal("UTC")
+        #expect(lib.due(from: Self.date("2026-12-22T09:00:10Z"), to: Self.date("2026-12-22T08:59:00Z"), calendar: utc).isEmpty)
+    }
+
+    @Test func aTimeTheSpringForwardSkipsRunsOnceThatNight() {
+        var lib = RoutineLibrary()
+        lib.save(name: "night", plan: Self.plan)
+        lib.addSchedule(RoutineSchedule(routine: "night", hour: 2, minute: 30))
+        let ny = Self.cal("America/New_York")
+        // 2026-03-08: 02:00 EST jumps to 03:00 EDT; 02:30 does not exist.
+        let sent = Self.run(lib, from: Self.date("2026-03-08T05:00:00Z"), to: Self.date("2026-03-08T09:00:00Z"), calendar: ny)
+        #expect(sent.count == 1)
+    }
+
+    @Test func aTimeTheFallBackRepeatsRunsOnce() {
+        var lib = RoutineLibrary()
+        lib.save(name: "night", plan: Self.plan)
+        lib.addSchedule(RoutineSchedule(routine: "night", hour: 1, minute: 30))
+        let ny = Self.cal("America/New_York")
+        // 2026-11-01: 01:00-02:00 happens twice (EDT, then EST).
+        let sent = Self.run(lib, from: Self.date("2026-11-01T04:00:00Z"), to: Self.date("2026-11-01T08:00:00Z"), calendar: ny)
+        #expect(sent.count == 1)
+        #expect(sent.first.map { $0.0 } ?? .distantPast <= Self.date("2026-11-01T05:32:00Z"))  // the first 01:30 (EDT)
+    }
+
+    @Test func weekdayTimesAcrossAWeekWithADSTChangeEachRunOnce() {
+        var lib = RoutineLibrary()
+        lib.save(name: "workday", plan: Self.plan)
+        lib.addSchedule(RoutineSchedule(routine: "workday", hour: 9, minute: 15, weekdays: [2, 3, 4, 5, 6]))
+        let ny = Self.cal("America/New_York")
+        // Sat 2026-10-31 to Sat 2026-11-07, across the fall-back night.
+        let sent = Self.run(lib, from: Self.date("2026-10-31T04:00:00Z"), to: Self.date("2026-11-07T04:00:00Z"), step: 60, calendar: ny)
+        #expect(sent.count == 5)
+        let local = sent.map { ny.dateComponents([.weekday, .hour, .minute], from: $0.0) }
+        #expect(local.allSatisfy { (2...6).contains($0.weekday!) && $0.hour == 9 && ($0.minute! >= 15 && $0.minute! <= 17) })
     }
 }

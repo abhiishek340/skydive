@@ -61,15 +61,22 @@ public struct RoutineSchedule: Codable, Equatable, Identifiable, Sendable {
         return date.formatted(style)
     }
 
-    /// The first time this schedule fires after `date`, or nil.
+    /// The first time this schedule fires after `date`, or nil. A time the
+    /// clocks skip (spring forward) fires at the next time that exists; a
+    /// time they repeat (fall back) fires at its first occurrence only.
     public func next(after date: Date, calendar: Calendar = .current) -> Date? {
+        let at = DateComponents(hour: hour, minute: minute, second: 0)
         var from = date
-        for _ in 0..<8 {  // a week and a day covers every weekday set
-            guard let t = calendar.nextDate(after: from, matching: DateComponents(hour: hour, minute: minute, second: 0),
-                                            matchingPolicy: .nextTime)
-            else { return nil }
-            if weekdays.isEmpty || weekdays.contains(calendar.component(.weekday, from: t)) { return t }
+        for _ in 0..<9 {  // a week and a day covers every weekday set, plus one repeated time
+            guard let t = calendar.nextDate(after: from, matching: at, matchingPolicy: .nextTime) else { return nil }
             from = t
+            // The second occurrence of a repeated time: that day already had it.
+            if let first = calendar.nextDate(after: calendar.startOfDay(for: t).addingTimeInterval(-1), matching: at,
+                                             matchingPolicy: .nextTime, repeatedTimePolicy: .first),
+               first < t, calendar.isDate(first, inSameDayAs: t) {
+                continue
+            }
+            if weekdays.isEmpty || weekdays.contains(calendar.component(.weekday, from: t)) { return t }
         }
         return nil
     }
@@ -190,12 +197,17 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
 
     /// Routine names due in (`from`, `to`], each once. A time missed by more
     /// than `grace` (the Mac slept, the app was closed) is skipped, never
-    /// caught up: nobody expects a routine to run hours late.
+    /// caught up: nobody expects a routine to run hours late. Only the last
+    /// `grace` of the window is looked at, so after a long sleep a time that
+    /// fell just before waking still runs while older ones are skipped.
     public func due(from: Date, to: Date, grace: TimeInterval = 120, calendar: Calendar = .current) -> [String] {
         guard to > from else { return [] }
+        // next(after:) is strictly after: start a moment before the grace
+        // window so a time exactly `grace` ago still counts.
+        let start = max(from, to.addingTimeInterval(-grace - 0.001))
         var names: [String] = []
         for s in schedules {
-            guard let t = s.next(after: from, calendar: calendar), t <= to, to.timeIntervalSince(t) <= grace,
+            guard let t = s.next(after: start, calendar: calendar), t > from, t <= to, to.timeIntervalSince(t) <= grace,
                   let r = routine(named: s.routine), !names.contains(r.name)
             else { continue }
             names.append(r.name)
