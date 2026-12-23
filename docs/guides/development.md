@@ -104,7 +104,7 @@ git -C /tmp/freefall-upstream fetch origin '+refs/pull/*/head:refs/upstream-pr/*
 
 | Symptom | Fix |
 |---|---|
-| Permissions lost after a rebuild | Ad-hoc signatures change each build: use `make app-stable` |
+| Permissions lost after a rebuild | Ad-hoc signatures change each build: rebuild with `make app-stable` and grant the permissions once more; later `make app-stable` builds keep them |
 | App cannot find its engine | Run `make app` from the repository root, then Retry. Log: `~/Library/Logs/SkyDive/brain.log` |
 | `~/.skydive` refused as shared | `chmod 700 ~/.skydive` |
 | "brain could not prove it is the one SkyDive started" | Another program holds port 8765: quit it, or restart it with `skydive serve` |

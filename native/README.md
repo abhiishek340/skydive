@@ -66,9 +66,13 @@ connecting to the brain at ws://127.0.0.1:8765/v1/session
 connected to skydive/0.1 (session s_d332…): dry-run mode, sharing the full screen
 task 1 active: show me a dry run
 say: This is a dry run. I plan every click and key, and post nothing.
-Done: dry run finished, nothing was sent to your apps
+done: Dry Run, nothing was done (planned: dry run finished, nothing was sent to your apps). Choose Background or Drive to act.
 ```
 
+A dry run that planned actions ends `done: Dry Run, nothing was done
+(planned: …)`; a guide run, `done: Guide mode, nothing was done (planned: …)`.
+When the model needs an answer from you, the last
+line is `asked: <question> (answer with a new --text request)`, exit 0.
 A confirmation the brain asks for is declined (the command line cannot ask
 you) and says so. Errors go to stderr as two lines, what happened and what
 to do:
@@ -99,8 +103,9 @@ and buttons are released, and the brain is told (`computer.input.nack`,
 scope `escape`). The last line says which: `stopped: you pressed Esc twice`,
 `stopped: you pressed Ctrl-C`, `stopped: the terminal closed` (SIGHUP, the
 Windows console closing) or `stopped: asked to stop` (SIGTERM, Windows logoff
-or shutdown). A second Ctrl-C exits at once. When `--seconds` runs out the
-brain is told the same way.
+or shutdown). Ctrl-C before or while connecting ends the same way (exit
+130, and the request is never sent). A second Ctrl-C exits at once. When
+`--seconds` runs out the brain is told the same way.
 
 The brain restarting mid-run ends the run with exit 3 after held input is
 released; the client does not reconnect, because the task lived in the old

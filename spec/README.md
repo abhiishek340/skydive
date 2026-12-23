@@ -84,6 +84,16 @@ run every vector through the client parsers.
 - Esc twice stops everything (`computer.input.nack` with scope `escape`). A client
   that draws clears its drawings on one Esc and says so (`draw.event` cleared).
 - Drawings never post input and are never drawn over a password field.
+- A client may list the password fields in a frame in `media.frame.meta`
+  `secure_rects` (frame pixels, at most 32, never their values). The brain
+  treats the list as untrusted; a click inside one makes typed text after it
+  ask (CREDENTIALS). The Rust clients send none yet.
+- An `open` line with `front: true` (an open the user asked for directly,
+  including one the model finishes after the name matched no app) brings what
+  it opened forward, in Background as in Drive. Without it a Background open
+  never takes focus. Refusals run first, and dry-run opens nothing.
+- `input.text.append` with `replay: true` (History's Replay as Dry Run) runs
+  as a dry run for that task only; the session keeps its mode.
 - Never-touch apps (`session.created.never_touch`, capability `never_touch`): a
   client that declares the capability streams nothing until `session.created`,
   blacks out those apps' windows in every frame and refuses any input that would

@@ -20,7 +20,7 @@ everything.
 Status lines (connecting, connected, each task state, replies, the ending)
 go to stdout; errors go to stderr with a `hint:` line saying what to do. The
 flags, the output and the exit codes (0 done, 1 task did not finish, 2 bad
-arguments, 3 no brain, 4 refused, 5 setup failed, 130 stopped by you) are
+arguments, 3 no brain, 4 refused, 5 setup failed, 130 stopped) are
 shared with the Linux client: see [Command line](../README.md#command-line).
 
 If every build script fails on Windows with `LNK1104: cannot open file

@@ -13,9 +13,9 @@ check, risky ones wait for your approval, and Esc twice stops everything.
 |---|---|
 | **Talk or type** | Push-to-talk (⌃Space; ⌃⇧Space with several keyboard layouts) or a text box (⇧⌘Space). Cloud or on-device speech-to-text with custom words. Dictation into any field. Opt-in hands-free with an optional "SkyDive" wake word. Spoken replies you can talk over. |
 | **See the screen** | Only changed frames, downscaled, plus the app's accessibility elements as a numbered list. On-device text recognition fills in when an app exposes few. |
-| **Act** | **Dry-run** (shows the plan, posts nothing), **Background** (acts in one app, pointer stays put), **Drive** (real mouse and keyboard, opt-in), **Guide** (points and draws, never acts). |
+| **Act** | **Dry Run** (plans, never acts), **Background** (acts in one app, pointer stays put; where a new install starts), **Drive** (real mouse and keyboard, opt-in), **Guide** (points and draws, never acts). |
 | **Any model** | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan via the Codex CLI. A fast "decider" model answers yes/no checks. |
-| **Quick commands** | "Scroll down", "next tab", "open Safari", "switch to Finder", "select all" run with no model call. "Undo that" takes back SkyDive's last typing (and says when a step, such as a send, cannot be undone). |
+| **Quick commands** | "Scroll down", "next tab", "open Safari", "Can you open Chrome?", "open Safari now", "switch to Finder", "select all" run with no model call. "Undo that" takes back SkyDive's last typing (and says when a step, such as a send, cannot be undone). |
 | **Live mode** (preview) | One realtime model hears you and watches the screen, acting while you speak. |
 | **Automation** | MCP server for other agents (Claude Code, Codex, Cursor). Your MCP servers as tools. Routines that replay without the model; a scheduled routine's first run is a dry run. Requests queue while a task runs. "Tell me when …" watches notify, never act. `skydive://ask?text=…` links fill the request box. |
 
@@ -31,7 +31,11 @@ make app-stable     # same as app, signed locally so macOS keeps permissions acr
 ```
 
 First launch walks you through Screen Recording, Accessibility and Microphone access, a model, and what is sent
-where, then offers a safe dry run.
+where, then offers a safe dry run. A request you type or speak during that dry run ends it and runs in the mode you
+picked.
+
+If a rebuild drops the permissions (a plain `make app` signs ad hoc, and the signature changes each build), rebuild
+with `make app-stable` and grant them once more; later `make app-stable` builds keep them.
 
 Engine only:
 
@@ -44,8 +48,21 @@ uv pip install --python .venv/bin/python -e '.[dev]'   # add ,voice for the micr
 
 ## Use
 
-**App:** hold ⌃Space and speak, or type in the menu-bar popover. Pick Dry-run, Background, Drive or Guide in the
-popover. Settings > Privacy > Share: This Display (default), All Displays, or One App (Private mode).
+**App:** hold ⌃Space and speak, or type in the menu-bar popover. Pick Dry Run, Background, Drive or Guide in the
+popover (a new install starts in Background). Settings > Privacy > Share: This Display (default), All Displays, or
+One App (Private mode).
+
+- **Dry Run** plans and never acts. The task ends "Dry Run, nothing was done (planned: …)". When it planned
+  actions, the popover offers **Run in Background**, which switches to Background and asks the same request again
+  (with the Demo model, which only plans, the button is Choose Model… instead).
+- **History > Replay as Dry Run** replays that one task as a dry run. Your mode stays as it was.
+- **Opening things:** "open Music" opens the Music app; "open the Music folder" opens the folder. A path (`~/…`,
+  `/…`) only ever opens a folder. Loose app names work ("chrome", "vs code"). A name that matches no app or folder,
+  or more than one app, goes to the model (when a model with a key is set up). An open you ask for comes to the
+  front, in Background too; in Background, other apps the model opens during a task stay behind your window.
+- **Settings during a task:** a Privacy change that shares less or asks more (narrowing Share, turning on "Ask
+  before sending, deleting or paying") applies at once and stops the task ("Stopped to apply your change."). One
+  that shares more or asks less, and Pointer changes, wait for the task to end ("Applies after this task.").
 
 **Terminal:**
 
@@ -55,7 +72,7 @@ popover. Settings > Privacy > Share: This Display (default), All Displays, or On
 | `skydive run --live --text "…"` | Act for real (asks first; `--yes-live` skips) |
 | `skydive run --voice --provider gemini:gemini-3.1-flash-lite` | Talk instead of typing |
 | `skydive serve` | Engine for a client you start yourself (`ws://127.0.0.1:8765`; `--port` or `SKYDIVE_PORT` picks another) |
-| `skydive doctor [--ping] [--bundle] [--port N]` | Check setup, and the engine on serve's port; `--bundle` writes a redacted diagnostics zip |
+| `skydive doctor [--ping] [--bundle] [--port N]` | Check setup, and the engine on serve's port (`--port`, else `SKYDIVE_PORT`, else 8765); `--bundle` writes a redacted diagnostics zip |
 | `skydive models --provider openrouter --vision` | Public model list (OpenRouter or Vercel); no key sent |
 | `skydive replay [run]` | Per-action timing of the last (or given) run |
 | `skydive notes add Mail "Sign emails with 'Best, Sam'"` | Instructions for one app only (`list`, `remove`, `clear`) |
@@ -78,13 +95,16 @@ then `skydive mcp --http 127.0.0.1:8766`. MCP clients use your configured model 
 
 **What asks first or is refused**
 - Sending, deleting, paying and entering credentials ask first. Dangerous shell commands are refused.
+- Typing into a password field asks, also right after a click into one (unless confirmations are off). The
+  confirmation shows how many characters, never the text.
 - Terminals, system settings and links that carry data out always ask.
 - Before a send, the named recipient is checked against the To field or chat header: a mismatch blocks the send
   (even with confirmations off); a match is shown on the confirmation.
 - When unsure which element "this" means, SkyDive asks.
 - Per-app rules (`app_policy`) can only tighten.
-- Never-touch apps are blacked out of every frame and never get input. A whole-screen session from a client that
-  cannot black them out (Windows and Linux today) is refused while the list is set.
+- Never-touch apps are blacked out of every frame and never get input. `open` checks the app a name resolves to and
+  the app that handles a link, so a listed app cannot be opened by another name or through a link. A whole-screen
+  session from a client that cannot black them out (Windows and Linux today) is refused while the list is set.
 - Password fields are never read.
 
 **What stops it**
@@ -162,8 +182,8 @@ deny = ["all"]
 | `context_tokens` | `0` | Planner context window; 0 = from the adapter or catalog | |
 | `compact_at` | `0.7` | Share of the window past which the prompt sheds frames and rows | |
 | **Cost** | | | |
-| `costs."vendor:model"` | — | `input`, `output` in USD per million tokens (OpenRouter supplies its own) | no |
-| `daily_budget_usd` | `0` | Refuse new tasks and Live past today's spend; 0 = no cap | no |
+| `costs."vendor:model"` | — | `input`, `output` in USD per million tokens. Without it: OpenRouter's own price, then the vendor's listed price for SkyDive's default models; any other model shows "price not listed" | no |
+| `daily_budget_usd` | `0` | Refuse new tasks and Live past today's spend, or when the model has no price; 0 = no cap | no |
 | `cost_log` | `true` | Per-call ledger in `data_dir/costs.jsonl` | no |
 | **Safety** | | | |
 | `confirmations` | `true` | Ask before send, delete, pay, credentials. Deny rules apply either way | no |
@@ -183,7 +203,8 @@ deny = ["all"]
 | `max_seconds` | `120` | Time limit per task | lower only |
 | `max_tokens` | `600` | Reply size per planner turn | lower only |
 | `frames_per_turn` | `1` | Frames per planner turn | lower only |
-| `app_response_timeout_s` | `1.5` | Wait for the app to react to an action | |
+| `app_response_timeout_s` | `1.5` | Wait for the screen to change after an action | |
+| `ax_response_timeout_s` | `0.3` | The same wait after an action the app confirmed through accessibility; none after one that cannot change the screen (a modifier press, `copy`) | |
 | **Capture** | | | |
 | `fps` | `4` | Capture rate | lower only |
 | `max_edge` | `1280` | Longest frame edge, pixels | lower only |
@@ -211,7 +232,7 @@ deny = ["all"]
 | **Watches and tools** | | | |
 | `watch_minutes` | `30` | "Tell me when …" watches end after this | lower only |
 | `watch_checks_per_minute` | `6` | Most decider checks per minute (1–60) | lower only |
-| `mcp_servers.<name>` | — | `command`, `allow` (tools offered; each call asks), `trusted` (run without asking; never send/delete tools) | no |
+| `mcp_servers.<name>` | — | `command`, `allow` (tools offered; each call asks), `trusted` (run without asking; never send/delete tools). API keys and tokens are kept out of the servers' environment | no |
 | **Pointer lane** | | | |
 | `pointer` | `""` | `dexter` or `dexter:ws://host:port/ws` (also `SKYDIVE_POINTER`) | no |
 | `dexter_url` | `""` | dexter-server URL (also `SKYDIVE_DEXTER_URL`) | no |
@@ -272,6 +293,9 @@ Pick one; the text of your request still goes to your model.
   any other host is refused. Other port: `SKYDIVE_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:<port>/v1`.
 
 `skydive doctor` checks either. Live mode stays off while voice is local, because it streams your voice.
+
+Push to talk takes up to 120 s per press; past that, nothing is sent and SkyDive says so. The on-device Whisper
+models hear the whole press (in 30 s parts cut at pauses), not only its first 30 s.
 
 ## Live mode
 
