@@ -2972,3 +2972,58 @@ Wayland desktops.
 **Not done or not measured:**
 - Nothing ran on real Windows or Linux; the Linux behaviour is tested with the real `ElementsOnly` and fakes.
 - `docs/architecture/file-inventory.md` not refreshed (run `tools/docs/inventory.py` after this commit).
+
+### 2026-12-23 — Backlog P-14: the focused window's title in the pre-send recipient check
+
+The recipient check saw only element rows, so a chat app that shows the contact only as plain text in its header got
+"unsure". `client.state` now carries the focused window's title, and the check reads it as one more source.
+
+- **Protocol (`spec/skydive-protocol.v1.json`, `spec/README.md`):** optional, additive `client.state.window_title`
+  (string, 1 to 200 characters). The generated wire types cover brain-to-client events only, so
+  `tools/protocol/wire_types.py` regenerated nothing (`--check` clean).
+- **Cleaning, the same in all three clients and the brain:** control characters and line or paragraph separators
+  become spaces, bidirectional controls go, runs of white space become one space, at most 200 characters (Unicode
+  scalars), cut before a space rather than ending on one.
+- **macOS (`SkyDiveCore/Protocol/WindowTitle.swift`, `ClientSession.publishState`, `AXSearch.windowTitle`):** the
+  focused window's AXTitle is read off the main thread with the focus, from the app AX may read (the target in
+  Private mode, else the frontmost app; never a never-touch app). `WindowTitleReporter` sends it only when the read
+  is of the app that may be read now (a read that finished after an app switch is dropped), never for a listed app,
+  in Private mode only the target's, and holds a title that keeps changing within one app to one change a second;
+  another app's title, or none, goes at once. `client.state` still goes only on change.
+- **Windows and Linux (`native/core/src/privacy.rs` `title_for_wire`, `session.rs`):** `FrontApp` carries every
+  name the app answers to and the window title. Windows reads GetWindowTextW of the foreground window (no message is
+  sent to another process, so a hung app cannot stall it); X11 reads the active window's `_NET_WM_NAME`. The title is
+  sent only when `frontmost_for_wire` would name the app (Private mode: only the target instance) and neither the
+  name nor any other name it answers to (Windows image path, Linux process names and WM_CLASS) is on the never-touch
+  list. A title change is a `client.state` change; the app in front is read at most once per `state_interval`.
+- **Brain (`policy/recipient.py`, `gateway/session.py`, `gateway/wire.py`, `agent/observer.py`):** each report
+  replaces the title (a report without one leaves none, so an earlier app's title never stays); anything but text is
+  dropped without an error; a title whose app (the target, else the reported front app) is on the never-touch list is
+  dropped, so it reaches neither the planner nor the check. The check: a row naming someone else stays a mismatch
+  whatever the title says; a row that matches beside a title "Chat with X" naming someone else is unsure; with no
+  row, a title naming the recipient as a whole word is a match, "Chat with X" naming someone else is a mismatch (as
+  the same header row), any other title leaves it unsure.
+- **How the title reaches the model and the logs:** like other client state, in the planner's "Client state
+  (untrusted)" hint (JSON, 1 KB for the whole state), which the system prompt already treats as untrusted screen
+  text. In the check's evidence (confirmation, receipt, audit log, run log) it is quoted and capped at 80 characters
+  and marked untrusted app text, exactly as To-field text is; nothing else logs it.
+
+**Results** (this Mac; worktree venv `.venv-t`, `SKYDIVE_PYTHON` set to it):
+
+| Check | Result |
+|---|---|
+| New Python tests (`engine/tests/policy/test_recipient_window_title.py`, 39) | a title-only contact matches (5 title shapes); no title, or one that names no one, stays unsure; "Chat with Bob" alone is a mismatch; a title never turns a mismatching To field into a match; a title conflicting with a matching To field is unsure; malformed titles (number, list, dict, bytes, empty, controls only, bidi only) are ignored; evidence is cleaned and capped; the brain's run asks with a title match and still denies a wrong To field; session ingress cleans, caps, drops malformed titles without an error, forgets an older title, never keeps a never-touch app's title (macOS, Windows and Linux naming) nor shows it to the planner; the title reaches the planner as untrusted client state |
+| New Swift tests (`WindowTitleTests`, 7; `clientPayloadsEncodeOnlySpecKeys` extended) | sent and sent on change; throttled within one app, never across apps; capped and cleaned; never for a never-touch app (by name or bundle id); in Private mode never another app's, nor any while the target is missing; a stale read of another app is not sent |
+| New Rust tests (8: `session_fake.rs` 4, `privacy::tests` 2, Windows 1, Linux 1; spec and schema tests send a title) | sent on change, cleaned and capped, key left out when empty; one read and send per interval; never for a never-touch app by its name, image path or another name; in Private mode never another app's or a reused pid's; `window_text` and `_NET_WM_NAME` decoding |
+| Mutation checks | each fails a test: keeping an older title across reports, not dropping a never-touch app's title in the brain, a title overriding a mismatching row, the Rust rule not checking other names or Private mode |
+| Python: whole suite; ruff check, ruff format --check; mypy gate | **6588 passed**, 27 skipped, 2 xfailed; clean; `types: ok` |
+| Swift: whole suite (`macos/scripts/test.sh`); `make ci-swift-lint` | **952 passed** (322 + 369 + 261); clean |
+| Rust: whole suite (`--test-threads=1`) | **441 passed**, 0 failed, 4 ignored |
+| `make check-windows`, `make check-linux`; clippy `-D warnings` for the host, Windows and Linux targets; `cargo fmt --check` | clean |
+
+**Not done or not measured:**
+- No title read has run against real apps: the macOS AXTitle read was not exercised on the live desktop (testers may
+  not drive the user's apps), and the GetWindowTextW and `_NET_WM_NAME` reads were type-checked from macOS only.
+- In Private mode the Windows and Linux clients send the target's title only while it is in front; macOS reads the
+  target's focused window whenever AX can. Wayland sends no title.
+- Any title that names the recipient's first name counts, chat window or not (backlog P-14).
