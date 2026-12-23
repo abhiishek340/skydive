@@ -2800,3 +2800,58 @@ before and after the change):
 | Python: whole suite (base `36c5e39` plus this change) | **6424 passed**, 27 skipped, 2 xfailed |
 | ruff check, ruff format --check | clean |
 | Swift, Rust | **not run**: no Swift or Rust file changed |
+
+### 2026-12-23 — Backlog P-25: receipt pictures in the macOS app (switch, receipt sheet, export)
+
+**Done:**
+- **Settings > Privacy > Receipts:** "Keep before and after pictures with receipts", off by default, with one line
+  under it: "Pictures stay on this Mac, only for one-app sessions, never with a password field on screen, and are
+  deleted after 30 days." (30 is `receipt_pictures_keep_days`' default.)
+- **How it reaches the brain:** a `serve` flag, `--receipt-pictures=on|off`, always passed to the brain the app
+  starts, so the switch decides whatever the config file or `SKYDIVE_RECEIPT_PICTURES` says. Not the stdin settings
+  line: that line exists to keep never-touch app names out of `ps`, and an on/off flag is not secret; the app's other
+  brain settings (ask when unsure, compaction, voice) are `serve` flags that replace the config value. A brain the app
+  did not start keeps its own config. The brain log says "receipt pictures: on, …" when they are on.
+- **When a change applies:** it is a session setting (`SessionSettings.receiptPictures`). Turning it on during a task
+  waits for the task ("Applies after this task."); turning it off stops the task at once ("Stopped to apply your
+  change."), like the other settings that share more or less. The reconnect restarts the app's brain because its
+  flags changed (`BrainProcess.ensure`).
+- **`task.receipt` names the pictures:** spec `Receipt.pictures` (new `ReceiptPictures`: `before`, `after`, each an
+  id or null, and `not_kept` with the reason), additive; ids must match the brain's file-name pattern for their slot.
+  Sent only to clients with `secure_rects` (only they can have pictures, and older Rust clients refuse unknown fields).
+  Never bytes, never a path. Wire types regenerated.
+- **How the app gets the bytes:** it reads the files itself from `~/.skydive/receipt-pictures`, the brain's default
+  data folder (`SkyDiveDesktop/Security/ReceiptPictureFile.swift`), with the brain's rules: only an id of the brain's
+  pattern in its own slot, the folder this user's and owner-only (checked with `lstat`), the file opened with
+  `O_NOFOLLOW | O_NONBLOCK` and checked with `fstat` (this user's, a plain file, at most 4 MB), then decoded in full
+  as a JPEG (also ending with its EOI marker). Chosen over a new session event: the app and the brain it starts share
+  the folder, and the bytes stay off the socket. A brain with another `data_dir`, or on another machine, shows each
+  picture as "Missing" (backlog P-25).
+- **Receipt sheet:** a "Screen" section with Before and After when the receipt has pictures; a gray box saying
+  "Missing", "Damaged" or "Not kept" otherwise, and the brain's reason in small text ("Not kept: a password field may
+  be on screen."). No section when pictures were off. History keeps the ids in `history.json`.
+- **VoiceOver:** each picture is one element, "Screen before the first action" / "Screen after the last action",
+  with the value "missing", "damaged" or "not kept, <reason>"; a shown picture has the image trait.
+- **Export:** unchanged by default (Copy, Save as Text, Save as JSON never carry the pictures, their ids or the
+  folder). A separate "Save Receipt with Pictures…" item, shown only when the receipt names a kept picture, writes the
+  JSON with the pictures that load as `data:image/jpeg;base64,…`, and says "The pictures are no longer on this Mac."
+  when none does.
+
+**Results** (this Mac; worktree venv `.venv-t`, linked as the worktree's `.venv` so the repo-brain Swift tests run):
+
+| Check | Result |
+|---|---|
+| Python: new and changed tests | `test_receipt_pictures.py` **47 passed** (task.receipt carries the ids and each reason and fits the spec, three shapes; none without `secure_rects`; the spec refuses paths, swapped slots, a missing slot, unknown reasons and bytes; brain ids fit the spec pattern; over the socket the client gets exactly the files kept and never the folder, a path or the bytes, and the same as the run log). `test_serve_brain_settings.py` **25 passed** (on, off, wins over the config file and the environment, default off, only on or off, the log note) |
+| Python: whole suite | **6510 passed**, 27 skipped, 2 xfailed, 0 failed |
+| ruff check, ruff format --check, `wire_types.py --check` | clean |
+| Swift: new tests | `ReceiptPictureFileTests` (9): reads back, missing, damaged (not JPEG, cut short, empty, PNG), only brain ids in their slot, links never followed (file or folder), a folder others can reach, a folder in place of a file, a pipe never blocks, oversized. `ReceiptPicturesModelTests` (10): ids kept in History, both shown, missing and damaged, not kept with and without a reason, no section without pictures, a path in History never read, export leaves them out by default, Save with Pictures embeds only what loads, the choice offered only with a kept picture. `theReceiptNamesItsPictures` (VoiceOver labels and values, none without pictures). Settings: persists across a relaunch, `--receipt-pictures=off/on` in the brain arguments, the sentence; turning on waits for the task, turning off stops it and says so, undoing a waiting change keeps the task. `receiptPicturesReachTheBrainAndRestartIt` (a real brain: the flag in its arguments, the log note, a change restarts it) |
+| Targeted mutation checks | each fails a test: no tighter rule for turning off, no `O_NOFOLLOW`, no folder permission check, ids not tied to their slot, no `secure_rects` gate on the wire |
+| Swift: whole suite | **939 passed** (322 + 362 + 255), 3 skipped (opt-in Keychain and real-provider tests); `make ci-swift-lint` clean |
+| Rust: whole suite against this brain (`SKYDIVE_PYTHON`, `--test-threads=1`); `cargo fmt --check`; clippy `-D warnings` | **399 passed**, 0 failed, 4 ignored; clean |
+| Screenshots | the receipt sheet with a kept and a not-kept picture, light and dark, and Settings > Privacy, rendered to a scratch folder with `SKYDIVE_SNAPSHOT_DIR` (`receipt-pictures` added to the snapshot set) and checked by eye |
+
+**Not done or not measured:**
+- No real Private task on this Mac's desktop (rules for this run: no Drive mode or input to real apps); the brain side
+  was run over a real socket with a fake client, the app side with files written by the tests.
+- Still open in P-25: whole-screen pictures (owner's decision), a non-default `data_dir` or a remote brain, Windows
+  and Linux.

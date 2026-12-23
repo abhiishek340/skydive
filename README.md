@@ -128,11 +128,13 @@ then `skydive mcp --http 127.0.0.1:8766`. MCP clients use your configured model 
 - Every safety decision goes into a tamper-evident audit log (`skydive audit verify`).
 - Keys and tokens are scrubbed from logs and errors. Run logs (`~/.skydive/runs`) and history keep timings and
   command shapes, never typed text or screen content.
-- Receipt pictures are off by default. With `receipt_pictures` on, a Private (One App) task from the Mac app keeps
-  two small pictures in `~/.skydive/receipt-pictures`: the screen before its first action and after its last. They
-  are owner-only, never sent anywhere, and removed after `receipt_pictures_keep_days`. A screen with a password field
-  is not kept. Whole-screen sessions keep none for now, and the receipt says why: a password field in another window
-  would not be noticed.
+- Receipt pictures are off by default (Settings > Privacy > "Keep before and after pictures with receipts", or
+  `receipt_pictures`; the app's switch decides for the brain it starts). With them on, a Private (One App) task from
+  the Mac app keeps two small pictures in `~/.skydive/receipt-pictures`: the screen before its first action and after
+  its last. They are owner-only, never sent anywhere, and removed after `receipt_pictures_keep_days`. The receipt in
+  History shows them, read from that folder; Export leaves them out unless you choose Save Receipt with Pictures. A
+  screen with a password field is not kept. Whole-screen sessions keep none for now, and the receipt says why: a
+  password field in another window would not be noticed.
 - Save Diagnostics (menu-bar icon, right-click; or `skydive doctor --bundle`): versions, doctor report,
   permissions, last 200 brain-log lines, last run's timings. Keys redacted, typed text masked.
 
