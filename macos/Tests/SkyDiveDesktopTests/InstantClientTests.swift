@@ -241,4 +241,65 @@ import Testing
         let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
         #expect(UserInputTap.observe(.keyDown, key, time: 1)?.x == nil)
     }
+
+    /// Before: "open Chrome" in Background opened Chrome behind the user's
+    /// window, and it looked like nothing happened. `front` (an open the user
+    /// asked for) brings it forward in Background; without it Background still
+    /// never takes focus. Dry-run never opens, Guide refuses, and the
+    /// never-touch, own-app and target refusals still come first.
+    @Test func aUserOpenComesForwardInBackgroundOnlyWhenMarked() {
+        let opens = Opens()
+        let bg = executor(.background, opens: opens)
+        bg.runningPID = { _ in nil }
+        #expect(bg.execute(.open(target: "Safari"), mapping: nil, front: true).ok)
+        #expect(bg.execute(.open(target: "Safari"), mapping: nil).ok)
+        #expect(bg.execute(.open(target: "https://example.com"), mapping: nil, front: true).ok)
+        #expect(executor(.drive, opens: opens).execute(.open(target: "Safari"), mapping: nil).ok)
+        #expect(opens.calls.map(\.1) == [true, false, true, true])
+        #expect(bg.postedCount == 0)
+
+        let before = opens.calls.count
+        let dry = executor(.dryRun, opens: opens).execute(.open(target: "Safari"), mapping: nil, front: true)
+        #expect(dry.ok && dry.via == "dry-run")
+        let guide = executor(.guide, opens: opens).execute(.open(target: "Safari"), mapping: nil, front: true)
+        #expect(!guide.ok && guide.error == Executor.guideRefusal)
+        let never = executor(.background, opens: opens)
+        never.neverTouch = NeverTouchList(["Safari"])
+        #expect(never.execute(.open(target: "Safari"), mapping: nil, front: true).error == NeverTouchList.refusal)
+        let own = executor(.background, opens: opens)
+        own.isOwnApp = { $0 == "/Applications/Safari.app" }
+        #expect(own.execute(.open(target: "Safari"), mapping: nil, front: true).error == Executor.ownAppRefusal)
+        let bound = executor(.background, target: "FixtureApp", opens: opens)
+        #expect(bound.execute(.open(target: "Safari"), mapping: nil, front: true).error == "off_target_app")
+        #expect(opens.calls.count == before)
+    }
+
+    /// The wire field reaches the open: a Background session opens a
+    /// `front` line with activation and the same line without it in the background.
+    @MainActor @Test func theWireFrontFieldReachesTheOpen() async throws {
+        let wire = try JSONDecoder().decode(WireCommand.self, from: Data(#"{"cmd_id":"c","line":"open \"Safari\"","front":true}"#.utf8))
+        #expect(wire.front == true)
+        var config = SessionConfig()
+        config.mode = .background
+        config.captureEnabled = false
+        let s = ClientSession(config: config)
+        let results = Box()
+        s.connection.sentTap = { env in
+            if env.type == EventType.commandResults { results.count += 1 }
+        }
+        let opens = Opens()
+        s.executor.resolveOpen = { _ in .app(path: "/Applications/Safari.app") }
+        s.executor.runningPID = { _ in nil }
+        s.executor.performOpen = { t, activate in
+            opens.calls.append((t, activate))
+            return nil
+        }
+        s.queue = [WireCommand(cmdID: "c1", line: #"open "Safari""#, mode: "background", front: true),
+                   WireCommand(cmdID: "c2", line: #"open "Safari""#, mode: "background")]
+        s.pump()
+        for _ in 0..<200 where results.count < 2 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(opens.calls.map(\.1) == [true, false])
+    }
+
+    final class Box { var count = 0 }
 }

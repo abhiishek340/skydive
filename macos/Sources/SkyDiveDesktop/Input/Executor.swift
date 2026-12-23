@@ -323,7 +323,9 @@ public final class Executor {
 
     // MARK: - Execute
 
-    public func execute(_ cmd: Command, mapping: Mapping?) -> ExecOutcome {
+    /// `front`: the brain marked this `open` as one the user asked for
+    /// directly; it comes forward in Background too (see `open`).
+    public func execute(_ cmd: Command, mapping: Mapping?, front: Bool = false) -> ExecOutcome {
         // Points and ink: the overlay draws them, in every mode. The session
         // runs these on the main thread, so they read and write no executor
         // state (held input, the pending Cmd+A) that a command still running
@@ -346,7 +348,7 @@ public final class Executor {
         if cmd.element != nil {  // only executeElement acts on table ids
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
-        if case .open(let name) = cmd { return open(name) }
+        if case .open(let name) = cmd { return open(name, front: front) }
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -803,9 +805,12 @@ public final class Executor {
 
     /// `open "name"`: no input events. Dry-run resolves and reports only.
     /// Background opens without bringing anything forward; drive brings it
-    /// forward. A session with a target app opens only that app. What the
-    /// brain gets back is the kind (app or folder), never another app's name.
-    func open(_ name: String) -> ExecOutcome {
+    /// forward. `front` (an open the user asked for directly, "open Chrome")
+    /// brings it forward in Background too: opened behind the user's window it
+    /// looked like nothing happened. Every refusal below still runs first. A
+    /// session with a target app opens only that app. What the brain gets back
+    /// is the kind (app or folder), never another app's name.
+    func open(_ name: String, front: Bool = false) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
         if mode == .guide { return fail(Self.guideRefusal) }
@@ -858,7 +863,8 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
         let t = clock.now()
-        if let err = performOpen(target, mode == .drive) { return fail(err) }
+        // Guide and dry-run returned above: only Background and Drive get here.
+        if let err = performOpen(target, mode == .drive || front) { return fail(err) }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
         // "Safari"` came back as no_target_app, or went to the app used before.

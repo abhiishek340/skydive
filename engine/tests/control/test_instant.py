@@ -530,3 +530,69 @@ def test_an_instant_command_in_dry_run_says_nothing_was_done(monkeypatch):
             assert reason.startswith("Dry Run, nothing was done (planned: open")
 
     asyncio.run(run())
+
+
+def test_a_users_instant_open_comes_forward_and_no_other_open_does(monkeypatch):
+    """Before: "open Chrome" in Background opened Chrome behind the user's
+    window, and it looked like nothing happened. An open the user asked for
+    now carries `front`; a replay, an MCP client's request and a scheduled
+    run do not."""
+
+    async def run():
+        async with client("background") as (ws, s):
+            await send(ws, "input.text.append", text="open Safari")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Safari"' and c["mode"] == "background" and c["front"] is True
+            await ack(ws, c)
+            await asyncio.wait_for(s.job, 3)
+
+            # A History replay may be model text: no focus.
+            await send(ws, "input.text.append", text="open Safari", replay=True)
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Safari"' and "front" not in c
+            await ack(ws, c)
+            await asyncio.wait_for(s.job, 3)
+
+            # An MCP client is not the user; a scheduled run is nobody asking just now.
+            for kwargs in (dict(user=False), dict(user=True, scheduled=True)):
+                await s.start("open Safari", **kwargs)
+                c = (await until(ws, "computer.commands"))["cmds"][0]
+                assert c["line"] == 'open "Safari"' and c["mode"] == "background" and "front" not in c, kwargs
+                await ack(ws, c)
+                await asyncio.wait_for(s.job, 3)
+
+            # Only the open line: a user's other instant command carries nothing.
+            await send(ws, "input.text.append", text="next tab")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == "press control+tab" and "front" not in c
+            await ack(ws, c)
+            await asyncio.wait_for(s.job, 3)
+
+    asyncio.run(run())
+
+
+def test_an_open_the_model_plans_never_comes_forward(monkeypatch):
+    """Background never takes focus while the model works: its own `open`
+    line, even in a task the user typed, carries no `front`."""
+    turns = iter(['open "Safari"\n', 'done "ok"\n'])
+
+    class Planner:
+        name = "fake:test"
+        timing = None
+
+        async def stream(self, *a, **kw):
+            yield next(turns)
+
+    monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *a, **kw: Planner())
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # stand-in planner: a task's start checks that one is set
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="open Safari and find the weather")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Safari"' and c["mode"] == "background" and "front" not in c
+            await ack(ws, c)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
+            await asyncio.wait_for(s.job, 5)
+
+    asyncio.run(run())

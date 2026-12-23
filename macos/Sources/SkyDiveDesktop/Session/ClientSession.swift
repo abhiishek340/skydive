@@ -1234,7 +1234,8 @@ public final class ClientSession {
             guard let self, self.generation == ticket else { return }
             backend.driveKeyboardTarget = driveKeyboardTarget
             backend.isCurrent = { [weak self] in self?.generation == ticket }  // B-M7
-            let out = backend.execute(command, mapping: mapping)
+            // `front`: an open the user asked for comes forward, in Background too.
+            let out = backend.execute(command, mapping: mapping, front: cmd.front == true)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 self.finish(cmd, out)

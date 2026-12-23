@@ -563,6 +563,14 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(BrainEvent::parse(r#"{"type":"nope","data":{}}"#).is_err());
+        // Optional fields this client does not act on (`front` on a user's
+        // open, `ax_only`) decode without an error.
+        let open = r#"{"type":"computer.commands","id":"e","session":"s","ts":1,
+            "data":{"cmds":[{"cmd_id":"c2","line":"open \"Safari\"","mode":"background","front":true,"ax_only":false}]}}"#;
+        match BrainEvent::parse(open).unwrap() {
+            BrainEvent::Commands(c) => assert_eq!(c.cmds[0].line, r#"open "Safari""#),
+            other => panic!("{other:?}"),
+        }
         assert_eq!(
             BrainEvent::parse(r#"{"type":"clock.report","data":{"cmd_id":"c"}}"#).unwrap(),
             BrainEvent::Other("clock.report".into())

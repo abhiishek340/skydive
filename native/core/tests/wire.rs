@@ -164,3 +164,20 @@ fn generated_types_reject_what_the_spec_rejects() {
     }
     assert!(wire::decode("task.updated", &json!({"task_id": 1.5, "state": "done", "title": "t"})).is_err());
 }
+
+#[test]
+fn a_users_open_carries_front_through_the_generated_type() {
+    let data = json!({"cmds": [{"cmd_id": "c", "line": "open \"Safari\"", "mode": "background", "front": true}]});
+    match wire::decode("computer.commands", &data).unwrap() {
+        Some(wire::BrainData::CommandsEvent(c)) => assert_eq!(c.cmds[0].front, Some(true)),
+        other => panic!("{other:?}"),
+    }
+    // A model's open has no `front`, and the field is a boolean.
+    let plain = json!({"cmds": [{"cmd_id": "c", "line": "open \"Safari\"", "mode": "background"}]});
+    match wire::decode("computer.commands", &plain).unwrap() {
+        Some(wire::BrainData::CommandsEvent(c)) => assert_eq!(c.cmds[0].front, None),
+        other => panic!("{other:?}"),
+    }
+    let bad = json!({"cmds": [{"cmd_id": "c", "line": "open \"Safari\"", "front": "yes"}]});
+    assert!(wire::decode("computer.commands", &bad).is_err());
+}

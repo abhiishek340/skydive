@@ -439,7 +439,8 @@
         "turn": {"type": "string"},
         "frame_seq": {"type": "integer", "minimum": 0}
       },
-      "examples": [{"cmds": [{"cmd_id": "0001", "line": "click 640 360", "seq": 17, "frame_seq": 17, "mode": "dry-run", "target": {"x": 640, "y": 360, "display": 1}}]}]
+      "examples": [{"cmds": [{"cmd_id": "0001", "line": "click 640 360", "seq": 17, "frame_seq": 17, "mode": "dry-run", "target": {"x": 640, "y": 360, "display": 1}}]},
+                   {"cmds": [{"cmd_id": "0002", "line": "open \"Safari\"", "seq": 18, "frame_seq": 18, "mode": "background", "front": true}]}]
     },
     "WireCommand": {
       "x-swift": "WireCommand", "x-direction": "brain-to-client",
@@ -456,6 +457,8 @@
                     "properties": {"table": {"type": "string"}, "n": {"type": "integer", "minimum": 1}}},
         "ax_only": {"description": "Only with an element line that took the safety gate's fast path: act through AX only. If the element refuses AX focus, refuse the line with `ax_focus_failed` instead of clicking or typing at its centre; the brain checks it the normal way and sends it again without this flag.",
                     "type": "boolean"},
+        "front": {"description": "Only with an `open \"name\"` line the user asked for directly (an instant open they typed or spoke): bring the app, folder or link forward once it opens, in Background as in Drive. Without it a Background open never takes focus, so an open the model plans mid-task stays behind the user's window. A client still runs its own refusals first (Guide, never-touch apps, its own app, the session's target app) and never opens anything in dry-run. Additive in v1: a client that does not know it ignores it.",
+                  "type": "boolean"},
         "image": {"description": "Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.",
                   "type": "object", "required": ["png"], "additionalProperties": false,
                   "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},

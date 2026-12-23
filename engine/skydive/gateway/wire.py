@@ -413,11 +413,15 @@ def shown_nothing(reply: dict[str, Any]) -> bool:
 
 
 class WireSink(Executor):
-    def __init__(self, session: Session, scripted: bool = False):
+    def __init__(self, session: Session, scripted: bool = False, front: bool = False):
         super().__init__(DryRunBackend(), session.clock)
         self.s = session
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
+        # Set for an instant open the user asked for: its `open` line carries
+        # `front`, so the client brings the app forward even in Background.
+        # Opens a model plans mid-task never do: Background never takes focus.
+        self.front = front
         self.clipboard_said = False
 
     async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
@@ -458,6 +462,8 @@ class WireSink(Executor):
         )
         if point := target(cmd, frame):
             item["target"] = point
+        if self.front and cmd.verb == "open":
+            item["front"] = True
         if cmd.verb == "copy":
             # The picture is cut from the frame the model looked at, so it is
             # exactly what it asked for and nothing the client did not send.

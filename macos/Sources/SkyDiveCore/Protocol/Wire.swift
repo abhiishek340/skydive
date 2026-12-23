@@ -836,12 +836,14 @@ extension Wire {
         public var element: WireCommandElement?
         /// Only with an element line that took the safety gate's fast path: act through AX only. If the element refuses AX focus, refuse the line with `ax_focus_failed` instead of clicking or typing at its centre; the brain checks it the normal way and sends it again without this flag.
         public var axOnly: Bool?
+        /// Only with an `open "name"` line the user asked for directly (an instant open they typed or spoke): bring the app, folder or link forward once it opens, in Background as in Drive. Without it a Background open never takes focus, so an open the model plans mid-task stays behind the user's window. A client still runs its own refusals first (Guide, never-touch apps, its own app, the session's target app) and never opens anything in dry-run. Additive in v1: a client that does not know it ignores it.
+        public var front: Bool?
         /// Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.
         public var image: WireCommandImage?
         /// What the brain's safety gate decided about this line (T12.3). Additive in v1: a client that does not know it ignores it.
         public var action: CommandAction?
 
-        public init(cmdId: String, line: String, seq: Int? = nil, frameSeq: Int? = nil, mode: WireCommandMode? = nil, target: WireCommandTarget? = nil, element: WireCommandElement? = nil, axOnly: Bool? = nil, image: WireCommandImage? = nil, action: CommandAction? = nil) {
+        public init(cmdId: String, line: String, seq: Int? = nil, frameSeq: Int? = nil, mode: WireCommandMode? = nil, target: WireCommandTarget? = nil, element: WireCommandElement? = nil, axOnly: Bool? = nil, front: Bool? = nil, image: WireCommandImage? = nil, action: CommandAction? = nil) {
             self.cmdId = cmdId
             self.line = line
             self.seq = seq
@@ -850,6 +852,7 @@ extension Wire {
             self.target = target
             self.element = element
             self.axOnly = axOnly
+            self.front = front
             self.image = image
             self.action = action
         }
@@ -863,6 +866,7 @@ extension Wire {
             case target
             case element
             case axOnly = "ax_only"
+            case front
             case image
             case action
         }

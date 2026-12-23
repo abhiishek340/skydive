@@ -837,7 +837,7 @@ class Session:
             await self.emit("error", code="scheduled_skipped", message=f"Scheduled “{name[:60]}” skipped: {why}"[:300])
             return
         first = ScheduledRuns(self.cfg.data_dir).count(self._scheduled_key(name)) == 0
-        view = await self.start(name, mode="dry-run" if first else None, user=True)
+        view = await self.start(name, mode="dry-run" if first else None, user=True, scheduled=True)
         waiting = next((i for i, q in enumerate(self.queue) if q.task_id == view.get("task_id")), None)
         if waiting is not None:
             # Queued behind the running task: it counts once it starts
@@ -1043,10 +1043,13 @@ class Session:
         planning: bool = False,
         model: Provider | None = None,
         instant: bool = False,
+        front: bool = False,
     ) -> SessionBrain:
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands).
         instant: the lines come from an instant command (exempt from D-012's blind check).
+        front: the user asked for this open directly: its `open` line asks the
+        client to bring the app forward, in Background too (WireSink).
 
         Raises DeciderRequired in Drive without a safety model that sees the screen (D-012)."""
         cfg = self.cfg
@@ -1060,7 +1063,7 @@ class Session:
                 decision = None  # no key yet: the gate's offline checker answers
         if self.mode == "drive" and not decider_sees_screen(decision):
             raise DeciderRequired()
-        sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
+        sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider), front=front)
         sink.held.keys = list(self.state.get("held", []))
         guide = self.mode == "guide"
         b = SessionBrain(
@@ -1185,7 +1188,9 @@ class Session:
                 return self.describe(self.tasks.get(entry.task_id))
             if first:
                 mode = "dry-run"
-        view = await self.start(entry.text, mode=mode, user=True, queued=entry.task_id, pointer=entry.pointer)
+        view = await self.start(
+            entry.text, mode=mode, user=True, queued=entry.task_id, pointer=entry.pointer, scheduled=entry.scheduled
+        )
         if entry.scheduled:
             await self._scheduled_started(entry.text, mode == "dry-run")
         return view
@@ -1253,10 +1258,14 @@ class Session:
         queued: int | None = None,
         pointer: dict[str, float] | None = None,
         instant_ok: bool = True,
+        scheduled: bool = False,
     ) -> dict:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not.
+
+        scheduled: a scheduled routine run. Nobody asked just now, so an
+        instant open in it never brings the app forward in Background.
 
         A user's new request while a task runs waits in the queue (T11.1);
         `queued` is its task id when the queue starts it.
@@ -1289,7 +1298,9 @@ class Session:
         if instant_ok and routine is None and key is None and provider is None:
             intent = instant.match(text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform)
             if intent is not None:
-                return self.start_instant(text, intent, mode, decider, user=user, queued=queued, pointer=pointer)
+                return self.start_instant(
+                    text, intent, mode, decider, user=user, queued=queued, pointer=pointer, front_ok=not scheduled
+                )
         self.require_key(provider or self.cfg.provider)
         if self.meter is not None and routine is None:
             self.meter.check_budget(provider or self.cfg.provider)  # BudgetExceeded: the hub says why
@@ -1453,15 +1464,20 @@ class Session:
         user: bool = False,
         queued: int | None = None,
         pointer: dict[str, float] | None = None,
+        front_ok: bool = True,
     ) -> dict:
         """Run an instant command as a task of its own (engine/skydive/control/quick_commands.py),
-        in `mode` for this task only."""
+        in `mode` for this task only. front_ok=False: an open never comes forward."""
         self.task_mode, self._mode_job = mode, None
         t = self.task_service.begin(text, key=queued, user=user)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         retry = (text, mode, user) if intent.kind == "open" else None
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider, pointer, retry))
+        # "open Chrome" from the user brings Chrome forward, in Background too:
+        # opened behind their window it looked like nothing happened. A replay,
+        # an MCP client (user=False) or a scheduled run opens without taking focus.
+        front = front_ok and user and intent.kind == "open"
+        self.job = asyncio.create_task(self.run_instant(t, intent, decider, pointer, retry, front=front))
         self._task_mode_for(self.job)
         return self.describe(t)
 
@@ -1478,9 +1494,13 @@ class Session:
         decider: str | None = None,
         pointer: dict[str, float] | None = None,
         retry: tuple[str, str | None, bool] | None = None,
+        front: bool = False,
     ) -> None:
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called.
+
+        `front`: the user asked for this open, so the client brings the app
+        forward (`front` on its computer.commands item), in Background too.
 
         `retry` (an "open" request's text, mode and origin): when no app or
         folder has that name ("can you open chorme"), the request goes to the
@@ -1495,7 +1515,7 @@ class Session:
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame, pointer))
                 if intent.kind == "undo":
                     lines = self.undo_lines(lines)
-                b = self.brain(decider=decider, model=NoModel(), instant=True)
+                b = self.brain(decider=decider, model=NoModel(), instant=True, front=front)
                 if intent.kind == "undo":
                     b.journal = None  # the undo itself is not a step to undo
                 await self.publish_tasks()

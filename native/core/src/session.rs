@@ -713,6 +713,9 @@ impl<T: Transport> Client<T> {
     /// `open "name"`: no input events. A session with a target app opens only
     /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
     /// have no launcher yet, so acting says so instead of acknowledging it.
+    /// The wire's `front` (an open the user asked for, to bring forward in
+    /// Background) is ignored here for the same reason: nothing opens yet.
+    /// A launcher added later should activate the app when `front` is set.
     fn open(&self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         if let CaptureScope::Private { name: target, .. } = &self.cfg.scope

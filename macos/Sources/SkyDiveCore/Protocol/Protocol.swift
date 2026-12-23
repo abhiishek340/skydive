@@ -597,17 +597,22 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// refuse with `ax_focus_failed` rather than click or type at the
     /// element's centre when AX focus fails.
     public var ax_only: Bool?
+    /// An `open` line the user asked for directly ("open Chrome", typed or
+    /// spoken): bring the app forward in Background too. Opens the model plans
+    /// mid-task never carry it, so Background still never takes focus then.
+    public var front: Bool?
     /// What the brain's gate decided about the line (T12.3). Descriptive only:
     /// the client parses and checks the line itself and goes by the line.
     public var action: CommandAction?
     public init(cmdID: String, line: String, frameSeq: UInt32? = nil, mode: String? = nil, element: ElementRef? = nil,
-                axOnly: Bool? = nil, action: CommandAction? = nil) {
+                axOnly: Bool? = nil, front: Bool? = nil, action: CommandAction? = nil) {
         self.cmd_id = cmdID
         self.line = line
         self.frame_seq = frameSeq
         self.mode = mode
         self.element = element
         self.ax_only = axOnly
+        self.front = front
         self.action = action
     }
 }
