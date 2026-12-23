@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 
+use skydive_client_core::backend::FocusedField;
 use skydive_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 
 /// AT-SPI role name (Accessible.GetRoleName) to a normalized role. The second
@@ -51,6 +52,7 @@ pub const ROLE_TERMINAL: u32 = 60;
 /// AtspiStateType bits used here.
 pub mod state {
     pub const ENABLED: u32 = 8;
+    pub const FOCUSED: u32 = 12;
     pub const SENSITIVE: u32 = 24;
     pub const SHOWING: u32 = 25;
     pub const VISIBLE: u32 = 30;
@@ -340,6 +342,68 @@ pub fn find<'a>(
     listed
         .iter()
         .find(|l| l.role == role && l.title.as_ref() == title && l.label.as_ref() == label && l.rect == rect)
+}
+
+/// Whether the target's focused element is a password field (S-16): every
+/// node of the target's own connections with the FOCUSED state, by role
+/// (ROLE_PASSWORD_TEXT, or the role name), never its text. The walk keeps
+/// `read_tree`'s rules: only the target's connections (pid plus start time),
+/// hidden subtrees skipped, nothing under a password field, the same caps.
+/// No focused element (an app that does not report focus over AT-SPI, a
+/// target that is not on the bus) is `Unknown`, not `Other`.
+pub fn focused_field(src: &mut dyn Source, target: TargetBinding, probe: &dyn ProcessProbe) -> FocusedField {
+    let apps = match target_apps(src, target, probe) {
+        Ok(apps) => apps,
+        Err(e) => return FocusedField::Unknown(format!("AT-SPI did not answer: {e}")),
+    };
+    if apps.is_empty() {
+        return FocusedField::Unknown("the target app is not on the AT-SPI bus".into());
+    }
+    let mut buses: HashMap<String, bool> = apps.iter().map(|a| (a.bus.clone(), true)).collect();
+    let mut stack: Vec<(ObjRef, usize)> = apps.into_iter().rev().map(|a| (a, 0)).collect();
+    let (mut nodes, mut focused) = (0, false);
+    while let Some((obj, depth)) = stack.pop() {
+        if depth > MAX_DEPTH {
+            continue;
+        }
+        if nodes >= MAX_NODES {
+            break;
+        }
+        nodes += 1;
+        let Ok(info) = src.info(&obj) else { continue };
+        if depth > 0 && !has_state(&info.states, state::SHOWING) {
+            continue;
+        }
+        if has_state(&info.states, state::FOCUSED) {
+            if info.secure() {
+                return FocusedField::Password;
+            }
+            focused = true;
+        }
+        if info.secure() {
+            continue; // nothing under a password field is walked
+        }
+        let children = src.children(&obj).unwrap_or_default();
+        for child in children.into_iter().rev() {
+            let ok = match buses.get(&child.bus) {
+                Some(ok) => *ok,
+                None => {
+                    let ok = src.pid(&child.bus) == Some(target.pid)
+                        && probe.start_time(target.pid) == Some(target.start_time);
+                    buses.insert(child.bus.clone(), ok);
+                    ok
+                }
+            };
+            if ok {
+                stack.push((child, depth + 1));
+            }
+        }
+    }
+    if focused {
+        FocusedField::Other
+    } else {
+        FocusedField::Unknown("no focused element in the target app's accessibility tree".into())
+    }
 }
 
 #[cfg(test)]
@@ -717,5 +781,77 @@ pub mod tests {
             ..Default::default()
         };
         assert!(term.terminal() && !term.secure());
+    }
+
+    fn focus(bus: &mut FakeBus, o: &ObjRef) {
+        bus.nodes.get_mut(o).unwrap().0.states[0] |= 1 << state::FOCUSED;
+    }
+
+    #[test]
+    fn a_focused_password_field_is_seen_by_its_role_and_its_text_is_never_read() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7), (20, 9)]));
+        let mut bus = FakeBus::fixture();
+        focus(&mut bus, &obj(":1.5", "/pw"));
+        assert_eq!(focused_field(&mut bus, target, &probe), FocusedField::Password);
+        assert!(bus.text_reads.is_empty(), "no Text call");
+        assert!(bus.info_reads.iter().all(|o| o.bus != ":1.9"), "no other app is read");
+        assert!(!bus.info_reads.contains(&obj(":1.5", "/pw/inner")));
+
+        // A translated role name: the numeric role still counts.
+        let mut bus = FakeBus::fixture();
+        bus.nodes.get_mut(&obj(":1.5", "/pw")).unwrap().0.role_name = "Passworttext".into();
+        focus(&mut bus, &obj(":1.5", "/pw"));
+        assert_eq!(focused_field(&mut bus, target, &probe), FocusedField::Password);
+    }
+
+    #[test]
+    fn a_focused_plain_field_passes_and_no_focus_is_unknown() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7), (20, 9)]));
+        let mut bus = FakeBus::fixture();
+        focus(&mut bus, &obj(":1.5", "/name"));
+        assert_eq!(focused_field(&mut bus, target, &probe), FocusedField::Other);
+        assert!(bus.text_reads.is_empty());
+
+        // Nothing focused: the check cannot tell.
+        let mut bus = FakeBus::fixture();
+        assert!(matches!(
+            focused_field(&mut bus, target, &probe),
+            FocusedField::Unknown(_)
+        ));
+
+        // A focused password field in a hidden subtree or another app does not count.
+        let mut bus = FakeBus::fixture();
+        focus(&mut bus, &obj(":1.9", "/b"));
+        focus(&mut bus, &obj(":1.5", "/secret"));
+        assert!(matches!(
+            focused_field(&mut bus, target, &probe),
+            FocusedField::Unknown(_)
+        ));
+        assert!(bus.info_reads.iter().all(|o| o.bus != ":1.9"));
+
+        // A reused pid reads nothing.
+        let mut bus = FakeBus::fixture();
+        focus(&mut bus, &obj(":1.5", "/pw"));
+        let reused = TargetBinding {
+            pid: 10,
+            start_time: 99,
+        };
+        assert!(matches!(
+            focused_field(&mut bus, reused, &probe),
+            FocusedField::Unknown(_)
+        ));
+        assert!(bus.info_reads.is_empty());
+    }
+
+    #[test]
+    fn a_password_field_on_the_targets_second_connection_counts() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7), (20, 9)]));
+        let mut bus = FakeBus::fixture();
+        bus.nodes.get_mut(&obj(":1.7", "/plug")).unwrap().0.role = ROLE_PASSWORD_TEXT;
+        focus(&mut bus, &obj(":1.7", "/plug"));
+        assert_eq!(focused_field(&mut bus, target, &probe), FocusedField::Password);
     }
 }

@@ -20,6 +20,7 @@ pub mod privacy;
 pub mod protocol;
 pub mod runner;
 pub mod safety;
+pub mod secure;
 pub mod session;
 pub mod transport;
 pub mod wire;

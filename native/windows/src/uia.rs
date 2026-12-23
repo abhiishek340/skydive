@@ -3,7 +3,7 @@
 //! a cache request scoped to the target's top-level windows) and hands them
 //! here, so the mapping and the privacy rules are tested on any OS.
 
-use skydive_client_core::backend::AxAction;
+use skydive_client_core::backend::{AxAction, FocusedField, KeysTo};
 use skydive_client_core::privacy::{AxNode, TargetBinding};
 use skydive_client_core::protocol::AxElement;
 
@@ -262,6 +262,59 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>) -> Res
     })
 }
 
+/// One element the password-field check read (S-16): where it came from
+/// and what UIA said, never its name or value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FocusRead {
+    /// IUIAutomation::GetFocusedElement (the system's keyboard focus), or
+    /// ElementFromHandle on the target's focus window (`win::input`'s
+    /// `focus_window`, where Background posts its keys).
+    pub source: FocusSource,
+    /// CurrentProcessId; None when it could not be read.
+    pub process_id: Option<u32>,
+    /// CurrentIsPassword; None when it could not be read.
+    pub is_password: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusSource {
+    SystemFocus,
+    TargetFocusWindow,
+}
+
+/// Whether the keys of a line would reach a password field, from what UIA
+/// read. Drive (`KeysTo::System`): the system's focused element, whatever
+/// its process (keys go to the system focus). Background
+/// (`KeysTo::Target`): the target's focus window, and the system's focused
+/// element when it is in the target (the target is in front). An element
+/// whose IsPassword could not be read counts as a password field, as in the
+/// tree read; no element read at all is `Unknown`.
+pub fn focused_field(reads: &[FocusRead], to: KeysTo, start_time: &dyn Fn(u32) -> Option<u64>) -> FocusedField {
+    let counts = |r: &FocusRead| match (to, r.source) {
+        (KeysTo::System { .. }, FocusSource::SystemFocus) => true,
+        (KeysTo::System { .. }, FocusSource::TargetFocusWindow) => false,
+        (KeysTo::Target(_), FocusSource::TargetFocusWindow) => true,
+        (KeysTo::Target(t), FocusSource::SystemFocus) => {
+            r.process_id == Some(t.pid) && start_time(t.pid) == Some(t.start_time)
+        }
+    };
+    let mut other = false;
+    for r in reads.iter().filter(|r| counts(r)) {
+        match r.is_password {
+            Some(false) => other = true,
+            Some(true) | None => return FocusedField::Password,
+        }
+    }
+    if other {
+        FocusedField::Other
+    } else {
+        FocusedField::Unknown(match to {
+            KeysTo::System { .. } => "UI Automation reported no focused element".into(),
+            KeysTo::Target(_) => "UI Automation found no focused element in the target app".into(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,6 +540,87 @@ mod tests {
         };
         other.patterns.default_action = true;
         assert!(plan_act(&other, &AxAction::Insert("x".into()), None).is_err());
+    }
+
+    #[test]
+    fn the_focus_check_reads_where_the_keys_go() {
+        use FocusSource::*;
+        let target = TargetBinding { pid: 7, start_time: 70 };
+        let start = |pid: u32| (pid == 7).then_some(70);
+        let read = |source, pid: u32, pw: Option<bool>| FocusRead {
+            source,
+            process_id: Some(pid),
+            is_password: pw,
+        };
+        let drive = KeysTo::System { app: None };
+        let private_drive = KeysTo::System { app: Some(target) };
+        let background = KeysTo::Target(target);
+
+        // Drive: the system's focused element, in any app.
+        assert_eq!(
+            focused_field(&[read(SystemFocus, 9, Some(true))], drive, &start),
+            FocusedField::Password
+        );
+        assert_eq!(
+            focused_field(&[read(SystemFocus, 7, Some(true))], private_drive, &start),
+            FocusedField::Password
+        );
+        assert_eq!(
+            focused_field(&[read(SystemFocus, 9, Some(false))], drive, &start),
+            FocusedField::Other
+        );
+        assert!(matches!(focused_field(&[], drive, &start), FocusedField::Unknown(_)));
+
+        // Background: the target's focus window; the system focus only when it is the target's.
+        assert_eq!(
+            focused_field(&[read(TargetFocusWindow, 7, Some(true))], background, &start),
+            FocusedField::Password
+        );
+        assert_eq!(
+            focused_field(
+                &[
+                    read(SystemFocus, 9, Some(true)),
+                    read(TargetFocusWindow, 7, Some(false))
+                ],
+                background,
+                &start
+            ),
+            FocusedField::Other,
+            "the user's own password field in another app is not where the keys go"
+        );
+        assert_eq!(
+            focused_field(
+                &[
+                    read(SystemFocus, 7, Some(true)),
+                    read(TargetFocusWindow, 7, Some(false))
+                ],
+                background,
+                &start
+            ),
+            FocusedField::Password,
+            "the target is in front with a password field focused"
+        );
+        let reused = FocusRead {
+            source: SystemFocus,
+            process_id: Some(7),
+            is_password: Some(true),
+        };
+        let other_start = |_pid: u32| Some(1);
+        assert!(matches!(
+            focused_field(&[reused], background, &other_start),
+            FocusedField::Unknown(_)
+        ));
+
+        // An unreadable IsPassword counts as a password field (as in the tree read).
+        assert_eq!(
+            focused_field(&[read(TargetFocusWindow, 7, None)], background, &start),
+            FocusedField::Password
+        );
+        // Drive never goes by the target's focus window.
+        assert!(matches!(
+            focused_field(&[read(TargetFocusWindow, 7, Some(true))], drive, &start),
+            FocusedField::Unknown(_)
+        ));
     }
 
     #[test]

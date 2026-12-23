@@ -441,6 +441,12 @@ const KEY_ALIASES: &[(&str, &str)] = &[
     ("plus", "+"),
 ];
 
+/// One of the one-character key names (a letter, digit or ANSI punctuation).
+pub fn is_key_char(key: &str) -> bool {
+    let mut chars = key.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if KEY_CHARS.contains(c))
+}
+
 /// The canonical name of a key (`Ctrl` -> `control`, `pgdn` -> `pagedown`), or
 /// None for a key the brain does not know.
 pub fn normalize_key(name: &str) -> Option<String> {

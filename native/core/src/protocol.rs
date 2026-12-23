@@ -431,6 +431,12 @@ pub struct WireCommand {
     /// app forward, in Background too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub front: Option<bool>,
+    /// On a type line, or a press or key hold that types or pastes: the
+    /// brain's gate let it into a password field (S-16). Without it the
+    /// client refuses such a line into a focused password field with
+    /// `secure_field` (crate::secure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_ok: Option<bool>,
 }
 
 /// A line's action and the gate's reading of it (T12.3).

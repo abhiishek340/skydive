@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Foreground, Frame, FrontApp, Input, Opener};
+use crate::backend::{
+    Accessibility, AxAction, Backends, Capture, FocusedField, Foreground, Frame, FrontApp, Input, KeysTo, Opener,
+};
 use crate::frame_gate::{self, PixelLayout};
 use crate::open::{AppEntry, Catalog, KnownFolder, OpenTarget, PathStyle};
 use crate::plan::{Held, PlannedEvent};
@@ -139,7 +141,6 @@ impl Capture for FakeCapture {
     }
 }
 
-#[derive(Default)]
 pub struct FakeAccessibility {
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
@@ -150,6 +151,25 @@ pub struct FakeAccessibility {
     /// forward when set (a UIA pattern that activates its window, #747).
     pub foreground: Rc<RefCell<Option<u64>>>,
     pub raises: Rc<RefCell<Option<u64>>>,
+    /// What the password-field check reads (S-16); `Other` by default.
+    pub focused: Rc<RefCell<FocusedField>>,
+    /// Every password-field check, with where the keys would go.
+    pub focus_checks: Rc<RefCell<Vec<KeysTo>>>,
+}
+
+impl Default for FakeAccessibility {
+    fn default() -> Self {
+        FakeAccessibility {
+            tree: Rc::default(),
+            acted: Rc::default(),
+            reads: Rc::default(),
+            fail_reads: Rc::default(),
+            foreground: Rc::default(),
+            raises: Rc::default(),
+            focused: Rc::new(RefCell::new(FocusedField::Other)),
+            focus_checks: Rc::default(),
+        }
+    }
 }
 
 impl Accessibility for FakeAccessibility {
@@ -176,6 +196,10 @@ impl Accessibility for FakeAccessibility {
     }
     fn foreground(&self) -> Option<u64> {
         *self.foreground.borrow()
+    }
+    fn focused_field(&mut self, to: KeysTo) -> FocusedField {
+        self.focus_checks.borrow_mut().push(to);
+        self.focused.borrow().clone()
     }
 }
 
@@ -393,6 +417,8 @@ pub struct FakeHandles {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
     pub foreground: Rc<RefCell<Option<u64>>>,
     pub raises: Rc<RefCell<Option<u64>>>,
+    pub focused: Rc<RefCell<FocusedField>>,
+    pub focus_checks: Rc<RefCell<Vec<KeysTo>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -436,6 +462,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         alive: probe.alive.clone(),
         foreground: ax.foreground.clone(),
         raises: ax.raises.clone(),
+        focused: ax.focused.clone(),
+        focus_checks: ax.focus_checks.clone(),
     };
     (
         Backends {

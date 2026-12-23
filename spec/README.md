@@ -54,6 +54,18 @@ line there, never in the JSON. `engine/tests/control/test_line_vectors.py` fails
 when the file is stale, `LineVectorTests.swift` and `native/core/tests/line_vectors.rs`
 run every vector through the client parsers.
 
+## Lines that type
+
+`secure-key-vectors.json` holds lines, keys already held, and whether the line
+puts text into the focused field: the lines a client checks for a password
+field right before it types (S-16). The brain's gate (`types_into_field`),
+the macOS client (`Executor.entersText`) and the Windows and Linux clients
+(`secure::enters_text`) must agree. It is written by hand:
+`engine/tests/policy/test_secure_key_vectors.py`,
+`SecureKeyVectorTests.swift` and `native/core/tests/secure_key_vectors.rs`
+read it. Element lines are left out (each client checks the element it types
+into on its own).
+
 ## Changing the protocol
 
 1. Edit the schema first, with an example for any new payload.
@@ -97,8 +109,17 @@ run every vector through the client parsers.
   it knew of (`type 1 character (into a password field)`, `paste the clipboard
   (into a password field)`), and sends the line again with `secure_ok` after a
   yes (or at once with confirmations off). Return, Tab, Escape, arrows, a lone
-  modifier and other shortcuts are not checked. The Rust clients do not check
-  yet and ignore the field.
+  modifier and other shortcuts are not checked. The Windows and Linux clients
+  check the same lines (`native/core/src/secure.rs`): Windows asks UI
+  Automation for `IsPassword` on the focused element (Drive: the system's
+  focus; Background: the target's focus window, and the system's focus when
+  it is in the target); Linux looks for a focused `ROLE_PASSWORD_TEXT` node in
+  the bound target's AT-SPI tree. Where the check cannot run (a Linux
+  full-screen session, which reads no AT-SPI tree; no focused element found)
+  the line goes through and the client's local log says why: a refusal there
+  would claim a password field nobody saw. `type #N` is not checked by them:
+  they put its text into that element, never into the focused one. Which
+  lines count is pinned by `secure-key-vectors.json` (below).
 - An `open` line with `front: true` (an open the user asked for directly,
   including one the model finishes after the name matched no app) brings what
   it opened forward, in Background as in Drive. Without it a Background open

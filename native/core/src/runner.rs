@@ -447,7 +447,10 @@ impl<F: FnMut(String)> Report<F> {
             if note.starts_with("brain error ") || note.starts_with("confirm ") {
                 continue;
             }
-            if self.last_note.as_ref() != Some(&note) {
+            if note.starts_with(crate::secure::UNCHECKED) {
+                // Typing without the password-field check is said without --verbose (once per reason).
+                self.line(format!("note: {note}"));
+            } else if self.last_note.as_ref() != Some(&note) {
                 self.detail(format!("note: {note}"));
                 self.last_note = Some(note);
             }
@@ -829,6 +832,23 @@ mod tests {
             assert_eq!(lines, expected, "verbose {verbose}");
             assert!(c.results.is_empty() && c.said.is_empty() && c.log.is_empty() && c.labels.is_empty());
         }
+    }
+
+    #[test]
+    fn typing_without_the_password_field_check_is_said_without_verbose() {
+        let (mut c, _brain, _h) = session(false);
+        c.log
+            .push(format!("{} (no AT-SPI): typing without it", crate::secure::UNCHECKED));
+        c.log.push("an ordinary note".into());
+        let mut lines = Vec::new();
+        Report::new(|l| lines.push(l), false, "test").drain(&mut c);
+        assert_eq!(
+            lines,
+            [format!(
+                "note: {} (no AT-SPI): typing without it",
+                crate::secure::UNCHECKED
+            )]
+        );
     }
 
     /// The kinds of the text events the client sent, in order.

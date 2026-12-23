@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use skydive_client_core::backend::{Accessibility, AxAction, Capture, Frame};
+use skydive_client_core::backend::{Accessibility, AxAction, Capture, FocusedField, Frame, KeysTo};
 use skydive_client_core::privacy::{self, AxNode, CapturePlan, CaptureScope, TargetBinding, WindowInfo};
 use skydive_client_core::protocol::{AxElement, BrainEvent, DisplayInfo, Mode};
 use skydive_client_core::safety::{Decision, InputArbiter};
@@ -141,6 +141,9 @@ impl Accessibility for RecordingAx {
     }
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         self.inner.act(target, element, action)
+    }
+    fn focused_field(&mut self, to: KeysTo) -> FocusedField {
+        self.inner.focused_field(to)
     }
 }
 

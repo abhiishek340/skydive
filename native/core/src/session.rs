@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends, FrontApp, Opener};
+use crate::backend::{AxAction, Backends, FrontApp, KeysTo, Opener};
 use crate::frame_gate::{self, DeliveryGate};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
@@ -20,6 +20,7 @@ use crate::plan::{self, Mapping};
 use crate::privacy::{self, AxNode, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
+use crate::secure;
 use crate::transport::{Incoming, Transport};
 
 #[derive(Debug, Clone)]
@@ -140,6 +141,8 @@ pub struct Client<T: Transport> {
     state_read: Option<Instant>,
     reported: Option<(Option<String>, Vec<String>)>,
     pointer: Point,
+    /// Why the password-field check could not run, each said once in `log`.
+    secure_unknown: Vec<String>,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -181,6 +184,7 @@ impl<T: Transport> Client<T> {
             state_read: None,
             reported: None,
             pointer: Point { x: 0.0, y: 0.0 },
+            secure_unknown: Vec::new(),
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -684,6 +688,7 @@ impl<T: Transport> Client<T> {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
+        self.check_secure(&line, c.secure_ok == Some(true), target)?;
         match self.b.input.post(&events, self.cfg.mode, target) {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
@@ -696,6 +701,39 @@ impl<T: Transport> Client<T> {
                 Err(e)
             }
         }
+    }
+
+    /// Right before keys go out (S-16): a line that enters text into a
+    /// focused password field, without the brain's `secure_ok`, is refused
+    /// with `secure_field` and nothing is posted. When the backend cannot
+    /// tell, the line goes through and the log says why, once per reason
+    /// (crate::secure::check explains why that is not a refusal).
+    fn check_secure(&mut self, line: &Line, secure_ok: bool, target: Option<TargetBinding>) -> Result<(), String> {
+        let to = match (self.cfg.mode, target) {
+            (Mode::Background, Some(t)) => KeysTo::Target(t),
+            _ => KeysTo::System { app: target },
+        };
+        let held = self.b.input.held();
+        let ax = &mut self.b.ax;
+        let mut unknown = None;
+        secure::check(
+            line,
+            &held,
+            secure_ok,
+            || ax.focused_field(to),
+            |why| unknown = Some(why),
+        )?;
+        if let Some(why) = unknown
+            && !self.secure_unknown.contains(&why)
+        {
+            self.log.push(format!(
+                "{} ({why}): typing without it; \
+                 the brain still asks before typing into a password field it knows of",
+                secure::UNCHECKED
+            ));
+            self.secure_unknown.push(why);
+        }
+        Ok(())
     }
 
     /// The mapping of the frame a pointer line was read from. In Private

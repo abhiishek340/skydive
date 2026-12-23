@@ -172,7 +172,7 @@ pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> 
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use skydive_client_core::backend::{Accessibility, AxAction, Foreground, Input};
+    use skydive_client_core::backend::{Accessibility, AxAction, FocusedField, Foreground, Input, KeysTo};
     use skydive_client_core::privacy::{AxNode, ProcessProbe};
     use skydive_client_core::protocol::AxElement;
 
@@ -300,6 +300,11 @@ mod linux {
         }
         fn act(&mut self, _t: TargetBinding, _e: &AxElement, _a: &AxAction) -> Result<&'static str, String> {
             Err("no_target_app".into())
+        }
+        /// Not connected to AT-SPI: the password-field check cannot run
+        /// (the session lets the line through and logs why; S-16).
+        fn focused_field(&mut self, _to: KeysTo) -> FocusedField {
+            FocusedField::Unknown(ax::NO_APP.into())
         }
     }
 

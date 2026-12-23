@@ -59,6 +59,28 @@ pub enum AxAction {
     Insert(String),
 }
 
+/// Where a line's keys go, for the password-field check (S-16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeysTo {
+    /// Background: posted to the bound target's own focused control.
+    Target(TargetBinding),
+    /// Drive: the system's keyboard focus. `app`: the Private-mode target,
+    /// which must be in front for keys to go out; None in full screen.
+    System { app: Option<TargetBinding> },
+}
+
+/// What the password-field check read of the element keys would reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FocusedField {
+    /// A password field (UIA IsPassword, AT-SPI ROLE_PASSWORD_TEXT).
+    Password,
+    /// A focused element that is not a password field.
+    Other,
+    /// The check could not run, and why (for the local log only): no
+    /// accessibility in this session, no focused element found.
+    Unknown(String),
+}
+
 pub trait Accessibility {
     /// The bound target's accessibility tree, rects in pixels of the frame
     /// that shows `region` at `frame` size. Reads only that process.
@@ -73,6 +95,12 @@ pub trait Accessibility {
     fn foreground(&self) -> Option<u64> {
         None
     }
+    /// Whether the element a line's keys would reach now is a password
+    /// field, read right before a line that enters text (crate::secure).
+    /// Reads no value or name. No default: a backend that silently said
+    /// "not a password field" would turn the check off unnoticed.
+    /// Windows: UI Automation IsPassword. Linux: AT-SPI ROLE_PASSWORD_TEXT.
+    fn focused_field(&mut self, to: KeysTo) -> FocusedField;
 }
 
 pub trait Input {

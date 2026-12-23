@@ -13,7 +13,7 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
-use skydive_client_core::backend::{Accessibility, AxAction};
+use skydive_client_core::backend::{Accessibility, AxAction, FocusedField, KeysTo};
 use skydive_client_core::privacy::{AxNode, TargetBinding};
 use skydive_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -30,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::core::BSTR;
 
 use super::probe;
-use crate::uia::{self, Patterns, UiaAct, UiaElement, property};
+use crate::uia::{self, FocusRead, FocusSource, Patterns, UiaAct, UiaElement, property};
 use crate::winlist;
 
 // The pure module's ids are the SDK's: checked when this compiles for Windows.
@@ -166,6 +166,19 @@ impl WinAx {
     }
 }
 
+/// What the password-field check reads of one element: its process and
+/// IsPassword, never its name or value.
+fn focus_read(e: &IUIAutomationElement, source: FocusSource) -> FocusRead {
+    // SAFETY: two property reads on a live element; failures are kept as None.
+    unsafe {
+        FocusRead {
+            source,
+            process_id: e.CurrentProcessId().ok().map(|p| p as u32),
+            is_password: e.CurrentIsPassword().ok().map(|b| b.as_bool()),
+        }
+    }
+}
+
 fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
     let r = e.rect;
     e.rect = uia::frame_rect([r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64], region, frame);
@@ -266,6 +279,31 @@ impl Accessibility for WinAx {
             }
         }
         Ok(act.via())
+    }
+
+    /// S-16: the system's focused element (GetFocusedElement), and in
+    /// Background the target's focus window, where its keys are posted
+    /// (ElementFromHandle; a classic password Edit control is its own
+    /// window). `uia::focused_field` decides which reads count. Known gap:
+    /// in Background, while the target is not in front, GetFocusedElement
+    /// is the system's focus in another app and the focus window's element is
+    /// the whole window, so a password field in a browser page or other UI
+    /// without its own window is not seen; the brain's gate still asks for a
+    /// password field it knows of. Never run on a real Windows desktop yet.
+    fn focused_field(&mut self, to: KeysTo) -> FocusedField {
+        let mut reads = Vec::new();
+        // SAFETY: a read of the system's focus; the element is only asked two properties.
+        if let Ok(e) = unsafe { self.uia.GetFocusedElement() } {
+            reads.push(focus_read(&e, FocusSource::SystemFocus));
+        }
+        if let KeysTo::Target(target) = to
+            && let Ok(h) = super::input::focus_window(target)
+            // SAFETY: a window of the target (focus_window checks pid and start time).
+            && let Ok(e) = unsafe { self.uia.ElementFromHandle(h) }
+        {
+            reads.push(focus_read(&e, FocusSource::TargetFocusWindow));
+        }
+        uia::focused_field(&reads, to, &probe::memo_start_time())
     }
 
     fn foreground(&self) -> Option<u64> {

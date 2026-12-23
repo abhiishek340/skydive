@@ -2536,3 +2536,53 @@ before and after the change):
 | Python: whole suite | **6308 passed**, 27 skipped, 2 xfailed |
 | ruff check and format | clean |
 | Swift, Rust | **not run**: no Swift or Rust file changed |
+
+### 2026-12-23 — S-16: the Windows and Linux clients check for a password field right before typing
+
+**Done:**
+- The Windows and Linux clients typed a `type` line, or a press or key hold that types a character or pastes, into
+  a focused password field the brain could not know of (they send no focus report or `secure_rects`), and ignored
+  `secure_ok`. Now, as the macOS client does, they check right before the keys go out (`native/core/src/secure.rs`,
+  `Client::check_secure`): a line that enters text (the macOS `entersText` rule, held keys counted) without
+  `secure_ok` asks the accessibility backend (`Accessibility::focused_field`, a new trait method with no default)
+  about the element the keys would reach. A password field refuses the line with `secure_field` and the same words
+  as macOS; nothing is posted and the refusal carries no text. Dry run never reaches the check. The brain's refusal,
+  ask and resend loop needed no change.
+  - **Windows** (`uia::focused_field`, `win::ax`): Drive reads `GetFocusedElement` (any app: keys go to the system
+    focus); Background reads `ElementFromHandle` on the target's focus window (where its keys are posted; a classic
+    password Edit control is its own window) and the system focus when it belongs to the target (pid and start
+    time). `CurrentIsPassword` true, or unreadable (as in the tree read), refuses. Only the process id and
+    IsPassword are read, never a name or value. Gap: in Background, while the target is not in front, a password
+    field in a browser page or other UI without its own window is not seen.
+  - **Linux** (`atspi::focused_field`): a node with the FOCUSED state in the bound target's own AT-SPI connections,
+    by numeric role (`ROLE_PASSWORD_TEXT`) or role name; never a Text call, nothing under a password field, hidden
+    subtrees skipped, the walk's caps and pid plus start-time rules. Drive is the only Linux mode that posts keys.
+  - **Where the check cannot run** (a Linux full-screen session, which by design never connects to AT-SPI; no
+    focused element found; UIA reporting no focus) the line goes through, and the client says once per reason
+    `note: password-field check could not run (...)`, printed even without `--verbose`. Decision: allow, because a
+    refusal there claims a password field nobody saw; the brain would then ask "into a password field" before every
+    typed line, a question nearly always wrong that teaches the user to say yes, and on Linux full screen it would
+    ask about every line of every Drive task. The brain's gate still asks for a password field it knows of. Not
+    done, left to the owner (backlog S-16): letting a Linux full-screen Drive session read the focused element over
+    AT-SPI for this check alone, which would turn the accessibility bus on for every app.
+  - `type #N` is not checked by these clients: they put its text into that element (UIA ValuePattern, AT-SPI
+    EditableText), never into the focused one, and a password field is never in their element tables.
+- The rule is pinned for all three implementations by the new hand-written `spec/secure-key-vectors.json` (63
+  lines with held keys: typed text, character keys, Space, Shift and Option, pastes, right-hand modifiers, held Cmd
+  or Control, and keys that type nothing). The brain's `types_into_field`, the macOS `Executor.entersText` and
+  `secure::enters_text` agree on every one.
+- `protocol.rs` `WireCommand` keeps `secure_ok`. Spec README, native READMEs and backlog S-16 updated.
+- Nothing ran on real Windows or Linux: the UIA and AT-SPI readers are type-checked for both targets and their
+  decisions tested with stand-ins only.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New Rust tests: `secure.rs` (4), `session_fake.rs` (9: Drive and Background refuse text and keys into a password field with no text and nothing posted, `secure_ok` types without a check, an ordinary field passes, keys that type nothing are never checked, a held Control makes V a paste and A a shortcut, Private Drive names the target, an unknown focus passes with one log line, dry run and `type #N` unchecked), `runner.rs` (1), `uia.rs` (1), `atspi.rs` (3), Linux `ax.rs` (1), `secure_key_vectors.rs` (1) | passed; 7 of the 9 session tests failed with the check call removed (the other two are pass-through guards) |
+| New `brain_e2e.rs` (2): a `skydive-windows/0.1` fake client, Background on FixtureApp, against the real brain (scripted model) | passed: refusal → the brain asks "into a password field" without the text → yes → the line comes back with `secure_ok` and is typed with one check only, task done; a no types nothing. Both failed with the check call removed |
+| `test_secure_key_vectors.py` (64), `SecureKeyVectorTests.swift` (1) | passed |
+| Rust: whole workspace against this brain (`--test-threads=1`), `cargo fmt --check`, clippy `-D warnings` (host, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`), `make check-windows`, `make check-linux` | **333 passed**, 4 ignored; all clean |
+| Python: whole suite | **6398 passed**, 27 skipped, 2 xfailed; ruff check and format clean |
+| Swift: whole suite | **916 passed** (310 + 362 + 244), 9 skipped (the repo-brain tests: no `.venv` in this worktree); `make ci-swift-lint` clean |
+| Not run | anything on a real Windows or Linux desktop (UIA `GetFocusedElement`/`ElementFromHandle`/`CurrentIsPassword`, the AT-SPI FOCUSED walk over D-Bus): type-checked only |

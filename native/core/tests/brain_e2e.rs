@@ -11,6 +11,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{brain, scripted};
+use skydive_client_core::backend::KeysTo;
 use skydive_client_core::cli::Exit;
 use skydive_client_core::fakes;
 use skydive_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
@@ -405,4 +406,122 @@ fn the_app_in_front_a_windows_client_reports_gets_its_policy_from_the_real_brain
             "{front:?}: no policy, {errors:?}"
         );
     }
+}
+
+/// S-16 on Windows: the client finds a password field focused that the brain
+/// could not know of, refuses the brain's `type` line with `secure_field`
+/// (nothing typed, no text in the refusal), the real brain asks "into a
+/// password field", and after the user's answer either sends the line again
+/// with `secure_ok` (yes: the client types it without checking again) or
+/// ends the task (no: nothing typed). Returns the run, how the task ended
+/// and what was typed; None when no brain is available.
+fn password_field_run(mode: Mode, approve: bool) -> Option<(Client<WsTransport>, String, fakes::FakeHandles)> {
+    use skydive_client_core::backend::FocusedField;
+
+    let b = scripted("type \"hunter2\"\ndone \"typed\"\n")?;
+    let private = mode == Mode::Background;
+    let (backends, h) = fakes::backends(private.then_some(APP));
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let mut cfg = ClientConfig::new("skydive-windows/0.1");
+    cfg.session_token = Some(b.token.clone());
+    cfg.mode = mode;
+    cfg.drive_consent = mode == Mode::Drive;
+    cfg.confirm = if approve {
+        ConfirmPolicy::Approve
+    } else {
+        ConfirmPolicy::Deny
+    };
+    if private {
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        };
+    }
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, backends);
+    c.start(Duration::from_secs(5)).unwrap();
+    c.capture_once().unwrap();
+    c.send_text("log me in").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut last = Instant::now();
+    let ended = loop {
+        assert!(Instant::now() < deadline, "no end: {:?} {:?}", c.results, c.log);
+        if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap()
+            && matches!(t.state.as_str(), "done" | "stopped")
+        {
+            break t.state;
+        }
+        if last.elapsed() > Duration::from_millis(500) {
+            c.capture_once().unwrap();
+            last = Instant::now();
+        }
+    };
+    Some((c, ended, h))
+}
+
+fn typed(h: &fakes::FakeHandles) -> String {
+    h.posted.borrow().iter().map(|(_, e)| format!("{e:?}")).collect()
+}
+
+#[test]
+fn a_windows_client_refuses_a_password_field_the_brain_asks_and_a_yes_resends_with_secure_ok() {
+    use skydive_client_core::secure::SECURE_FIELD;
+
+    let Some((c, ended, h)) = password_field_run(Mode::Background, true) else {
+        return;
+    };
+    // 1. The client's refusal: nothing typed, no text in it.
+    let refused: Vec<_> = c
+        .results
+        .iter()
+        .filter(|r| r.error.as_deref() == Some(SECURE_FIELD))
+        .collect();
+    assert_eq!(refused.len(), 1, "{:?}", c.results);
+    // 2. The brain asked, as for a password field, without the text.
+    let asked: Vec<&String> = c.log.iter().filter(|l| l.starts_with("confirm ")).collect();
+    assert!(
+        asked
+            .iter()
+            .any(|l| l.starts_with("confirm true") && l.contains("password field")),
+        "{asked:?}"
+    );
+    assert!(!asked.iter().any(|l| l.contains("hunter2")), "{asked:?}");
+    // 3. The line came back with `secure_ok`: the client typed it without a second check.
+    assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::Target(APP)], "one check only");
+    assert!(typed(&h).contains("hunter2"), "{}", typed(&h));
+    assert!(c.results.iter().filter(|r| r.ok).count() >= 1, "{:?}", c.results);
+    assert_eq!(ended, "done", "{:?} {:?}", c.results, c.log);
+    // No result the brain received carries the text.
+    assert!(
+        !c.results
+            .iter()
+            .any(|r| serde_json::to_string(r).unwrap().contains("hunter2")),
+        "{:?}",
+        c.results
+    );
+}
+
+#[test]
+fn a_windows_client_refuses_a_password_field_and_a_no_types_nothing() {
+    use skydive_client_core::secure::SECURE_FIELD;
+
+    let Some((c, ended, h)) = password_field_run(Mode::Background, false) else {
+        return;
+    };
+    assert!(
+        c.results.iter().any(|r| r.error.as_deref() == Some(SECURE_FIELD)),
+        "{:?}",
+        c.results
+    );
+    assert!(
+        c.log
+            .iter()
+            .any(|l| l.starts_with("confirm false") && l.contains("password field")),
+        "{:?}",
+        c.log
+    );
+    assert!(h.posted.borrow().is_empty(), "nothing typed: {}", typed(&h));
+    assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::Target(APP)]);
+    assert_ne!(ended, "done");
 }

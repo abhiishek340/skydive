@@ -4,13 +4,14 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use skydive_client_core::backend::FrontApp;
+use skydive_client_core::backend::{FocusedField, FrontApp, KeysTo};
 use skydive_client_core::fakes::{self, FakeHandles};
 use skydive_client_core::media;
 use skydive_client_core::open::OpenTarget;
 use skydive_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use skydive_client_core::protocol::*;
 use skydive_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
+use skydive_client_core::secure::SECURE_FIELD;
 use skydive_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
 use skydive_client_core::{Client, ClientConfig};
 
@@ -1590,4 +1591,209 @@ fn a_cancel_for_another_line_leaves_the_wait_running() {
 /// A line with no mode: dry run, as the session's own mode.
 fn dry(id: &str, line: &str) -> Value {
     json!({"cmd_id": id, "line": line})
+}
+
+// ---------------------------------------------------------------- S-16
+
+/// The text and keys of every event the fake input received.
+fn posted_text(h: &FakeHandles) -> String {
+    h.posted.borrow().iter().map(|(_, e)| format!("{e:?} ")).collect()
+}
+
+fn secure(id: &str, line: &str, mode: &str) -> Value {
+    json!({"cmd_id": id, "line": line, "frame_seq": 1, "mode": mode, "secure_ok": true})
+}
+
+#[test]
+fn drive_refuses_text_into_a_focused_password_field_without_the_text() {
+    let (mut c, mut brain, h) = drive_session();
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "type \"hunter2\"")]));
+    assert_eq!(r[0]["ok"], json!(false));
+    assert_eq!(r[0]["error"], json!(SECURE_FIELD));
+    assert!(r[0]["error"].as_str().unwrap().starts_with("secure_field:"));
+    assert!(!r.iter().any(|v| v.to_string().contains("hunter2")), "{r:?}");
+    assert!(h.posted.borrow().is_empty(), "nothing typed");
+    assert!(!c.log.iter().any(|l| l.contains("hunter2")), "{:?}", c.log);
+    assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::System { app: None }]);
+}
+
+#[test]
+fn secure_ok_types_into_the_password_field_without_reading_it() {
+    let (mut c, mut brain, h) = drive_session();
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(&mut brain, &mut c, json!([secure("c1", "type \"hunter2\"", "drive")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    assert!(posted_text(&h).contains("hunter2"), "{}", posted_text(&h));
+    assert!(h.focus_checks.borrow().is_empty(), "secure_ok skips the check");
+}
+
+#[test]
+fn an_ordinary_focused_field_takes_text_and_keys_as_before() {
+    let (mut c, mut brain, h) = drive_session();
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            cmd("c1", "type \"hello\""),
+            cmd("c2", "press a"),
+            cmd("c3", "press cmd+v")
+        ]),
+    );
+    assert!(r.iter().all(|v| v["ok"] == json!(true)), "{r:?}");
+    assert_eq!(h.focus_checks.borrow().len(), 3);
+}
+
+#[test]
+fn keys_that_type_or_paste_into_a_password_field_are_refused_and_others_are_not_checked() {
+    let (mut c, mut brain, h) = drive_session();
+    *h.focused.borrow_mut() = FocusedField::Password;
+    for line in [
+        "press a",
+        "press shift+b",
+        "press 1",
+        "press space",
+        "press alt+p",
+        "press a+b",
+        "hold a",
+        "press ctrl+v",
+        "press ctrl+shift+v",
+    ] {
+        let r = command(&mut brain, &mut c, json!([cmd("k", line)]));
+        assert_eq!(r[0]["error"], json!(SECURE_FIELD), "{line}");
+    }
+    assert!(h.posted.borrow().is_empty(), "{}", posted_text(&h));
+    let checks = h.focus_checks.borrow().len();
+    for line in [
+        "press tab",
+        "press return",
+        "press escape",
+        "press left",
+        "press backspace",
+        "press f5",
+        "press shift",
+        "press ctrl+a",
+        "press ctrl+c",
+    ] {
+        let r = command(&mut brain, &mut c, json!([cmd("k", line)]));
+        assert_eq!(r[0]["ok"], json!(true), "{line}: {r:?}");
+    }
+    assert_eq!(h.focus_checks.borrow().len(), checks, "not checked");
+}
+
+#[test]
+fn a_held_control_makes_v_a_paste_and_a_a_shortcut() {
+    let (mut c, mut brain, h) = drive_session();
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(&mut brain, &mut c, json!([cmd("h", "hold ctrl")]));
+    assert_eq!(r[0]["ok"], json!(true));
+    let r = command(&mut brain, &mut c, json!([cmd("v", "press v"), cmd("a", "press a")]));
+    assert_eq!(r[0]["error"], json!(SECURE_FIELD), "held Control then V pastes");
+    assert_eq!(r[1]["ok"], json!(true), "held Control then A selects all: {r:?}");
+    let r = command(&mut brain, &mut c, json!([secure("v2", "press v", "drive")]));
+    assert_eq!(r[0]["ok"], json!(true));
+}
+
+#[test]
+fn background_checks_the_targets_own_focus() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let line = |id: &str, l: &str| json!({"cmd_id": id, "line": l, "frame_seq": 1, "mode": "background"});
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([line("c1", "type \"hunter2\""), line("c2", "press a")]),
+    );
+    assert!(r.iter().all(|v| v["error"] == json!(SECURE_FIELD)), "{r:?}");
+    assert!(h.posted.borrow().is_empty());
+    assert!(h.focus_checks.borrow().iter().all(|k| *k == KeysTo::Target(APP)));
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([secure("c3", "type \"hunter2\"", "background")]),
+    );
+    assert_eq!(r[0]["observed"]["via"], json!("pid-events"), "{r:?}");
+}
+
+#[test]
+fn private_drive_checks_the_system_focus_with_the_target_named() {
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(Some(APP));
+    let mut cfg = ClientConfig::new("skydive-windows/0.1");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: APP,
+        name: "FixtureApp".into(),
+    };
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "skydive/0.1"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(&mut brain, &mut c, json!([cmd("c1", "press x")]));
+    assert_eq!(r[0]["error"], json!(SECURE_FIELD));
+    assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::System { app: Some(APP) }]);
+}
+
+#[test]
+fn when_the_check_cannot_run_the_line_goes_through_and_the_log_says_why_once() {
+    let (mut c, mut brain, h) = drive_session();
+    *h.focused.borrow_mut() = FocusedField::Unknown("no AT-SPI here".into());
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([cmd("c1", "type \"hunter2\""), cmd("c2", "press a")]),
+    );
+    assert!(r.iter().all(|v| v["ok"] == json!(true)), "{r:?}");
+    let said: Vec<&String> = c.log.iter().filter(|l| l.contains("password-field check")).collect();
+    assert_eq!(said.len(), 1, "{:?}", c.log);
+    assert!(
+        said[0].contains("no AT-SPI here") && !said[0].contains("hunter2"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn dry_run_and_element_lines_plan_as_before() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "type \"hunter2\"", "frame_seq": 1, "mode": "dry-run"},
+               {"cmd_id": "c2", "line": "press a", "frame_seq": 1, "mode": "dry-run"}]),
+    );
+    assert!(r.iter().all(|v| v["observed"]["via"] == json!("dry-run")), "{r:?}");
+    assert!(h.focus_checks.borrow().is_empty());
+
+    // `type #N` puts its text into that element (never a password field: those
+    // are never listed), not into the focused one: not checked.
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(AxNode {
+        role: "field".into(),
+        title: Some("Name".into()),
+        enabled: true,
+        owner: Some(APP),
+        rect: [600, 300, 200, 30],
+        ..Default::default()
+    });
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    *h.focused.borrow_mut() = FocusedField::Password;
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "type #1 \"Ada\"", "frame_seq": 1, "mode": "background",
+                "element": {"table": "t1", "n": 1}}]),
+    );
+    assert_eq!(r[0]["observed"]["via"], json!("ax-insert"), "{r:?}");
+    assert!(h.focus_checks.borrow().is_empty());
 }

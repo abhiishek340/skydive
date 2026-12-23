@@ -2,7 +2,7 @@
 //! act on its elements without the pointer (Action, Component.GrabFocus,
 //! EditableText). Generic over the D-Bus seam so it is tested on any OS.
 
-use skydive_client_core::backend::{Accessibility, AxAction};
+use skydive_client_core::backend::{Accessibility, AxAction, FocusedField, KeysTo};
 use skydive_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 use skydive_client_core::protocol::AxElement;
 
@@ -56,7 +56,23 @@ impl<S: Source> Accessibility for AtspiAx<S> {
             AxAction::Insert(text) => self.src.insert_text(&found, text).map(|_| "ax-insert"),
         }
     }
+
+    /// The bound target's focused element over AT-SPI (`atspi::focused_field`).
+    /// Without a target there is no app whose tree may be read.
+    fn focused_field(&mut self, to: KeysTo) -> FocusedField {
+        match to {
+            KeysTo::Target(app) | KeysTo::System { app: Some(app) } => {
+                atspi::focused_field(&mut self.src, app, self.probe.as_ref())
+            }
+            KeysTo::System { app: None } => FocusedField::Unknown(NO_APP.into()),
+        }
+    }
 }
+
+/// Why the check cannot run in a full-screen session: no app is bound, and
+/// the client reads no app's accessibility tree there.
+pub const NO_APP: &str = "a full-screen session reads no app's accessibility (AT-SPI) tree, \
+     so it cannot tell whether the focused field is a password field";
 
 #[cfg(test)]
 mod tests {
@@ -108,5 +124,26 @@ mod tests {
             ax.act(target, &pw, &AxAction::Insert("x".into())),
             Err("stale_target".into())
         );
+    }
+
+    #[test]
+    fn the_focus_check_reads_only_the_bound_target() {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let mut bus = FakeBus::fixture();
+        bus.nodes.get_mut(&obj(":1.5", "/pw")).unwrap().0.states[0] |= 1 << atspi::state::FOCUSED;
+        let mut ax = AtspiAx::new(bus, Box::new(Alive(HashMap::from([(10, 7)]))));
+        // Background and Private Drive both read the target.
+        assert_eq!(ax.focused_field(KeysTo::Target(target)), FocusedField::Password);
+        assert_eq!(
+            ax.focused_field(KeysTo::System { app: Some(target) }),
+            FocusedField::Password
+        );
+        assert!(ax.src.text_reads.is_empty());
+        ax.src.info_reads.clear();
+        assert_eq!(
+            ax.focused_field(KeysTo::System { app: None }),
+            FocusedField::Unknown(NO_APP.into())
+        );
+        assert!(ax.src.info_reads.is_empty(), "no app is read without a target");
     }
 }
