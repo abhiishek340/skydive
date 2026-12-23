@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,13 +41,59 @@ class Task:
     status: str
 
 
+# The columns this code reads and writes, per table.
+COLUMNS = {
+    "tasks": {"id", "title", "status", "created", "updated"},
+    "notes": {"id", "task_id", "text", "created"},
+    "history": {"id", "task_id", "session", "kind", "text", "created"},
+}
+
+
+def _open(path: str) -> sqlite3.Connection:
+    """Open the store and check it: sqlite's own check, then every table this
+    code uses has its columns. sqlite3.DatabaseError when it is damaged or
+    of another shape (OperationalError, such as a locked or read-only
+    database, is not that: it is raised as it is)."""
+    db = sqlite3.connect(path)
+    try:
+        db.executescript(SCHEMA)
+        if path != ":memory:":
+            row = db.execute("PRAGMA quick_check").fetchone()
+            if not row or row[0] != "ok":
+                raise sqlite3.DatabaseError(f"damaged: {row[0] if row else 'no answer'}")
+        for table, cols in COLUMNS.items():
+            have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}  # a fixed table name, never a value
+            if not cols <= have:
+                raise sqlite3.DatabaseError(f"table {table} lacks {sorted(cols - have)}")
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
+def _is_damage(exc: sqlite3.DatabaseError) -> bool:
+    return not isinstance(exc, sqlite3.OperationalError)
+
+
 class TaskStore:
     def __init__(self, path: str | Path = ":memory:", session: str = ""):
         if str(path) != ":memory:":
             # Private like the brain's control socket, which shares this folder.
             Path(path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path))
-        self.db.executescript(SCHEMA)
+        try:
+            self.db = _open(str(path))
+        except sqlite3.DatabaseError as exc:
+            if str(path) == ":memory:" or not _is_damage(exc):
+                raise
+            # A damaged store, or one of another shape, would fail every run:
+            # keep it beside the new one (the user may want it) and start afresh.
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                old = Path(f"{path}{suffix}")
+                if old.exists():
+                    old.replace(f"{path}.bad-{stamp}{suffix}")
+            print(f"task store {Path(path).name} could not be read ({exc}); kept it as .bad-{stamp}", file=sys.stderr)
+            self.db = _open(str(path))
         self.session = session
         # Requests the user queued behind the running task (T11.1): listed to
         # the planner as waiting, so it never starts them early.
