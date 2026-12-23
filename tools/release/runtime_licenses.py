@@ -7,22 +7,26 @@ archive of the same build, in the same release, has them: `python/licenses/`, an
 which names the licence of each extension module and the libraries it links. The install_only archive
 is made from it (its libpython is the same file). tools/release/runtime-licenses.json records, for
 each target, the full archive (name, SHA-256), the install_only archives it covers and the licence
-data read from its PYTHON.json.
+data read from its PYTHON.json. A target's optional "removed" maps an extension module the build
+deletes from the runtime to the files it deletes (a glob under the runtime folder): the notices and
+the bundle do not list it as shipped, and `bundle` stops if those files are still there.
 
     python3 tools/release/runtime_licenses.py record --archive FULL --sums SHA256SUMS
         Add or update a target's entry from a full archive and the release's SHA256SUMS (run it
-        when the runtime pin changes; needs Python 3.14 or the zstd command).
+        when the runtime pin changes; needs Python 3.14 or the zstd command). Keeps the target's
+        "removed" entry.
     python3 tools/release/runtime_licenses.py table
         The THIRD_PARTY_NOTICES.md section, from runtime-licenses.json.
     python3 tools/release/runtime_licenses.py check
-        runtime-licenses.json covers the runtime the DMG and the AppImage pin, and the notices hold
-        its table.
+        runtime-licenses.json covers the runtime the DMG and the AppImage pin, every module it
+        records as removed is one PYTHON.json lists, and the notices hold its table.
     python3 tools/release/runtime_licenses.py bundle --target T --runtime DIR --runtime-sha256 HEX \\
             --cache DIR --out FILE
         Fetch the target's full archive into DIR (pinned, checked), then write FILE: the module and
         licence index from PYTHON.json, the runtime's own LICENSE.txt, and every file of the full
         archive's licenses/ folder, verbatim. Stops when the runtime (by its archive's SHA-256) is
-        not recorded, or the full archive's PYTHON.json differs from the record.
+        not recorded, still holds a module the record says the build removes, or the full archive's
+        PYTHON.json differs from the record.
 
 Stdlib only. Nothing it writes names this machine: only archive, module and file names.
 """
@@ -69,6 +73,18 @@ def sha256(path: Path) -> str:
 
 def load(path: Path = DATA) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def shipped(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """The extension modules of a target's record that its build keeps (all but the removed ones)."""
+    gone = entry.get("removed", {})
+    return [m for m in entry["modules"] if m["module"] not in gone]
+
+
+def removed(entry: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
+    """The modules of a target's record that its build deletes, each with the glob of its files."""
+    gone = entry.get("removed", {})
+    return [(m, gone[m["module"]]) for m in entry["modules"] if m["module"] in gone]
 
 
 # ---------------------------------------------------------------- the full archive
@@ -203,6 +219,8 @@ def record(archive: Path, sums_path: Path, data_path: Path = DATA) -> str:
     meta, files = read_full(archive)
     entry = record_entry(sha256(archive), parse_sums(sums_path.read_text(encoding="utf-8")), meta, files)
     data = load(data_path) if data_path.exists() else {}
+    if "removed" in data.get(meta["target_triple"], {}):
+        entry["removed"] = data[meta["target_triple"]]["removed"]
     data[meta["target_triple"]] = entry
     ordered = {t: data[t] for t in ARTIFACTS if t in data}
     data_path.write_text(json.dumps(ordered, indent=2) + "\n", encoding="utf-8")
@@ -229,10 +247,17 @@ def table(data: dict[str, Any]) -> str:
             "|---|---|---|---|",
             f"| CPython | {_licence(e['cpython'])} | {', '.join(e['cpython']['license_files'])} | — |",
         ]
-        for m in e["modules"]:
+        for m in shipped(e):
             links = ", ".join(m["links"]) or "—"
             out.append(f"| {m['module']} | {_licence(m)} | {', '.join(m['license_files'])} | {links} |")
         out.append("")
+        if removed(e):
+            gone = "; ".join(
+                f"`{m['module']}` ({_licence(m)}, {', '.join(m['license_files'])}; links {', '.join(m['links'])}): "
+                f"`{glob}`"
+                for m, glob in removed(e)
+            )
+            out += [f"Not shipped: the {artifact} build deletes {gone}.", ""]
     out.append(END)
     return "\n".join(out)
 
@@ -259,6 +284,15 @@ def _appimage_runtime(script: str) -> dict[str, str] | None:
 
 def check(data: dict[str, Any], notices: str, pins: list[tuple[str, dict[str, str] | None]]) -> list[str]:
     problems = []
+    for target, e in data.items():
+        listed = {m["module"] for m in e["modules"]}
+        for module, glob in e.get("removed", {}).items():
+            if module not in listed:
+                problems.append(
+                    f"runtime-licenses.json: {target} removes {module}, which its PYTHON.json does not list"
+                )
+            if not glob or glob.startswith("/") or ".." in Path(glob).parts:
+                problems.append(f"runtime-licenses.json: {target} removes {module} by {glob!r}, not a runtime glob")
     for where, pin in pins:
         if pin is None:
             problems.append(f"{where}: no runtime pin found")
@@ -320,8 +354,9 @@ def render(target: str, entry: dict[str, Any], install_asset: str, cpython: str,
         "Generated by tools/release/runtime_licenses.py from the same build's full archive,",
         f"{entry['full']['asset']}:",
         "the licence of each extension module and the libraries it links, as its PYTHON.json names",
-        "them, then this runtime's own LICENSE.txt and every file of the full archive's licenses/",
-        "folder, verbatim. Links PYTHON.json marks (system) are loaded at run time rather than built",
+        "them (less the modules this build removes, listed after them), then this runtime's own",
+        "LICENSE.txt and every file of the full archive's licenses/ folder, verbatim. Links",
+        "PYTHON.json marks (system) are loaded at run time rather than built",
         "in: the operating system's own libraries, and on macOS and Linux Tcl/Tk's (tcl9.0, tcl9tk9.0),",
         "which the runtime keeps in its lib/ folder. The licenses/ folder may hold texts of libraries",
         "this target does not use. SkyDive itself is under the MIT License (LICENSE);",
@@ -329,9 +364,14 @@ def render(target: str, entry: dict[str, Any], install_asset: str, cpython: str,
         "",
         f"  CPython: {_licence(entry['cpython'])} ({', '.join(entry['cpython']['license_files'])})",
     ]
-    for m in entry["modules"]:
+    for m in shipped(entry):
         links = f"; links {', '.join(m['links'])}" if m["links"] else ""
         out.append(f"  {m['module']}: {_licence(m)} ({', '.join(m['license_files'])}){links}")
+    if removed(entry):
+        out += ["", "  Removed from this runtime by the build, not shipped:"]
+        out += [
+            f"  {m['module']}: {_licence(m)} ({', '.join(m['license_files'])}): {glob}" for m, glob in removed(entry)
+        ]
     out += ["", rule, f"CPython {entry['python']}: LICENSE.txt of this runtime", rule, "", cpython.rstrip()]
     for name in sorted(files):
         out += ["", rule, f"{name} (licenses/ of {entry['full']['asset']})", rule, "", files[name].rstrip()]
@@ -349,6 +389,12 @@ def bundle(target: str, runtime: Path, runtime_sha: str, cache: Path, out: Path,
             f"error: the runtime archive with SHA-256 {runtime_sha.lower()} is not one runtime-licenses.json covers "
             f"for {target} ({', '.join(entry['install_only'])}): record its release's full archive first "
             "(tools/release/runtime_licenses.py record)"
+        )
+    left = sorted(p.relative_to(runtime).as_posix() for _, glob in removed(entry) for p in runtime.glob(glob))
+    if left:
+        raise SystemExit(
+            f"error: the runtime still holds {', '.join(left)}, which runtime-licenses.json says the build removes: "
+            "remove it before writing the licences"
         )
     meta, files = read_full(fetch(entry, cache))
     recorded = {k: entry[k] for k in ("cpython", "modules")}

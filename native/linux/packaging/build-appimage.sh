@@ -66,6 +66,11 @@ install -m 0644 "$ROOT/native/linux/packaging/skydive.svg" "$APPDIR/skydive.svg"
 
 echo "3/6 standalone CPython"
 tar -xzf "$(fetch "$PYTHON")" -C "$APPDIR"   # extracts python/
+# Not shipped: _dbm, the only module that links Berkeley DB (Sleepycat licence, whose clause 3
+# asks every redistribution to offer the DB's complete source). Neither the brain nor any locked
+# dependency imports dbm or shelve; `import dbm` still works (dbm.dumb). runtime-licenses.json
+# records the removal, and runtime_licenses.py bundle below stops if the file is still there.
+rm -f "$APPDIR"/python/lib/python3*/lib-dynload/_dbm*.so
 # Licences next to the client: SkyDive's, the notices, and the licence files of
 # every crate compiled into it (THIRD_PARTY_NOTICES.md: obligations).
 DOC="$APPDIR/usr/share/doc/skydive"

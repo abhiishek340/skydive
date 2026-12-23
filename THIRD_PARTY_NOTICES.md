@@ -75,9 +75,11 @@ pins only the MSI installs) and `native/Cargo.lock`. The Swift app uses only App
   (DMG: `SkyDive.app/Contents/Resources/brain/`; AppImage: `usr/share/doc/skydive/`; MSI: the install folder).
   `tools/release/runtime_licenses.py bundle` writes it from the full archive pinned in
   `tools/release/runtime-licenses.json`, and stops the build when the runtime is not one that file covers.
-- **Sleepycat (Berkeley DB, linked into the AppImage runtime's `_dbm` module):** `LICENSE.bdb.txt`, clause 3:
-  redistributions in any form must be accompanied by information on how to obtain complete source code for the DB
-  software and any accompanying software that uses it.
+- **Berkeley DB (Sleepycat) is not shipped.** In the Linux runtime it is linked only into CPython's `_dbm` module,
+  which `native/linux/packaging/build-appimage.sh` deletes before the licences are written (neither the brain nor
+  any locked dependency imports `dbm` or `shelve`). `runtime-licenses.json` records the removal, and
+  `runtime_licenses.py bundle` stops the build if the module is still there. The DMG and MSI runtimes have no
+  `_dbm`.
 
 **Python, runtime**
 
@@ -178,7 +180,7 @@ AppImage and MSI brain, removed from the DMG)
 | coverage | 7.18.0 | Apache-2.0 |
 
 The runtime tables list CPython and every extension module whose entry in the runtime's `PYTHON.json` names a
-licence, with its licence files and the libraries it links, verbatim, also where targets differ (the macOS
+licence, except those the build deletes (named under the table), with its licence files and the libraries it links, verbatim, also where targets differ (the macOS
 `_sqlite3` entry names Zlib, the Linux and Windows ones public domain; the Windows entries name `libcrypto-1_1-x64`
 and `libssl-1_1-x64`, while that runtime ships `libcrypto-3-x64.dll` and `libssl-3-x64.dll`). `(system)` links are
 loaded at run time: the operating system's libraries, and on macOS and Linux Tcl/Tk's, which the runtime keeps in its
@@ -221,7 +223,6 @@ tests, fails when the tables or `runtime-licenses.json` drift from the runtimes 
 | _ctypes | MIT | LICENSE.libffi.txt | dl (system), ffi |
 | _curses | X11 | LICENSE.ncurses.txt | ncursesw |
 | _curses_panel | X11 | LICENSE.ncurses.txt | ncursesw, panelw |
-| _dbm | Sleepycat | LICENSE.bdb.txt | db |
 | _decimal | BSD-2-Clause | LICENSE.mpdecimal.txt | mpdec |
 | _hashlib | Apache-2.0 | LICENSE.openssl-3.txt | crypto |
 | _lzma | 0BSD | LICENSE.liblzma.txt | lzma, pthread (system) |
@@ -233,6 +234,8 @@ tests, fails when the tables or `runtime-licenses.json` drift from the runtimes 
 | pyexpat | MIT | LICENSE.expat.txt | expat |
 | readline | BSD-3-Clause, X11 | LICENSE.libedit.txt, LICENSE.ncurses.txt | edit, ncursesw |
 | zlib | Zlib | LICENSE.zlib-ng.txt, LICENSE.zlib.txt | z |
+
+Not shipped: the Linux AppImage build deletes `_dbm` (Sleepycat, LICENSE.bdb.txt; links db): `lib/python3*/lib-dynload/_dbm*.so`.
 
 **Python runtime in the Windows MSI: CPython 3.12.16 (x86_64-pc-windows-msvc), python-build-standalone 20261124**
 

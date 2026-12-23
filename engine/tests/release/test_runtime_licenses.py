@@ -298,3 +298,71 @@ def test_a_cached_archive_with_the_wrong_checksum_is_deleted(offline):
     with pytest.raises(SystemExit, match="expected"):
         rl.fetch(data[LINUX], cache)
     assert not (cache / FULL).exists()
+
+
+# ---------------------------------------------------------------- modules a build removes
+def test_the_appimage_deletes_dbm_before_writing_the_runtime_licences():
+    # _dbm is the only module of the Linux runtime that links Berkeley DB (Sleepycat, clause 3: an offer of the DB's
+    # complete source with every redistribution). The build deletes it; the record and the notices follow.
+    sh = (ROOT / "native/linux/packaging/build-appimage.sh").read_text(encoding="utf-8")
+    prune = 'rm -f "$APPDIR"/python/lib/python3*/lib-dynload/_dbm*.so'
+    assert prune in sh
+    assert sh.index('-C "$APPDIR"   # extracts python/') < sh.index(prune) < sh.index('runtime_licenses.py" bundle')
+    linux = rl.load()[LINUX]
+    assert linux["removed"] == {"_dbm": "lib/python3*/lib-dynload/_dbm*.so"}
+    assert "_dbm" in {m["module"] for m in linux["modules"]}  # the record stays what PYTHON.json says
+    assert "_dbm" not in {m["module"] for m in rl.shipped(linux)}
+
+
+def test_the_notices_no_longer_say_the_appimage_ships_berkeley_db():
+    notices = rl.NOTICES.read_text(encoding="utf-8")
+    appimage = notices.split("**Python runtime in the Linux AppImage")[1].split("**Python runtime in the Windows")[0]
+    assert "| _dbm |" not in appimage and "Not shipped: the Linux AppImage build deletes `_dbm`" in appimage
+    assert "| _dbm |" not in notices
+    assert "accompanied by information on how to obtain complete source code" not in notices
+    assert "**Berkeley DB (Sleepycat) is not shipped.**" in notices
+
+
+def test_bundle_refuses_a_runtime_that_still_holds_a_removed_module(offline, tmp_path):
+    data, cache, runtime = offline
+    data[LINUX]["removed"] = {"_ssl": "lib/python3*/lib-dynload/_ssl*.so"}
+    so = runtime / "lib" / "python3.12" / "lib-dynload" / "_ssl.cpython-312-x86_64-linux-gnu.so"
+    so.parent.mkdir(parents=True)
+    so.write_text("elf")
+    out = tmp_path / "out.txt"
+    with pytest.raises(SystemExit, match="still holds lib/python3.12/lib-dynload/_ssl"):
+        rl.bundle(LINUX, runtime, "a" * 64, cache, out, data)
+    assert not out.exists()
+    so.unlink()
+    assert rl.bundle(LINUX, runtime, "a" * 64, cache, out, data) == 0
+    text = out.read_text(encoding="utf-8")
+    index = text.split("=" * 100)[0]
+    assert "  _ssl: Apache-2.0" not in index.split("Removed from this runtime")[0]
+    assert "  _ssl: Apache-2.0 (LICENSE.openssl-3.txt): lib/python3*/lib-dynload/_ssl*.so" in index
+
+
+def test_a_removal_the_record_cannot_tie_to_a_module_fails_the_check():
+    data = rl.load()
+    data[LINUX] = data[LINUX] | {"removed": {"_nope": "lib/x.so", "_dbm": "../etc/passwd"}}
+    problems = rl.check(data, rl.NOTICES.read_text(encoding="utf-8"), [])
+    assert any("removes _nope, which its PYTHON.json does not list" in p for p in problems)
+    assert any("removes _dbm by '../etc/passwd', not a runtime glob" in p for p in problems)
+
+
+def test_record_keeps_the_removed_modules(tmp_path, monkeypatch):
+    archive = full_tar()
+    path = tmp_path / FULL
+    path.write_bytes(archive)
+    sha = hashlib.sha256(archive).hexdigest()
+    sums = tmp_path / "SHA256SUMS"
+    sums.write_text(f"{sha}  {FULL}\n{'a' * 64}  {INSTALL}\n")
+    data = tmp_path / "runtime-licenses.json"
+    data.write_text(json.dumps({LINUX: {"removed": {"_ssl": "lib/x.so"}}}))
+
+    def read_plain(p: Path):
+        with open(p, "rb") as f:
+            return rl.read_tar(f)
+
+    monkeypatch.setattr(rl, "read_full", read_plain)
+    rl.record(path, sums, data)
+    assert rl.load(data)[LINUX]["removed"] == {"_ssl": "lib/x.so"}

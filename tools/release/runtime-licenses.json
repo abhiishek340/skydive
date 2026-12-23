@@ -537,7 +537,10 @@
           "z"
         ]
       }
-    ]
+    ],
+    "removed": {
+      "_dbm": "lib/python3*/lib-dynload/_dbm*.so"
+    }
   },
   "x86_64-pc-windows-msvc": {
     "release": "20261124",
