@@ -1045,11 +1045,15 @@ class Session:
         waiting = next((q for q in self.queue if q[0] == key), None)
         if waiting is not None:
             # A queued request (T11.1): activating it while a task runs moves it
-            # first in line; while idle it starts now; dismissing drops it.
+            # first in line, and a paused one is no longer paused: it goes
+            # next (P-30); while idle it starts now; dismissing drops it.
             self.queue.remove(waiting)
             if kind == "task.activate" and self.turn_busy():
                 self.queue.appendleft(waiting)
+                if self.queue_paused:
+                    self.task_service.resumed.add(key)
                 self._queue_changed()
+                await self.publish_tasks()
                 return
             self.tasks.waiting.discard(key)
             self._queue_changed()
@@ -1271,14 +1275,14 @@ class Session:
         free. Not after a task that failed: the rest stay queued (and are
         started from the task list) so nothing runs on a screen the user has
         not looked at."""
-        if not self.queue or self.queue_paused:
+        if self._queue_held():
             return
         job = self.job
 
         async def next_one() -> None:
             if job is not None:
                 await asyncio.gather(job, return_exceptions=True)
-            if not self.queue or self.queue_paused or self.turn_busy():
+            if self._queue_held() or self.turn_busy():
                 return
             entry = self.queue.popleft()
             self.tasks.waiting.discard(entry.task_id)
@@ -1338,6 +1342,7 @@ class Session:
         ending = self.task_service.endings.get(t.id, {})
         if ending.get("status") not in (None, "done", "asked") and self.queue:
             self.queue_paused = True  # start them from the task list once you have looked
+            self.task_service.resumed.clear()  # also one started before the failure
             self._in_background(self.publish_tasks())  # the client shows them paused
             return
         self.queue_next()
@@ -1348,7 +1353,13 @@ class Session:
         run in turn again (they would otherwise wait for good)."""
         if not self.queue:
             self.queue_paused = False
+        self.task_service.resumed &= {q.task_id for q in self.queue}
         self._save_queue()
+
+    def _queue_held(self) -> bool:
+        """Nothing waits, or the next request waits for the user: the queue
+        is paused and the user has not started that one."""
+        return not self.queue or (self.queue_paused and self.queue[0].task_id not in self.task_service.resumed)
 
     def _not_started(self, task_id: int, exc: Exception) -> None:
         """A request taken off the queue could not start: it ends stopped, with why."""

@@ -87,6 +87,8 @@ class TaskService:
         # The waiting requests wait for the user (a failed task, a restart):
         # their views say `paused`. Kept by the session (Session.queue_paused).
         self.queue_paused = False
+        # Paused requests the user started while a task ran: no longer paused, they go next.
+        self.resumed: set[int] = set()
         self._sent: dict[int, dict] = {}  # what the client was last told about each task
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
@@ -159,7 +161,7 @@ class TaskService:
         )
         if state in ("done", "stopped") and (ending := self.endings.get(t.id)):
             view["ending"] = dict(ending)
-        if state == "queued" and self.queue_paused and t.id in self.store.waiting:
+        if state == "queued" and self.queue_paused and t.id in self.store.waiting and t.id not in self.resumed:
             view["paused"] = True  # it starts only when the user starts it
         return view
 

@@ -482,3 +482,55 @@ def test_a_session_without_the_capability_never_takes_the_saved_queue_later(tmp_
         assert [r.text for r in store.load()] == ["reply to Anna"]
 
     asyncio.run(go())
+
+
+def test_starting_a_paused_request_while_busy_runs_it_next(tmp_path):
+    """Start on a paused request while a task runs: it is no longer paused
+    and goes next; the other paused ones still wait for the user."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("file the receipts", None)])
+        events: list = []
+        s, script = new_session(tmp_path, store, events)
+        await connect(s)
+        await s.start("book a table", user=True)
+        await settle()
+        receipts = next(q.task_id for q in s.queue if q.text == "file the receipts")
+        await s._on_task({"task_id": receipts}, "task.activate")
+        await settle()
+        views = task_views(events)
+        assert "paused" not in views["file the receipts"] and views["reply to Anna"]["paused"] is True
+        assert [q.text for q in s.queue] == ["file the receipts", "reply to Anna"]
+        script.finish("book a table")
+        await settle(60)
+        assert script.started == ["book a table", "file the receipts"]
+        script.finish("file the receipts")
+        await settle(60)
+        assert script.started == ["book a table", "file the receipts"]  # the other still waits
+        assert task_views(events)["reply to Anna"]["paused"] is True
+        await s.close()
+
+    asyncio.run(go())
+
+
+def test_a_started_paused_request_waits_again_when_the_running_task_fails(tmp_path):
+    """A failure pauses what waits so the user looks first: a request started
+    before the failure waits for the user again too."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None)])
+        events: list = []
+        s, script = new_session(tmp_path, store, events)
+        await connect(s)
+        await s.start("book a table", user=True)
+        await settle()
+        await s._on_task({"task_id": s.queue[0].task_id}, "task.activate")
+        script.finish("book a table", status="failed")
+        await settle(60)
+        assert script.started == ["book a table"]
+        assert task_views(events)["reply to Anna"]["paused"] is True
+        await s.close()
+
+    asyncio.run(go())
