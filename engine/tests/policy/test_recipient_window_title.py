@@ -192,6 +192,22 @@ def test_a_never_touch_apps_title_never_arrives(platform, front, entry):
     assert all("Vault" not in h for h in hints.hints), "nor reaches the planner"
 
 
+@pytest.mark.parametrize("unnamed", [{"frontmost_app": None}, {}])
+def test_a_title_whose_app_this_report_does_not_name_never_arrives_with_a_list_set(unnamed):
+    # Whose title it is cannot be checked against the never-touch list: the
+    # report names no app (null, or left out as the macOS client leaves out
+    # a null), and an app named by an earlier report is not this title's.
+    s = session(never_touch=["1Password"], platform="macos")
+    report(s, frontmost_app="Notes", window_title="Groceries")
+    assert s.state["window_title"] == "Groceries"
+    report(s, window_title="Vault - Anna's passwords", **unnamed)
+    assert "window_title" not in s.state
+    # Without a list there is nothing to keep out.
+    s = session(platform="macos")
+    report(s, window_title="Groceries", **unnamed)
+    assert s.state["window_title"] == "Groceries"
+
+
 def test_the_title_reaches_the_planner_as_untrusted_client_state():
     s = session()
     report(s, frontmost_app="WhatsApp", window_title="Anna Lee - WhatsApp")

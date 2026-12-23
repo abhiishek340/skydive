@@ -948,7 +948,7 @@ class Session:
         self.state.pop("window_title", None)
         self.state.update(d)
         if "window_title" in self.state:
-            self._keep_window_title()
+            self._keep_window_title(d.get("frontmost_app"))
         self.state_t = time.monotonic()
         if "drive_consent" in d:
             self.consent = d["drive_consent"] is True
@@ -961,19 +961,21 @@ class Session:
                     self.session_mode = "dry-run"
                 self.stop_soon()
 
-    def _keep_window_title(self) -> None:
+    def _keep_window_title(self, front: object) -> None:
         """client.state `window_title` (P-14), untrusted screen text: kept
         cleaned and capped (policy/recipient.py `clean_title`); anything that
         is not text is ignored, not an error. Never the title of an app on the
         never-touch list: a client should not send one, and if it does, the
-        title reaches neither the planner nor the recipient check."""
+        title reaches neither the planner nor the recipient check. `front`:
+        the app in front as this report names it (not an earlier report's)."""
         title = clean_title(self.state.pop("window_title", None))
         if title is None:
             return
         # Whose title it is: the shared app's in Private mode, else the app in front.
         never_touch = list(getattr(self.cfg, "never_touch", []) or [])
-        app = client_app_name(self.platform, self.target_app or self.state.get("frontmost_app"), never_touch)
-        if never_touch and NeverTouch(never_touch).matches(app):
+        app = client_app_name(self.platform, self.target_app or front, never_touch)
+        # An app this report does not name cannot be checked against the list.
+        if never_touch and (app is None or NeverTouch(never_touch).matches(app)):
             return
         self.state["window_title"] = title
 
