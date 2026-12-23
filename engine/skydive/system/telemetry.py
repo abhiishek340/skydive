@@ -41,10 +41,12 @@ _TYPE_WORD = "(?:" + "|".join(re.escape(w) for w in _TYPE_WORDS) + ")"
 # (`type:"pw"`), a bracket (`type("pw")`) or straight after the verb
 # (`type"pw"`, `type#3 "pw"`); the last form is skipped only when the word is
 # itself quoted (`"type": ...` in JSON). Prose that says "type" or "write"
-# loses its tail too, which errs on the safe side.
+# loses its tail too, which errs on the safe side. A single quote before a
+# word character is an apostrophe, as in the grammar's _quoted_end: the text
+# of `type 'don't tell'` and `type don't tell` runs past it.
 _TYPED = re.compile(
     rf"""((?:\b{_TYPE_WORD}\b(?:[ \t]*[:(][ \t]*:?[ \t]*|[ \t]+)|(?<!["'])\b{_TYPE_WORD}(?=["'#]))"""
-    r"""(?:#\d+\b[ \t]*:?[ \t]*)?)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|[^\n"']+)""",
+    r"""(?:#\d+\b[ \t]*:?[ \t]*)?)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.|'(?=\w))*'?|(?:[^\n"']|'(?=\w))+)""",
     re.I,
 )
 

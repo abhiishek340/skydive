@@ -224,6 +224,34 @@ def test_every_spelling_the_grammar_types_is_masked(line):
     assert PASSWORD not in out and TYPED_PLACEHOLDER in out
 
 
+@pytest.mark.parametrize(
+    ("line", "secret"),
+    [
+        ("type 'don't tell: hunter2'", "hunter2"),
+        ("Type 'Bob's pass: h5'", "h5"),
+        ("type 'a_'b c9'", "c9"),
+        ("type 'é'ñ x7'", "x7"),
+        ("type don't tell hunter2", "hunter2"),
+        ("click 1 2\ntype 'it's q8'\npress return", "q8"),
+    ],
+)
+def test_an_apostrophe_does_not_end_the_masked_text(line, secret):
+    """The grammar reads a single quote before a word character as an
+    apostrophe (_quoted_end), so the mask must not stop there either."""
+    from skydive.control.grammar import parse_line
+
+    typed = next(c for c in map(parse_line, line.splitlines()) if getattr(c, "verb", None) == "type")
+    assert secret in typed.args["text"]  # the grammar types the whole text
+    out = mask_typed(line)
+    assert secret not in out and TYPED_PLACEHOLDER in out, out
+    assert "'" not in out.replace("press return", ""), out  # nothing of the text is left
+
+
+def test_the_mask_ends_where_the_grammar_ends_the_quote():
+    assert mask_typed("type 'it' then") == f"type {TYPED_PLACEHOLDER} then"
+    assert mask_typed("type 'no' and 'x'") == f"type {TYPED_PLACEHOLDER} and 'x'"
+
+
 def test_every_type_alias_of_the_grammar_is_masked():
     from skydive.control.grammar import VERB_ALIASES
 
