@@ -226,7 +226,8 @@ struct PopoverView: View {
                     .axControl(L("Stop task"), hint: "Esc twice also stops it, from any app")
                 }
                 .accessibilityElement(children: .contain)
-                ConfirmControls(model: state.overlay.model, time: ctx.date)
+                ConfirmControls(model: state.overlay.model, time: ctx.date,
+                                step: t.steps.last { $0.status == .waiting || $0.status == .active }?.text)
                 ZStack(alignment: .topLeading) {
                     Rectangle().fill(P.separator).frame(width: 1).padding(.leading, 7.5).padding(.vertical, Theme.Space.s)
                     VStack(alignment: .leading, spacing: 0) {
@@ -471,6 +472,14 @@ struct PopoverView: View {
 struct ConfirmControls: View {
     @ObservedObject var model: BuddyModel
     let time: Date
+    /// The step waiting below, in the timeline. When it already says what is
+    /// asked, the strip asks the question instead of repeating it.
+    var step: String?
+
+    static func words(summary: String, step: String?) -> String {
+        let same = step.map { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(summary.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+        return same == true ? "Allow this step?" : summary
+    }
 
     var body: some View {
         if let c = model.confirm {
@@ -478,7 +487,8 @@ struct ConfirmControls: View {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: "hand.raised.fill").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.holdText)
                     .accessibilityHidden(true)
-                Text(c.summary).font(T.body).lineLimit(1).truncationMode(.tail)
+                Text(Self.words(summary: c.summary, step: step)).font(T.body).lineLimit(1).truncationMode(.tail)
+                    .help(c.summary)
                 Spacer(minLength: Theme.Space.xs)
                 Text("\(secs) s").font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
                     .accessibilityHidden(true)

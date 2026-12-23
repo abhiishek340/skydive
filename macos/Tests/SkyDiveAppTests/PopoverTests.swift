@@ -96,3 +96,15 @@ private func popoverState(_ suite: String) -> AppState {
     let handsFree = MenuBarActivity(label: .idle, microphoneOpen: true)
     #expect(MenuBarTitle.text(connected: true, active: handsFree.isActive, title: "Screen → OpenAI") == " Screen → OpenAI")
 }
+
+@Suite struct ConfirmStripWordsTests {
+    /// The waiting step sits right under the strip: when it already says what is asked, the strip
+    /// asks the question; a summary that says more (who, what) is kept, as the thing to approve.
+    @Test func theStripDoesNotRepeatTheWaitingStep() {
+        #expect(ConfirmControls.words(summary: "Press Search", step: "Press Search") == "Allow this step?")
+        #expect(ConfirmControls.words(summary: "Press search ", step: "Press Search") == "Allow this step?")
+        #expect(ConfirmControls.words(summary: "Send the weekly report to everyone", step: "Press Send")
+            == "Send the weekly report to everyone")
+        #expect(ConfirmControls.words(summary: "Press Search", step: nil) == "Press Search")
+    }
+}
