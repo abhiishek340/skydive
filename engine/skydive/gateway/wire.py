@@ -341,7 +341,10 @@ class WireGate(SafetyGate):
         (policy/front_app.py `client_app_name`, P-32)."""
         front = self.s.state.get("frontmost_app")
         name = self.s.target_app or (front if isinstance(front, str) else None)
-        return client_app_name(getattr(self.s, "platform", None), name, self.never_touch.entries, self.app_policy)
+        # The config's own spelling of each app, not the gate's folded keys: the
+        # name returned shows in stop reasons, and the gate's lookup folds it.
+        written = getattr(getattr(self.s, "cfg", None), "app_policy", None) or self.app_policy
+        return client_app_name(getattr(self.s, "platform", None), name, self.never_touch.entries, written)
 
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the

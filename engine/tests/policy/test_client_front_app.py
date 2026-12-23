@@ -75,6 +75,15 @@ def test_the_front_app_the_client_reports_now_is_the_one_checked(monkeypatch):
     assert verdict(g, 'type "hello"').action == "allow"
 
 
+@pytest.mark.parametrize("host", ["windows", "linux"])
+def test_the_reason_names_the_app_as_the_client_does_when_only_the_case_differs(monkeypatch, host):
+    # The gate folds its policy keys; the stop reason still reads the app's own name.
+    as_brain_host(monkeypatch, host)
+    v = verdict(wire_gate(host, target="FixtureApp", policy={"FixtureApp": DENY_ALL}), "click 10 10")
+    assert (v.action, v.stage) == ("deny", "app_policy")
+    assert "'FixtureApp'" in v.reason, v.reason
+
+
 def test_a_windows_private_session_on_the_apps_stem_gets_its_policy(monkeypatch):
     as_brain_host(monkeypatch, "windows")
     g = wire_gate("windows", target="KeePass", policy={"keepass.exe": DENY_ALL})
