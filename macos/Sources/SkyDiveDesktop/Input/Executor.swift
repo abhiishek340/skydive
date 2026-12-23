@@ -112,6 +112,41 @@ public final class Executor {
         NSRunningApplication(processIdentifier: pid).map { RunningAppInfo(name: $0.localizedName, bundleID: $0.bundleIdentifier) }
     }
 
+    /// Whether a HID pointer event at a global point would land on one of
+    /// SkyDive's own windows (the popover, Settings, the overlay pill or
+    /// drawings where they take clicks). The agent must never press its own
+    /// controls, Allow above all. Replaceable in tests.
+    public lazy var ownWindowAt: (CGPoint) -> Bool = { [unowned self] p in
+        let own = OwnWindows.snapshot()
+        if own.takingClicks.contains(where: { $0.contains(p) }) { return true }
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        for w in info {
+            guard let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { continue }
+            if let a = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, a <= 0 { continue }
+            if pid == self.ownPID, let n = (w[kCGWindowNumber as String] as? NSNumber)?.intValue, own.clickThrough.contains(n) { continue }
+            let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            if r.contains(p) { return pid == self.ownPID }  // the topmost window there decides
+        }
+        return false
+    }
+
+    /// The client error when a Drive pointer press, release or scroll would
+    /// land on SkyDive's own window. Background posts to the target app's
+    /// process, so it cannot reach SkyDive; dry run and Guide post nothing.
+    static let ownWindowRefusal = "own_window: that point is on SkyDive's own window, not the app"
+
+    func ownWindowRefusal(_ planned: [OSEvent]) -> String? {
+        guard mode == .drive else { return nil }
+        for e in planned where e.kind == .mouseDown || e.kind == .mouseUp || e.kind == .scroll {
+            guard let x = e.x, let y = e.y else { continue }
+            if ownWindowAt(CGPoint(x: x, y: y)) { return Self.ownWindowRefusal }
+        }
+        return nil
+    }
+
     /// Whether `app` is on the user's never-touch list.
     func isNeverTouch(_ app: RunningAppInfo?) -> Bool {
         guard !neverTouch.isEmpty, let app else { return false }
@@ -287,7 +322,7 @@ public final class Executor {
         let cursor: CGPoint? = cmd.point.flatMap { p in
             mapping.map { m in let g = m.toGlobal(Double(p.x), Double(p.y)); return CGPoint(x: g.x, y: g.y) }
         }
-        if let why = neverTouchRefusal(planned) {
+        if let why = neverTouchRefusal(planned) ?? ownWindowRefusal(planned) {
             return ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor)
         }
         switch mode {
