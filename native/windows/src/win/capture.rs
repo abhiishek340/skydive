@@ -1,5 +1,7 @@
 //! Windows.Graphics.Capture. Full screen (the default): one capture item for
-//! the chosen monitor. Private mode (opt-in): one item per top-level window of
+//! the chosen monitor; with `--all-displays`, one item per monitor, composed
+//! into one frame by the session (core `displays`). Private mode (opt-in):
+//! one item per top-level window of
 //! the bound app instance, composited on black; no window means no frame,
 //! and a failed window capture means no frame (never a fallback to the
 //! monitor). D3D11 staging readback, then JPEG through WIC.
@@ -11,7 +13,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use skydive_client_core::backend::{Capture, Frame};
+use skydive_client_core::backend::{Capture, Encoder, Frame, Image, PixelView};
+use skydive_client_core::frame_gate::PixelLayout;
 use skydive_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
 use skydive_client_core::protocol::DisplayInfo;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
@@ -363,16 +366,43 @@ impl Capture for WinCapture {
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
         let live = self.live_monitors();
         let m = live.get(display.checked_sub(1)? as usize)?;
-        Some([
-            m.rect[0] as f64,
-            m.rect[1] as f64,
-            (m.rect[2] - m.rect[0]) as f64,
-            (m.rect[3] - m.rect[1]) as f64,
-        ])
+        Some(frame::monitor_bounds(m.rect))
     }
 
     fn windows(&self) -> Vec<WindowInfo> {
         probe::windows().into_iter().map(|(_, w)| w).collect()
+    }
+
+    /// All displays in one frame: one capture item per monitor, each kept
+    /// open (Windows keeps its yellow border around every monitor shared).
+    fn all_displays(&self) -> Option<PixelLayout> {
+        Some(PixelLayout::Bgra32)
+    }
+
+    fn read_display(
+        &mut self,
+        display: u32,
+        bounds: [f64; 4],
+        paint: &mut dyn FnMut(PixelView<'_>),
+    ) -> Result<(), String> {
+        self.refresh_monitors();
+        let (img, rect) = self.monitor_stream(display)?;
+        if frame::monitor_bounds(rect) != bounds {
+            return Err(format!("capture: display {display} moved"));
+        }
+        paint(PixelView {
+            data: &img.data,
+            width: img.width,
+            height: img.height,
+            stride: img.width as usize * 4,
+            layout: PixelLayout::Bgra32,
+        });
+        Ok(())
+    }
+
+    fn encoder(&self, image: Image) -> Encoder {
+        let jpeg = self.jpeg.clone();
+        Box::new(move || jpeg.encode(&frame::from_image(image)?))
     }
 
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {

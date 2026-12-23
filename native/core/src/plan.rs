@@ -14,6 +14,20 @@ pub struct Mapping {
     pub frame: [u32; 2],
 }
 
+/// Frame pixels to global points: one region scaled into the frame
+/// ([`Mapping`]), or every display in one frame (crate::displays::Layout).
+pub trait ToGlobal {
+    /// The global point at the centre of frame pixel (px, py); an error for
+    /// a pixel outside the frame or on no display.
+    fn to_global(&self, px: i64, py: i64) -> Result<(f64, f64), String>;
+}
+
+impl ToGlobal for Mapping {
+    fn to_global(&self, px: i64, py: i64) -> Result<(f64, f64), String> {
+        Mapping::to_global(self, px, py)
+    }
+}
+
 impl Mapping {
     pub fn to_global(&self, px: i64, py: i64) -> Result<(f64, f64), String> {
         let [w, h] = self.frame;
@@ -200,7 +214,7 @@ impl Held {
 /// `map` is needed only by lines with a screen point (`Line::point`); keys
 /// and text plan without one, and a pointer line without one is
 /// `no_frame_mapping`.
-pub fn plan(line: &Line, map: Option<&Mapping>) -> Result<Vec<PlannedEvent>, String> {
+pub fn plan(line: &Line, map: Option<&dyn ToGlobal>) -> Result<Vec<PlannedEvent>, String> {
     use PlannedEvent::*;
     let at = |x, y| {
         map.ok_or_else(|| "no_frame_mapping".to_string())?

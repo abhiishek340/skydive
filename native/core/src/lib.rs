@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod backend;
 pub mod cli;
+pub mod displays;
 pub mod fakes;
 pub mod frame_gate;
 pub mod interrupt;

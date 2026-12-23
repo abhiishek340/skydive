@@ -625,3 +625,74 @@ fn a_whole_screen_session_that_blacks_out_never_touch_apps_is_accepted_and_refus
         h.blacked.borrow()
     );
 }
+
+#[test]
+fn an_all_displays_frame_from_a_rust_client_is_accepted_and_its_clicks_map_per_display() {
+    use skydive_client_core::fakes::FakeScreens;
+    use skydive_client_core::protocol::DisplayInfo;
+
+    // Two 640x800 displays, the second left of the primary (negative x):
+    // one 1280x800 frame, the size of the fake's fixture JPEG, so the brain
+    // checks the display rects against the picture it decodes.
+    let script = "click 100 400\n---\ndone \"clicked\"\n";
+    let Some(b) = scripted(script) else { return };
+    let display = |id: u32, x: f64| DisplayInfo {
+        id,
+        width_pt: 640.0,
+        height_pt: 800.0,
+        scale: 1.0,
+        origin: [x, 0.0],
+    };
+    let screens = FakeScreens::new(vec![display(1, 0.0), display(2, -640.0)]);
+    let (mut backends, h) = fakes::backends(None);
+    backends.capture = Box::new(screens.clone());
+    let mut cfg = ClientConfig::new("skydive-windows/0.1");
+    cfg.session_token = Some(b.token.clone());
+    cfg.all_displays = true;
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, backends);
+    c.start(Duration::from_secs(5)).unwrap();
+    assert!(c.capture_once().unwrap());
+    let img = screens.composed.borrow().last().cloned().unwrap();
+    assert_eq!((img.width, img.height), (1280, 800), "the fixture's size");
+    c.send_text("click the left display").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut last = Instant::now();
+    let ended = loop {
+        assert!(Instant::now() < deadline, "no end: {:?} {:?}", c.results, c.log);
+        if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap()
+            && matches!(t.state.as_str(), "done" | "stopped")
+        {
+            break t.state;
+        }
+        if last.elapsed() > Duration::from_millis(300) {
+            c.capture_once().unwrap();
+            last = Instant::now();
+        }
+    };
+    assert_eq!(ended, "done", "{:?} {:?}", c.results, c.log);
+    // The brain checks `displays` against the picture (perception/layout.py)
+    // and answers a bad list with a bad_event error: none came.
+    assert!(
+        !c.log.iter().any(|l| l.starts_with("brain error")),
+        "the brain refused the frame metadata: {:?}",
+        c.log
+    );
+    // Frame pixel (100, 400) is on display 2, whose top-left is (-640, 0).
+    let click = c
+        .results
+        .iter()
+        .find(|r| {
+            r.observed
+                .as_ref()
+                .is_some_and(|o| o["planned"].to_string().contains("mouse_down"))
+        })
+        .unwrap_or_else(|| panic!("no click planned: {:?}", c.results));
+    assert_eq!(
+        click.observed.as_ref().unwrap()["planned"][0],
+        "mouse_move -539.5 400.5"
+    );
+    assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
+    assert!(h.posted.borrow().is_empty(), "dry-run posts nothing");
+    assert!(screens.grabs.borrow().is_empty(), "every frame showed both displays");
+}

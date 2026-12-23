@@ -24,7 +24,7 @@ is labeled **not run**.
 | M4 Core decomposition and typing | Done | T4.1–T4.6 done; mypy gate on `agent`, `policy`, `models/providers`, `gateway` in CI |
 | M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
 | M6 Model router | Done | T6.1–T6.7 |
-| M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack all displays, and never-touch on Wayland (P-08) |
+| M7 Perception and grounding | Done | T7.1–T7.6; the Windows and Linux all-displays frame and never-touch have not run on real desktops, and Wayland has neither (P-08) |
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
 | M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
@@ -2632,3 +2632,50 @@ before and after the change):
 | clippy `-D warnings`: host, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`; `cargo fmt --check`; `make check-windows`; `make check-linux` | clean |
 | Python, Swift | **not run**: no Python or Swift file changed |
 | Not run | the real window readers on Windows or an X11 desktop (only type-checked); `docs/architecture/file-inventory.md` refreshed in its own commit |
+
+### 2026-12-23 — P-08 (all-displays half): the Windows and Linux clients share every display in one frame
+
+**Done:**
+- `native/core/src/displays.rs`, pure: the port of the macOS composer (`DisplayLayout.swift`, `ScreenCapturer.part`
+  and `compose`). The frame is the displays' bounding box in global points (negative origins and gaps included), one
+  scale for all: the least dense display's `scale`, smaller when the long edge would pass 2560 px (macOS
+  `allDisplaysMaxEdge`). Rectangles are rounded at their edges, so touching displays meet with no black seam or
+  overlap (the macOS layout rounds sizes and can leave a one-pixel seam). Each display's picture is box-averaged into
+  its rectangle at whatever size the backend captured it; black elsewhere. At most 16 displays (the spec's limit);
+  a repeated id or a display without a usable size gives no layout and the session sends one display.
+- Frame to global: through the display whose rectangle holds the pixel, so a point by a seam stays on its display; a
+  pixel in the black is refused (`bad_command: point on no display`) instead of being sent for the OS to clamp (the
+  macOS client maps it linearly). New `plan::ToGlobal` seam, implemented by `Mapping` and `Layout`.
+- Never-touch on the composed frame: the plan's black rects clipped to each display and mapped at that display's own
+  scale (rounded outward, a pixel of margin), so a window across a seam is hidden on both sides; painted before the
+  change grid is sampled and before encoding. The window list is read before and after the grab, as for one display.
+- Session: `ClientConfig.all_displays` (new `--all-displays` flag, off by default, refused with `--private`). In
+  full screen with two or more displays and a backend that can read each display (`Capture::all_displays`,
+  `read_display`, `encoder`: new default-off seam), every frame shows them all. The displays are read before every
+  frame: one unplugged, added or moved is laid out as it is now (a new geometry restarts the change gate, so that frame
+  is all change); a line read from a frame whose arrangement changed since is `stale_target`; a display that cannot be
+  read, or is no longer where the layout has it, drops that frame only (retry budget); down to one display the frames
+  are ordinary one-display frames. Declared to the brain as the spec defines for an all-displays frame:
+  `media.frame.meta.displays` (each display's rect, `pointer` when the OS says where the pointer is), `region` (the
+  bounding box) and `display` (the pointer's, else the scope's). No capability: the brain reads `displays` from any
+  client (`perception/layout.py`). Rust `FrameMeta` gains `displays` and a `FrameDisplay` type.
+- Windows (`win/capture.rs`): one Windows.Graphics.Capture monitor item per monitor (kept open, so Windows draws its
+  border around each), read whole, composed in BGRA and encoded by WIC at the composed size. Per-monitor DPI aware, so
+  mixed DPI is already one physical-pixel space (scale 1 everywhere).
+- Linux X11 (`x11.rs`): each RandR monitor read from the root window, composed in RGB, JPEG at the composed size
+  (never refit to 1920 wide, which would break the rects the brain gets). Wayland: the portal shares one display, so
+  the client sends that one (disclosure and `--help` say so).
+- Help, status line ("sharing the full screen of every display"), both disclosures and `native/README.md`,
+  `native/windows/README.md` updated. P-08 now lists only real-desktop runs and limits.
+
+**Results** (this Mac, Rust 1.98.1; `SKYDIVE_PYTHON` set to this worktree's venv, whose `skydive` is the worktree's):
+
+| Check | Result |
+|---|---|
+| New tests: 13 in `displays.rs` (two and three displays, negative origins, gaps, mixed DPI 2x/1x and 1.5x/1.25x, the 2560 budget, no-layout cases, frame↔global round trips over every 5th/7th pixel, seams, box averaging and layout conversion, composing through a fake backend, a failed display read, black-out across a seam at 1x/2x and at a scaled-down frame, an unplugged display), 5 session tests in `all_displays.rs` (two displays with a negative origin and the pointer's display, a gap click refused; three mixed-DPI displays over budget; unplug mid-session: stale line, new layout, a failing display read, back to one display; never-touch across a seam blacked out and refused on both sides; off by default, no backend support, Private mode), 1 spec test, 1 Windows (`frame.rs`), 2 Linux (`pixels.rs`: the JPEG is the layout's size), flag and disclosure assertions | passed |
+| Mutations (each reverted): a gap pixel mapped to display 1; the black-out mapped over the whole region instead of per display; no arrangement check on old lines; macOS-style size rounding | each failed new tests: 2, 2, 1 and 5 |
+| `brain_e2e.rs`: a `skydive-windows/0.1` fake client with two 640x800 displays (one at x -640), `--all-displays`, against the real brain (scripted model) | passed: the brain takes the metadata without an error, its click at frame (100, 400) is planned at global (-539.5, 400.5) on the left display, the task ends done. With rects that do not fit the picture the brain answers `bad_event` and the test fails |
+| Rust: whole suite, `cargo test --locked --no-fail-fast -- --test-threads=1` | **399 passed**, 0 failed, 4 ignored (timing harnesses) |
+| clippy `-D warnings`: host, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`; `cargo fmt --check`; `make check-windows`; `make check-linux` | clean |
+| Python, Swift | **not run**: no Python or Swift file changed |
+| Not run | the per-display readers on a real Windows or X11 desktop, with one monitor or several (only type-checked); the composer's speed with full-resolution 4K monitors (it box-averages every source pixel on the session thread) |

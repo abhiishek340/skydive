@@ -30,6 +30,9 @@ pub struct Args {
     pub text: Option<String>,
     pub mode: Mode,
     pub private: Option<String>,
+    /// `--all-displays`: every display in one frame, as they are arranged
+    /// (full screen only; crate::displays).
+    pub all_displays: bool,
     pub fake: bool,
     pub seconds: u64,
     /// The brain's session token. None: read the one a loopback brain
@@ -47,6 +50,7 @@ impl Default for Args {
             text: None,
             mode: Mode::DryRun,
             private: None,
+            all_displays: false,
             fake: false,
             seconds: DEFAULT_SECONDS,
             session_token: None,
@@ -97,6 +101,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, Failure> {
                     .map_err(|_| Failure::usage(format!("--seconds takes a whole number of seconds, not {n:?}")))?;
             }
             "--token-file" => a.session_token = Some(read_token_file(&value()?)?),
+            "--all-displays" if inline.is_none() => a.all_displays = true,
             "--fake" if inline.is_none() => a.fake = true,
             "--verbose" | "-v" if inline.is_none() => a.verbose = true,
             "--help" | "-h" if inline.is_none() => return Ok(Parsed::Help),
@@ -125,6 +130,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, Failure> {
     if a.mode == Mode::Background && a.private.is_none() {
         return Err(Failure::usage("background mode acts on one app, and none was named")
             .with_hint("name the app with --private APP, or use --mode dry-run to plan without acting"));
+    }
+    if a.all_displays && a.private.is_some() {
+        return Err(
+            Failure::usage("--all-displays shares every display; Private mode shares one app's windows")
+                .with_hint("drop --all-displays to share only the --private app, or drop --private"),
+        );
     }
     if a.private.as_ref().is_some_and(|p| p.trim().is_empty()) {
         return Err(Failure::usage("--private needs an app name"));
@@ -478,6 +489,7 @@ pub fn run_with_output(
     let mut report = Report::new(output, a.verbose, client_name);
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
+    cfg.all_displays = a.all_displays;
     if let Some(name) = &a.private {
         cfg.scope = private_scope(cfg.platform.as_deref() == Some("windows"), name, &hooks, &backends)?;
     }
@@ -504,7 +516,12 @@ pub fn run_with_output(
         Err(_) if (hooks.interrupted)() => return user_stopped(&mut report),
         Err(e) => return Err(cli::session_refused(e, client_name)),
     };
-    report.line(cli::connected_line(&created, a.mode, a.private.as_deref()));
+    report.line(cli::connected_line(
+        &created,
+        a.mode,
+        a.private.as_deref(),
+        a.all_displays,
+    ));
     let outcome = first_frame_and_task(&mut c, a, &mut report, hooks.interrupted);
     if matches!(outcome, Ok(Outcome::Stopped(StopBy::Interrupt(_))))
         || matches!(&outcome, Err(f) if f.exit == Exit::TaskFailed)
@@ -1098,6 +1115,15 @@ mod tests {
         assert_eq!(drive.exit, Exit::Usage);
         assert!(drive.hint.unwrap().contains("--mode background"));
         assert!(parse_args(&s(&["--mode"])).is_err());
+        assert!(parse_args(&s(&["--all-displays"])).unwrap().all_displays);
+        assert!(!parse_args(&s(&[])).unwrap().all_displays, "off by default");
+        assert!(
+            parse_args(&s(&["--all-displays=yes"])).is_err(),
+            "a switch takes no value"
+        );
+        let both = parse_args(&s(&["--all-displays", "--private", "gedit"])).unwrap_err();
+        assert_eq!(both.exit, Exit::Usage);
+        assert!(both.message.contains("--all-displays"), "{both}");
         assert!(parse_args(&s(&["--bogus"])).is_err());
         assert_eq!(
             parse_args(&s(&["--mode", "background", "--private", "FixtureApp"]))
@@ -1150,6 +1176,7 @@ mod tests {
                 text: Some("type hi".into()),
                 mode: Mode::Guide,
                 private: Some("gedit".into()),
+                all_displays: false,
                 fake: true,
                 seconds: 90,
                 session_token: Some("a".repeat(64)),

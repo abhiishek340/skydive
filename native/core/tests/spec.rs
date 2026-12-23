@@ -124,6 +124,20 @@ fn client_payloads_fit_the_spec() {
             windows: Some(1),
             captured: Some(0.5),
             secure_rects: Some(vec![[0, 0, 1, 1]]),
+            displays: Some(vec![FrameDisplay {
+                id: 1,
+                rect: [0, 0, 2, 3],
+                pointer: Some(true),
+            }]),
+        },
+    );
+    keys_fit(
+        &s,
+        "FrameDisplay",
+        &FrameDisplay {
+            id: 2,
+            rect: [0, 0, 1, 1],
+            pointer: Some(false),
         },
     );
     keys_fit(&s, "CommandResults", &CommandResults { results: vec![] });
@@ -255,6 +269,31 @@ fn frame_meta_examples_decode_with_or_without_secure_rects() {
         windows: None,
         captured: None,
         secure_rects: None,
+        displays: None,
     };
     assert!(serde_json::to_value(&sent).unwrap().get("secure_rects").is_none());
+    assert!(serde_json::to_value(&sent).unwrap().get("displays").is_none());
+}
+
+/// `displays` (all displays in one frame) decodes from the spec's
+/// FrameMeta example that has it, with its rects and pointer flag.
+#[test]
+fn frame_meta_examples_decode_with_all_displays() {
+    let s = spec();
+    let examples = s["$defs"]["FrameMeta"]["examples"].as_array().unwrap();
+    let mut with = 0;
+    for e in examples {
+        let m: FrameMeta = serde_json::from_value(e.clone()).unwrap();
+        match e.get("displays") {
+            Some(v) => {
+                with += 1;
+                let shown = m.displays.unwrap();
+                assert_eq!(serde_json::to_value(&shown).unwrap(), *v);
+            }
+            None => assert_eq!(m.displays, None),
+        }
+    }
+    assert!(with > 0, "no FrameMeta example has displays");
+    let limit = &s["$defs"]["FrameMeta"]["properties"]["displays"]["maxItems"];
+    assert_eq!(limit.as_u64(), Some(skydive_client_core::displays::MAX_DISPLAYS as u64));
 }

@@ -11,7 +11,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use skydive_client_core::backend::{Capture, Foreground, Frame, FrontApp, Input, WindowList};
+use skydive_client_core::backend::{
+    Capture, Encoder, Foreground, Frame, FrontApp, Image, Input, PixelView, WindowList,
+};
+use skydive_client_core::frame_gate::PixelLayout;
 use skydive_client_core::never_touch::AppWindow;
 use skydive_client_core::plan::{Held, PlannedEvent};
 use skydive_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -759,6 +762,38 @@ impl Capture for X11Capture {
         });
         let paint = self.paint.borrow();
         windows::private_infos(&owned, self.target, |frame| tracked && paint.painted(frame))
+    }
+
+    /// All displays in one frame: each RandR monitor read from the root
+    /// window on its own, composed by the session (core `displays`).
+    fn all_displays(&self) -> Option<PixelLayout> {
+        Some(PixelLayout::Rgb24)
+    }
+
+    fn read_display(
+        &mut self,
+        display: u32,
+        bounds: [f64; 4],
+        paint: &mut dyn FnMut(PixelView<'_>),
+    ) -> Result<(), String> {
+        if self.display_bounds(display) != Some(bounds) {
+            return Err(format!("capture: display {display} moved"));
+        }
+        let (x, y, w, h) = pixels::root_area(bounds).ok_or("capture: display outside the X screen")?;
+        let root_visual = self.x.conn.setup().roots[self.x.screen].root_visual;
+        let rgb = self.x.image(self.x.root, root_visual, x, y, w, h)?;
+        paint(PixelView {
+            data: &rgb,
+            width: w as u32,
+            height: h as u32,
+            stride: w as usize * 3,
+            layout: PixelLayout::Rgb24,
+        });
+        Ok(())
+    }
+
+    fn encoder(&self, image: Image) -> Encoder {
+        Box::new(move || pixels::from_image(image)?.jpeg(pixels::JPEG_QUALITY))
     }
 
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {

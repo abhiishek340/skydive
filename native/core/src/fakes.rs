@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::backend::{
-    Accessibility, AxAction, Backends, Capture, FocusedField, Foreground, Frame, FrontApp, Input, KeysTo, Opener,
-    WindowList,
+    Accessibility, AxAction, Backends, Capture, Encoder, FocusedField, Foreground, Frame, FrontApp, Image, Input,
+    KeysTo, Opener, PixelView, WindowList,
 };
 use crate::frame_gate::{self, PixelLayout};
 use crate::never_touch::{self, AppWindow};
@@ -159,6 +159,118 @@ impl Capture for FakeCapture {
                 }
                 Ok(FIXTURE_JPEG.to_vec())
             }),
+        })
+    }
+}
+
+/// Several displays for all displays in one frame (crate::displays), each
+/// showing one solid colour at its own pixel size (`width_pt * scale`), in
+/// BGRA like the Windows client. A test may change the displays mid-session
+/// (unplug one) and reads back each composed frame the encoder was given.
+/// The JPEG is always the fixture's (1280x800): a test against the real
+/// brain lays the displays out to that size.
+#[derive(Clone, Default)]
+pub struct FakeScreens {
+    pub displays: Rc<RefCell<Vec<DisplayInfo>>>,
+    /// Display id -> its colour (RGB); grey when not set.
+    pub colours: Rc<RefCell<HashMap<u32, [u8; 3]>>>,
+    /// Displays read for the all-displays frame, in order.
+    pub reads: Rc<RefCell<Vec<u32>>>,
+    /// Single-display grabs (the session's fallback), by display id.
+    pub grabs: Rc<RefCell<Vec<u32>>>,
+    /// Every composed frame handed to the encoder, and encoded.
+    pub composed: Rc<RefCell<Vec<Image>>>,
+    /// While set, reading this display fails (it went away mid-frame).
+    pub fail: Rc<RefCell<Option<u32>>>,
+    /// Bumped on every read so each frame differs from the last (the
+    /// change gate sends it without waiting for the heartbeat).
+    tick: Rc<RefCell<u8>>,
+}
+
+impl FakeScreens {
+    pub fn new(displays: Vec<DisplayInfo>) -> FakeScreens {
+        let screens = FakeScreens::default();
+        *screens.displays.borrow_mut() = displays;
+        screens
+    }
+
+    fn picture(&self, id: u32) -> Option<(u32, u32, Vec<u8>)> {
+        let d = self.displays.borrow().iter().find(|d| d.id == id).cloned()?;
+        let (w, h) = (
+            (d.width_pt * d.scale).round() as u32,
+            (d.height_pt * d.scale).round() as u32,
+        );
+        let [r, g, b] = self.colours.borrow().get(&id).copied().unwrap_or([128, 128, 128]);
+        let mut data = [b, g, r, 255].repeat(w as usize * h as usize);
+        // A corner pixel that changes on every read.
+        let mut tick = self.tick.borrow_mut();
+        *tick = tick.wrapping_add(37);
+        data[..3].fill(*tick);
+        Some((w, h, data))
+    }
+}
+
+impl Capture for FakeScreens {
+    fn displays(&self) -> Vec<DisplayInfo> {
+        self.displays.borrow().clone()
+    }
+    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
+        let d = self.displays.borrow().iter().find(|d| d.id == display).cloned()?;
+        Some([d.origin[0], d.origin[1], d.width_pt, d.height_pt])
+    }
+    fn windows(&self) -> Vec<WindowInfo> {
+        Vec::new()
+    }
+    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+        self.grabs.borrow_mut().push(display);
+        let (w, h, mut data) = self.picture(display).ok_or("capture: unknown display (fake)")?;
+        never_touch::black_out_frame(
+            &mut data,
+            [w, h],
+            w as usize * 4,
+            PixelLayout::Bgra32,
+            plan.region,
+            &plan.black,
+        );
+        Ok(Frame {
+            width: w,
+            height: h,
+            owner: None,
+            grid: frame_gate::grid(&data, w as usize, h as usize, w as usize * 4, PixelLayout::Bgra32),
+            encoder: Box::new(|| Ok(FIXTURE_JPEG.to_vec())),
+        })
+    }
+    fn all_displays(&self) -> Option<PixelLayout> {
+        Some(PixelLayout::Bgra32)
+    }
+    fn read_display(
+        &mut self,
+        display: u32,
+        bounds: [f64; 4],
+        paint: &mut dyn FnMut(PixelView<'_>),
+    ) -> Result<(), String> {
+        if *self.fail.borrow() == Some(display) {
+            return Err(format!("capture: display {display} went away (fake)"));
+        }
+        if self.display_bounds(display) != Some(bounds) {
+            return Err(format!("capture: display {display} moved (fake)"));
+        }
+        self.reads.borrow_mut().push(display);
+        let (w, h, data) = self.picture(display).ok_or("capture: unknown display (fake)")?;
+        paint(PixelView {
+            data: &data,
+            width: w,
+            height: h,
+            stride: w as usize * 4,
+            layout: PixelLayout::Bgra32,
+        });
+        Ok(())
+    }
+    fn encoder(&self, image: Image) -> Encoder {
+        let composed = self.composed.clone();
+        Box::new(move || {
+            composed.borrow_mut().push(image);
+            Ok(FIXTURE_JPEG.to_vec())
         })
     }
 }

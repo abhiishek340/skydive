@@ -278,6 +278,34 @@ pub fn to_canvas(rect: [f64; 4], region: [f64; 4], size: [u32; 2]) -> [i64; 4] {
 
 /// Frames wider than this are scaled down before encoding.
 pub const MAX_FRAME_WIDTH: u32 = 1920;
+
+/// A RandR monitor's bounds (root-window pixels) as a GetImage area:
+/// `(x, y, w, h)` within X's 16-bit coordinates, at least one pixel. None
+/// for an area X cannot address.
+pub fn root_area(bounds: [f64; 4]) -> Option<(i16, i16, u16, u16)> {
+    let [x, y, w, h] = bounds.map(|v| v.round());
+    let fits = |v: f64, lo: f64, hi: f64| v.is_finite() && v >= lo && v <= hi;
+    (fits(x, i16::MIN as f64, i16::MAX as f64)
+        && fits(y, i16::MIN as f64, i16::MAX as f64)
+        && fits(w, 1.0, u16::MAX as f64)
+        && fits(h, 1.0, u16::MAX as f64))
+    .then_some((x as i16, y as i16, w as u16, h as u16))
+}
+
+/// A frame the session composed (all displays) as the canvas the JPEG
+/// encoder takes. Only RGB, the layout this backend composes in.
+pub fn from_image(image: skydive_client_core::backend::Image) -> Result<Canvas, String> {
+    let want = image.width as usize * image.height as usize * 3;
+    if image.layout != PixelLayout::Rgb24 || image.data.len() != want {
+        return Err("capture: the composed frame is not RGB of its size".into());
+    }
+    Ok(Canvas {
+        width: image.width,
+        height: image.height,
+        rgb: image.data,
+    })
+}
+
 pub const JPEG_QUALITY: u8 = 70;
 
 #[cfg(test)]
@@ -309,6 +337,75 @@ mod black_out_tests {
         assert!(frame.width <= MAX_FRAME_WIDTH);
         let jpeg = frame.encode().unwrap();
         assert!(!jpeg.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod all_displays_tests {
+    use super::*;
+    use skydive_client_core::backend::{Image, PixelView};
+    use skydive_client_core::displays::{self, MAX_EDGE};
+    use skydive_client_core::protocol::DisplayInfo;
+
+    /// The (height, width) in a baseline JPEG's SOF0 segment.
+    fn jpeg_size(jpeg: &[u8]) -> (u16, u16) {
+        let at = jpeg.windows(2).position(|w| w == [0xFF, 0xC0]).expect("SOF0");
+        let be = |i: usize| u16::from_be_bytes([jpeg[i], jpeg[i + 1]]);
+        (be(at + 5), be(at + 7))
+    }
+
+    #[test]
+    fn randr_monitors_compose_into_one_jpeg_of_the_layout_size() {
+        // X11 root coordinates: a 2560x1440 primary at x 1920 and a
+        // 1920x1080 monitor at x 0, top-aligned: a gap under the smaller one.
+        let monitors = [[1920.0, 0.0, 2560.0, 1440.0], [0.0, 0.0, 1920.0, 1080.0]];
+        let listed: Vec<DisplayInfo> = monitors
+            .iter()
+            .enumerate()
+            .map(|(i, m)| DisplayInfo {
+                id: i as u32 + 1,
+                width_pt: m[2],
+                height_pt: m[3],
+                scale: 1.0,
+                origin: [m[0], m[1]],
+            })
+            .collect();
+        let l = displays::layout(&listed, MAX_EDGE).unwrap();
+        assert_eq!((l.width, l.height), (2560, 823));
+        let mut img = Image::black(l.width, l.height, PixelLayout::Rgb24);
+        for (d, shade) in l.displays.iter().zip([200u8, 90]) {
+            let (_, _, w, h) = root_area(d.bounds).unwrap();
+            let rgb = vec![shade; w as usize * h as usize * 3];
+            let view = PixelView {
+                data: &rgb,
+                width: w as u32,
+                height: h as u32,
+                stride: w as usize * 3,
+                layout: PixelLayout::Rgb24,
+            };
+            displays::paint(&mut img, d.rect, &view).unwrap();
+        }
+        let canvas = from_image(img).unwrap();
+        let px = |x: u32, y: u32| canvas.rgb[(y * canvas.width + x) as usize * 3];
+        let [x, y, w, h] = l.rect_of(1).unwrap();
+        assert_eq!(px(x + w / 2, y + h / 2), 200);
+        let [x, y, w, h] = l.rect_of(2).unwrap();
+        assert_eq!(px(x + w / 2, y + h / 2), 90);
+        assert_eq!(px(10, l.height - 1), 0, "under the smaller monitor: black");
+        // Encoded at the layout's own size: never refit to MAX_FRAME_WIDTH,
+        // or the display rects the brain gets would not fit the picture.
+        let jpeg = canvas.jpeg(JPEG_QUALITY).unwrap();
+        assert_eq!(jpeg_size(&jpeg), (823, 2560));
+        assert!(from_image(Image::black(2, 2, PixelLayout::Bgra32)).is_err());
+    }
+
+    #[test]
+    fn root_areas_stay_inside_x11_coordinates() {
+        assert_eq!(root_area([1920.0, 0.0, 2560.0, 1440.0]), Some((1920, 0, 2560, 1440)));
+        assert_eq!(root_area([0.0, 0.0, 0.0, 10.0]), None, "no width");
+        assert_eq!(root_area([40000.0, 0.0, 10.0, 10.0]), None, "past i16");
+        assert_eq!(root_area([0.0, 0.0, 70000.0, 10.0]), None, "past u16");
+        assert_eq!(root_area([f64::NAN, 0.0, 10.0, 10.0]), None);
     }
 }
 

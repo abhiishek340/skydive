@@ -239,6 +239,7 @@ fn xvfb_end_to_end() {
             text: Some("show me a dry run".into()),
             mode: Mode::DryRun,
             private: Some("skydive-fixture".into()),
+            all_displays: false,
             fake: false,
             seconds: 20,
             session_token: Some(token),

@@ -44,7 +44,7 @@ status lines, hints and exit codes are in `core/src/cli.rs`). `--help` prints
 all of it.
 
 ```
-skydive-linux | skydive-windows [--text TEXT] [--mode MODE] [--private APP] [OPTIONS]
+skydive-linux | skydive-windows [--text TEXT] [--mode MODE] [--private APP | --all-displays] [OPTIONS]
 ```
 
 | Flag | Default | What it does |
@@ -52,6 +52,7 @@ skydive-linux | skydive-windows [--text TEXT] [--mode MODE] [--private APP] [OPT
 | `--text TEXT` | none: only check the connection | the request |
 | `--mode MODE` | `dry-run` | `dry-run` plans and acts on nothing; `background` acts on the `--private` app only (it needs one); `guide` explains and points, never acts; `drive` is refused (it needs the app's consent flow) |
 | `--private APP` | the full screen | share only APP's windows. Windows: the executable name (`notepad`). Linux: a process, WM_CLASS or AT-SPI name, or `pid:N` |
+| `--all-displays` | display 1 only | share every display in one picture, as they are arranged (full screen only; not with `--private`) |
 | `--seconds N` | 30 | give up when the task has not ended after N seconds |
 | `--brain URL` | `ws://127.0.0.1:8765/v1/session` | the brain's address; loopback only |
 | `--token-file PATH` | the token the brain publishes in `~/.skydive/session-PORT.token` | the brain's session token |
@@ -179,6 +180,38 @@ windows count as their bounding box; a Windows process whose image cannot be
 read has no name and is never listed. None of this has run on a real
 Windows or Linux desktop: the rules are tested with fakes and stand-in
 window lists, the backends are type-checked for both targets.
+
+All displays in one frame (P-08, `core/src/displays.rs`, the port of the
+macOS composer, T7.5): with `--all-displays` and two or more displays, each
+frame shows every display as they are arranged, black where no display is.
+
+- The frame is the displays' bounding box (negative origins included),
+  scaled by one factor: the least dense display's scale, and smaller when
+  the long edge would pass 2560 pixels. Each display's own picture is
+  box-averaged into its rectangle; rectangles are rounded at their edges,
+  so displays that touch meet with no seam.
+- `media.frame.meta` says so as the spec defines: `displays` (each display's
+  rectangle, the pointer's marked when the OS says where it is), `region`
+  (the bounding box in global points) and `display` (the pointer's display).
+- A frame pixel maps back through the display whose rectangle holds it, so a
+  point by a seam stays on its display; a pixel in the black between
+  displays is refused (`bad_command: point on no display`).
+- Never-touch windows are blacked out over the composed frame, display by
+  display at each display's scale, so a window across a seam is hidden on
+  both sides.
+- The displays are read before every frame: one unplugged, added or moved
+  is laid out as it is now (the next frame is all change), a line read from
+  a frame whose arrangement changed since is `stale_target`, and a display
+  that cannot be read, or is no longer where the layout has it, drops that
+  frame. Down to one display, frames are ordinary one-display frames again.
+- Windows: one Windows.Graphics.Capture item per monitor (Windows draws its
+  border around each). X11: each RandR monitor read from the root window.
+  Wayland: the portal shares one display, so the client sends that one, as
+  without the flag. Private mode never shows every display.
+
+None of this has run on a real multi-monitor Windows or X11 desktop: it is
+tested with fake displays and against the real brain with the fake model,
+and the backends are type-checked for both targets.
 
 Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's

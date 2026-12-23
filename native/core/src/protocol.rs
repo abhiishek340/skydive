@@ -272,6 +272,21 @@ pub struct FrameMeta {
     /// none; the field is here so a metadata payload with it decodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secure_rects: Option<Vec<[i64; 4]>>,
+    /// All displays in one frame (`--all-displays`, crate::displays): each
+    /// display's place in the frame. `region` is then their bounding box in
+    /// global points, and `display` the pointer's display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub displays: Option<Vec<FrameDisplay>>,
+}
+
+/// One display inside an all-displays frame: its id, its `[x, y, w, h]` in
+/// the frame's pixels, and whether the pointer is on it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct FrameDisplay {
+    pub id: u32,
+    pub rect: [u32; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

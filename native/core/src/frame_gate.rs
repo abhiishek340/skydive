@@ -29,7 +29,8 @@ pub enum PixelLayout {
 }
 
 impl PixelLayout {
-    fn bytes(self) -> usize {
+    /// Bytes per pixel.
+    pub fn bytes(self) -> usize {
         match self {
             PixelLayout::Rgb24 => 3,
             PixelLayout::Bgra32 => 4,

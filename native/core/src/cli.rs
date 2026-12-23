@@ -247,9 +247,10 @@ pub fn run_failed(message: String, client_name: &str) -> Failure {
 // ------------------------------------------------------------- status lines
 
 /// What a session shares, in words.
-pub fn scope_words(private: Option<&str>) -> String {
+pub fn scope_words(private: Option<&str>, all_displays: bool) -> String {
     match private {
         Some(name) => format!("only the windows of {name}"),
+        None if all_displays => "the full screen of every display".into(),
         None => "the full screen".into(),
     }
 }
@@ -258,13 +259,13 @@ pub fn connecting_line(url: &str) -> String {
     format!("connecting to the brain at {url}")
 }
 
-pub fn connected_line(created: &SessionCreated, mode: Mode, private: Option<&str>) -> String {
+pub fn connected_line(created: &SessionCreated, mode: Mode, private: Option<&str>, all_displays: bool) -> String {
     format!(
         "connected to {} (session {}): {} mode, sharing {}",
         created.brain,
         created.session,
         mode.as_str(),
-        scope_words(private)
+        scope_words(private, all_displays)
     )
 }
 
@@ -360,6 +361,15 @@ pub fn declined_line(summary: &str) -> String {
 
 // ------------------------------------------------------------- help
 
+/// What `--all-displays` cannot do on a platform, as a help line (with its
+/// leading newline), or nothing.
+fn all_displays_words(client_name: &str) -> &'static str {
+    match platform_of(client_name) {
+        Some("linux") => "\n                     (Wayland shares only the display you pick)",
+        _ => "",
+    }
+}
+
 /// What `--private` matches on each platform.
 fn private_words(client_name: &str) -> &'static str {
     match platform_of(client_name) {
@@ -400,7 +410,8 @@ Shares your screen with the SkyDive brain on this machine and carries out
 the request you give it.
 
 Usage:
-  {prog} [--text TEXT] [--mode MODE] [--private APP] [OPTIONS]
+  {prog} [--text TEXT] [--mode MODE] [--private APP | --all-displays]
+  {pad} [OPTIONS]
 
 Request:
   --text TEXT        what you want done; without it, only check the connection
@@ -411,6 +422,8 @@ Request:
   --private APP      share only APP's windows (Private mode)
                      (default: the full screen)
                      APP: {private}
+  --all-displays     share every display in one picture, as they are
+                     arranged (default: display 1 only){all}
   --seconds N        give up when the task has not ended after N s (default 30)
 
 Brain:
@@ -442,6 +455,8 @@ Examples:
   {prog} --mode background --private {app} --text \"type hello\"
   {prog} --fake --text \"show me a dry run\"   # try it, sharing nothing",
         private = private_words(client_name),
+        pad = " ".repeat(prog.len()),
+        all = all_displays_words(client_name),
         brain = crate::protocol::DEFAULT_BRAIN_URL,
         stop = stop_words(client_name),
         codes = exit_codes(),
@@ -494,6 +509,7 @@ mod tests {
                 "--text",
                 "--mode",
                 "--private",
+                "--all-displays",
                 "--seconds",
                 "--brain",
                 "--token-file",
@@ -509,6 +525,7 @@ mod tests {
                 "default 30",
                 crate::protocol::DEFAULT_BRAIN_URL,
                 "(default: the full screen)",
+                "(default: display 1 only)",
             ] {
                 assert!(h.contains(default), "{client} help lacks {default}");
             }
@@ -636,11 +653,15 @@ mod tests {
         };
         assert_eq!(connecting_line("ws://x"), "connecting to the brain at ws://x");
         assert_eq!(
-            connected_line(&created, Mode::DryRun, None),
+            connected_line(&created, Mode::DryRun, None, false),
             "connected to skydive/0.1 (session s_1): dry-run mode, sharing the full screen"
         );
         assert_eq!(
-            connected_line(&created, Mode::Background, Some("gedit")),
+            connected_line(&created, Mode::DryRun, None, true),
+            "connected to skydive/0.1 (session s_1): dry-run mode, sharing the full screen of every display"
+        );
+        assert_eq!(
+            connected_line(&created, Mode::Background, Some("gedit"), false),
             "connected to skydive/0.1 (session s_1): background mode, sharing only the windows of gedit"
         );
         let active = task(json!({"task_id": 3, "state": "active", "title": "Find flights"}));

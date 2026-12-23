@@ -1,6 +1,7 @@
 //! The OS seams. Each client implements these for its platform; `fakes`
 //! implements them for tests on any OS.
 
+use crate::frame_gate::PixelLayout;
 use crate::never_touch::AppWindow;
 use crate::open::{AppEntry, Catalog, OpenTarget};
 use crate::plan::PlannedEvent;
@@ -40,6 +41,51 @@ impl std::fmt::Debug for Frame {
     }
 }
 
+/// One display's whole picture as the backend captured it, read in place:
+/// `height` rows of `width` pixels, `stride` bytes apart.
+#[derive(Debug, Clone, Copy)]
+pub struct PixelView<'a> {
+    pub data: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub stride: usize,
+    pub layout: PixelLayout,
+}
+
+/// A composed frame: packed rows (`width * layout.bytes()` bytes each).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub layout: PixelLayout,
+    pub data: Vec<u8>,
+}
+
+impl Image {
+    /// All black (opaque, where the layout has alpha).
+    pub fn black(width: u32, height: u32, layout: PixelLayout) -> Image {
+        let n = width as usize * height as usize;
+        let data = match layout {
+            PixelLayout::Rgb24 => vec![0u8; n * 3],
+            PixelLayout::Bgra32 => [0u8, 0, 0, 255].repeat(n),
+        };
+        Image {
+            width,
+            height,
+            layout,
+            data,
+        }
+    }
+
+    pub fn stride(&self) -> usize {
+        self.width as usize * self.layout.bytes()
+    }
+}
+
+/// What [`Capture::read_display`] says when a backend cannot read each
+/// display on its own.
+pub const NO_ALL_DISPLAYS: &str = "capture: this client cannot capture every display in one frame here";
+
 pub trait Capture {
     fn displays(&self) -> Vec<DisplayInfo>;
     /// `[x, y, w, h]` of a display in global points.
@@ -53,6 +99,36 @@ pub trait Capture {
     /// Windows: Windows.Graphics.Capture (per window in Private mode).
     /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String>;
+    /// All displays in one frame (`--all-displays`, crate::displays): the
+    /// pixel layout the composed frame is built in, when this backend can
+    /// read every display on its own (Windows: one Windows.Graphics.Capture
+    /// item per monitor; X11: the root window). None, the default: it
+    /// cannot (the Wayland portal shares one display), and the session
+    /// sends one display as before.
+    fn all_displays(&self) -> Option<PixelLayout> {
+        None
+    }
+    /// Hand display `display`'s whole picture, as captured now, to `paint`
+    /// (called once on success). The session composes, blacks out and
+    /// samples it (crate::displays::grab); nothing here scales or crops.
+    /// `bounds` (global points) is where the frame's layout has the display:
+    /// a display that is no longer there (moved, resized, another monitor
+    /// under that id) is an error, so a frame never shows a picture where
+    /// its metadata says something else is.
+    fn read_display(
+        &mut self,
+        display: u32,
+        bounds: [f64; 4],
+        paint: &mut dyn FnMut(PixelView<'_>),
+    ) -> Result<(), String> {
+        let _ = (display, bounds, paint);
+        Err(NO_ALL_DISPLAYS.into())
+    }
+    /// The JPEG encoder for a composed frame, which goes out at its own size.
+    fn encoder(&self, image: Image) -> Encoder {
+        let _ = image;
+        Box::new(|| Err(NO_ALL_DISPLAYS.into()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

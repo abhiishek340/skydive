@@ -56,6 +56,31 @@ impl Bgra {
     }
 }
 
+/// A monitor's `[left, top, right, bottom]` (physical pixels) as the
+/// `[x, y, w, h]` global points the session lays displays out in.
+pub fn monitor_bounds(rect: [i32; 4]) -> [f64; 4] {
+    [
+        rect[0] as f64,
+        rect[1] as f64,
+        (rect[2] - rect[0]) as f64,
+        (rect[3] - rect[1]) as f64,
+    ]
+}
+
+/// A frame the session composed (all displays) as the BGRA image the JPEG
+/// encoder takes. Only BGRA, the layout this backend composes in.
+pub fn from_image(image: skydive_client_core::backend::Image) -> Result<Bgra, String> {
+    let want = image.width as usize * image.height as usize * 4;
+    if image.layout != skydive_client_core::frame_gate::PixelLayout::Bgra32 || image.data.len() != want {
+        return Err("capture: the composed frame is not BGRA of its size".into());
+    }
+    Ok(Bgra {
+        width: image.width,
+        height: image.height,
+        data: image.data,
+    })
+}
+
 fn clamp_rect(r: [f64; 4], w: u32, h: u32) -> Option<[u32; 4]> {
     let x0 = r[0].floor().max(0.0) as i64;
     let y0 = r[1].floor().max(0.0) as i64;
@@ -736,6 +761,63 @@ mod tests {
             }
         }
         assert!(crop_fit(&src, origin, [1000.0, 0.0, 5.0, 5.0], 64).is_err());
+    }
+
+    #[test]
+    fn monitors_lay_out_at_their_physical_positions_and_compose_in_bgra() {
+        use skydive_client_core::backend::{Image, PixelView};
+        use skydive_client_core::displays::{self, MAX_EDGE};
+        use skydive_client_core::frame_gate::PixelLayout;
+        use skydive_client_core::protocol::DisplayInfo;
+
+        // Per-monitor DPI aware: a 4K monitor at 150 % and a 1080p one at
+        // 100 % left of it, 156 px higher, are 3840x2160 and 1920x1080
+        // physical pixels at their EnumDisplayMonitors rects.
+        let monitors = [[0, 0, 3840, 2160], [-1920, -156, 0, 924]];
+        assert_eq!(monitor_bounds(monitors[1]), [-1920.0, -156.0, 1920.0, 1080.0]);
+        let listed: Vec<DisplayInfo> = monitors
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let b = monitor_bounds(*m);
+                DisplayInfo {
+                    id: i as u32 + 1,
+                    width_pt: b[2],
+                    height_pt: b[3],
+                    scale: 1.0,
+                    origin: [b[0], b[1]],
+                }
+            })
+            .collect();
+        let l = displays::layout(&listed, MAX_EDGE).unwrap();
+        assert_eq!(l.region, [-1920.0, -156.0, 5760.0, 2316.0]);
+        assert_eq!(l.width, MAX_EDGE);
+        let mut img = Image::black(l.width, l.height, PixelLayout::Bgra32);
+        for (d, colour) in l.displays.iter().zip([[0u8, 0, 200], [200, 0, 0]]) {
+            let shot = solid(d.bounds[2] as u32, d.bounds[3] as u32, colour);
+            let view = PixelView {
+                data: &shot.data,
+                width: shot.width,
+                height: shot.height,
+                stride: shot.width as usize * 4,
+                layout: PixelLayout::Bgra32,
+            };
+            displays::paint(&mut img, d.rect, &view).unwrap();
+        }
+        let bgra = from_image(img).unwrap();
+        let [x, y, w, h] = l.rect_of(1).unwrap();
+        assert_eq!(bgra.px(x + w / 2, y + h / 2), &[0, 0, 200, 255]);
+        let [x, y, w, h] = l.rect_of(2).unwrap();
+        assert_eq!(bgra.px(x + w / 2, y + h / 2), &[200, 0, 0, 255]);
+        assert_eq!(bgra.px(10, l.height - 1), &[0, 0, 0, 255], "below the left monitor");
+        // Only BGRA of the stated size is encoded.
+        let rgb = Image::black(4, 4, PixelLayout::Rgb24);
+        assert!(from_image(rgb).is_err());
+        let short = Image {
+            data: vec![0; 8],
+            ..Image::black(4, 4, PixelLayout::Bgra32)
+        };
+        assert!(from_image(short).is_err());
     }
 
     #[test]

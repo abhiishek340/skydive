@@ -42,6 +42,7 @@ pub const CLIENT_NAME: &str = "skydive-windows/0.1";
 pub fn disclosure(a: &Args) -> String {
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
+        None if a.all_displays => "the full screen of every display, in one picture".into(),
         None => "your full screen (display 1)".into(),
     };
     format!(
@@ -125,6 +126,9 @@ mod tests {
         );
         let private = runner::parse_args(&["--private".to_string(), "notepad".to_string()]).unwrap();
         assert!(disclosure(&private).contains("only the windows of notepad"));
+        let all = runner::parse_args(&["--all-displays".to_string()]).unwrap();
+        assert!(disclosure(&all).contains("every display"), "{}", disclosure(&all));
+        assert!(!disclosure(&full).contains("every display"));
     }
 
     #[test]

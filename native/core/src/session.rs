@@ -12,13 +12,14 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends, FrontApp, KeysTo, Opener};
+use crate::displays::{self, Layout};
 use crate::frame_gate::{self, DeliveryGate};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::never_touch::{self, AppNames, KeyTarget};
 use crate::open::{self, NeverTouch, OpenTarget};
-use crate::plan::{self, Mapping, PlannedEvent};
-use crate::privacy::{self, AxNode, CaptureScope, FrameGuard, TargetBinding};
+use crate::plan::{self, Mapping, PlannedEvent, ToGlobal};
+use crate::privacy::{self, AxNode, CapturePlan, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::secure;
@@ -30,6 +31,11 @@ pub struct ClientConfig {
     pub client_name: String,
     pub mode: Mode,
     pub scope: CaptureScope,
+    /// Full screen with two or more displays: every display in one frame,
+    /// as they are arranged (`--all-displays`, crate::displays). Off, the
+    /// default: the scope's one display. Never in Private mode, and only
+    /// with a backend that can read each display on its own.
+    pub all_displays: bool,
     pub drive_consent: bool,
     pub confirm: ConfirmPolicy,
     /// `platform` in session.create (macos, windows, linux): the brain plans
@@ -53,6 +59,7 @@ impl ClientConfig {
             client_name: client_name.to_string(),
             mode: Mode::DryRun,
             scope: CaptureScope::FullScreen { display: 1 },
+            all_displays: false,
             drive_consent: false,
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
@@ -78,6 +85,32 @@ pub const RETRY_BUDGET: u32 = 5;
 /// showed before a pointer line read from that frame is stale (Private mode).
 const REGION_SLACK_PT: f64 = 1.0;
 
+/// How one sent frame's pixels map to global points.
+#[derive(Debug, Clone)]
+enum FrameMap {
+    /// One region scaled into the frame: a display, or the Private-mode crop.
+    One(Mapping),
+    /// Every display in one frame.
+    All(Layout),
+}
+
+impl FrameMap {
+    /// The frame as one region scaled into it.
+    fn mapping(&self) -> Mapping {
+        match self {
+            FrameMap::One(m) => *m,
+            FrameMap::All(l) => l.mapping(),
+        }
+    }
+
+    fn points(&self) -> &dyn ToGlobal {
+        match self {
+            FrameMap::One(m) => m,
+            FrameMap::All(l) => l,
+        }
+    }
+}
+
 /// Count one failure of `what`: Ok while the budget lasts (noted in the
 /// local log), else the error that ends the run.
 fn retry(failures: &mut u32, log: &mut Vec<String>, what: &str, e: String) -> Result<(), String> {
@@ -102,7 +135,10 @@ pub struct Client<T: Transport> {
     auth_nonce: Option<String>,
     pub session: Option<String>,
     seq: u32,
-    frames: VecDeque<(u32, Mapping)>,
+    frames: VecDeque<(u32, FrameMap)>,
+    /// What the last frame showed (one display or which ones), noted in the
+    /// local log when it changes.
+    shown: Option<String>,
     guard: FrameGuard,
     /// Which grabbed frames go out, and their `changed_rect`.
     gate: DeliveryGate,
@@ -169,6 +205,7 @@ impl<T: Transport> Client<T> {
             session: None,
             seq: 0,
             frames: VecDeque::new(),
+            shown: None,
             guard,
             gate: DeliveryGate::new(),
             gate_geometry: None,
@@ -307,25 +344,52 @@ impl<T: Transport> Client<T> {
         if self.session.is_none() || self.auth_nonce.is_some() {
             return Ok(false);
         }
-        let display = self.cfg.scope.display();
-        let Some(bounds) = self.b.capture.display_bounds(display) else {
-            // A display being reconnected or rearranged is gone for a moment.
-            retry(
-                &mut self.capture_failures,
-                &mut self.log,
-                "capture",
-                format!("display {display} not found"),
-            )?;
-            return Ok(false);
-        };
-        let windows = self.b.capture.windows();
-        let mut plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
-            Ok(p) => p,
-            Err(why) => {
-                self.log.push(format!("no frame: {why:?}"));
-                return Ok(false);
+        // Every display in one frame, read again for each frame: a display
+        // unplugged or moved since the last one is laid out as it is now.
+        let all = self.all_displays_layout();
+        let mut display = self.cfg.scope.display();
+        let mut plan = match &all {
+            Some(layout) => CapturePlan {
+                region: layout.region,
+                keep: None,
+                windows: None,
+                black: Vec::new(),
+            },
+            None => {
+                let Some(bounds) = self.b.capture.display_bounds(display) else {
+                    // A display being reconnected or rearranged is gone for a moment.
+                    retry(
+                        &mut self.capture_failures,
+                        &mut self.log,
+                        "capture",
+                        format!("display {display} not found"),
+                    )?;
+                    return Ok(false);
+                };
+                let windows = self.b.capture.windows();
+                match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
+                    Ok(p) => p,
+                    Err(why) => {
+                        self.log.push(format!("no frame: {why:?}"));
+                        return Ok(false);
+                    }
+                }
             }
         };
+        let shown = match &all {
+            Some(l) => format!(
+                "capture: all {} displays in one frame ({:?})",
+                l.displays.len(),
+                l.displays.iter().map(|d| d.id).collect::<Vec<_>>()
+            ),
+            None => format!("capture: display {display}"),
+        };
+        // Said only to a user who asked for every display: whether this
+        // frame showed them all, and which.
+        if self.cfg.all_displays && self.shown.as_ref() != Some(&shown) {
+            self.log.push(shown.clone());
+            self.shown = Some(shown);
+        }
         if !self.never_touch.is_empty() {
             match self.never_touch_black(plan.region)? {
                 Some(black) => plan.black = black,
@@ -335,7 +399,11 @@ impl<T: Transport> Client<T> {
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
-        let frame = match self.b.capture.grab(display, &plan) {
+        let grabbed = match &all {
+            Some(layout) => displays::grab(self.b.capture.as_mut(), layout, &plan.black),
+            None => self.b.capture.grab(display, &plan),
+        };
+        let frame = match grabbed {
             Ok(frame) => {
                 self.capture_failures = 0;
                 frame
@@ -395,6 +463,20 @@ impl<T: Transport> Client<T> {
         self.t
             .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &jpeg))?;
         let private = plan.keep.is_some();
+        // All displays: `display` is the pointer's, marked in `displays` too
+        // (the spec's all-displays frame); the scope's when it is not known.
+        let pointer = match &all {
+            Some(layout) => {
+                let at = self.b.front.as_mut().and_then(|f| f.pointer());
+                at.and_then(|p| layout.display_showing(p.x, p.y)).map(|d| d.id)
+            }
+            None => None,
+        };
+        if let Some(layout) = &all {
+            display = pointer
+                .or_else(|| layout.displays.iter().find(|d| d.id == display).map(|d| d.id))
+                .unwrap_or(layout.displays[0].id);
+        }
         let meta = FrameMeta {
             seq,
             width: size[0],
@@ -402,17 +484,21 @@ impl<T: Transport> Client<T> {
             display,
             scale: size[0] as f64 / plan.region[2],
             changed_rect: Some(offer.rect),
-            region: private.then_some(plan.region),
+            region: (private || all.is_some()).then_some(plan.region),
             windows: plan.windows,
             captured: Some(captured),
             secure_rects: None,
+            displays: all.as_ref().map(|l| l.frame_displays(pointer)),
         };
         self.send(ev::FRAME_META, &meta)?;
         self.frames.push_back((
             seq,
-            Mapping {
-                region: plan.region,
-                frame: size,
+            match all {
+                Some(layout) => FrameMap::All(layout),
+                None => FrameMap::One(Mapping {
+                    region: plan.region,
+                    frame: size,
+                }),
             },
         ));
         while self.frames.len() > KEEP_FRAMES {
@@ -422,6 +508,32 @@ impl<T: Transport> Client<T> {
             self.send_table(target, seq, plan.region, size)?;
         }
         Ok(true)
+    }
+
+    /// The layout of every display, when this frame shows them all: the user
+    /// asked (`all_displays`), the scope is the full screen, the backend can
+    /// read each display, and there are two or more (at most 16). Otherwise
+    /// None, and the frame shows the scope's one display.
+    fn all_displays_layout(&mut self) -> Option<Layout> {
+        if !self.cfg.all_displays
+            || !matches!(self.cfg.scope, CaptureScope::FullScreen { .. })
+            || self.b.capture.all_displays().is_none()
+        {
+            return None;
+        }
+        let listed = self.b.capture.displays();
+        if listed.len() < 2 {
+            return None;
+        }
+        let layout = displays::layout(&listed, displays::MAX_EDGE);
+        if layout.is_none() {
+            let why = format!("capture: {} displays cannot share one frame; showing one", listed.len());
+            if self.shown.as_ref() != Some(&why) {
+                self.log.push(why.clone());
+                self.shown = Some(why);
+            }
+        }
+        layout
     }
 
     /// What of `region` to paint black for the never-touch list: None (no
@@ -655,7 +767,7 @@ impl<T: Transport> Client<T> {
                 // guard nothing is read either: the answer is empty.
                 let halted = self.stopped || self.guard.tripped().is_some();
                 let target = self.binding().filter(|_| !halted);
-                let (elements, frame) = match (target, self.frames.back().map(|(_, m)| *m)) {
+                let (elements, frame) = match (target, self.frames.back().map(|(_, m)| m.mapping())) {
                     (Some(target), Some(m)) => match self.read_tree(target, m.region, m.frame)? {
                         Some(tree) => (privacy::element_table(&tree, target, m.frame).0, Some(m.frame)),
                         // A failed read is not "no elements": no reply, and
@@ -806,7 +918,7 @@ impl<T: Transport> Client<T> {
             Some(_) => Some(self.pointer_mapping(c)?),
             None => None,
         };
-        let events = plan::plan(&line, mapping.as_ref())?;
+        let events = plan::plan(&line, mapping.as_ref().map(FrameMap::points))?;
         // Dry run refuses what the real run would (as on macOS).
         let to_target = target.filter(|_| self.cfg.mode == Mode::Background);
         self.never_touch_check(&events, to_target)?;
@@ -874,14 +986,27 @@ impl<T: Transport> Client<T> {
     /// mode the frame shows only the target's windows: when they moved since
     /// (the pixels can be the same, so the brain does not see it), its pixels
     /// no longer point at the same place and the line is `stale_target`.
-    fn pointer_mapping(&self, c: &WireCommand) -> Result<Mapping, String> {
+    ///
+    /// The same for a frame of every display: when the displays were
+    /// unplugged, added, moved or resized since, its pixels no longer point
+    /// at the same place either.
+    fn pointer_mapping(&self, c: &WireCommand) -> Result<FrameMap, String> {
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
-        let mapping = self
+        let map = self
             .frames
             .iter()
             .find(|(s, _)| *s == seq)
-            .map(|(_, m)| *m)
+            .map(|(_, m)| m.clone())
             .ok_or("no_frame_mapping")?;
+        let mapping = match &map {
+            FrameMap::All(layout) => {
+                if !layout.same_arrangement(&self.b.capture.displays()) {
+                    return Err("stale_target".into());
+                }
+                return Ok(map);
+            }
+            FrameMap::One(m) => *m,
+        };
         if let CaptureScope::Private { display, .. } = &self.cfg.scope {
             let bounds = self.b.capture.display_bounds(*display).ok_or("stale_target")?;
             let now = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows())
@@ -895,7 +1020,7 @@ impl<T: Transport> Client<T> {
                 return Err("stale_target".into());
             }
         }
-        Ok(mapping)
+        Ok(map)
     }
 
     /// Let go of every key and button the agent holds (drive mode), as a stop
@@ -1068,7 +1193,7 @@ impl<T: Transport> Client<T> {
         let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
         let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
         // Re-read: the element must still be there with the same role, name and frame.
-        let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
+        let m = self.frames.back().map(|(_, m)| m.mapping()).ok_or("no_frame_mapping")?;
         let tree = self.b.ax.tree(target, m.region, m.frame)?;
         let (now, _) = privacy::element_table(&tree, target, m.frame);
         let same = |e: &AxElement| {
