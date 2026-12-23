@@ -59,6 +59,7 @@ from skydive.gateway.watchers import Watchers, watch_condition
 from skydive.gateway.wire import (
     NO_ACK,
     NO_OVERLAY_HINT,
+    OPEN_CAPABILITY,
     DryRunOnly,
     MissingKey,
     ModelUnavailable,
@@ -1116,6 +1117,8 @@ class Session:
             # (capability `draw`) gets shapes, cards and ink.
             draw="draw" in self.capabilities and app,
             draw_visible="draw.visible" in self.capabilities and app,
+            # A Windows or Linux client with a launcher says so (capability `open`).
+            client_opens=OPEN_CAPABILITY in self.capabilities and app,
         )
 
     def _add_hints(self, b: SessionBrain, planning: bool, guide: bool) -> None:

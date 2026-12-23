@@ -149,6 +149,7 @@ class Planner(BrainState):
             platform=self.cfg.platform,
             language=self.cfg.language,
             app_client=self.cfg.app_client,
+            client_opens=self.cfg.client_opens,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )

@@ -6,6 +6,7 @@ import pytest
 from test_brain import make
 from test_instant import ack, client, send, until
 
+from skydive.control import links
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, Rejected, parse_line, quote
 from skydive.policy.gate import SafetyGate
@@ -116,3 +117,12 @@ def test_only_web_shaped_names_become_links(name, address):
     assert instant_link(name) == address
     intent = instant.match("open " + name)
     assert intent is not None and intent.text == (address or name)
+
+
+@pytest.mark.parametrize("path", ["C:\\Users\\me\\Downloads", "D:/Projects", "c:\\"])
+def test_a_windows_drive_path_is_a_folder_name_not_a_scheme(path):
+    # The Windows client opens it as a folder; a one-letter scheme it is not.
+    cmd = parse_line("open " + quote(path))
+    assert isinstance(cmd, Command) and cmd.args["text"] == path
+    assert links.link_error(path) is None and links.instant_link(path) is None
+    assert links.link_error("c:abc") == links.REFUSED, "a drive letter without a path is still a scheme"

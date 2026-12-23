@@ -90,6 +90,14 @@ run every vector through the client parsers.
   land on one (`never_touch`). The brain refuses a whole-screen session from a
   client without the capability while the user's list is set, and a Private
   session on a listed app.
+- `open` (capability `open`): the macOS app always opens apps, folders and
+  links; a Windows or Linux client gets `open` lines only when it declares
+  the capability (it has a launcher). It refuses a never-touch app
+  (`never_touch`), SkyDive itself (`own_window`) and, in Private mode,
+  anything but the target (`off_target_app`) before launching; a name with
+  no single match is `open_not_found`, a link outside http, https and mailto
+  `open_scheme_refused` or `open_invalid_url`. A Windows drive path
+  (`C:\Users`) is a folder name, not a one-letter scheme.
 - A client without UI denies every `confirm.request`.
 - While a task runs, a client sends a frame at least every second or two (an
   unchanged screen too). With no new frame for 10 s the brain stops the task

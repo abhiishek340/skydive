@@ -76,7 +76,9 @@ class Dispatcher(BrainState):
                 timing.extra["reason"] = "background mode: keys reach only the app in front"
                 self._refused_turn = True
                 self.confirmed.append(f"{cmd.as_written} (refused: background mode)")
-                can_open = self.cfg.app_client and resolve_platform(self.cfg.platform) == "macos"
+                can_open = self.cfg.app_client and (
+                    resolve_platform(self.cfg.platform) == "macos" or self.cfg.client_opens
+                )
                 how = (
                     'To launch or switch to an app write open "App Name".'
                     if can_open

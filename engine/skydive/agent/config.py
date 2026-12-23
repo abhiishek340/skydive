@@ -71,6 +71,10 @@ class BrainConfig:
     draw_visible: bool = False
     # The SkyDive app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
+    # A Windows or Linux client that declared the `open` capability (it has
+    # a launcher): it gets `open` lines and the planner prompt offers them.
+    # Without it those clients cannot open (wire._client_cannot).
+    client_opens: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
     # (Spotlight, Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its

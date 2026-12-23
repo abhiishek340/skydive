@@ -760,13 +760,13 @@ fn task(rest: &str) -> Result<Line, String> {
     Ok(Line::NoInput { verb: "task".into() })
 }
 
-const LINK_REFUSED: &str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft";
-const LINK_INVALID: &str = "open_invalid_url: check the address and encode spaces as %20";
+pub const LINK_REFUSED: &str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft";
+pub const LINK_INVALID: &str = "open_invalid_url: check the address and encode spaces as %20";
 
-/// The brain's link rules for `open` (engine/skydive/control/links.py): a name
-/// without a scheme is an app or folder; with one, only a well-formed http(s)
-/// link or a mailto draft with a subject and body. An IPv6 host is refused.
-fn link_error(name: &str) -> Option<&'static str> {
+/// The scheme of an `open` name that is a link (`https`, `mailto`, any other
+/// scheme too), lowercased; None for an app or folder name. A Windows drive
+/// path (`C:\Users`, `D:/x`) is a path, not a one-letter scheme.
+pub fn link_scheme(name: &str) -> Option<String> {
     let name = name.trim();
     let colon = name.find(':')?;
     let scheme = &name[..colon];
@@ -776,7 +776,19 @@ fn link_error(name: &str) -> Option<&'static str> {
     {
         return None;
     }
-    let scheme = scheme.to_ascii_lowercase();
+    if scheme.len() == 1 && name[colon + 1..].starts_with(['\\', '/']) {
+        return None;
+    }
+    Some(scheme.to_ascii_lowercase())
+}
+
+/// The brain's link rules for `open` (engine/skydive/control/links.py): a name
+/// without a scheme is an app or folder; with one, only a well-formed http(s)
+/// link or a mailto draft with a subject and body. An IPv6 host is refused.
+pub fn link_error(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    let scheme = link_scheme(name)?;
+    let colon = scheme.len();
     if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
         return Some(LINK_REFUSED);
     }

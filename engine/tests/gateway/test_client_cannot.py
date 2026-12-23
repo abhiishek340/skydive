@@ -1,4 +1,5 @@
-"""T3.4: `open` and `copy` need the macOS app; other clients never receive them.
+"""T3.4: `open` and `copy` need the macOS app; other clients never receive them,
+unless a Windows or Linux client declares the `open` capability (it has a launcher).
 
 The Windows and Linux clients refused both as `bad_command`, and in Drive mode
 a refused action ended the task. The brain now refuses them before they get
@@ -18,7 +19,7 @@ from test_server import client
 from skydive.models.deciders.fake import FakeDecider
 
 
-def run(monkeypatch, platform, mode, turns, host=None):
+def run(monkeypatch, platform, mode, turns, host=None, capabilities=None):
     as_brain_host(monkeypatch, host or platform)
     seen, lines = [], []
     planner(monkeypatch, turns, seen)
@@ -31,6 +32,8 @@ def run(monkeypatch, platform, mode, turns, host=None):
 
     async def go():
         consent = {"drive_consent": True} if mode == "drive" else {}
+        if capabilities is not None:
+            consent["capabilities"] = capabilities
         async with client(mode, platform=platform, **consent) as (_, s):
             s.cfg.provider = "openrouter:test/planner"
             s.cfg.app_response_timeout_s = 0.01
@@ -104,3 +107,61 @@ def test_an_instant_open_says_the_client_cannot_open(monkeypatch, platform, mode
     message, acted = asyncio.run(go())
     assert message == "\u201copen Notepad\u201d did not run: this client cannot open apps, folders or links"
     assert not acted
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux"])
+@pytest.mark.parametrize("mode", ["drive", "background", "dry-run"])
+def test_a_client_that_declares_open_receives_it(monkeypatch, platform, mode):
+    result, lines, seen = run(
+        monkeypatch,
+        platform,
+        mode,
+        [['open "Notepad"', 'type "hello"', 'done "typed hello"']],
+        capabilities=["ax.query", "open"],
+    )
+    assert lines == ['open "Notepad"', 'type "hello"', 'done "typed hello"']
+    assert result.status == "done", result.error
+    # The planner is told it can open (and not copy, which still needs the macOS app).
+    prompt = seen[0][0]
+    assert 'open "Name"' in prompt and "copy X Y W H" not in prompt
+    assert 'write open "Music folder" for the folder' in prompt
+
+
+def test_open_does_not_let_copy_through(monkeypatch):
+    result, lines, seen = run(
+        monkeypatch,
+        "windows",
+        "drive",
+        [["copy 10 10 100 100", "press ctrl+v"], ['done "pasted"']],
+        capabilities=["open"],
+    )
+    assert lines == ['done "pasted"']
+    assert "cannot copy pictures to the clipboard" in seen[1][1]
+
+
+def test_without_the_capability_the_prompt_does_not_offer_open(monkeypatch):
+    _, _, seen = run(monkeypatch, "linux", "drive", [['done "nothing"']], capabilities=["ax.query"])
+    assert 'open "Name"' not in seen[0][0]
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux"])
+def test_an_instant_open_goes_to_a_client_that_can_open(monkeypatch, platform):
+    from test_server import send, until
+
+    as_brain_host(monkeypatch, platform)
+
+    async def go():
+        async with client("dry-run", platform=platform, capabilities=["open"]) as (ws, s):
+            await send(ws, "input.text.append", text="open Notepad")
+            cmds = (await until(ws, "computer.commands"))["cmds"]
+            await send(
+                ws,
+                "computer.command.results",
+                results=[dict(cmd_id=cmds[0]["cmd_id"], at=1, ok=True, observed={"via": "dry-run", "open": "app"})],
+            )
+            await s.job
+            return cmds
+
+    cmds = asyncio.run(go())
+    assert [c["line"] for c in cmds] == ['open "Notepad"']
+    assert cmds[0].get("front") is True, "the user's own open brings the app forward"

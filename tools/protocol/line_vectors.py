@@ -182,6 +182,9 @@ LINES: list[str] = [
     'open "https://example.com/%zz"',
     'open "mailto:a@example.com?cc=x@example.com"',
     'open "mailto://a@example.com"',
+    'open "C:\\\\Users\\\\me"',
+    'open "D:/Projects"',
+    'open "c:abc"',
     # --- point: the pointer lane, a place, an element
     'point "Click the Apply button"',
     "point 'Open the menu'",

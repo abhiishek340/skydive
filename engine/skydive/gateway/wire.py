@@ -164,6 +164,10 @@ def stop_reason(cmd: Command, timing: ActionTiming) -> str:
     return refusal_reason(cmd, extra)
 
 
+# A Windows or Linux client that can open apps, folders and links says so in
+# session.create (the macOS app always can). Without it, `open` is refused
+# here for those clients (SessionBrain._client_cannot).
+OPEN_CAPABILITY = "open"
 CLIPBOARD_NOTICE = "Copied a picture to your clipboard, replacing what was there."
 
 
@@ -790,17 +794,20 @@ class SessionBrain(Brain):
                 self.recording.acknowledge(cmd, hit)
 
     def _client_cannot(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> bool:
-        """`open` and `copy` need the macOS app (the planner prompt offers them
-        only there). The Windows and Linux clients refuse them, and a refused
-        action in Drive mode used to end the task. Refused here instead,
-        before it gets a command id: the rest of the turn is skipped (its
-        typing was meant for the app that did not open) and the planner tries
-        another way next turn."""
+        """`copy` needs the macOS app, and so does `open` unless the client
+        declared the `open` capability (a Windows or Linux client with a
+        launcher; the planner prompt offers it then). A client without it
+        refuses them, and a refused action in Drive mode used to end the
+        task. Refused here instead, before it gets a command id: the rest of
+        the turn is skipped (its typing was meant for the app that did not
+        open) and the planner tries another way next turn."""
         s = self.executor.s
         # Only a client that says it runs Windows or Linux (the Rust clients
         # always do). The macOS app names no platform, and the brain's own OS
         # says nothing about the client's.
         if cmd.verb not in ("open", "copy") or s.local or self.cfg.platform not in ("windows", "linux"):
+            return False
+        if cmd.verb == "open" and self.cfg.client_opens:
             return False
         if assessment is not None:
             assessment.cancel()
