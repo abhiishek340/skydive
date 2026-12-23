@@ -8,7 +8,7 @@ import pytest
 from test_protocol_spec import client_says, envelope, errors, jpeg
 from test_routine_steps import BUTTON, FIELD, SEND, search, table
 
-from skydive.gateway.session import HEADER, Session
+from skydive.gateway.session import HEADER, Session, report_failure
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
 from skydive.system.config import Config
@@ -349,15 +349,44 @@ def test_blocked_or_sensitive_tasks_do_not_offer_save(tmp_path, monkeypatch):
 def test_explicit_run_never_plans_a_deleted_name_or_a_history_title(tmp_path, monkeypatch):
     async def run():
         async with app(tmp_path, monkeypatch) as client:
-            with pytest.raises(ValueError, match="unknown routine"):
+            with pytest.raises(ValueError, match="No routine named “weekly report”"):
                 await client.ask(routine_only=True)
             await client.register()
-            with pytest.raises(ValueError, match="unknown routine"):
+            with pytest.raises(ValueError, match="No routine named “weekly report.”"):
                 await client.ask("run weekly report.", routine_only=True)
             with pytest.raises(ValueError, match="unknown routine"):
                 await client.ask(routine_only=True, replay=True)
             assert (await client.ask(routine_only=True))["state"] == "done"
             assert client.lines == ['type #1 "Jev"', "press #2"]
+
+    asyncio.run(run())
+
+
+def test_running_a_name_that_is_not_saved_says_so_in_plain_words(tmp_path, monkeypatch):
+    """The Run button for a name that is not saved (deleted in another
+    window, a stale schedule) is refused with the name, not with the generic
+    "SkyDive could not handle that request". The name is the user's own
+    text, shown the way the scheduled-run refusal shows it."""
+
+    sent = []
+
+    async def emit(kind, **data):
+        sent.append((kind, data))
+
+    async def run():
+        async with app(tmp_path, monkeypatch) as client:
+            await client.register()
+            for text, name in [
+                ("run monthly report", "monthly report"),
+                ("Run   weekly\treport.", "weekly report."),
+                ("run " + "x" * 100, "x" * 60),
+            ]:
+                with pytest.raises(ValueError) as caught:
+                    await client.ask(text, routine_only=True)
+                sent.clear()
+                assert await report_failure(emit, caught.value)
+                assert sent == [("error", {"code": "bad_event", "message": f"No routine named “{name}”."})], sent
+            assert client.lines == []  # nothing ran
 
     asyncio.run(run())
 

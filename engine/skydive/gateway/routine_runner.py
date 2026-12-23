@@ -33,6 +33,18 @@ def catalog(data: dict) -> dict[str, Routine]:
     return result
 
 
+def name_of(text: object) -> str:
+    """The routine name a run request names ("run weekly report" -> "weekly
+    report"), on one line, as the user wrote it; for the refusal that says no
+    routine has that name."""
+    if not isinstance(text, str):
+        return ""
+    words = text.split()
+    if words and words[0].casefold() == "run":
+        words = words[1:]
+    return " ".join(words)
+
+
 def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Routine | None:
     verb, _, name = _key(text).partition(" ")
     if verb != "run":

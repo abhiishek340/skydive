@@ -839,10 +839,10 @@ class Session:
         if not isinstance(replay, bool):
             raise ValueError("invalid replay flag")
         required = d.get("routine_only", False)
-        if not isinstance(required, bool) or (
-            required and (replay or not routines.match(self.routines, d["text"], exact=True))
-        ):
+        if not isinstance(required, bool) or (required and replay):
             raise ValueError("unknown routine")
+        if required and not routines.match(self.routines, d["text"], exact=True):
+            raise Refused(f"No routine named “{routines.name_of(d['text'])[:60]}”.")
         scheduled = d.get("scheduled", False)
         if not isinstance(scheduled, bool) or (scheduled and not required):
             raise ValueError("scheduled is only for an explicit routine run")
