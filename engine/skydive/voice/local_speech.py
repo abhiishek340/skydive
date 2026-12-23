@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib.metadata
+import math
 import os
 import shutil
 import sys
@@ -33,6 +34,13 @@ import httpx
 RATE: Final = 16_000
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
+# One Whisper pass hears 30 s: longer audio is transcribed in parts cut at
+# quiet moments, else all but one window of a long push to talk is lost.
+WHISPER_WINDOW_S = 30
+# Whisper decodes up to 448 tokens. On a hum or room noise it can repeat one
+# token until then, seconds of CPU for no words while the next press waits;
+# each pass gets this many tokens per second of audio, far above fast speech.
+WHISPER_TOKENS_PER_S = 15
 
 
 UNSUPPORTED = (
@@ -339,6 +347,24 @@ class Model:
         self.asr = onnx_asr.load_model(
             m.kind, str(model_dir(spec)), quantization=m.variant, sess_options=opts, providers=["CPUExecutionProvider"]
         )
+        self.whisper = m.kind == "whisper"
+        self.budget = 0  # tokens the current Whisper pass may decode; 0: the model's own limit
+        if self.whisper:
+            self._cap_decoding()
+
+    def _cap_decoding(self) -> None:
+        """Bound each Whisper pass by `budget` (onnx-asr 0.13 decodes in `_decoding`)."""
+        inner = getattr(self.asr, "asr", None)
+        decoding = getattr(inner, "_decoding", None)
+        if decoding is None:
+            return
+
+        def capped(features: Any, tokens: Any, max_length: int = 448) -> Any:
+            if self.budget:
+                max_length = min(max_length, tokens.shape[-1] + self.budget)
+            return decoding(features, tokens, max_length)
+
+        inner._decoding = capped
 
     def transcribe(self, pcm: bytes, rate: int, language_hint: str = "") -> str:
         np = self.np
@@ -352,7 +378,30 @@ class Model:
         options: dict[str, Any] = (
             {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
         )
+        if not self.whisper:
+            return self._recognize(wave, options)
+        texts = (self._recognize(part, options) for part in whisper_parts(np, wave) if len(part) >= RATE // 10)
+        return " ".join(t for t in texts if t)
+
+    def _recognize(self, wave: Any, options: dict[str, Any]) -> str:
+        if self.whisper:
+            self.budget = 16 + math.ceil(len(wave) / RATE * WHISPER_TOKENS_PER_S)
         return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
+
+
+def whisper_parts(np: Any, wave: Any) -> list[Any]:
+    """`wave` (16 kHz) in parts of at most WHISPER_WINDOW_S, each cut at the
+    quietest 100 ms of its last 10 s, so a cut rarely splits a word."""
+    window, frame = WHISPER_WINDOW_S * RATE, RATE // 10
+    parts = []
+    while len(wave) > window:
+        tail = wave[window - 10 * RATE : window]
+        energy = (tail.reshape(-1, frame) ** 2).mean(axis=1)
+        cut = window - 10 * RATE + int(energy.argmin()) * frame + frame // 2
+        parts.append(wave[:cut])
+        wave = wave[cut:]
+    parts.append(wave)
+    return parts
 
 
 _model: Model | None = None
