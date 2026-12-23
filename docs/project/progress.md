@@ -2101,3 +2101,34 @@ everything above. Agents paused by the account's usage limit, their work saved i
 redone): brain profiling, failure-mode reliability pass, backend error clarity plus P-31 (never-touch names on
 stdin), Dependabot bumps, accessibility and keyboard pass. Next: push main when CI is green; resume those agents;
 engine-side copy pass for user-facing errors; a full visual review of all screens.
+
+### 2026-12-23 — Real-model check, testing round and fixes
+
+- **Real-model check with the user's own Anthropic key** (Claude Haiku 5.5, through the app's brain): the brain sees
+  the screen and answers correctly; the audit log masks typed text. Found: rebuilds with an ad-hoc signature dropped
+  macOS permissions (fixed by building with the stable local identity, `make app-stable`); and "open" requests
+  "did nothing" because the app was in Dry Run, left there by History's "Replay as Dry Run".
+- **Fixed from that check:** a replay is now a dry run for that task only; a dry run (planned or instant) says
+  "Dry Run, nothing was done (planned: …)"; after one, the popover offers "Run in Background"; an open with no app
+  by that name ("can you open chorme") goes to the model; "Can you open Chrome?" matches the instant open; in
+  Background an open the user asked for directly comes to the front (new optional `front` on commands).
+- **Testing round (8 testers, fake models only, never the user's brain or apps):** about 50 defects found and fixed,
+  each with a test. Highlights: Background double-clicks, drags and scrolls never reached the app (events lacked the
+  window number); typed text with a quote could leak into the run log; the audit verifier accepted altered lines;
+  `open` could bypass never-touch through a link handler or a display name; one bad record could wipe
+  routines.json or history.json; a queued scheduled run started on stale decisions; a second brain on the same port
+  deleted the running brain's token; API keys reached MCP child servers; on-device Whisper heard only the first 30 s
+  and a hum blocked voice for up to 48 s; Live dropped lines past 12; three protocol events accepted the wrong
+  kind of answer. New coverage: ~140 pinned request phrasings, 408 protocol tests over a real socket, 37 control
+  wiring tests, repeatable FixtureApp e2e runs (`make e2e-macos`).
+- **Also:** brain copy pass (shorter plain endings; History no longer doubles "Stopped: Task stopped"); listed vendor
+  prices for the default models (Claude Haiku 5.5 checked against Anthropic's pricing page); mcp 2.3.0 kept (2.4
+  changes the published tool schemas); licence texts for Rust crates and the embedded CPython runtime now ship in
+  the AppImage, MSI and DMG; the AppImage drops CPython's `_dbm` (Berkeley DB); pywin32 pinned for Windows.
+- **Settings during a task:** a change that shares less or asks more applies at once ("Stopped to apply your
+  change"); one that shares more or asks less waits for the task.
+
+**Checkpoint (23 Dec, early morning):** main at `2da48f0`; CI running on `86194d2` (ci-next, all of the above;
+locally Python 5646, Rust 228, Swift 784 passed). Next round running: Stop latency during a long wait, a task that
+retries after its app quits, same-turn click-then-type into a password field, onboarding and accessibility, the
+Rust clients, and speed and long-session memory.
