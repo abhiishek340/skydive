@@ -59,10 +59,135 @@ import Testing
         #expect(poster.log.contains { $0.0.kind == .unicode })
     }
 
-    @Test func onlyTypedTextIsChecked() {
-        // Keys and clicks are not typed text: the brain's gate covers them.
+    @Test func keysThatTypeNothingAreNotChecked() {
+        // Return, Tab, Escape, arrows, a lone modifier and shortcuts are not
+        // text: the brain's gate covers them as before.
+        for keys in [["tab"], ["return"], ["escape"], ["left"], ["shift"], ["cmd", "a"], ["control", "c"], ["delete"],
+                     ["f5"], ["capslock"]] {
+            let (e, poster) = drive([Self.password], secureInput: true)
+            let out = e.execute(.press(keys: keys), mapping: nil)
+            #expect(out.ok, "\(keys)")
+            #expect(!poster.log.isEmpty, "\(keys)")
+        }
         let (e, _) = drive([Self.password], secureInput: true)
+        #expect(e.execute(.hold(key: "shift"), mapping: nil).ok)
+        #expect(e.execute(.release(key: "shift"), mapping: nil).ok)
+    }
+
+    // MARK: - A password typed one key at a time (S-16)
+
+    @Test(arguments: [["a"], ["shift", "b"], ["1"], ["space"], ["option", "p"], ["rightshift", "q"], ["a", "b"], [";"]])
+    func aKeyThatTypesIntoAFocusedPasswordFieldIsRefused(_ keys: [String]) {
+        let (e, poster) = drive([Self.password])
+        let out = e.execute(.press(keys: keys), mapping: nil)
+        #expect(!out.ok && out.error == Executor.secureFieldRefusal, "\(keys)")
+        #expect(poster.log.isEmpty && e.postedCount == 0, "\(keys)")
+        // The refusal never names the key, and plans nothing.
+        #expect(out.planned.isEmpty && out.observed.isEmpty, "\(keys)")
+    }
+
+    @Test func aHeldCharacterKeyIsRefusedToo() {
+        let (e, poster) = drive([Self.password])
+        let out = e.execute(.hold(key: "q"), mapping: nil)
+        #expect(out.error == Executor.secureFieldRefusal)
+        #expect(poster.log.isEmpty && e.held.keys.isEmpty)  // nothing went down
+    }
+
+    @Test func aPasteIntoAFocusedPasswordFieldIsRefused() {
+        // Cmd+V pastes the clipboard, which may hold a password: refused like typing it.
+        for keys in [["cmd", "v"], ["rightcmd", "v"], ["control", "v"], ["cmd", "shift", "option", "v"]] {
+            let (e, poster) = drive([Self.password])
+            #expect(e.execute(.press(keys: keys), mapping: nil).error == Executor.secureFieldRefusal, "\(keys)")
+            #expect(poster.log.isEmpty, "\(keys)")
+        }
+    }
+
+    @Test func heldKeysDecide() {
+        // `hold cmd` then `press v` pastes; `hold cmd` then `press a` selects all.
+        let (e, _) = drive([Self.password])
+        #expect(e.execute(.hold(key: "cmd"), mapping: nil).ok)
+        #expect(e.execute(.press(keys: ["v"]), mapping: nil).error == Executor.secureFieldRefusal)
+        #expect(e.execute(.press(keys: ["a"]), mapping: nil).ok)
+        #expect(e.execute(.release(key: "cmd"), mapping: nil).ok)
+        // `hold shift` then `press a` types "A".
+        #expect(e.execute(.hold(key: "shift"), mapping: nil).ok)
+        #expect(e.execute(.press(keys: ["a"]), mapping: nil).error == Executor.secureFieldRefusal)
+    }
+
+    @Test func keysWhileSecureKeyboardInputIsOnAreRefusedInDrive() {
+        let (e, poster) = drive([], secureInput: true)
+        #expect(e.execute(.press(keys: ["a"]), mapping: nil).error == Executor.secureFieldRefusal)
+        #expect(poster.log.isEmpty)
+    }
+
+    @Test func secureOkLetsTheKeyThrough() {
+        let (e, poster) = drive([Self.password], secureInput: true)
+        let out = e.execute(.press(keys: ["a"]), mapping: nil, secureOK: true)
+        #expect(out.ok && out.via == "hid-events")
+        #expect(poster.log.contains { $0.0.kind == .keyDown && $0.0.key == "a" })
+    }
+
+    @Test func aMixedSequenceRefusesEachCharacterAndPassesTab() {
+        // `press p`, `press a`, `press tab`: each character refused until the
+        // brain asks; Tab goes through.
+        let (e, poster) = drive([Self.password])
+        #expect(e.execute(.press(keys: ["p"]), mapping: nil).error == Executor.secureFieldRefusal)
+        #expect(e.execute(.press(keys: ["a"]), mapping: nil).error == Executor.secureFieldRefusal)
+        #expect(poster.log.isEmpty)
         #expect(e.execute(.press(keys: ["tab"]), mapping: nil).ok)
+        #expect(poster.log.allSatisfy { $0.0.key == nil || $0.0.key == "tab" })
+        // Confirmed by the brain: the same keys go.
+        #expect(e.execute(.press(keys: ["p"]), mapping: nil, secureOK: true).ok)
+        #expect(e.execute(.press(keys: ["a"]), mapping: nil, secureOK: true).ok)
+    }
+
+    @Test func anOrdinaryFieldTakesKeysAsBefore() {
+        let (e, poster) = drive([Self.search])
+        #expect(e.execute(.press(keys: ["a"]), mapping: nil).ok)
+        #expect(e.execute(.press(keys: ["cmd", "v"]), mapping: nil).ok)
+        #expect(poster.log.contains { $0.0.key == "a" })
+    }
+
+    @Test func keysInDryRunAndGuidePlanAsBefore() {
+        for mode in [InputMode.dryRun, .guide] {
+            let e = Executor(mode: mode, poster: RecordingPoster())
+            e.focusedForTyping = { _ in [Self.password] }
+            e.secureEventInput = { true }
+            #expect(e.execute(.press(keys: ["a"]), mapping: nil).error != Executor.secureFieldRefusal, "\(mode)")
+        }
+    }
+
+    @Test func backgroundRefusesAKeyBeforeAnyAccessibilityPressOrKey() {
+        let poster = RecordingPoster()
+        let e = Executor(mode: .background, targetApp: "com.apple.finder", poster: poster)
+        e.preferAX = false
+        var asked: [pid_t?] = []
+        e.focusedForTyping = { pid in asked.append(pid); return [Self.password] }
+        e.secureEventInput = { Issue.record("Background types into one app: the global flag is another app's"); return true }
+        for cmd in [Command.press(keys: ["a"]), .hold(key: "a"), .press(keys: ["cmd", "v"])] {
+            let out = e.execute(cmd, mapping: nil)
+            #expect(!out.ok && out.error == Executor.secureFieldRefusal, "\(cmd)")
+        }
+        #expect(poster.log.isEmpty && e.postedCount == 0)
+        #expect(asked.count == 3 && asked.allSatisfy { $0 != nil })
+        // Tab is not text: not checked.
+        _ = e.execute(.press(keys: ["tab"]), mapping: nil)
+        #expect(asked.count == 3)
+    }
+
+    @Test func entersTextMirrorsTheBrain() {
+        let none = HeldState()
+        #expect(Executor.entersText(.type(text: "x"), held: none))
+        #expect(Executor.entersText(.press(keys: ["space"]), held: none))
+        #expect(!Executor.entersText(.press(keys: ["cmd", "a"]), held: none))
+        #expect(!Executor.entersText(.press(keys: ["shift"]), held: none))
+        #expect(!Executor.entersText(.hold(key: "option"), held: none))
+        #expect(!Executor.entersText(.release(key: "a"), held: none))
+        #expect(!Executor.entersText(.holdMouse(button: .left), held: none))
+        var cmd = HeldState()
+        cmd.keys = ["rightcmd"]
+        #expect(Executor.entersText(.press(keys: ["v"]), held: cmd))
+        #expect(!Executor.entersText(.press(keys: ["q"]), held: cmd))
     }
 
     @Test func dryRunAndGuidePlanAsBefore() {

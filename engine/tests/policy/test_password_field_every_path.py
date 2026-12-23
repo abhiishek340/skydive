@@ -48,10 +48,11 @@ ASKED = "type 7 characters (into a password field)"
 
 
 @asynccontextmanager
-async def session(mode, target=None, confirmations=True):
+async def session(mode, target=None, confirmations=True, **cfg):
     """A whole-screen session (no element table) unless `target` names the
-    shared app (a scripted planner may act only there)."""
-    hub = Hub(Config(provider="fake", decider="fake", stt="fake:search"))
+    shared app (a scripted planner may act only there). `cfg`: more Config
+    fields (a run log: log_sessions, runs_dir)."""
+    hub = Hub(Config(provider="fake", decider="fake", stt="fake:search", **cfg))
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
             create = dict(mode=mode, modes=["dry-run", "background", "drive"], drive_consent=True, platform="macos")
@@ -76,11 +77,12 @@ def secure_refusal(c: dict) -> str | None:
     return None
 
 
-async def answer(ws, ran, asked, done, *, secure=False, approve=False, sent=None, seen=None):
+async def answer(ws, ran, asked, done, *, secure=False, approve=False, sent=None, seen=None, refusal=secure_refusal):
     """The client: acknowledges every line and answers every confirmation
     with `approve` (no by default). `secure`: a password field has focus, so
-    it refuses type lines without `secure_ok` like the macOS client. `sent`
-    collects every command as sent, `seen` every event."""
+    it refuses type lines without `secure_ok` like the macOS client
+    (`refusal` decides which lines). `sent` collects every command as sent,
+    `seen` every event."""
     while not done.is_set():
         try:
             async with asyncio.timeout(0.05):
@@ -94,7 +96,7 @@ async def answer(ws, ran, asked, done, *, secure=False, approve=False, sent=None
             for c in data["cmds"]:
                 if sent is not None:
                     sent.append(c)
-                refused = secure_refusal(c) if secure else None
+                refused = refusal(c) if secure else None
                 if refused:
                     await send(
                         ws,
@@ -122,30 +124,50 @@ async def drive(
     approve=False,
     out=None,
     risk=LOW,
+    turns=None,
+    refusal=secure_refusal,
+    state=None,
+    cfg=None,
+    step_done=1.0,
 ):
     """Runs `lines` by `path`: MCP act, Live act, Insert (its text), or a
     task the user typed or an MCP client started (the fake planner writes
-    the lines, in the shared app). `secure`, `approve`: see `answer`. `out`:
-    a dict that gets the commands as sent ("sent"), every event ("seen")
-    and what the path returned ("result"). `risk`: the fake decider's score."""
-    monkeypatch.setenv("SKYDIVE_FAKE_ANSWERS", json.dumps({"risk": risk, "step_done": 1.0}))
+    the lines, in the shared app). `secure`, `approve`, `refusal`: see
+    `answer`. `out`: a dict that gets the commands as sent ("sent"), every
+    event ("seen") and what the path returned ("result"). `risk`: the fake
+    decider's score. `turns`: a task's lines turn by turn instead (the last
+    turn says done; a `step_done` below early done lets every turn run).
+    `state`: more client.state fields. `cfg`: see `session`."""
+    monkeypatch.setenv("SKYDIVE_FAKE_ANSWERS", json.dumps({"risk": risk, "step_done": step_done}))
     as_brain_host(monkeypatch, "macos")
     task = path in ("task", "mcp task")
     if task:
-        planner = FakeProvider(script=["\n".join([*lines, 'done "x"']) + "\n"])
+        script = [*turns[:-1], [*turns[-1], 'done "x"']] if turns else [[*lines, 'done "x"']]
+        planner = FakeProvider(script=["\n".join(turn) + "\n" for turn in script])
         monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
     ran: list[str] = []
     asked: list[str] = []
-    async with session(mode, target="FixtureApp" if task else None, confirmations=confirmations) as (ws, s):
+    target = "FixtureApp" if task else None
+    async with session(mode, target=target, confirmations=confirmations, **(cfg or {})) as (ws, s):
         if meta is not None:
             await send(ws, "media.frame.meta", seq=17, display=7, **meta)
-        await send(ws, "client.state", **STATE, **({"ax_focus": focus} if focus else {}))
+        await send(ws, "client.state", **{**STATE, **(state or {})}, **({"ax_focus": focus} if focus else {}))
         await asyncio.sleep(0.05)
         done = asyncio.Event()
         out = {} if out is None else out
         out.update(sent=[], seen=[])
         client = asyncio.create_task(
-            answer(ws, ran, asked, done, secure=secure, approve=approve, sent=out["sent"], seen=out["seen"])
+            answer(
+                ws,
+                ran,
+                asked,
+                done,
+                secure=secure,
+                approve=approve,
+                sent=out["sent"],
+                seen=out["seen"],
+                refusal=refusal,
+            )
         )
         try:
             async with asyncio.timeout(10):

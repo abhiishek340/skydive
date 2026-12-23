@@ -441,6 +441,9 @@ def _target_findings(action: Action) -> list[Finding]:
         if action.kind == "type":
             if secure_field(el) or any(gate.SENSITIVE_FIELD.search(n) for n in names):
                 out.append(Finding(Category.CREDENTIALS, "types into a credential field"))
+        elif action.verb in ("press", "hold") and secure_field(el) and _keys_enter_text(action.chord):
+            # A password typed one key at a time, or pasted (S-16).
+            out.append(Finding(Category.CREDENTIALS, "types into a credential field"))
     return out
 
 
@@ -454,6 +457,14 @@ def runs_line(chord: frozenset[str]) -> bool:
 def pastes(chord: frozenset[str]) -> bool:
     """Do keys `chord` paste? Pasted text can carry a line break that runs."""
     return any(c <= chord for c in PASTE_CHORDS)
+
+
+def _keys_enter_text(chord: frozenset[str]) -> bool:
+    """Do keys `chord` (held keys included) put text into the focused field:
+    a character key without Cmd or Control, or a paste (gate.keys_into_field)."""
+    from skydive.policy import gate
+
+    return bool(chord & gate.CHAR_KEYS and not chord & gate.SHORTCUT_MODIFIERS) or pastes(chord)
 
 
 def _shell_findings(action: Action) -> list[Finding]:

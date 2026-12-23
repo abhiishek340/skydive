@@ -156,9 +156,61 @@ def mask_tool_args(text: str) -> str:
     return "".join(out)
 
 
+KEY_PLACEHOLDER = "[key]"
+# Every spelling the grammar turns into a `press`, `hold` or `release` line.
+_KEY_WORDS = sorted(
+    {"press", "hold", "release", *(k for k, v in VERB_ALIASES.items() if v in ("press", "hold", "release"))},
+    key=len,
+    reverse=True,
+)
+# The verb and its key or combo, in a command line or in prose: `press a`,
+# `press shift+b`, `press shift + b`, `key: a`, `hold +`, `press cmd++`.
+_KEYED = re.compile(
+    rf"""(\b(?:{"|".join(re.escape(w) for w in _KEY_WORDS)})\b[ \t]*[:(]?[ \t]*)"""
+    r"""((?:[^\s+]+|\+)(?:[ \t]*\+[ \t]*[^\s+]*)*)""",
+    re.I,
+)
+_HAS_KEY_WORD = re.compile("|".join(_KEY_WORDS), re.I)
+_KEY_WRAPPERS = "\"'`()"
+_KEY_TRAILERS = ".,;:!?)\"'`"
+
+
+def _enters_text(verb: str, token: str) -> bool:
+    """Whether the key or combo `token` after `verb` types a character: a
+    character key or Space without Cmd or Control (any character key for a
+    release, which names a key a hold typed). Wrapping quotes and trailing
+    punctuation in prose are tried off too."""
+    from skydive.control.keys import parse_combo
+    from skydive.policy.action import unside
+    from skydive.policy.gate import CHAR_KEYS, SHORTCUT_MODIFIERS
+
+    release = VERB_ALIASES.get(verb.lower(), verb.lower()) == "release"
+    for t in dict.fromkeys((token, token.strip(_KEY_WRAPPERS), token.rstrip(_KEY_TRAILERS).strip(_KEY_WRAPPERS))):
+        keys = {unside(k) for k in parse_combo(t) or ()} if t else set()
+        if keys & CHAR_KEYS and (release or not keys & SHORTCUT_MODIFIERS):
+            return True
+    return False
+
+
+def mask_keys(text: str) -> str:
+    """`text` with the key of every press, hold or release that types a
+    character replaced by a placeholder (`press [key]`): a password typed
+    one key at a time is typed text too (S-16). Return, Tab, Escape,
+    arrows, modifiers and shortcuts (Cmd+V) stay readable. Prose that names
+    a key loses it too, which errs on the safe side."""
+    if not _HAS_KEY_WORD.search(text):
+        return text
+
+    def sub(m: re.Match[str]) -> str:
+        verb = m.group(1).strip(" \t:(")
+        return m.group(1) + KEY_PLACEHOLDER if _enters_text(verb, m.group(2)) else m.group(0)
+
+    return _KEYED.sub(sub, text)
+
+
 def mask_inputs(text: str) -> str:
-    """`text` with typed text and tool arguments masked."""
-    return mask_tool_args(mask_typed(text))
+    """`text` with typed text, typed keys and tool arguments masked."""
+    return mask_tool_args(mask_keys(mask_typed(text)))
 
 
 def scrub(value: Any, secrets: Sequence[str] | None = None) -> Any:

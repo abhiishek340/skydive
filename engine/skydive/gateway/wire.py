@@ -31,12 +31,23 @@ from skydive.control.grammar import (
 )
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
-from skydive.policy.categories import Category
+from skydive.policy.action import unside
+from skydive.policy.categories import Category, pastes
 from skydive.policy.front_app import client_app_name
-from skydive.policy.gate import MODIFIER_KEYS, PASSWORD_FIELD, TEXT_VERBS, SafetyGate, Verdict
+from skydive.policy.gate import (
+    CHAR_KEYS,
+    MODIFIER_KEYS,
+    PASSWORD_FIELD,
+    SECURE_VERBS,
+    TEXT_VERBS,
+    SafetyGate,
+    Verdict,
+    line_keys,
+    types_into_field,
+)
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
-from skydive.system.telemetry import mask_inputs
+from skydive.system.telemetry import KEY_PLACEHOLDER, mask_inputs
 from skydive.system.types import Frame
 
 if TYPE_CHECKING:
@@ -190,16 +201,29 @@ def prompt_words(reason: str) -> str:
 def secret_text(cmd: Command, verdict: Verdict) -> bool:
     """Typed text the confirmation must not show: it goes into a password
     field (named, the stand-in after a click inside a client-reported one,
-    or a focus report) or a credential field."""
-    return cmd.verb in TEXT_VERBS and (verdict.reason == PASSWORD_FIELD or Category.CREDENTIALS in verdict.categories)
+    or a focus report) or a credential field. So do the keys of a press or
+    hold into one: a password typed one key at a time (S-16)."""
+    if cmd.verb not in SECURE_VERBS:
+        return False
+    if verdict.reason == PASSWORD_FIELD:
+        return True
+    # Return or Tab on a field named Password is CREDENTIALS too, and shows.
+    return Category.CREDENTIALS in verdict.categories and types_into_field(cmd)
 
 
 def shown_line(cmd: Command, secret: bool) -> str:
     """The line as the confirmation shows it: with secret typed text, only
     how many characters it types (`type 7 characters`, `type #3 7
-    characters`); otherwise the line itself."""
+    characters`; a press or hold of a character key `type 1 character`, a
+    paste `paste the clipboard`); otherwise the line itself."""
     if not secret:
         return cmd.raw
+    if cmd.verb not in TEXT_VERBS:
+        keys = line_keys(cmd)
+        if pastes(frozenset(keys)) and not keys & CHAR_KEYS - {"v"}:
+            return "paste the clipboard"
+        n = max(1, len(keys & CHAR_KEYS))
+        return f"type {n} character{'' if n == 1 else 's'}"
     n = len(cmd.args["text"])
     where = f" #{cmd.args['el']}" if cmd.verb == "el_type" else ""
     return f"type{where} {n} character{'' if n == 1 else 's'}"
@@ -397,7 +421,9 @@ class WireGate(SafetyGate):
         # Only a client that can close its prompt on confirm.closed takes a spoken answer.
         capable = "voice_confirm" in getattr(s, "capabilities", ())
         voice = capable and voice_answer_ok(getattr(s.cfg, "voice_confirm", True), verdict.categories)
-        summary = what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")
+        # A held character key is shown as a placeholder, like a typed one (S-16).
+        held = sorted(KEY_PLACEHOLDER if unside(k) in CHAR_KEYS else k for k in self.held)
+        summary = what + (" (held: " + ", ".join(held) + ")" if held else "")
         if voice:
             summary += " — say yes or no"
         extra = {"voice": voice} if capable else {}
@@ -597,9 +623,9 @@ class WireSink(Executor):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).
                 item["ax_only"] = True
-        if cmd.args.get("secure_ok") and cmd.verb in TEXT_VERBS:
+        if cmd.args.get("secure_ok") and cmd.verb in SECURE_VERBS:
             # The gate let this line into a password field: a client that
-            # checks the focused element types it (S-16).
+            # checks the focused element types it, or presses its keys (S-16).
             item["secure_ok"] = True
         held = getattr(s, "cmd_verdict", None)
         if held is not None and held[0] == cmd_id:

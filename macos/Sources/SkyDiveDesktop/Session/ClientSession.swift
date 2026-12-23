@@ -1494,7 +1494,9 @@ public final class ClientSession {
         if interruptPlan || !ids.isEmpty || scope == .escape || released != [] {
             if scope == .userInput { takeoverPending = true }
             send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released ?? []))
-            events.log("nack \(scope.rawValue) cmds=\(ids) released=\(released.map { "\($0)" } ?? "after the running command")")
+            // A held character key typed one (`hold a`): never logged (S-16).
+            let names = released.map { "\(TypedText.maskedKeyNames($0))" } ?? "after the running command"
+            events.log("nack \(scope.rawValue) cmds=\(ids) released=\(names)")
         }
     }
 
@@ -1515,7 +1517,7 @@ public final class ClientSession {
             _ = simulation.releaseAll()
             let names = executor.releaseAll()
             if !handoff.put(names), !names.isEmpty {
-                DispatchQueue.main.async { self?.events.log("released after stop: \(names)") }
+                DispatchQueue.main.async { self?.events.log("released after stop: \(TypedText.maskedKeyNames(names))") }
             }
             done.signal()
         }

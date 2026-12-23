@@ -334,6 +334,27 @@ public final class Executor {
     /// mark `secure_ok`. It never carries the text.
     static let secureFieldRefusal = "secure_field: the focused field is a password field; nothing was typed"
 
+    /// Whether `cmd` puts text into the focused field (S-16): typed text, or
+    /// a `press` or key `hold` of a character key or Space without Cmd or
+    /// Control (Shift and Option still type), or a paste (Cmd+V, Control+V),
+    /// counting the keys already `held`. Return, Tab, Escape, arrows, a lone
+    /// modifier and other shortcuts do not. Mirrors gate.py `types_into_field`.
+    static func entersText(_ cmd: Command, held: HeldState) -> Bool {
+        let own: [String]
+        switch cmd {
+        case .type: return true
+        case .press(let keys): own = keys
+        case .hold(let key): own = [key]
+        default: return false
+        }
+        let unsided = { (k: String) -> String in k.hasPrefix("right") && k != "right" ? String(k.dropFirst(5)) : k }
+        let mine = Set(own.map(unsided))
+        let down = mine.union(held.keys.map(unsided))
+        let shortcut = down.contains("cmd") || down.contains("control")
+        if shortcut { return down.contains("v") }  // a paste: the clipboard may hold a password
+        return !mine.isDisjoint(with: TypedText.charKeys)  // gate.py `CHAR_KEYS`
+    }
+
     /// Why typed text may not go to the focused element now, or nil: it is
     /// a password field (or, in Drive, secure keyboard input is on) and the
     /// brain did not say the user confirmed typing into one (`secureOK`).
@@ -379,8 +400,9 @@ public final class Executor {
 
     /// `front`: the brain marked this `open` as one the user asked for
     /// directly; it comes forward in Background too (see `open`).
-    /// `secureOK`: the brain's gate let this `type` line into a password
-    /// field (`secure_ok`); without it typing into one is refused (S-16).
+    /// `secureOK`: the brain's gate let this `type` line, or this press or
+    /// hold of a key that types or pastes, into a password field
+    /// (`secure_ok`); without it typing into one is refused (S-16).
     public func execute(_ cmd: Command, mapping: Mapping?, front: Bool = false, secureOK: Bool = false) -> ExecOutcome {
         // Points and ink: the overlay draws them, in every mode. The session
         // runs these on the main thread, so they read and write no executor
@@ -431,8 +453,9 @@ public final class Executor {
             return ExecOutcome(ok: true, via: cmd.isMutating || cursor != nil ? "dry-run" : "noop", postedAt: clock.now(),
                                planned: planned, cursor: cursor)
         case .drive:
-            // Checked last, right before the keys go out (S-16).
-            if case .type = cmd, let why = secureTypingRefusal(pid: nil, secureOK: secureOK) {
+            // Checked last, right before the keys go out (S-16): typed text,
+            // and keys that type a character or paste.
+            if Self.entersText(cmd, held: held), let why = secureTypingRefusal(pid: nil, secureOK: secureOK) {
                 return ExecOutcome(ok: false, error: why, via: "none")
             }
             // A release without a point (`release_mouse`) always goes through.
@@ -543,7 +566,7 @@ public final class Executor {
         }
         lastPID = pid
         // Before AX or keys: both reach the target's focused field (S-16).
-        if case .type = cmd, let why = secureTypingRefusal(pid: pid, secureOK: secureOK) {
+        if Self.entersText(cmd, held: held), let why = secureTypingRefusal(pid: pid, secureOK: secureOK) {
             return ExecOutcome(ok: false, error: why, via: "none")
         }
         if let selection, case .type(let text) = cmd {

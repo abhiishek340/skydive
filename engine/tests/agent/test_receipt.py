@@ -355,13 +355,14 @@ def typed(line, text):
             "guide_mode: Guide never acts; point instead",
             "click 10 10 did not run: Guide mode never acts",
         ),
+        # A key that types a character is masked like typed text (S-16).
         (
             "press a",
             "bad_command: drive needs consent",
-            "press a did not run: Drive mode is not turned on for this session",
+            "press [key] did not run: Drive mode is not turned on for this session",
         ),
-        ("press a", "bad_command: stopped by the user", "press a did not run: you stopped it"),
-        ("press a", "bad_command: interrupted by the user", "press a did not run: you stopped it"),
+        ("press a", "bad_command: stopped by the user", "press [key] did not run: you stopped it"),
+        ("press a", "bad_command: interrupted by the user", "press [key] did not run: you stopped it"),
         (
             'open "Notes"',
             "bad_command: this client cannot open apps or folders yet",

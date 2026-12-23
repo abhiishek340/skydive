@@ -611,9 +611,10 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// spoken): bring the app forward in Background too. Opens the model plans
     /// mid-task never carry it, so Background still never takes focus then.
     public var front: Bool?
-    /// Only with a `type` line: the brain's gate let it into a password field
-    /// (the user said yes, or turned confirmations off). Without it the client
-    /// refuses to type into a focused password field with `secure_field` (S-16).
+    /// Only with a `type` line, or a press or key hold that types a character
+    /// or pastes: the brain's gate let it into a password field (the user said
+    /// yes, or turned confirmations off). Without it the client refuses to type
+    /// into a focused password field with `secure_field` (S-16).
     public var secure_ok: Bool?
     /// What the brain's gate decided about the line (T12.3). Descriptive only:
     /// the client parses and checks the line itself and goes by the line.

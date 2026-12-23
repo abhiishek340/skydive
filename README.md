@@ -97,9 +97,10 @@ then `skydive mcp --http 127.0.0.1:8766`. MCP clients use your configured model 
 
 **What asks first or is refused**
 - Sending, deleting, paying and entering credentials ask first. Dangerous shell commands are refused.
-- Typing into a password field asks, also right after a click into one (unless confirmations are off). The Mac
-  app checks the focused field itself right before typing, so a field SkyDive has not seen yet asks too. The
-  confirmation shows how many characters, never the text.
+- Typing into a password field asks, also right after a click into one (unless confirmations are off), and so
+  do character keys pressed one at a time and pasting into one. The Mac app checks the focused field itself right
+  before typing, so a field SkyDive has not seen yet asks too. The confirmation shows how many characters, never
+  the text or the keys.
 - Terminals, system settings and links that carry data out always ask.
 - Before a send, the named recipient is checked against the To field or chat header: a mismatch blocks the send
   (even with confirmations off); a match is shown on the confirmation.

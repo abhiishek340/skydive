@@ -130,4 +130,44 @@ import Testing
         #expect(!TypedText.maskedSummary("type 7 charactersx hunter2-Zq9Zq9").contains(secret))
         #expect(TypedText.maskedSummary("click 10 20 (the app labels it 'OK')") == "click 10 20 (the app labels it 'OK')")
     }
+
+    /// A password typed one key at a time is typed text too (S-16): the key of
+    /// a press, hold or release that types a character never reaches disk.
+    @Test(arguments: [
+        ("press q", "press [key]"),
+        ("press shift+b", "press [key]"),
+        ("press shift + b", "press [key]"),
+        ("press 1", "press [key]"),
+        ("press space", "press [key]"),
+        ("press option+p", "press [key]"),
+        ("press plus", "press [key]"),
+        ("hold q", "hold [key]"),
+        ("release q", "release [key]"),
+        ("key z", "key [key]"),
+        ("Press Q", "Press [key]"),
+        ("click 1 2\npress p\npress a\npress tab", "click 1 2\npress [key]\npress [key]\npress tab"),
+        ("you declined press q", "you declined press [key]"),
+        ("press q (ok); press tab (ok)", "press [key] (ok); press tab (ok)"),
+    ])
+    func typedKeysAreMasked(_ pair: (String, String)) {
+        #expect(TypedText.masked(pair.0) == pair.1)
+        #expect(TypedText.hidesText(pair.0))
+        #expect(TypedText.masked(pair.1) == pair.1)  // idempotent
+    }
+
+    @Test(arguments: ["press return", "press tab", "press escape", "press left", "press cmd+a", "press cmd+v", "hold shift",
+                      "release all", "hold mouse", "press #3", "release cmd"])
+    func keysThatTypeNothingStayReadable(_ line: String) {
+        #expect(TypedText.masked(line) == line)
+    }
+
+    @Test func heldKeyNamesHideCharacterKeys() {
+        #expect(TypedText.maskedKeyNames(["shift", "q", "mouse_left", "space"]) == ["shift", "[key]", "mouse_left", "[key]"])
+    }
+
+    @Test func aPressSummaryKeepsItsCount() {
+        #expect(TypedText.maskedSummary("type 1 character (into a password field) (held: shift)")
+            == "type 1 character (into a password field) (held: shift)")
+        #expect(TypedText.maskedSummary("paste the clipboard (into a password field)") == "paste the clipboard (into a password field)")
+    }
 }

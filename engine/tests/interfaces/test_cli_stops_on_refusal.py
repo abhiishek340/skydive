@@ -171,7 +171,8 @@ def test_a_declined_line_mid_drag_stops_the_run_and_lets_go_where_the_mouse_went
     brain.gate.live = True
     brain.gate.confirm = decline
     result = asyncio.run(brain.run("drag"))
-    assert result.status == "stopped" and result.summary == "you declined press a"
+    # The key is masked like typed text (S-16).
+    assert result.status == "stopped" and result.summary == "you declined press [key]"
     lets_go_where_it_went_down(backend.posted)
 
 

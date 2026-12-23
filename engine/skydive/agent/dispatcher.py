@@ -28,7 +28,7 @@ from skydive.policy.gate import (
     HOLDS_WITH_CONFIRMATIONS_OFF,
     PASSWORD_FIELD,
     SECURE_FIELD,
-    TEXT_VERBS,
+    SECURE_VERBS,
     Verdict,
 )
 from skydive.policy.recipient import task_recipient
@@ -42,15 +42,17 @@ POINTER_VERBS = frozenset({"move", "click", "double", "drag", "scroll"})
 
 
 def secure_ok(cmd: Command, verdict: Verdict) -> bool:
-    """A type line the gate let into a password field (the user said yes,
-    or confirmations are off): it goes with `secure_ok`, so a client that
-    checks the focused element types it (S-16)."""
-    return cmd.verb in TEXT_VERBS and verdict.action != "deny" and verdict.reason.startswith(PASSWORD_FIELD)
+    """A type line, or a key press or hold that types or pastes, the gate
+    let into a password field (the user said yes, or confirmations are off):
+    it goes with `secure_ok`, so a client that checks the focused element
+    types it (S-16)."""
+    return cmd.verb in SECURE_VERBS and verdict.action != "deny" and verdict.reason.startswith(PASSWORD_FIELD)
 
 
 def refused_secure(cmd: Command, res: ExecResult) -> bool:
-    """The client refused a type line: the focused element is a password field."""
-    return cmd.verb in TEXT_VERBS and bool(res.error) and str(res.error).split(":")[0].strip() == SECURE_FIELD
+    """The client refused a type, press or hold line: the focused element
+    is a password field."""
+    return cmd.verb in SECURE_VERBS and bool(res.error) and str(res.error).split(":")[0].strip() == SECURE_FIELD
 
 
 class Dispatcher(BrainState):
@@ -490,19 +492,27 @@ class Dispatcher(BrainState):
         self._finish_timing(timing)
 
     async def _recheck_secure(self, cmd: Command, frame: Frame) -> Verdict:
-        """The gate's verdict for a type line the client refused because the
-        focused element is a password field. The gate checks it again with
-        that field as the target, as if it had known of the field: a deny
-        still denies, an allow (risk checks off) still allows, and an ask
-        asks as a password field (an ask that holds with confirmations off
-        keeps its stage), so the question says so, and with confirmations off
-        the line goes through unasked as for a field the brain knew of (S-16 (b))."""
+        """The gate's verdict for a type, press or hold line the client
+        refused because the focused element is a password field. The gate
+        checks it again with that field as the target, as if it had known of
+        the field: a deny still denies, an allow with risk checks off still
+        allows, and an ask asks as a password field (an ask that holds with
+        confirmations off keeps its stage), so the question says so, and with
+        confirmations off the line goes through unasked as for a field the
+        brain knew of (S-16 (b)). The client's refusal outranks the brain's
+        view of the keys: a key line it refused asks even when the brain read
+        it as a shortcut (it counted a held Cmd the client did not hold)."""
         self.input.focus = dict(REFUSED_SECURE_FOCUS)
         self.input.focus_unnamed = False
+        if cmd.verb == "hold":
+            # Refused, so it never went down: the question must not say it is held.
+            self.gate.held.discard(cmd.args["key"])
         self.print(f"  {mask_inputs(cmd.as_written)}: the focused field is a password field, asking first")
         self._log("secure_field_refused", line=mask_inputs(cmd.raw))
         context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
         v = await self.gate.assess(cmd, frame, context, targets=[dict(REFUSED_SECURE_FOCUS)], allow_fast=False)
+        if v.action == "allow" and self.gate.mode != "off":
+            v = replace(v, action="confirm", stage="floor")
         if v.action == "confirm":
             stage = v.stage if v.stage in HOLDS_WITH_CONFIRMATIONS_OFF else "floor"
             v = replace(v, action="confirm", reason=PASSWORD_FIELD, stage=stage, fast=False, before_unsure=None)

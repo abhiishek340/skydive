@@ -13,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from skydive.control.grammar import Command
-from skydive.policy.gate import MODIFIER_KEYS, leaves_field_at
+from skydive.policy.categories import secure_field
+from skydive.policy.gate import MODIFIER_KEYS, leaves_field_at, typed_chars
 
 # Roles that keep keyboard focus once clicked or pressed (Return there
 # submits the field's form or does nothing; it presses no button).
@@ -142,8 +143,14 @@ class InputState:
                 self.focus = None
             elif v in ("el_focus", "el_type"):
                 self.focus = a.get("element")
-            elif v == "type":
-                pass  # typing stays in the focused element
+            elif v == "type" or (
+                typed_chars(cmd, self.planned_held) and (not focus_key or secure_field(targets[0] if targets else None))
+            ):
+                # Typing stays in the focused element, a character typed
+                # with `press a` or `hold a` too (and Space in a password
+                # field): a password typed one key at a time keeps asking as
+                # one (S-16).
+                pass
             elif secure and v in ("click", "double"):
                 self.focus = dict(SECURE_FOCUS)
             elif v in ("el_press", "click", "double") or focus_key:

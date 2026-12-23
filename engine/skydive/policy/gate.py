@@ -71,6 +71,7 @@ from skydive.control.grammar import (
     element_names,
     quote,
 )
+from skydive.control.keys import KEY_CODES
 from skydive.models.deciders import base as q
 from skydive.models.deciders.base import Answer, Decider, MalformedDecision
 from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, readings, risky
@@ -84,6 +85,7 @@ from skydive.policy.categories import (
     categories,
     classify,
     opens_only,
+    pastes,
     secure_field,
     under_opens_only,
 )
@@ -391,6 +393,51 @@ CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type"
 TEXT_VERBS = {"type", "el_type"}
 # The floor's reason for typed text into a password field (SafetyGate.floor).
 PASSWORD_FIELD = "types into a password field"
+# Keys that put a character into the focused field: every one-character key
+# name and Space (S-16). Under Cmd or Control a key is a shortcut instead;
+# Shift and Option still type (Option+P is π on a Mac).
+CHAR_KEYS = frozenset(k for k in KEY_CODES if len(k) == 1) | {"space"}
+SHORTCUT_MODIFIERS = frozenset({"cmd", "control"})
+# Lines that can put text into a password field, and so may carry
+# `secure_ok` or be refused with `secure_field`: typed text, and a `press`
+# or key `hold` that types a character or pastes (keys_into_field).
+SECURE_VERBS = TEXT_VERBS | {"press", "hold"}
+
+
+def line_keys(cmd: Command) -> set[str]:
+    """The keys a `press` or key `hold` itself puts down (right-hand
+    modifiers as the modifier), or none."""
+    if cmd.verb == "press":
+        return {_unside(k) for k in cmd.args["keys"]}
+    if cmd.verb == "hold" and cmd.args.get("key") not in (None, "mouse"):
+        return {_unside(cmd.args["key"])}
+    return set()
+
+
+def typed_chars(cmd: Command, held: Iterable[str] = ()) -> int:
+    """How many characters a `press` or key `hold` types into the focused
+    field: its own character keys (`press a`, `press shift+b`, `press 1`,
+    `press space`, `hold a`), none under Cmd or Control (with `held`, keys
+    already down: `hold cmd` then `press a` is a shortcut)."""
+    keys = line_keys(cmd)
+    if not keys or (keys | {_unside(k) for k in held}) & SHORTCUT_MODIFIERS:
+        return 0
+    return len(keys & CHAR_KEYS)
+
+
+def keys_into_field(cmd: Command, held: Iterable[str] = ()) -> bool:
+    """A `press` or key `hold` that puts text into the focused field: it
+    types a character, or pastes the clipboard (Cmd+V; Control+V), which may
+    hold a password. Return, Tab, Escape, arrows, a lone modifier and other
+    shortcuts do not (S-16)."""
+    keys = line_keys(cmd)
+    return bool(keys) and (typed_chars(cmd, held) > 0 or pastes(frozenset(keys | {_unside(k) for k in held})))
+
+
+def types_into_field(cmd: Command, held: Iterable[str] = ()) -> bool:
+    """Typed text, or keys that put text into the focused field."""
+    return cmd.verb in TEXT_VERBS or keys_into_field(cmd, held)
+
 
 # Fast path (first tier). Pressing an ordinary text field by its element id
 # only moves focus, and one line typed into it by id cannot send, delete or
@@ -840,7 +887,9 @@ class SafetyGate:
         return element_describe(el) + (f" in dialog {quote(dialog[:200])}" if dialog else "")
 
     @staticmethod
-    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = (), seen: bool = True) -> str:
+    def floor(
+        cmd: Command, under: str = "", targets: Sequence[dict] = (), seen: bool = True, held: Iterable[str] = ()
+    ) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
         help "Move to Trash", a Submit button); or a button in a dialog whose
@@ -856,11 +905,13 @@ class SafetyGate:
 
         Typed text into a password field (its role or subrole says secure)
         asks too, named or not: a client's focus report, or a click inside
-        a password field the client reported for the frame."""
+        a password field the client reported for the frame. So do keys that
+        put text into one (`press a`, `hold a`, Cmd+V: keys_into_field, with
+        `held` the keys already down), S-16."""
         if under and risky(under) and not (seen and under_opens_only(under)):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
-            if cmd.verb in TEXT_VERBS and secure_field(el):
+            if secure_field(el) and types_into_field(cmd, held):
                 return PASSWORD_FIELD
             names = element_names(el)
             if bad := next((n for n in names if risky(n) and not (seen and opens_only(el, n))), None):
@@ -1093,7 +1144,7 @@ class SafetyGate:
         score, ms, backend, seen = result.score, result.ms, result.backend, result.seen
         # Trust a back-out name (Cancel, S-14) or a name that commits nothing
         # (Reply, P-05) only when a model saw the button.
-        floor = self.floor(cmd, under, targets, seen=seen)
+        floor = self.floor(cmd, under, targets, seen=seen, held=self.held_keys(held))
         if (
             not floor
             and (presses_focus(cmd) or focus_unknown)

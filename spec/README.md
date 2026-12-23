@@ -88,12 +88,17 @@ run every vector through the client parsers.
   `secure_rects` (frame pixels, at most 32, never their values). The brain
   treats the list as untrusted; a click inside one makes typed text after it
   ask (CREDENTIALS). The Rust clients send none yet.
-- Right before a `type` line types, the macOS client checks the focused element
-  (AXSecureTextField role or subrole; in Drive also secure keyboard input). If it
-  is a password field and the line has no `secure_ok`, it refuses with
-  `secure_field` and types nothing; the brain asks, as for a password field it
-  knew of, and sends the line again with `secure_ok` after a yes (or at once with
-  confirmations off). The Rust clients do not check yet and ignore the field.
+- Right before a `type` line types, and before a `press` or key `hold` that
+  types a character (a character key or Space without Cmd or Control, held keys
+  counted) or pastes (Cmd+V, Control+V), the macOS client checks the focused
+  element (AXSecureTextField role or subrole; in Drive also secure keyboard
+  input). If it is a password field and the line has no `secure_ok`, it refuses
+  with `secure_field` and types nothing; the brain asks, as for a password field
+  it knew of (`type 1 character (into a password field)`, `paste the clipboard
+  (into a password field)`), and sends the line again with `secure_ok` after a
+  yes (or at once with confirmations off). Return, Tab, Escape, arrows, a lone
+  modifier and other shortcuts are not checked. The Rust clients do not check
+  yet and ignore the field.
 - An `open` line with `front: true` (an open the user asked for directly,
   including one the model finishes after the name matched no app) brings what
   it opened forward, in Background as in Drive. Without it a Background open

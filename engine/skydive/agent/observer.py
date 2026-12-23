@@ -23,7 +23,7 @@ from skydive.control.grammar import (
 from skydive.control.mapping import Mapping
 from skydive.models.deciders import base as dq
 from skydive.policy.categories import secure_field
-from skydive.policy.gate import FOCUS_KEYS
+from skydive.policy.gate import FOCUS_KEYS, keys_into_field
 from skydive.policy.recipient import TargetCheck, check_target, task_recipient
 from skydive.system.types import Frame
 
@@ -224,6 +224,11 @@ class Observer(BrainState):
             # table lists one) and no client report has said otherwise: ask,
             # as spaced text already does.
             focus_unknown = not focused and self.input.focus_unnamed
+        elif v in ("press", "hold") and keys_into_field(cmd, self.gate.held_keys(held)):
+            # A password typed one key at a time (`press a`, `hold a`) or
+            # pasted (Cmd+V) asks like typed text when the focused element
+            # is a password field (S-16). Space already reads the focus.
+            out += [f for f in self._focused() if secure_field(f)]
         targets = [e for e in out if e]
         self.input.advance(cmd, targets, focus_key, listed=self.table is not None, secure=secure)
         plan: dict = {"targets": targets, "held": held}

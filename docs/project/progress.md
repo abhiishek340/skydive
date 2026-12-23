@@ -2403,3 +2403,50 @@ out after 3 s.
 | Python: whole suite (`8509287`) | **6020 passed**, 27 skipped; ruff check and format clean |
 | Speed budgets (`engine/tests/e2e/test_speed_budget.py`) | passed (their clients do not declare `ax.elements`, so nothing waits) |
 | Swift, Rust | **not run**: no Swift or Rust file changed (`spec/line-vectors.json` is unchanged; one spec description changed) |
+
+### 2026-12-23 — S-16: a password typed one key at a time asks too
+
+**Done:**
+- `press a`, `press shift+b`, `press 1`, `press space`, `press option+p`, `press a+b` and `hold a` put characters
+  into the focused field, but the gate and the macOS client checked only `type` lines: a password typed one key at
+  a time reached a password field unasked. Now a `press` or key `hold` of a character key or Space without Cmd or
+  Control (held keys counted) is typing (`gate.keys_into_field`, `Executor.entersText`). Into a password field
+  the brain knows of it asks `type 1 character (into a password field)` and, after a yes, goes with `secure_ok`;
+  the macOS client refuses such a key without `secure_ok` with `secure_field` (Background before any AX press or
+  key, Drive also under secure keyboard input), and the brain's refusal, ask and resend loop covers presses and
+  holds. Return, Tab, Escape, arrows, Delete, function keys, a lone modifier and other shortcuts (Cmd+A) are not
+  checked and are unchanged.
+- Cmd+V (and Control+V, Cmd+Shift+Option+V) into a password field asks `paste the clipboard (into a password
+  field)`, and the client refuses it unmarked. Decision: the clipboard often holds a password (copied from a
+  password manager), and pasting it into a field is the same credential entry as typing it; a page planted for the
+  agent could ask it to paste the user's clipboard into its own password field. The ask costs one confirmation
+  where a password manager flow is wanted.
+- A typed key keeps the planned focus in its field, as typed text does, so after a click inside a reported password
+  field, or after the client's first refusal, each later key asks before it is sent. After a key a client's focus
+  report is old, as after typed text, so with only a report the next key reaches the client unmarked and is refused
+  first.
+- The client's refusal outranks the brain's view of the keys: a key line it refused asks even when the brain read
+  it as a shortcut (it counted a Cmd the client reported held but did not hold). A refused `hold` no longer counts
+  as held, so its question does not say `(held: ...)`.
+- Keys are never logged: the engine's masking (`mask_inputs`: run log, receipts, stop reasons, task notes) and the
+  Mac app's (`TypedText.masked`: history, receipt export, the headless client's log) show the key of a press, hold
+  or release that types a character as `[key]` (`press [key]`), as typed text is always masked whatever the field.
+  A held character key in a confirmation (`held: [key]`) and in the client's let-go log lines is masked too.
+  Return, Tab, arrows, modifiers and shortcuts stay readable; prose that names a key loses it.
+- Spec: `secure_ok` and `secure_field` cover presses and holds (descriptions only); `Wire.swift` and `wire.rs`
+  regenerated. With confirmations off keys go through unasked like typed text (S-16 (b), pinned).
+- Not covered: the Windows and Linux clients still do not check; a key after a click on an unnamed element with a
+  table does not ask "SkyDive cannot tell what has focus" the way plain typed text does (the macOS client's check
+  covers it there); in Drive with secure keyboard input on anywhere, every character key is refused until the user
+  says yes, as typed text already was.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `test_password_field_key_presses.py` (81) | passed: which keys are text (character keys, Space, Option, two keys, held Shift; not Return, Tab, Escape, arrows, lone modifiers, Cmd+A; Cmd+V and held Cmd then V paste), the floor; a focus report and a click inside a reported field ask on every path; a paste asks; after a yes one send with `secure_ok`; other keys never ask as typing nor carry the flag; adversarial: `press p`, `press a`, `press tab` (each character asks, Tab does not; with only a focus report the second key is refused first), the first no stops the rest, keys into a field known only by the refusal (no → never resent; yes → resent with `secure_ok`, Tab untouched), the next key after a refusal asks before it is sent, a refused hold asks without calling itself held, a Cmd only the brain thought held, presses split over three turns (with a refusal and with a focus report); confirmations off pinned; masking, and no key in the run log or any event but the command (known field and refusal). 68 failed before the brain change |
+| `SecureFieldTypingTests.swift` (24), `TypedTextTests.swift` (13) | passed: character keys, Space, Option, two keys, a held character key and pastes refused in Drive (also under secure keyboard input) and Background (before any AX press or key), nothing posted and no key in the refusal; held Cmd then V refused, held Cmd then A and held Shift decide; Tab, Return, Escape, arrows, Delete, F5, Caps Lock, lone modifiers and Cmd+A pass; `secureOK` posts; an ordinary field takes keys; dry run and Guide unchanged; a mixed sequence; key masking and summaries. 8 key tests and the masking test failed before the client change |
+| Python: whole suite | **6142 passed**, 27 skipped |
+| Swift: whole suite | **914 passed** (309 + 361 + 244), 9 skipped (the repo-brain tests: no `.venv` in this worktree) |
+| Rust: fmt, clippy `-D warnings` (host and `x86_64-pc-windows-msvc`), workspace tests against this brain | **311 passed**, 4 ignored |
+| `make ci-swift-lint`, ruff check and format, `wire_types.py --check` | clean |
