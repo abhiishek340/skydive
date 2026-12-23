@@ -151,7 +151,11 @@ into on its own).
   a report names a field in (on that frame or one after it). A whole-screen
   session keeps none, and its receipt says why. A client without the
   capability gets no pictures kept. The
-  pictures never go to a client: `task.receipt` leaves them out. The macOS
+  pictures' bytes never go to a client: `task.receipt` names them by id
+  (`ReceiptPictures`: a file name in the brain's
+  `data_dir/receipt-pictures`, and why one was not kept), only to a client
+  with this capability. The macOS app reads the files itself on the same
+  Mac, only by an id of that pattern and never through a link. The macOS
   client declares it when it captures and Accessibility is on; it reads the
   shared app, else the frontmost app, so a password field in another visible
   window is not reported. The Windows and Linux clients do not declare it.

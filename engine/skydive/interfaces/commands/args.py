@@ -44,6 +44,8 @@ def config_from_args(args: argparse.Namespace) -> Config:
         "act_min_confidence": getattr(args, "act_min_confidence", None),
         "context_tokens": getattr(args, "context_tokens", None),
         "compact_at": getattr(args, "compact_at", None),
+        # Settings > Privacy (P-25): the app passes on or off, so its switch decides.
+        "receipt_pictures": {"on": True, "off": False}.get(getattr(args, "receipt_pictures", None) or ""),
     }
     cfg = load_config(getattr(args, "config", None), overrides)
     from skydive.voice.stt import normalize_language

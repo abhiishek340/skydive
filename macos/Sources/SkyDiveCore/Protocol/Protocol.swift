@@ -1027,6 +1027,9 @@ public struct Receipt: Codable, Equatable, Sendable {
     public var confirmations: Confirmations
     public var done_check: DoneCheck?
     public var evidence: [String]
+    /// The before and after pictures (P-25), by id; nil when the user has
+    /// receipt pictures off. Kept in History: the ids are file names.
+    public var pictures: ReceiptPictures?
 
     /// The receipt with typed text masked again, for storage on disk.
     public var masked: Receipt {
@@ -1069,6 +1072,30 @@ public struct Receipt: Codable, Equatable, Sendable {
 }
 
 /// task.receipt: the receipt of one finished task.
+/// A receipt's before and after pictures (P-25), as the brain names them:
+/// each an id (a file name in the brain's data_dir/receipt-pictures, on the
+/// brain's machine), or nil when it was not kept, with the reason in
+/// `not_kept`. Never bytes or a path: the app reads the files itself
+/// (SkyDiveDesktop `ReceiptPictureFile`).
+public struct ReceiptPictures: Codable, Equatable, Sendable {
+    public struct NotKept: Codable, Equatable, Sendable {
+        public var before: String?
+        public var after: String?
+        public init(before: String? = nil, after: String? = nil) {
+            self.before = before
+            self.after = after
+        }
+    }
+    public var before: String?
+    public var after: String?
+    public var not_kept: NotKept?
+    public init(before: String? = nil, after: String? = nil, not_kept: NotKept? = nil) {
+        self.before = before
+        self.after = after
+        self.not_kept = not_kept
+    }
+}
+
 public struct TaskReceipt: Codable, Equatable, Sendable {
     public var task_id: String
     public var receipt: Receipt

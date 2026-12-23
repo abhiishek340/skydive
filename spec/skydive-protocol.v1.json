@@ -609,9 +609,24 @@
                           "properties": {"asked": {"type": "integer", "minimum": 0}, "approved": {"type": "integer", "minimum": 0}}},
         "done_check": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["p", "threshold", "expected"], "additionalProperties": false,
                        "properties": {"p": {"type": "number"}, "threshold": {"type": ["number", "null"]}, "expected": {"type": "string"}}}]},
-        "evidence": {"type": "array", "items": {"type": "string"}}
+        "evidence": {"type": "array", "items": {"type": "string"}},
+        "pictures": {"$ref": "#/$defs/ReceiptPictures"}
       },
-      "examples": [{"request": "reply to Anna", "mode": "background", "planner": "anthropic:claude-haiku-5.5", "status": "done", "reason": "Done: replied", "turns": 2, "commands": 3, "lines": [{"turn": 1, "line": "click 530 62", "verdict": "confirm", "result": "ok", "asked": true, "approved": true}, {"turn": 1, "line": "type \"[typed text]\"", "verdict": "allow", "result": "ok"}], "lines_left_out": 0, "confirmations": {"asked": 1, "approved": 1}, "done_check": {"p": 0.93, "threshold": 0.5, "expected": "replied"}, "evidence": ["match: To 'Anna Lee' matches 'Anna' (untrusted app text)"]}]
+      "examples": [{"request": "reply to Anna", "mode": "background", "planner": "anthropic:claude-haiku-5.5", "status": "done", "reason": "Done: replied", "turns": 2, "commands": 3, "lines": [{"turn": 1, "line": "click 530 62", "verdict": "confirm", "result": "ok", "asked": true, "approved": true}, {"turn": 1, "line": "type \"[typed text]\"", "verdict": "allow", "result": "ok"}], "lines_left_out": 0, "confirmations": {"asked": 1, "approved": 1}, "done_check": {"p": 0.93, "threshold": 0.5, "expected": "replied"}, "evidence": ["match: To 'Anna Lee' matches 'Anna' (untrusted app text)"]},
+                   {"request": "open my notes", "mode": "background", "planner": "anthropic:claude-haiku-5.5", "status": "done", "reason": "Done: opened", "turns": 1, "commands": 1, "lines": [{"turn": 1, "line": "click 10 10", "verdict": "allow", "result": "ok"}], "lines_left_out": 0, "confirmations": {"asked": 0, "approved": 0}, "done_check": null, "evidence": [], "pictures": {"before": null, "after": "20261223-140512-0123456789ab-after.jpg", "not_kept": {"before": "a password field may be on screen"}}}]
+    },
+    "ReceiptPictures": {
+      "x-swift": "ReceiptPictures", "x-direction": "brain-to-client",
+      "description": "Receipt pictures (P-25): present only when the user turned on receipt_pictures and the client reports password fields (capability secure_rects). Each picture is named by its id, a file name in the brain's data_dir/receipt-pictures on the brain's machine (never bytes, never a path); null when it was not kept, with the reason in not_kept. Only Private (one-app) sessions keep pictures. A client reads a file only when it runs on the brain's machine, only by an id of this pattern, and never through a link; a file can be gone (pruned after receipt_pictures_keep_days) or damaged.",
+      "type": "object", "required": ["before", "after"], "additionalProperties": false,
+      "properties": {
+        "before": {"type": ["string", "null"], "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}-before\\.jpg$"},
+        "after": {"type": ["string", "null"], "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}-after\\.jpg$"},
+        "not_kept": {"type": "object", "additionalProperties": false,
+                     "properties": {"before": {"type": "string", "maxLength": 300}, "after": {"type": "string", "maxLength": 300}}}
+      },
+      "examples": [{"before": "20261223-140501-0123456789ab-before.jpg", "after": "20261223-140512-0123456789ab-after.jpg"},
+                   {"before": null, "after": null, "not_kept": {"before": "pictures are kept only in Private (one-app) sessions: on the whole screen, a password field in another window would not be noticed", "after": "pictures are kept only in Private (one-app) sessions: on the whole screen, a password field in another window would not be noticed"}}]
     },
     "ReceiptLine": {
       "x-swift": "ReceiptLine", "x-direction": "brain-to-client",

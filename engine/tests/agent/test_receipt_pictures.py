@@ -4,13 +4,15 @@ With `receipt_pictures` on (off by default), a task keeps two small
 pictures on this machine: the screen before its first action and after its
 last. They are owner-only, at most MAX_WIDTH pixels wide, written
 atomically, and pruned by their own retention. A frame that could show a
-password field is never kept. The receipt names them by id; the model, the
-client's task.receipt and everything else off the machine never see them.
+password field is never kept. The receipt names them by id, and so does
+the client's task.receipt (P-25, macOS half), so the app can show them; the
+model and everything else off the machine never see them.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import stat
@@ -463,26 +465,44 @@ def test_pictures_never_reach_the_model_or_the_decider(tmp_path):
     assert not any(str(folder) in t for t in brain.hints + brain.feedback + brain.confirmed)
 
 
-def test_the_clients_receipt_carries_no_pictures(tmp_path):
-    """task.receipt goes to the client: it never names the pictures, and it
-    still fits the spec's Receipt."""
+def _receipt_validator():
+    from jsonschema import Draft202012Validator
+
+    spec = json.loads((Path(__file__).parents[3] / "spec" / "skydive-protocol.v1.json").read_text())
+    return Draft202012Validator({**spec, "$ref": "#/$defs/Receipt"})
+
+
+def _sent_receipts(pictures_, capabilities=("receipts", "secure_rects")):
+    """What a session emits as task.receipt for a run whose receipt has `pictures_`."""
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
     from skydive.agent import RunResult
     from skydive.gateway.session import Session
 
-    spec = json.loads((Path(__file__).parents[3] / "spec" / "skydive-protocol.v1.json").read_text())
-    allowed = set(spec["$defs"]["Receipt"]["properties"])
-
     async def go():
         session = Session(Config())
-        session.capabilities = {"receipts"}
+        session.capabilities = set(capabilities)
         session.emit = AsyncMock()
         task = session.tasks.add("open my mail", activate=True)
         session.task_service.current = task.id
         result = RunResult("done", summary="opened Mail")
-        result.receipt = {"status": "done", "lines": [], "pictures": {"before": name(1), "after": name(2)}}
+        result.receipt = {
+            "request": "open my mail",
+            "mode": "background",
+            "planner": "fake",
+            "status": "done",
+            "reason": "Done: opened Mail",
+            "turns": 1,
+            "commands": 1,
+            "lines": [],
+            "lines_left_out": 0,
+            "confirmations": {"asked": 0, "approved": 0},
+            "done_check": None,
+            "evidence": [],
+        }
+        if pictures_ is not None:
+            result.receipt["pictures"] = pictures_
 
         async def fake_run(_):
             return result
@@ -493,10 +513,71 @@ def test_the_clients_receipt_carries_no_pictures(tmp_path):
         finally:
             await session.close()
 
-    sent = asyncio.run(go())
-    assert sent and all("pictures" not in s["receipt"] for s in sent)
-    assert set(sent[0]["receipt"]) <= allowed
-    assert name(1) not in json.dumps(sent)
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "shots",
+    [
+        {"before": name(1), "after": name(1, "after")},
+        {"before": None, "after": name(1, "after"), "not_kept": {"before": pictures.PASSWORD}},
+        {"before": None, "after": None, "not_kept": dict.fromkeys(pictures.WHICH, pictures.WHOLE_SCREEN)},
+    ],
+)
+def test_the_clients_receipt_names_the_pictures_and_says_why_one_was_not_kept(shots):
+    """P-25, macOS half: task.receipt carries the picture ids (file names,
+    never bytes or a path) and each `not_kept` reason, so the app can show
+    them in History. It fits the spec's Receipt."""
+    sent = _sent_receipts(shots)
+    assert len(sent) == 1
+    receipt = sent[0]["receipt"]
+    assert receipt["pictures"] == shots
+    assert not list(_receipt_validator().iter_errors(receipt))
+    assert pictures.FOLDER not in json.dumps(sent)
+
+
+def test_a_client_that_reports_no_password_fields_never_gets_picture_ids():
+    """Such a client never has pictures kept; an older one (a Rust client
+    refuses unknown fields) never sees the field either."""
+    sent = _sent_receipts({"before": name(1), "after": None}, capabilities=("receipts",))
+    assert sent and "pictures" not in sent[0]["receipt"]
+
+
+def test_a_receipt_without_pictures_sends_none():
+    sent = _sent_receipts(None)
+    assert sent and "pictures" not in sent[0]["receipt"]
+    assert not list(_receipt_validator().iter_errors(sent[0]["receipt"]))
+
+
+@pytest.mark.parametrize(
+    "shots",
+    [
+        {"before": "../secret.jpg", "after": None},  # a path, not an id
+        {"before": name(1, "after"), "after": None},  # an after picture in the before slot
+        {"before": None},  # both are always named
+        {"before": None, "after": None, "not_kept": {"during": "x"}},
+        {"before": None, "after": None, "extra": 1},
+        {"before": b"\xff\xd8".hex(), "after": None},  # bytes are never sent
+    ],
+)
+def test_the_spec_refuses_anything_but_picture_ids(shots):
+    from copy import deepcopy
+
+    receipt = deepcopy(_sent_receipts(None)[0]["receipt"])
+    receipt["pictures"] = shots
+    assert list(_receipt_validator().iter_errors(receipt))
+
+
+def test_ids_the_brain_writes_fit_the_spec_pattern():
+    spec = json.loads((Path(__file__).parents[3] / "spec" / "skydive-protocol.v1.json").read_text())
+    props = spec["$defs"]["ReceiptPictures"]["properties"]
+    stem = pictures.new_stem()
+    import re
+
+    for which in pictures.WHICH:
+        pattern = next(t["pattern"] for t in [props[which]] if "pattern" in t)
+        assert re.search(pattern, f"{stem}-{which}{pictures.SUFFIX}")
+        assert pictures._ID.fullmatch(f"{stem}-{which}{pictures.SUFFIX}")
 
 
 # ------------------------------------------------- damaged or missing files
@@ -545,12 +626,12 @@ def test_a_pictures_folder_that_cannot_be_made_costs_the_pictures_not_the_task(t
 
 
 @pytest.mark.parametrize(("secure", "capture", "kept"), [(False, "app", 2), (True, "app", 0), (False, "screen", 0)])
-def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path, monkeypatch, secure, capture, kept):
+def test_a_session_over_the_socket_keeps_pictures_and_names_them(tmp_path, monkeypatch, secure, capture, kept):
     """The whole path: a client that reports password fields, a task the
     user typed (fake planner, Background, shared app), and the client's
-    task.receipt. With a password field reported for the frame, nothing is
-    kept; nor in a whole-screen session, whose receipt (in the run log)
-    says why."""
+    task.receipt, which names the pictures kept (ids only: no bytes, no
+    path) and says why any was not. With a password field reported for the
+    frame, nothing is kept; nor in a whole-screen session."""
     from brain_host import as_brain_host
     from test_server import frame, send, until
     from ws_test_server import socket_dir, ws_connection
@@ -613,11 +694,16 @@ def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path,
 
     seen = asyncio.run(go())
     receipts = [e["data"]["receipt"] for e in seen if e["type"] == "task.receipt"]
-    assert receipts and "pictures" not in receipts[0]
     files = sorted(folder.iterdir()) if folder.exists() else []
     assert len(files) == kept, files
+    assert receipts and not list(_receipt_validator().iter_errors(receipts[0]))
+    sent = receipts[0]["pictures"]
+    assert sorted(v for v in (sent["before"], sent["after"]) if v) == [f.name for f in files]
+    if kept:
+        assert sent["before"].endswith("-before.jpg") and sent["after"].endswith("-after.jpg")
     wire = json.dumps(seen)
-    assert not any(f.name in wire for f in files) and pictures.FOLDER not in wire
+    assert pictures.FOLDER not in wire and str(tmp_path) not in wire
+    assert not any(base64.b64encode(f.read_bytes()[:48]).decode() in wire for f in files)  # never the bytes
     planner_text = "\n".join(m.content for call in planner.calls for m in call["messages"])
     assert pictures.FOLDER not in planner_text and not any(f.name in planner_text for f in files)
     logged = [
@@ -628,6 +714,7 @@ def test_a_session_over_the_socket_keeps_pictures_and_never_sends_them(tmp_path,
     ]
     assert len(logged) == 1
     shots = logged[0]["pictures"]
+    assert shots == sent  # the client gets what the run log keeps
     if capture == "screen":
         assert shots["not_kept"] == {"before": pictures.WHOLE_SCREEN, "after": pictures.WHOLE_SCREEN}
     elif not secure:

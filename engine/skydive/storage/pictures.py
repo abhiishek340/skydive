@@ -28,8 +28,10 @@ audit log's rule (policy/audit.prune): whole files, oldest first, never one
 written in the last day. Each brain start applies them, pictures on or off.
 
 Nothing here goes to a model or over the network: the client's task.receipt
-leaves the ids out (gateway/session.py), and no prompt is built from a
-receipt.
+names the pictures by id only (gateway/session.py; spec ReceiptPictures), so
+the Mac app, on this machine, reads the files itself with the same rules:
+only an id this module writes, never through a link. No prompt is built from
+a receipt.
 """
 
 from __future__ import annotations

@@ -15,7 +15,7 @@ def parse(argv):
 def _no_user_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("skydive.system.config.CONFIG_PATHS", [])
-    for name in ("ACT_MIN_CONFIDENCE", "CONTEXT_TOKENS", "COMPACT_AT", "NEVER_TOUCH"):
+    for name in ("ACT_MIN_CONFIDENCE", "CONTEXT_TOKENS", "COMPACT_AT", "NEVER_TOUCH", "RECEIPT_PICTURES"):
         monkeypatch.delenv(f"SKYDIVE_{name}", raising=False)
 
 
@@ -97,3 +97,49 @@ def test_a_working_folder_config_still_only_adds_never_touch_apps(tmp_path, monk
     cfg = config_from_args(parse(["serve", "--never-touch", "Banking"]))
     assert cfg.never_touch == ["1Password", "Banking"]
     assert cfg.act_min_confidence == 0.6
+
+
+# ---------------------------------------------------- receipt pictures (P-25)
+# Settings > Privacy "Keep before and after pictures with receipts": the app
+# passes --receipt-pictures=on or =off to the brain it starts, so its switch
+# decides, whatever the config file or the environment says.
+
+
+@pytest.mark.parametrize(("flag", "on"), [("on", True), ("off", False)])
+def test_the_receipt_pictures_flag_sets_the_value(flag, on):
+    assert config_from_args(parse(["serve", f"--receipt-pictures={flag}"])).receipt_pictures is on
+
+
+def test_the_apps_switch_wins_over_the_config_file_and_the_environment(tmp_path, monkeypatch):
+    conf = tmp_path / "c.toml"
+    conf.write_text("receipt_pictures = true\n")
+    assert config_from_args(parse(["serve", "--config", str(conf)])).receipt_pictures is True
+    assert config_from_args(parse(["serve", "--config", str(conf), "--receipt-pictures=off"])).receipt_pictures is False
+    monkeypatch.setenv("SKYDIVE_RECEIPT_PICTURES", "1")
+    assert config_from_args(parse(["serve", "--receipt-pictures=off"])).receipt_pictures is False
+    monkeypatch.setenv("SKYDIVE_RECEIPT_PICTURES", "0")
+    assert config_from_args(parse(["serve", "--receipt-pictures=on"])).receipt_pictures is True
+
+
+def test_without_the_flag_pictures_stay_off_by_default():
+    assert config_from_args(parse(["serve"])).receipt_pictures is False
+
+
+@pytest.mark.parametrize("value", ["yes", "1", "true", ""])
+def test_the_receipt_pictures_flag_takes_only_on_or_off(value, capsys):
+    with pytest.raises(SystemExit):
+        parse(["serve", f"--receipt-pictures={value}"])
+
+
+def test_the_brain_log_says_when_receipt_pictures_are_on():
+    from skydive.interfaces.commands.serve import serve_notes
+
+    def notes(flag):
+        cfg = config_from_args(
+            parse(["serve", "--provider", "fake:demo", "--decider", "local", f"--receipt-pictures={flag}"])
+        )
+        return [n for n in serve_notes(cfg) if "receipt pictures" in n]
+
+    assert notes("off") == []
+    [note] = notes("on")
+    assert "this machine" in note and "Private" in note

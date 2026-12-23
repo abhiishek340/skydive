@@ -228,6 +228,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="share of the context window past which the prompt sheds history",
     )
     serve.add_argument(
+        "--receipt-pictures",
+        choices=["on", "off"],
+        help="keep before and after pictures with receipts (Private sessions only; replaces the config value)",
+    )
+    serve.add_argument(
         "--never-touch",
         action="append",
         metavar="APP",

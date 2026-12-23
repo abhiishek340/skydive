@@ -497,8 +497,9 @@ extension Wire {
         public var confirmations: ReceiptConfirmations
         public var doneCheck: ReceiptDoneCheck?
         public var evidence: [String]
+        public var pictures: ReceiptPictures?
 
-        public init(request: String, mode: String, planner: String, status: ReceiptStatus, reason: String, turns: Int, commands: Int, lines: [ReceiptLine], linesLeftOut: Int, confirmations: ReceiptConfirmations, doneCheck: ReceiptDoneCheck? = nil, evidence: [String]) {
+        public init(request: String, mode: String, planner: String, status: ReceiptStatus, reason: String, turns: Int, commands: Int, lines: [ReceiptLine], linesLeftOut: Int, confirmations: ReceiptConfirmations, doneCheck: ReceiptDoneCheck? = nil, evidence: [String], pictures: ReceiptPictures? = nil) {
             self.request = request
             self.mode = mode
             self.planner = planner
@@ -511,6 +512,7 @@ extension Wire {
             self.confirmations = confirmations
             self.doneCheck = doneCheck
             self.evidence = evidence
+            self.pictures = pictures
         }
 
         enum CodingKeys: String, CodingKey {
@@ -526,6 +528,7 @@ extension Wire {
             case confirmations
             case doneCheck = "done_check"
             case evidence
+            case pictures
         }
     }
 
@@ -586,6 +589,39 @@ extension Wire {
             case result
             case asked
             case approved
+        }
+    }
+
+    public struct ReceiptPictures: Codable, Equatable, Sendable {
+        public var before: String?
+        public var after: String?
+        public var notKept: ReceiptPicturesNotKept?
+
+        public init(before: String? = nil, after: String? = nil, notKept: ReceiptPicturesNotKept? = nil) {
+            self.before = before
+            self.after = after
+            self.notKept = notKept
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case before
+            case after
+            case notKept = "not_kept"
+        }
+    }
+
+    public struct ReceiptPicturesNotKept: Codable, Equatable, Sendable {
+        public var before: String?
+        public var after: String?
+
+        public init(before: String? = nil, after: String? = nil) {
+            self.before = before
+            self.after = after
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case before
+            case after
         }
     }
 

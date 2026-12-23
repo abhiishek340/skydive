@@ -74,6 +74,12 @@ def serve_notes(cfg: Config) -> list[str]:
             notes.append(f"speech-to-text {cfg.stt} is refused: {exc}")
     if cfg.stt_language:
         notes.append(f"spoken language: {language_name(cfg.stt_language)} ({cfg.stt_language})")
+    if cfg.receipt_pictures:
+        days = cfg.receipt_pictures_keep_days
+        notes.append(
+            "receipt pictures: on, kept on this machine for Private (one-app) sessions of clients that report "
+            "password fields" + (f", removed after {days} days" if days > 0 else "")
+        )
     return notes
 
 

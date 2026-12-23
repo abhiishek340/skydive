@@ -49,6 +49,7 @@ import Testing
         "FrameRequest": { _ = try JSONDecoder().decode(FrameRequest.self, from: $0) },
         "Receipt": { _ = try JSONDecoder().decode(Receipt.self, from: $0) },
         "ReceiptLine": { _ = try JSONDecoder().decode(ReceiptLine.self, from: $0) },
+        "ReceiptPictures": { _ = try JSONDecoder().decode(ReceiptPictures.self, from: $0) },
         "LiveStart": { _ = try JSONDecoder().decode(LiveStart.self, from: $0) },
         "AXElementInfo": { _ = try JSONDecoder().decode(AXElementInfo.self, from: $0) },
         "AXResult": { _ = try JSONDecoder().decode(AXResult.self, from: $0) },

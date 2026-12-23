@@ -1528,9 +1528,13 @@ class Session:
             # The run's receipt (T8.2) for the app's History (T10.2), already
             # scrubbed (typed text masked). Sent after the task.updated that
             # ends the task, as the spec says: History attaches it to a
-            # record that already shows how the task ended. The receipt
-            # pictures stay on this machine, with the brain (P-25).
-            sent = {k: v for k, v in receipt.items() if k != "pictures"}
+            # record that already shows how the task ended. Receipt pictures
+            # (P-25) are named by id only, never sent: the Mac app reads them
+            # from this machine's data_dir/receipt-pictures. Only a client
+            # that reports password fields (`secure_rects`) can have any.
+            sent = (
+                receipt if SECURE_RECTS in self.capabilities else {k: v for k, v in receipt.items() if k != "pictures"}
+            )
             await self.emit("task.receipt", task_id=t.id, receipt=sent)
         await self.label("Listening")
         self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
