@@ -76,3 +76,9 @@ def test_run_with_a_bad_model_spec_says_so(spec, says, tmp_path, monkeypatch, ca
     assert cli.main(argv) == 2
     err = capsys.readouterr().err
     assert says in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("fps", ["0", "-3"])
+def test_run_refuses_an_fps_of_zero_or_less(fps, capsys):
+    assert cli.main(["run", "--provider", "fake:demo", "--text", "hi", "--fps", fps]) == 2
+    assert "fps must be above 0" in capsys.readouterr().err

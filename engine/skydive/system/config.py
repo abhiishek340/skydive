@@ -762,6 +762,8 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         raise ConfigError(
             "max_turns must be 0 (the mode's default) or more (check --max-turns, SKYDIVE_MAX_TURNS or the config file)"
         )
+    if not (math.isfinite(cfg.fps) and cfg.fps > 0):
+        raise ConfigError(f"fps must be above 0, got {cfg.fps!r} (check --fps, SKYDIVE_FPS or the config file)")
     if cfg.frames_per_turn < 1:
         raise ConfigError("frames_per_turn must be at least 1 (check SKYDIVE_FRAMES_PER_TURN or the config file)")
     if cfg.ocr not in ("auto", "off"):
