@@ -84,6 +84,9 @@ class TaskService:
         self.endings: dict[int, dict[str, str]] = {}
         self.user_tasks: set[int] = set()  # task ids the user started in the app (origin "user")
         self.current: int | None = None  # the task the acting turn is on
+        # The waiting requests wait for the user (a failed task, a restart):
+        # their views say `paused`. Kept by the session (Session.queue_paused).
+        self.queue_paused = False
         self._sent: dict[int, dict] = {}  # what the client was last told about each task
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
@@ -156,6 +159,8 @@ class TaskService:
         )
         if state in ("done", "stopped") and (ending := self.endings.get(t.id)):
             view["ending"] = dict(ending)
+        if state == "queued" and self.queue_paused and t.id in self.store.waiting:
+            view["paused"] = True  # it starts only when the user starts it
         return view
 
     def views(self) -> list[dict]:

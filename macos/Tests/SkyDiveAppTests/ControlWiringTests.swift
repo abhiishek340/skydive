@@ -836,6 +836,27 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         s.session = nil
     }
 
+    /// P-30: a paused request never starts on its own, and the brain keeps it
+    /// across the reconnect (restored paused): it holds no change back.
+    @Test func aPausedRequestDoesNotHoldTheChange() {
+        let rig = Rig("settings-paused-queue")
+        defer { rig.tearDown() }
+        let s = running(rig, queued: true)
+        s.tasks[0].paused = true
+        #expect(!s.taskInFlight)
+        s.confirmRisky.toggle()
+        #expect(rig.brainStarts == 1 && !s.settingsWaitForTask)
+        s.session = nil
+    }
+
+    @Test func startWaitingWithoutASessionIsHarmless() {
+        let rig = Rig("start-waiting")
+        defer { rig.tearDown() }
+        let s = rig.state()
+        s.startWaiting(TaskRecord(id: "a", run: "s1/4", title: "x", state: "queued", started: Date(), mode: "background"))
+        s.startWaiting(TaskRecord(id: "b", title: "no run", state: "queued", started: Date(), mode: "background"))
+    }
+
     @Test func withNoTaskTheChangeAppliesAtOnce() {
         let rig = Rig("settings-now")
         defer { rig.tearDown() }

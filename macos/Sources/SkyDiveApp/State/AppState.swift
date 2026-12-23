@@ -39,6 +39,10 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var receipt: Receipt? = nil
     /// "user" when the user asked for it, "model" otherwise (TaskUpdated.origin); nil in older records.
     var origin: String? = nil
+    /// A queued request the brain holds for the user (after a failed task or a
+    /// restart, P-30): it starts only when the user starts it. Never written
+    /// to history.json: it belongs to a live brain session.
+    var paused = false
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
 
@@ -135,13 +139,16 @@ enum TaskBook {
             tasks[i].title = t.title
             if let n = t.notes { tasks[i].notes = n }
             if let o = t.origin { tasks[i].origin = o }
+            tasks[i].paused = t.state == "queued" && t.paused == true
             if t.state == "done" || t.state == "stopped" { tasks[i].ended = tasks[i].ended ?? now }
             // A re-activated task runs again: its old ending no longer applies.
             tasks[i].ending = t.state == "active" || t.state == "queued" ? nil : t.ending ?? tasks[i].ending
         } else {
             let ended: Date? = t.state == "done" || t.state == "stopped" ? now : nil
-            tasks.insert(TaskRecord(id: UUID().uuidString, run: key, title: t.title, state: t.state, started: now, ended: ended,
-                                    mode: mode, notes: t.notes ?? [], ending: t.ending, origin: t.origin), at: 0)
+            var record = TaskRecord(id: UUID().uuidString, run: key, title: t.title, state: t.state, started: now, ended: ended,
+                                    mode: mode, notes: t.notes ?? [], ending: t.ending, origin: t.origin)
+            record.paused = t.state == "queued" && t.paused == true
+            tasks.insert(record, at: 0)
         }
         tasks = retainingHistory(tasks, session: session)
     }
@@ -874,8 +881,10 @@ final class AppState: ObservableObject {
     /// until dismissed or the next task starts).
     @Published var stoppedForSettings = false
 
-    /// A task runs or waits in this session: a reconnect would end it.
-    var taskInFlight: Bool { current != nil || !waiting.isEmpty }
+    /// A task runs or waits in this session: a reconnect would end it. A
+    /// paused request does not count: it never starts on its own, and the
+    /// brain gives it back, paused, to the next session (P-30).
+    var taskInFlight: Bool { current != nil || waiting.contains { !$0.paused } }
 
     /// Applies a waiting setting once nothing runs or waits.
     func applyWaitingSettings() {
@@ -1004,6 +1013,13 @@ final class AppState: ObservableObject {
         var out = list.filter { $0.watch_id != w.watch_id }
         if w.state == "watching" { out.append(w) }
         return out
+    }
+
+    /// Start a paused waiting request now (P-30); the brain starts it once
+    /// the running task ends, if one runs.
+    func startWaiting(_ t: TaskRecord) {
+        guard let id = t.run?.split(separator: "/").last.map(String.init) else { return }
+        session?.taskAction(EventType.taskActivate, id: id)
     }
 
     /// Drop a waiting request before it starts.
@@ -1174,6 +1190,7 @@ final class AppState: ObservableObject {
         cfg.speech = speechSettings
         // Read only when the cloud voice is picked; it stays in this process.
         cfg.speechKey = { KeychainStore.read(account: "OPENAI_API_KEY") }
+        cfg.restoresQueue = true
         if quietSessions {
             cfg.captureEnabled = false
             cfg.blankFrames = true
@@ -1182,6 +1199,7 @@ final class AppState: ObservableObject {
             cfg.speakLive = false
             cfg.speech = nil  // silent: no spoken `say`, no Keychain read for a cloud voice
             cfg.speechKey = { nil }
+            cfg.restoresQueue = false  // the self-test's dry run never picks up the user's waiting requests
         }
         let s = ClientSession(config: cfg, overlay: overlay)
         s.events.connected = { [weak self, weak s] created in

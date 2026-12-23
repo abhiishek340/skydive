@@ -589,6 +589,9 @@ pub struct TaskUpdated {
     /// How a finished task (state done or stopped) ended. Absent while it runs, and from older brains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<TaskEnding>,
+    /// Only on a queued request (T11.1), true while the queue waits for the user: after a failed task, or restored after a brain restart (P-30). It starts only when the client sends task.activate for it; task.dismiss removes it. Absent otherwise, and from older brains. The brain keeps the waiting requests across a restart only for a client whose session.create capabilities include queue_restore: it sends them, paused, right after session.created. Only one session at a time gets them; a user's stop clears them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

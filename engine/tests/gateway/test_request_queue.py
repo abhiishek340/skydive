@@ -170,6 +170,25 @@ def test_only_the_users_own_requests_queue():
     asyncio.run(go())
 
 
+def test_a_paused_queue_says_so_to_the_client():
+    async def go():
+        s, script = session()
+        try:
+            await s.start("first", user=True)
+            await settle()
+            later = await s.start("later", user=True)
+            assert "paused" not in later
+            script.finish("first", status="error")
+            await settle()
+            sent = [c.kwargs for c in s.emit.await_args_list if c.args == ("task.updated",)]
+            assert [v.get("paused") for v in sent if v["title"] == "later"][-1] is True
+            assert states(s)["later"]["paused"] is True
+        finally:
+            await s.close()
+
+    asyncio.run(go())
+
+
 def test_once_the_paused_requests_are_gone_new_ones_run_in_turn_again():
     async def go():
         s, script = session()
@@ -182,7 +201,8 @@ def test_once_the_paused_requests_are_gone_new_ones_run_in_turn_again():
             await s._on_task({"task_id": later["task_id"]}, "task.activate")  # the user starts it
             await settle()
             assert not s.queue and not s.queue_paused
-            await s.start("next", user=True)  # made while "later" runs
+            nxt = await s.start("next", user=True)  # made while "later" runs
+            assert "paused" not in nxt
             script.finish("later")
             await settle()
             assert script.started == ["first", "later", "next"]

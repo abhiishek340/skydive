@@ -82,9 +82,17 @@ private func labels(_ entries: [AccessibilityLog.Entry]) -> [String] { entries.m
         let s = a11yState("ai.skydive.tests.a11y.popover")
         s.tasks.insert(TaskRecord(id: "q1", run: "shots/q1", title: "Book the hotel in Lisbon", state: "queued",
                                   started: Date(), mode: "background"), at: 0)
+        var paused = TaskRecord(id: "q2", run: "shots/q2", title: "Reply to Anna", state: "queued", started: Date(),
+                                mode: "background")
+        paused.paused = true
+        s.tasks.insert(paused, at: 0)
         s.watches = [WatchUpdated(watchID: "w1", condition: "when the build finishes", state: "watching")]
         let entries = await spokenEntries(PopoverView(state: s))
         expectReadable(entries, "popover")
+        // P-30: a paused request says so, and offers to start it.
+        #expect(labels(entries).contains("Start “Reply to Anna” now"))
+        #expect(!labels(entries).contains("Start “Book the hotel in Lisbon” now"))  // it runs in turn
+        #expect(entries.contains { $0.label == "Reply to Anna" && $0.value == "paused: waits for you to start it" })
         let all = labels(entries)
         for want in ["Ask SkyDive", "Talk", "Stop task", "Mode", "More", "Show All in History"] {
             #expect(all.contains(want), "popover: nothing labelled \"\(want)\"")

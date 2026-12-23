@@ -2227,3 +2227,20 @@ Rust clients, and speed and long-session memory.
 | New `test_p05_narrowed_rules.py`, and `test_policy_fp.py` with its new risky-steps test | 52 and 4 passed |
 | Python: whole suite | **5905 passed**, 27 skipped; ruff check and format clean |
 | Not measured | a real model's own scores on the narrowed names (needs a network) |
+
+### 2026-12-23 — Backlog P-30: waiting requests survive a brain restart, paused
+
+**Done:**
+- **P-30, the request queue over a restart (persistence half):** requests waiting behind the running task now
+  survive a brain restart (and an app reconnect), and come back **paused**: nothing runs on its own; the popover's
+  Up Next marks them and offers Start and Remove. They are kept in `queue-<port>.json` in the brain's data folder
+  (`storage/queue.py`), owner-only, replaced atomically on every change; a file that cannot be read is kept aside
+  as `.bad`, like the app's routines.json and history.json, and one bad request is dropped on its own. Only the
+  request's words, its own mode and a scheduled run's routine key are kept: never the push-to-talk pointer, never
+  a task id, and never a request holding typed text or a secret (it waits in that session only). A user's stop
+  clears the file; a closing session never does. Only a client that declares the new `queue_restore` capability
+  (the app; not skydive-agent or `--self-test`) gets them, one live session at a time. Protocol: an optional
+  `paused` on `task.updated` for a queued request that waits for the user, also after a failed task (additive in
+  v1; wire types regenerated). Also fixed: once the requests paused by a failure were started or removed, a
+  request queued later waited for good; a queued request that failed to start stayed listed as queued to the
+  planner. Drag to reorder stays open (backlog P-30).

@@ -193,6 +193,28 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(Array(queued.reversed()).map(\.title) == ["second", "third"])  // oldest first
 }
 
+// P-30: a waiting request the brain holds for the user (after a failure or a
+// restart) is marked paused; once it runs, or the queue goes on, it is not.
+@Test func pausedWaitingRequestsAreMarkedAndNeverKeptAsPaused() throws {
+    var tasks: [TaskRecord] = []
+    let now = Date(timeIntervalSince1970: 1000)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "queued", title: "Reply to Anna", paused: true), session: "s_a",
+                    mode: "drive", in: &tasks, now: now)
+    #expect(tasks[0].paused)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "queued", title: "Reply to Anna"), session: "s_a", mode: "drive",
+                    in: &tasks, now: now)
+    #expect(!tasks[0].paused)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "queued", title: "Reply to Anna", paused: true), session: "s_a",
+                    mode: "drive", in: &tasks, now: now)
+    TaskBook.update(TaskUpdated(taskID: "1", state: "active", title: "Reply to Anna"), session: "s_a", mode: "drive",
+                    in: &tasks, now: now)
+    #expect(!tasks[0].paused)
+    // history.json never keeps it: a record read back belongs to a session that is gone.
+    tasks[0].paused = true
+    let back = try JSONDecoder().decode(TaskRecord.self, from: JSONEncoder().encode(tasks[0]))
+    #expect(!back.paused)
+}
+
 // T11.4: the popover lists running watches; an ended one drops off.
 @Test func watchesAreListedWhileTheyRun() {
     var list: [WatchUpdated] = []

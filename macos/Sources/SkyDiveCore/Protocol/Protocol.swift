@@ -891,14 +891,18 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
     public var origin: String?
     /// How a finished task ended; nil while it runs and from older brains.
     public var ending: TaskEnding?
+    /// True on a queued request that waits for the user (after a failed task,
+    /// or restored after a brain restart, P-30); nil otherwise and from older brains.
+    public var paused: Bool?
     public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil,
-                ending: TaskEnding? = nil) {
+                ending: TaskEnding? = nil, paused: Bool? = nil) {
         self.task_id = taskID
         self.state = state
         self.title = title
         self.notes = notes
         self.origin = origin
         self.ending = ending
+        self.paused = paused
     }
 
     public var startedByUser: Bool { origin == "user" }
@@ -923,6 +927,7 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
         origin = try? c.decode(String.self, forKey: .origin)
         routine = try? c.decode(RoutinePlan.self, forKey: .routine)
         ending = try? c.decode(TaskEnding.self, forKey: .ending)
+        paused = try? c.decodeIfPresent(Bool.self, forKey: .paused)
     }
 }
 

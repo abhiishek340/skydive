@@ -35,6 +35,7 @@ from skydive.gateway.session import log as brain_log
 from skydive.models.costs import CostMeter
 from skydive.policy.audit import AuditLog
 from skydive.policy.never_touch import NeverTouchRefused
+from skydive.storage.queue import QueueStore
 from skydive.system.config import Config
 
 # The longest control request line (MCP and friends): an act of many long
@@ -69,8 +70,12 @@ class Hub:
         audit: AuditLog | None = None,
         meter: CostMeter | None = None,
         tools: ExternalTools | None = None,
+        queue_store: QueueStore | None = None,
     ):
         self.cfg = cfg
+        # The saved request queue (P-30): serve() keeps one per brain port;
+        # tests and embedded hubs keep none.
+        self.queue_store = queue_store
         # The external MCP tools (T11.6): one set of servers per brain, shared by its sessions.
         self.tools = tools
         self.meter = meter  # serve() opens the cost ledger; tests and embedded hubs run without
@@ -83,7 +88,7 @@ class Hub:
         if ws.request is None or ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
-        s = Session(self.cfg, ws, audit=self.audit, meter=self.meter, tools=self.tools)
+        s = Session(self.cfg, ws, audit=self.audit, meter=self.meter, tools=self.tools, queue_store=self.queue_store)
         try:
             raw = await asyncio.wait_for(ws.recv(), 10)
             if not isinstance(raw, str):
@@ -299,7 +304,9 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     )
     meter = CostMeter(cfg, Path(cfg.data_dir) / "costs.jsonl") if cfg.cost_log else None
     tools = ExternalTools(cfg.mcp_servers) if cfg.mcp_servers else None
-    hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter, tools)
+    hub = Hub(
+        cfg, Authenticator(token, required=require_auth), audit, meter, tools, QueueStore.for_port(cfg.data_dir, port)
+    )
     path = socket_path(port)
     owned: list[tuple[int, int] | None] = [None]  # the control socket this run created
     wrote_token = False

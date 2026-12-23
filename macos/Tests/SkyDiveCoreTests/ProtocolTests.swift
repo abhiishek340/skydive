@@ -39,6 +39,14 @@ import Testing
         #expect(t.notes == ["one"])
     }
 
+    /// P-30: a waiting request the brain holds for the user says so; older brains never send it.
+    @Test func taskUpdatedSaysWhenAWaitingRequestIsPaused() throws {
+        let paused = try Envelope.decode(#"{"type":"task.updated","id":"e","ts":1,"data":{"task_id":4,"state":"queued","title":"Reply to Anna","paused":true}}"#)
+        #expect(try paused.payload(TaskUpdated.self).paused == true)
+        let older = try Envelope.decode(#"{"type":"task.updated","id":"e","ts":1,"data":{"task_id":4,"state":"queued","title":"Reply to Anna"}}"#)
+        #expect(try older.payload(TaskUpdated.self).paused == nil)
+    }
+
     @Test func nackAndResultsEncode() throws {
         let nack = InputNack(scope: .escape, cmdIDs: ["c3", "c4"], released: ["shift", "mouse_left"])
         let v = try JSONValue.from(nack)

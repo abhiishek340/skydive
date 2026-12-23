@@ -768,8 +768,10 @@ extension Wire {
         public var origin: TaskUpdatedOrigin?
         /// How a finished task (state done or stopped) ended. Absent while it runs, and from older brains.
         public var ending: TaskEnding?
+        /// Only on a queued request (T11.1), true while the queue waits for the user: after a failed task, or restored after a brain restart (P-30). It starts only when the client sends task.activate for it; task.dismiss removes it. Absent otherwise, and from older brains. The brain keeps the waiting requests across a restart only for a client whose session.create capabilities include queue_restore: it sends them, paused, right after session.created. Only one session at a time gets them; a user's stop clears them.
+        public var paused: Bool?
 
-        public init(taskId: IntOrString, state: TaskUpdatedState, title: String, notes: StringOrStrings? = nil, routine: RoutinePlan? = nil, origin: TaskUpdatedOrigin? = nil, ending: TaskEnding? = nil) {
+        public init(taskId: IntOrString, state: TaskUpdatedState, title: String, notes: StringOrStrings? = nil, routine: RoutinePlan? = nil, origin: TaskUpdatedOrigin? = nil, ending: TaskEnding? = nil, paused: Bool? = nil) {
             self.taskId = taskId
             self.state = state
             self.title = title
@@ -777,6 +779,7 @@ extension Wire {
             self.routine = routine
             self.origin = origin
             self.ending = ending
+            self.paused = paused
         }
 
         enum CodingKeys: String, CodingKey {
@@ -787,6 +790,7 @@ extension Wire {
             case routine
             case origin
             case ending
+            case paused
         }
     }
 

@@ -174,6 +174,15 @@ import Testing
         #expect(store.items.first { $0.id == named.id }?.place.rect.minX == 50)
     }
 
+    /// P-30: only the app, which lists paused requests and can start them,
+    /// asks for the queue kept over a brain restart; skydive-agent never does.
+    @Test func onlyTheAppAsksForTheSavedQueue() {
+        var cfg = SessionConfig()
+        #expect(!ClientSession(config: cfg).capabilities.contains("queue_restore"))
+        cfg.restoresQueue = true
+        #expect(ClientSession(config: cfg).capabilities.contains("queue_restore"))
+    }
+
     @Test func capabilitiesSayWhatTheClientDraws() {
         var cfg = SessionConfig()
         #expect(ClientSession(config: cfg).capabilities.contains("draw") == false)  // no overlay (skydive-agent)

@@ -58,6 +58,10 @@ public struct SessionConfig {
     /// Demo model (which never looks at the frame), so the test proves the
     /// brain and the session without recording anything.
     public var blankFrames = false
+    /// The app lists paused waiting requests and can start them, so the brain
+    /// gives it the requests that waited before a restart (queue_restore,
+    /// P-30). Off for skydive-agent and the app's `--self-test`.
+    public var restoresQueue = false
     /// The model sees its own drawings in the frames (Settings > Drawings,
     /// on by default). Full-screen capture only: Private mode frames never
     /// hold the drawing layer.
@@ -261,6 +265,7 @@ public final class ClientSession {
         // routines: this client sends its saved routines (routines.set) and
         // offers the brain's routine candidates for the user to save.
         var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers", "routines"]
+        if config.restoresQueue { c.append("queue_restore") }
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }

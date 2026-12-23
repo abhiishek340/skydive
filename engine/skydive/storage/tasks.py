@@ -114,10 +114,12 @@ class TaskStore:
     def _row(self, r: tuple[int, str, str]) -> Task:
         return Task(r[0], r[1], r[2])
 
-    def add(self, title: str, activate: bool = False) -> Task:
+    def add(self, title: str, activate: bool = False, queued: bool = False) -> Task:
+        """A new task: active when `activate` or when none is, else queued.
+        `queued`: queued even when no task is active (a restored request)."""
         now = time.time()
         status = "queued"
-        if activate or self.active() is None:
+        if not queued and (activate or self.active() is None):
             self._deactivate()
             status = "active"
         cur = self.db.execute(

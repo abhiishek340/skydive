@@ -86,13 +86,14 @@ from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
 from skydive.policy.never_touch import check_session
 from skydive.policy.redaction import redact
 from skydive.storage.app_notes import AppNotes
+from skydive.storage.queue import QueueStore, SavedRequest
 from skydive.storage.routines import Recording, Routine
 from skydive.storage.tasks import Task, TaskStore
 from skydive.system.clock import SessionClock
 from skydive.system.config import Config, split_spec
 from skydive.system.keys import key_vendor
 from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
-from skydive.system.telemetry import mask_inputs
+from skydive.system.telemetry import mask_inputs, scrub
 from skydive.system.types import Frame
 from skydive.voice.dictation import tidy
 from skydive.voice.stt import voice_stays_local
@@ -152,6 +153,9 @@ def _point(value: object) -> dict[str, float] | None:
 
 
 MAX_QUEUED = 5  # requests waiting behind the running task (T11.1)
+# session.create capability: the client shows paused waiting requests and can
+# start them, so the brain gives it the queue saved before a restart (P-30).
+QUEUE_RESTORE = "queue_restore"
 # Longest request text (typed, spoken, replayed): longer is never a request,
 # and it would reach the model, the task list and History whole.
 MAX_REQUEST_CHARS = 10000
@@ -322,12 +326,15 @@ class Session:
         audit: AuditLog | None = None,
         meter: CostMeter | None = None,
         tools: ExternalTools | None = None,
+        queue_store: QueueStore | None = None,
     ) -> None:
         self.ws = ws
         self.closed = False  # close() began: nothing more is sent to the client
         self.tools = tools  # the brain's external MCP tools (T11.6), shared by its sessions
         self.audit = audit  # the brain's audit log (policy/audit.py), shared by its sessions
         self.meter = meter  # model cost and the daily cap (models/costs.py), shared too
+        # The brain's saved request queue (P-30), shared too; None keeps nothing (tests, embedded use).
+        self.queue_store = queue_store
         self.local = ws is None
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
@@ -426,7 +433,6 @@ class Session:
         self.watchers = Watchers(self)
         # Requests waiting behind the running task (T11.1).
         self.queue: deque[Queued] = deque()
-        self.queue_paused = False  # after a failed task: the rest wait for the user
         self.telemetry: Telemetry | None = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
             from skydive.system.telemetry import Telemetry
@@ -457,6 +463,16 @@ class Session:
         if self._mode_job is job:
             self.task_mode = None
             self._mode_job = None
+
+    @property
+    def queue_paused(self) -> bool:
+        """After a failed task, or restored after a restart: the waiting
+        requests wait for the user (the client hears `paused`)."""
+        return self.task_service.queue_paused
+
+    @queue_paused.setter
+    def queue_paused(self, value: bool) -> None:
+        self.task_service.queue_paused = value
 
     @property
     def tasks(self) -> TaskStore:
@@ -637,6 +653,7 @@ class Session:
             **({"auth": auth} if auth is not None else {}),
         )
         await self.emit("computer.label.updated", label=self.status)
+        await self._restore_queue()
         if self.warming is None and split_spec(self.cfg.provider)[0] in WARM_VENDORS:
             self.warming = asyncio.create_task(self.warm_provider())
 
@@ -847,6 +864,7 @@ class Session:
             # Queued behind the running task: it counts once it starts
             # (a stop or a dismissal before then never ran it).
             self.queue[waiting] = self.queue[waiting]._replace(scheduled=True, run_key=self._scheduled_key(name))
+            self._queue_changed()
             return
         await self._scheduled_started(name, first)
 
@@ -980,11 +998,18 @@ class Session:
             self.queue.remove(waiting)
             if kind == "task.activate" and self.turn_busy():
                 self.queue.appendleft(waiting)
+                self._queue_changed()
                 return
             self.tasks.waiting.discard(key)
             self._queue_changed()
             if kind == "task.activate":
-                await self._start_queued(waiting)
+                try:
+                    await self._start_queued(waiting)
+                except Exception as exc:
+                    # Out of the queue now: it must not stay listed as waiting.
+                    self._not_started(key, exc)
+                    await self.publish_tasks()
+                    raise
             else:
                 ts.close(key, dismissed=kind == "task.dismiss")
                 await self.publish_tasks()
@@ -1167,6 +1192,7 @@ class Session:
         self.task_service.user_tasks.add(t.id)
         self.tasks.waiting.add(t.id)
         self.queue.append(Queued(t.id, text, mode, pointer))
+        self._queue_changed()
         await self.publish_tasks()
         return self.describe(t)
 
@@ -1190,7 +1216,7 @@ class Session:
             try:
                 await self._start_queued(entry)
             except Exception as exc:
-                self.task_service.fail(entry.task_id, f"Not started: {redact(str(exc))}"[:300], status="error")
+                self._not_started(entry.task_id, exc)
                 await self.publish_tasks()
                 self.queue_next()
 
@@ -1238,6 +1264,7 @@ class Session:
         ending = self.task_service.endings.get(t.id, {})
         if ending.get("status") not in (None, "done", "asked") and self.queue:
             self.queue_paused = True  # start them from the task list once you have looked
+            self._in_background(self.publish_tasks())  # the client shows them paused
             return
         self.queue_next()
 
@@ -1247,6 +1274,47 @@ class Session:
         run in turn again (they would otherwise wait for good)."""
         if not self.queue:
             self.queue_paused = False
+        self._save_queue()
+
+    def _not_started(self, task_id: int, exc: Exception) -> None:
+        """A request taken off the queue could not start: it ends stopped, with why."""
+        self.task_service.fail(task_id, f"Not started: {redact(str(exc))}"[:300], status="error")
+        self.tasks.done(task_id)
+
+    def _save_queue(self) -> None:
+        """Keep the waiting requests on disk (P-30), when this session owns
+        the brain's saved queue. Only what a request needs to run again; a
+        request holding typed text or a secret waits in this session only:
+        neither ever goes to disk. A write that fails (a full disk, a
+        read-only data folder) costs the saved queue, not the session."""
+        store = self.queue_store
+        if store is None or not store.owns(self.id):
+            return
+        scrubbed = scrub([q.text for q in self.queue])  # the secrets are read once for all of them
+        kept = [
+            SavedRequest(q.text, q.mode, q.scheduled, q.run_key) for q, s in zip(self.queue, scrubbed) if s == q.text
+        ]
+        try:
+            store.save(kept)
+        except OSError as exc:
+            log(f"request queue not saved: {exc.strerror or type(exc).__name__}")
+
+    async def _restore_queue(self) -> None:
+        """The requests that were waiting when the brain or the app last
+        stopped (P-30), queued again, paused: nothing runs on its own after a
+        restart; the user starts or removes them. Only for a client that
+        shows them (QUEUE_RESTORE), and only one live session at a time."""
+        store = self.queue_store
+        if store is None or QUEUE_RESTORE not in self.capabilities or not store.claim(self.id):
+            return
+        for r in store.load()[:MAX_QUEUED]:
+            t = self.tasks.add(r.text, queued=True)
+            self.task_service.user_tasks.add(t.id)
+            self.tasks.waiting.add(t.id)
+            self.queue.append(Queued(t.id, r.text, r.mode, None, r.scheduled, r.run_key))
+        if self.queue:
+            self.queue_paused = True
+            await self.publish_tasks()
 
     def _drop_queue(self, reason: str) -> None:
         while self.queue:
@@ -1254,7 +1322,7 @@ class Session:
             self.tasks.waiting.discard(task_id)
             self.task_service.fail(task_id, reason, status="stopped")
             self.tasks.done(task_id)
-        self.queue_paused = False
+        self._queue_changed()
 
     def turn_busy(self) -> bool:
         """True while a planner task or a Live `act` owns the single turn."""
@@ -1885,6 +1953,10 @@ class Session:
         nothing more is sent to it (a send on a closed socket would raise
         before the jobs are cancelled), and nothing raises out of here."""
         self.closed = True
+        if self.queue_store is not None:
+            # Before the stop below drops the waiting requests: the saved
+            # queue outlives this session (P-30). Only a user's stop clears it.
+            self.queue_store.release(self.id)
         try:
             async with AsyncExitStack() as cleanup:
                 if self.telemetry:

@@ -289,16 +289,26 @@ struct PopoverView: View {
         .accessibilityLabel(L("Answer"))
     }
 
-    /// Requests waiting behind the running task (T11.1), in order.
+    /// Requests waiting behind the running task (T11.1), in order. A paused
+    /// one (after a failed task, or kept over a restart, P-30) waits for the
+    /// user to start it.
     var upNext: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             SectionHeader(text: L("Up Next"))
             ForEach(state.waiting) { t in
                 HStack(spacing: Theme.Space.s) {
-                    Image(systemName: "clock").font(.system(size: Theme.Metric.icon)).foregroundStyle(.secondary)
-                        .frame(width: 16).accessibilityHidden(true)
-                    Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: t.paused ? "pause.circle" : "clock").font(.system(size: Theme.Metric.icon))
+                        .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
+                    if t.paused {
+                        Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
+                            .axText(t.title, value: "paused: waits for you to start it")
+                    } else {
+                        Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
+                    }
                     Spacer(minLength: 0)
+                    if t.paused {
+                        IconButton("play.fill", help: "Start “\(t.title)” now") { state.startWaiting(t) }
+                    }
                     IconButton("xmark", help: "Remove “\(t.title)” from Up Next") { state.dropWaiting(t) }.padding(.trailing, -Theme.Space.xs)
                 }
                 .frame(height: Theme.Space.xl)
