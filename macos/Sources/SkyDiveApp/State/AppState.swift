@@ -712,14 +712,6 @@ final class AppState: ObservableObject {
     /// company from the recipients. The setting alone never counts.
     var voiceStaysLocal: Bool { BrainLaunch.Voice.staysLocal(brainReported: brainReportsVoiceLocal) }
 
-    /// "Voice stays on this Mac" turned on or off: Live streams the microphone
-    /// to its model, so turning it on ends Live; then restart our brain.
-    func setVoiceLocal(_ on: Bool) {
-        voiceLocal = on
-        if on && live { endLive(notify: true) }
-        brainSettingsChanged()
-    }
-
     // MARK: - What leaves the Mac
 
     /// Who receives data: the model's company, the Live model's (only while
