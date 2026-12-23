@@ -20,7 +20,7 @@ from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from skydive.gateway.hub import Session, socket_path
+from skydive.gateway.hub import CONTROL_LIMIT, CONTROL_TOO_LARGE, Session, socket_path
 from skydive.system.config import load_config
 
 Mode = Literal["dry-run", "background", "drive", "guide"]
@@ -130,9 +130,18 @@ class Bridge:
             if token is not None:
                 request["token"] = token
             try:
-                writer.write(json.dumps(request).encode() + b"\n")
-                await writer.drain()
-                response = json.loads(await reader.readline())
+                line = json.dumps(request).encode() + b"\n"
+                if len(line) > CONTROL_LIMIT:
+                    raise ValueError(CONTROL_TOO_LARGE)
+                try:
+                    writer.write(line)
+                    await writer.drain()
+                    raw = await reader.readline()
+                except (ConnectionError, ValueError) as exc:  # a reset, or an answer past the read limit
+                    raise ValueError(f"the brain's control channel failed: {type(exc).__name__}") from exc
+                if not raw:
+                    raise ValueError("the brain closed the control channel without an answer")
+                response = json.loads(raw)
             finally:
                 writer.close()
             if token is not None and response.get("error") == "unauthorized":

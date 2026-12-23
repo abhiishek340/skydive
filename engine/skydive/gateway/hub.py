@@ -37,6 +37,12 @@ from skydive.policy.audit import AuditLog
 from skydive.policy.never_touch import NeverTouchRefused
 from skydive.system.config import Config
 
+# The longest control request line (MCP and friends): an act of many long
+# `type` lines, or a request of MAX_REQUEST_CHARS emoji, is far past
+# asyncio's 64 KiB default but well inside this.
+CONTROL_LIMIT = 4 << 20
+CONTROL_TOO_LARGE = f"the request is too large for the brain's control channel (at most {CONTROL_LIMIT >> 20} MiB)"
+
 
 def socket_path(port: int) -> Path:
     directory = Path.home() / ".skydive"
@@ -116,7 +122,11 @@ class Hub:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *, token: str | None = None
     ) -> None:
         try:
-            req = json.loads(await asyncio.wait_for(reader.readline(), 5))
+            try:
+                line = await asyncio.wait_for(reader.readline(), 5)
+            except ValueError:  # past CONTROL_LIMIT (asyncio.LimitOverrunError)
+                raise ValueError(CONTROL_TOO_LARGE) from None
+            req = json.loads(line)
             if token is not None:  # Windows loopback port: anyone local can connect
                 presented = req.pop("token", None) if isinstance(req, dict) else None
                 if not isinstance(presented, str) or not hmac.compare_digest(presented, token):
@@ -158,7 +168,7 @@ class _WindowsControl:
 
 async def _start_windows_control(hub: Hub, path: Path) -> _WindowsControl:
     token = secrets.token_hex(32)
-    server = await asyncio.start_server(lambda r, w: hub.control(r, w, token=token), "127.0.0.1", 0, limit=256 << 10)
+    server = await asyncio.start_server(lambda r, w: hub.control(r, w, token=token), "127.0.0.1", 0, limit=CONTROL_LIMIT)
     path = Path(path)
     tmp = None
     try:
@@ -218,6 +228,11 @@ def remove_socket(path: Path, owned: tuple[int, int] | None) -> None:
     if owned is not None and socket_identity(path) == owned:
         with suppress(OSError):
             path.unlink()
+
+
+async def start_unix_control(hub: Hub, path: Path) -> asyncio.Server:
+    """The owner-only control socket (POSIX)."""
+    return await asyncio.start_unix_server(hub.control, path, limit=CONTROL_LIMIT)
 
 
 async def brain_answers(path: Path) -> bool:
@@ -286,7 +301,7 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
             if sys.platform == "win32":
                 control = await _start_windows_control(hub, path)
             else:
-                control: _WindowsControl | asyncio.Server = await asyncio.start_unix_server(hub.control, path)
+                control: _WindowsControl | asyncio.Server = await start_unix_control(hub, path)
                 owned[0] = socket_identity(path)
             async with control:
                 await asyncio.Future()
