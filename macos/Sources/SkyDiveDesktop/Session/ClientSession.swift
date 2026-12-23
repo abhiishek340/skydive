@@ -530,8 +530,10 @@ public final class ClientSession {
         }
     }
 
-    public func endAudio(dictation: Bool = false) {
-        let p = Displays.pointer
+    /// `pointer`: where it was when the key went up, for a release sent later
+    /// (the press waited for the session); nil: now.
+    public func endAudio(dictation: Bool = false, pointer: CGPoint? = nil) {
+        let p = pointer ?? Displays.pointer
         let point = ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())
         send(EventType.inputAudioEnd, InputAudioEnd(pointer: point, dictation: dictation ? true : nil))
     }

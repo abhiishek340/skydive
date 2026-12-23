@@ -446,6 +446,29 @@ private func dryRunPlanning(_ s: AppState, _ log: SessionLog) {
         #expect(s.pendingSpeech.isEmpty)
     }
 
+    /// A held release points where the user pointed when the key went up,
+    /// even after the pointer moved while the session came up: a spoken
+    /// "click" must not land on whatever is under the pointer later.
+    @Test func aHeldReleaseCarriesThePointerFromTheMomentTheKeyWentUp() {
+        let (s, mic, log) = talkingState("ai.skydive.tests.first-run.talk-pointer")
+        var pointer = CGPoint(x: 120.4, y: 300.6)
+        s.pointerNow = { pointer }
+        var ends: [InputAudioEnd] = []
+        dryRunPlanning(s, log)
+        s.startListening()
+        mic.speak([1])
+        s.stopListening()  // the key goes up here
+        pointer = CGPoint(x: 900, y: 40)  // the pointer moves on before the brain answers
+        let tap = log.sessions[1].connection.sentTap
+        log.sessions[1].connection.sentTap = { env in
+            tap?(env)
+            if env.type == EventType.inputAudioEnd, let e = try? env.data.decode(InputAudioEnd.self) { ends.append(e) }
+        }
+        brainAccepts(log, 1)
+        #expect(log.sent[1] == ["audio 1", "end"])
+        #expect(ends.map(\.pointer) == [ClientState.Point(x: 120, y: 301)])
+    }
+
     /// A press that cannot be sent (the brain went away, or Stop) is dropped,
     /// never sent to a later session.
     @Test func aWaitingPressIsDroppedWhenTheConnectionFailsOrOnStop() {

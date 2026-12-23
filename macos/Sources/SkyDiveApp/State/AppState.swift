@@ -101,12 +101,19 @@ struct PendingText: Equatable, ExpressibleByStringLiteral {
 /// A push-to-talk press waiting for the brain, as `PendingText` waits for a
 /// typed one: its audio so far, and how it ended (nil: still talking).
 struct PendingSpeech: Equatable {
+    /// The talk key going up.
+    struct Release: Equatable {
+        var dictation: Bool
+        /// Where the pointer was then, in global points: a spoken "click"
+        /// lands there, not where the pointer is once the session is up.
+        var pointer: CGPoint
+    }
+
     /// 60 seconds of 24 kHz PCM16; audio past that is dropped.
     static let maxBytes = 24_000 * 2 * 60
     var chunks: [Data] = []
     var bytes = 0
-    /// The release's dictation flag, once the talk key is up.
-    var endedAsDictation: Bool?
+    var release: Release?
 
     mutating func add(_ chunk: Data) {
         guard bytes + chunk.count <= Self.maxBytes else { return }
@@ -538,6 +545,8 @@ final class AppState: ObservableObject {
     var session: ClientSession?
     /// Replaced in tests by a fake that never opens the microphone.
     var mic: MicInput = MicStreamer()
+    /// Where the pointer is, in global points; replaced in tests.
+    var pointerNow: () -> CGPoint = { Displays.pointer }
     /// Connects a new session; replaced in tests so no socket opens.
     var startSession: (ClientSession) -> Void = { $0.start() }
     var audioSeq: UInt32 = 0
@@ -1228,7 +1237,7 @@ final class AppState: ObservableObject {
                 audioSeq &+= 1
                 s.sendAudio(chunk, seq: audioSeq)
             }
-            if let dictation = speech.endedAsDictation { s.endAudio(dictation: dictation) }
+            if let r = speech.release { s.endAudio(dictation: r.dictation, pointer: r.pointer) }
         }
     }
 
@@ -1550,7 +1559,7 @@ final class AppState: ObservableObject {
         mic.onLevel = { [weak self] lv in self?.overlay.model.setMicLevel(lv) }  // on main
         mic.onChunk = { [weak self] c in
             guard let self else { return }
-            if waits, !self.pendingSpeech.isEmpty, self.pendingSpeech[self.pendingSpeech.count - 1].endedAsDictation == nil {
+            if waits, !self.pendingSpeech.isEmpty, self.pendingSpeech[self.pendingSpeech.count - 1].release == nil {
                 self.pendingSpeech[self.pendingSpeech.count - 1].add(c)
                 return
             }
@@ -1572,8 +1581,9 @@ final class AppState: ObservableObject {
         guard listening, !live else { return }
         mic.stop()  // hands over the last chunks first
         listening = false
-        if let last = pendingSpeech.indices.last, pendingSpeech[last].endedAsDictation == nil {
-            pendingSpeech[last].endedAsDictation = dictating  // ends with its audio, once the session is up
+        if let last = pendingSpeech.indices.last, pendingSpeech[last].release == nil {
+            // Ends with its audio once the session is up, pointing where the user pointed now.
+            pendingSpeech[last].release = PendingSpeech.Release(dictation: dictating, pointer: pointerNow())
         } else {
             session?.endAudio(dictation: dictating)
         }
