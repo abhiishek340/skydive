@@ -5,7 +5,9 @@ the brain, and a request past the channel's limit fails with words, not
 
 import asyncio
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -23,18 +25,17 @@ class EchoSession:
 
 
 @pytest.fixture
-def control(tmp_path, monkeypatch):
+def control(monkeypatch):
     """A brain's control socket on a short path, with one app session."""
-    short = Path("/tmp") / f"sd-mcp-{tmp_path.name[-8:]}"
-    short.mkdir(mode=0o700, exist_ok=True)
+    # Unique per run: a name built from the test's name collides with another test run on the same machine.
+    short = Path(tempfile.mkdtemp(prefix="sd-mcp-", dir="/tmp"))
     path = short / "control.sock"
     monkeypatch.setattr("skydive.interfaces.mcp_server.socket_path", lambda _port: path)
     monkeypatch.setattr("skydive.interfaces.mcp_server.load_config", lambda: Config(provider="fake", decider="fake"))
     h = hub.Hub(Config(audit_log=False, cost_log=False))
     h.sessions.add(EchoSession())
     yield h, path
-    path.unlink(missing_ok=True)
-    short.rmdir()
+    shutil.rmtree(short, ignore_errors=True)
 
 
 def serve_control(h, path):

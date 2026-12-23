@@ -2,8 +2,10 @@
 asyncio leaves the file, and every brain run left one in ~/.skydive)."""
 
 import asyncio
+import shutil
 import socket
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -21,18 +23,13 @@ def free_port():
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
-    # A short path: Unix socket paths are limited to about 100 bytes.
-    short = Path("/tmp") / f"sd-{tmp_path.name[-8:]}"
-    short.mkdir(exist_ok=True)
+def home(monkeypatch):
+    # A short path: Unix socket paths are limited to about 100 bytes. Unique per run, so another test run on the
+    # same machine never shares it.
+    short = Path(tempfile.mkdtemp(prefix="sd-", dir="/tmp"))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: short))
     yield short
-    for f in short.rglob("*"):
-        if f.is_file() or f.is_socket():
-            f.unlink()
-    for d in sorted(short.rglob("*"), reverse=True):
-        d.rmdir()
-    short.rmdir()
+    shutil.rmtree(short, ignore_errors=True)
 
 
 def test_a_stopped_brain_leaves_no_socket_or_token(home, tmp_path):
