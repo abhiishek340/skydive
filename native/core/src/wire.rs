@@ -633,7 +633,7 @@ pub struct WireCommand {
     /// Only with an element line that took the safety gate's fast path: act through AX only. If the element refuses AX focus, refuse the line with `ax_focus_failed` instead of clicking or typing at its centre; the brain checks it the normal way and sends it again without this flag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_only: Option<bool>,
-    /// Only with an `open "name"` line the user asked for directly (an instant open they typed or spoke): bring the app, folder or link forward once it opens, in Background as in Drive. Without it a Background open never takes focus, so an open the model plans mid-task stays behind the user's window. A client still runs its own refusals first (Guide, never-touch apps, its own app, the session's target app) and never opens anything in dry-run. Additive in v1: a client that does not know it ignores it.
+    /// Only with an `open "name"` line the user asked for directly (an instant open they typed or spoke, or the model's open for that request when the instant open found no app by that name and was handed to the model): bring the app, folder or link forward once it opens, in Background as in Drive. Without it a Background open never takes focus, so an open the model plans mid-task stays behind the user's window. A client still runs its own refusals first (Guide, never-touch apps, its own app, the session's target app) and never opens anything in dry-run. Additive in v1: a client that does not know it ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub front: Option<bool>,
     /// Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.
