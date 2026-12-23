@@ -36,11 +36,11 @@
 #                and the session acts again afterwards
 #   receipts     a planned task's receipt comes after its ending, typed text
 #                masked, and the text is in no log or data file
-#   idle         (not in the default set: fails today) FixtureApp unchanged for
-#                over 10 s, then a request: it must run. ScreenCaptureKit sends
-#                no idle frames for a still window, so the client's 1 s
-#                heartbeat does not go out and the brain ends the request
-#                "The screen stopped updating ... check Screen Recording"
+#   idle         FixtureApp unchanged for over 10 s, then requests: they run.
+#                ScreenCaptureKit sends no frame for a still window, so the
+#                client's heartbeat repeats the last picture from a timer, and
+#                the brain asks for a new picture (media.frame.request) before
+#                a model turn on an old one
 #
 # Input goes only to the FixtureApp this script opened, by pid (Background
 # mode): the real pointer never moves and FixtureApp is never activated
@@ -633,45 +633,63 @@ print(json.dumps({k: r[k] for k in ("request", "mode", "status", "reason", "turn
   e2e_cleanup
 }
 
-# The newest frame's seq the brain holds (control channel `observe`).
-newest_seq() {
+# The newest frame the brain holds (control channel `observe`): its seq and
+# a hash of its JPEG.
+newest_frame() {
   SKYDIVE_PORT="$PORT" "$PY" -c '
-import sys
+import hashlib, sys
 sys.path.insert(0, sys.argv[1])
 import brain_ctl
-print(brain_ctl.call("observe")["value"]["seq"])
+v = brain_ctl.call("observe")["value"]
+print(v["seq"], hashlib.sha256(v["jpeg"].encode()).hexdigest()[:16])
 ' "$MAC/scripts"
+}
+
+# Wait (up to 60 s) until the picture has not changed for SECONDS. Sets
+# STILL (yes/no) and BEATS: how many frames came during that still stretch.
+wait_still() {
+  set -- "$1" $(newest_frame)
+  want=$(( $1 * 1000 )) first=$2 pic=$3 since=$(now_ms) STILL=no BEATS=0
+  for _ in $(seq 120); do
+    sleep 0.5
+    set -- "$want" $(newest_frame)
+    if [ "$3" != "$pic" ]; then
+      first=$2 pic=$3 since=$(now_ms)
+    elif [ $(( $(now_ms) - since )) -ge "$want" ]; then
+      STILL=yes BEATS=$(( $2 - first ))
+      break
+    fi
+  done
+  echo "   (the picture stood still for $(( want / 1000 )) s: $STILL, $BEATS frames meanwhile)"
 }
 
 scenario_idle() {
   e2e_log idle
-  echo "== idle: a request after FixtureApp sat unchanged for over 10 s"
+  echo "== idle: requests after FixtureApp sat unchanged for over 10 s"
   start_fixture
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' 'done "looked"' >"$SCRIPT"
   start_brain --decider fake
-  start_requests_client --mode dry-run --once 90
-  # Wait (up to 60 s) for 11 s without a new frame.
-  last="$(newest_seq)"
-  since=$(now_ms)
-  quiet=no
-  for _ in $(seq 120); do
-    sleep 0.5
-    seq="$(newest_seq)"
-    if [ "$seq" != "$last" ]; then
-      last=$seq
-      since=$(now_ms)
-    elif [ $(( $(now_ms) - since )) -ge 11000 ]; then
-      quiet=yes
-      break
-    fi
-  done
-  echo "   (a quiet feed for 11 s: $quiet, newest frame seq $last)"
+  start_requests_client --mode dry-run --once 150
+  wait_still 11
+  expect "the picture stood still" "$STILL" "yes"
+  # About one heartbeat a second keeps the feed alive (the brain gives up after 10 s).
+  expect "heartbeats came meanwhile" "$([ "$BEATS" -ge 8 ] && echo yes || echo "no ($BEATS)")" "yes"
   request "open FixtureApp"
   wait_endings 1 15 || true
-  expect "the request ran" "$(ending_of "open FixtureApp")" "$DRY_OPEN"
+  expect "an instant request ran" "$(ending_of "open FixtureApp")" "$DRY_OPEN"
+  wait_still 11
+  asked="$(grep -c 'taking a new picture' "$LOG/client.log" || true)"
+  request "look at the app"
+  wait_endings 2 20 || true
+  expect_match "a planned request ran" "$(ending_of "look at the app")" '^done: '
+  expect "the brain asked for a new picture first" \
+    "$([ "$(grep -c 'taking a new picture' "$LOG/client.log" || true)" -gt "$asked" ] && echo yes || echo no)" "yes"
+  expect "nobody read a stopped screen" "$(grep -c 'stopped updating' "$LOG/client.log" "$LOG/brain.log" | awk -F: '{n += $2} END {print n}')" "0"
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-batch speed open stop quit phrases queue routine replay receipts
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-batch speed open stop quit phrases queue routine replay receipts idle
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
