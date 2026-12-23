@@ -174,10 +174,9 @@ extension OnboardingView {
                           insets: EdgeInsets(top: Theme.Space.s, leading: Theme.Space.m, bottom: Theme.Space.s, trailing: Theme.Space.m),
                           minHeight: 40) { choose(row) }
                 .help(row.help)
-                .accessibilityElement(children: .ignore)
+                // The row is one element already (AgentRadioRow); onboarding's hint adds the tooltip.
                 .obControl(row.title, hint: ([row.badge, sub, row.help].compactMap { $0 }).joined(separator: ". "),
                            value: selected ? "Selected" : "Not selected")
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             if selected && keyOpen && chosen.keyAccount != nil {
                 keyRow
                     .padding(.leading, Self.rowTextInset)
