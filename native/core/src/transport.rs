@@ -97,6 +97,10 @@ impl Transport for WsTransport {
                 Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                     Ok(Some(Incoming::Closed))
                 }
+                // A brain that exits without a close frame: Windows reports the
+                // socket as reset ("forcibly closed"), other systems as EOF.
+                // Either way the brain went away; say so, not the socket error.
+                Err(tungstenite::Error::Io(e)) if is_gone(e.kind()) => Ok(Some(Incoming::Closed)),
                 Err(e) => Err(e.to_string()),
             };
         }
@@ -146,5 +150,33 @@ mod tests {
         assert!(loopback_addr("ws://127.0.0.1:8765/other").is_err());
         let with_credentials = format!("ws://user{}127.0.0.1:8765/v1/session", '@');
         assert!(loopback_addr(&with_credentials).is_err());
+    }
+}
+
+/// The peer went away without a WebSocket close frame.
+fn is_gone(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof
+    )
+}
+
+#[cfg(test)]
+mod gone_tests {
+    use super::*;
+
+    #[test]
+    fn a_reset_or_eof_means_the_brain_went_away() {
+        for k in [
+            ErrorKind::ConnectionReset,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::BrokenPipe,
+            ErrorKind::UnexpectedEof,
+        ] {
+            assert!(is_gone(k), "{k:?}");
+        }
+        for k in [ErrorKind::WouldBlock, ErrorKind::TimedOut, ErrorKind::PermissionDenied] {
+            assert!(!is_gone(k), "{k:?}");
+        }
     }
 }

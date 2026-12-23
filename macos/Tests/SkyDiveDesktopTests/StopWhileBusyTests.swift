@@ -57,7 +57,10 @@ extension MainThreadTimingTests {
         let start = Date()
         s.userInput(.killAll)
         let took = Date().timeIntervalSince(start)
-        #expect(took < 0.1, "Esc twice took \(Int(took * 1000)) ms")
+        // Thread Sanitizer slows everything several times (CI runs the suite
+        // under it too); the regression this guards took 400 ms.
+        let limit = ProcessInfo.processInfo.environment["TSAN_OPTIONS"] == nil ? 0.1 : 0.3
+        #expect(took < limit, "Esc twice took \(Int(took * 1000)) ms")
         #expect(s.stopped && !s.busy && s.inFlight == nil)
         // The brain hears about the stop now, with the command it cancelled.
         // Shift is let go only after the command returns, so it is not
