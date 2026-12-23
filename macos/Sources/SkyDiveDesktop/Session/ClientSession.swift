@@ -206,6 +206,7 @@ public final class ClientSession {
         // before session.created (or never sends it) cannot get past it.
         neverTouch = NeverTouchList(config.neverTouch)
         executor.neverTouch = neverTouch
+        simulation.neverTouch = neverTouch  // Dry Run refuses the same apps the real run would
         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
         connection = BrainConnection(url: config.brainURL)
         history = FrameHistory(staleMs: config.staleMs)
@@ -368,6 +369,7 @@ public final class ClientSession {
         }
         neverTouch = NeverTouchList(merged)
         executor.neverTouch = neverTouch
+        simulation.neverTouch = neverTouch
         if !neverTouch.isEmpty { events.log("never touch: \(neverTouch.entries.count) app(s) blacked out and refused") }
     }
 

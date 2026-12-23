@@ -128,6 +128,27 @@ import Testing
         #expect(s.executor.execute(.open(target: "1Password"), mapping: nil).error == NeverTouchList.refusal)
     }
 
+    /// Dry Run answers as the real run would: a listed app is refused, never
+    /// reported as openable. Its executor gets the Settings list at once and
+    /// the brain's additions with session.created, like the real one.
+    @MainActor @Test func dryRunRefusesTheSameAppsAsTheRealRun() {
+        var cfg = SessionConfig()
+        cfg.mode = .dryRun
+        cfg.captureEnabled = false
+        cfg.neverTouch = ["1Password"]
+        let s = ClientSession(config: cfg)
+        defer { s.close() }
+        s.simulation.performOpen = { _, _ in Issue.record("opened"); return nil }
+        s.simulation.resolveOpen = { name in .app(path: "/Applications/\(name).app") }
+        s.simulation.bundleApps = { path in [RunningAppInfo(name: URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent, bundleID: nil)] }
+        #expect(s.simulation.execute(.open(target: "1Password"), mapping: nil).error == NeverTouchList.refusal)
+        s.opened()
+        s.handle(Envelope(type: EventType.sessionCreated, ts: 0, data: ["session": "s_1", "brain": "x", "never_touch": ["Mail"]]))
+        #expect(s.simulation.execute(.open(target: "Mail"), mapping: nil).error == NeverTouchList.refusal)
+        #expect(s.simulation.execute(.open(target: "1Password"), mapping: nil).error == NeverTouchList.refusal)
+        #expect(s.simulation.execute(.open(target: "Notes"), mapping: nil).ok)  // the control: unlisted
+    }
+
     /// Nothing streams before session.created, which carries the list; the
     /// client says it can honour one.
     @MainActor @Test func theSessionStreamsOnlyOnceItHasTheList() {
