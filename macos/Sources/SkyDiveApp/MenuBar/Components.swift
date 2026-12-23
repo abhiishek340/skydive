@@ -58,11 +58,13 @@ extension PrimitiveButtonStyle where Self == DestructiveActionStyle {
     static var destructiveAction: DestructiveActionStyle { DestructiveActionStyle() }
 }
 
-/// A quiet text action: native `.borderless`, secondary text (or `color`).
+/// A quiet text action: native `.borderless`, secondary text (or `color`),
+/// in `T.secondary` (or `font`, to match a caption-sized header).
 struct LinkButton: PrimitiveButtonStyle {
     var color: Color = P.secondaryText
+    var font: Font = T.secondary
     func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(.borderless).font(T.secondary).foregroundStyle(color)
+        Button(configuration).buttonStyle(.borderless).font(font).foregroundStyle(color)
     }
 }
 
@@ -184,6 +186,9 @@ struct NoticeRow: View {
     var busy = false
     /// What the symbol means ("Warning"), read by VoiceOver before the text.
     var kind: String?
+    /// "+N" (more notices waiting) and what clicking it does; set by `NoticeSlot`.
+    /// It sits before the icon actions, so a dismiss ✕ stays last.
+    var more: (count: Int, next: () -> Void)?
 
     init(icon: String, tint: Color, text: String, actions: [NoticeAction] = [], kind: String? = nil) {
         self.icon = icon
@@ -210,7 +215,9 @@ struct NoticeRow: View {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                 glyph
                 message.lineLimit(1)
-                buttons(actions)
+                buttons(textActions)
+                moreButton
+                buttons(iconActions)
             }
             // Text first (up to 3 lines), its text actions under it.
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
@@ -221,6 +228,7 @@ struct NoticeRow: View {
                         HStack(spacing: Theme.Space.m) { buttons(textActions) }
                     }
                 }
+                moreButton
                 buttons(iconActions)
             }
         }
@@ -245,6 +253,23 @@ struct NoticeRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(text)
             .axText(spoken)
+    }
+
+    @ViewBuilder private var moreButton: some View {
+        if let more, more.count > 0 {
+            Button("+\(more.count)", action: more.next)
+                .buttonStyle(.borderless).font(T.caption).foregroundStyle(P.secondaryText)
+                .fixedSize()
+                .help("Show the next notice")
+                .axControl("\(more.count) more notice\(more.count == 1 ? "" : "s")", hint: "Shows the next notice")
+        }
+    }
+
+    /// The same notice with a "+N" counter that calls `next`.
+    func withMore(_ count: Int, next: @escaping () -> Void) -> NoticeRow {
+        var copy = self
+        copy.more = (count, next)
+        return copy
     }
 
     private func buttons(_ list: [NoticeAction]) -> some View {
@@ -275,7 +300,8 @@ struct Notice: Identifiable {
 }
 
 /// Shows at most one notice: the highest priority. When more are pending, a
-/// trailing "+N" shows how many; clicking it cycles through them.
+/// "+N" before the notice's icon actions shows how many; clicking it cycles
+/// through them.
 struct NoticeSlot: View {
     let notices: [Notice]
     @ViewState private var offset = 0
@@ -284,17 +310,9 @@ struct NoticeSlot: View {
         let sorted = notices.sorted { $0.priority < $1.priority }
         if !sorted.isEmpty {
             let shown = sorted[offset % sorted.count]
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
-                shown.row
-                if sorted.count > 1 {
-                    Button("+\(sorted.count - 1)") { offset += 1 }
-                        .buttonStyle(.borderless).font(T.caption).foregroundStyle(P.secondaryText)
-                        .help("Show the next notice")
-                        .axControl("\(sorted.count - 1) more notice\(sorted.count == 2 ? "" : "s")", hint: "Shows the next notice")
-                }
-            }
-            .id(shown.id)
-            .onChange(of: sorted.map(\.id)) { offset = 0 }
+            shown.row.withMore(sorted.count - 1) { offset += 1 }
+                .id(shown.id)
+                .onChange(of: sorted.map(\.id)) { offset = 0 }
         }
     }
 }
@@ -428,9 +446,10 @@ struct ModeMenu: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            Label(current.title, systemImage: current.symbol).font(T.secondary)
+            Label(current.title, systemImage: current.symbol).font(T.secondary).imageScale(.small)
         }
         .menuStyle(.borderlessButton)
+        .controlSize(.small)
         .fixedSize()
         .help("Mode: \(current.subtitle)")
         .axControl("Mode", hint: current.subtitle, value: current.title)

@@ -196,7 +196,7 @@ struct PracticeStage: View {
                     if phase == .done {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: 0x137A50)))
                     }
-                    Text(result).font(.system(size: 12, design: .monospaced)).foregroundStyle(paperInk2)
+                    Text(result).font(.system(size: 12)).foregroundStyle(paperInk2)
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12)

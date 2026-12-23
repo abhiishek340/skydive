@@ -90,7 +90,7 @@ struct PopoverView: View {
                     .axText("Talk shortcut: hold \(state.companion.talk.words), from any app")
             }
         }
-        .padding(.leading, Theme.Space.s - 2)
+        .padding(.leading, Theme.Space.s)
         .padding(.trailing, Theme.Space.s)
         .frame(height: Theme.Metric.field)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.fill))
@@ -226,7 +226,7 @@ struct PopoverView: View {
             Spacer(minLength: 0)
             // While Allow and Cancel show above, they carry the live countdown.
             if s.status == .waiting && state.overlay.model.confirm == nil {
-                Text("\(state.countdown) s").font(T.body.monospacedDigit()).foregroundStyle(P.hold)
+                Text("\(state.countdown) s").font(T.body.monospacedDigit()).foregroundStyle(P.holdText)
                     .help("Asks before going on")
             }
         }
@@ -269,9 +269,11 @@ struct PopoverView: View {
             SectionHeader(text: L("Up Next"))
             ForEach(state.waiting) { t in
                 HStack(spacing: Theme.Space.s) {
+                    Image(systemName: "clock").font(.system(size: Theme.Metric.icon)).foregroundStyle(.secondary)
+                        .frame(width: 16).accessibilityHidden(true)
                     Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    IconButton("xmark", help: "Remove “\(t.title)” from Up Next") { state.dropWaiting(t) }.padding(.trailing, -6)
+                    IconButton("xmark", help: "Remove “\(t.title)” from Up Next") { state.dropWaiting(t) }.padding(.trailing, -Theme.Space.xs)
                 }
                 .frame(height: Theme.Space.xl)
                 .accessibilityElement(children: .contain)
@@ -290,7 +292,7 @@ struct PopoverView: View {
                     Text(w.condition).font(T.body).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     IconButton("xmark", help: "Stop watching for “\(w.condition)”") { state.session?.cancelWatch(w.watch_id) }
-                        .padding(.trailing, -6)
+                        .padding(.trailing, -Theme.Space.xs)
                 }
                 .frame(height: Theme.Space.xl)
                 .accessibilityElement(children: .contain)
@@ -304,7 +306,7 @@ struct PopoverView: View {
     var recent: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(text: L("Recent"), trailing: AnyView(
-                Button(L("Show All")) { openHistory(nil) }.buttonStyle(LinkButton()).font(T.caption)
+                Button(L("Show All")) { openHistory(nil) }.buttonStyle(LinkButton(font: T.caption))
                     .axControl(L("Show All in History")).help("History (⌘Y)")))
                 .padding(.bottom, Theme.Space.xs)
             ForEach(state.recent) { t in
@@ -368,16 +370,9 @@ struct PopoverView: View {
             StatusDot(color: P.accent, size: 6)
             Text("\(word) · \(detail)").font(T.caption).foregroundStyle(P.text).lineLimit(1).truncationMode(.tail)
             let stop = state.live ? L("Turn off Live") : L("Turn off Hands-Free")
-            Button { if state.live { state.setLive(false) } else { state.setHandsFree(false) } } label: {
-                Image(systemName: "stop.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(P.secondaryText)
-                    .frame(width: 20, height: 20).contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .help(stop)
-            .axControl(stop)
+            IconButton("stop.fill", help: stop) { if state.live { state.setLive(false) } else { state.setHandsFree(false) } }
         }
         .padding(.leading, Theme.Space.s)
-        .padding(.trailing, Theme.Space.xs - 2)
         .background(Capsule().fill(P.fill))
         .help(state.sendingText)
         .accessibilityElement(children: .contain)
@@ -456,7 +451,7 @@ struct ConfirmControls: View {
         if let c = model.confirm {
             let secs = Int(c.remaining(at: BuddyModel.now).rounded(.up))
             HStack(spacing: Theme.Space.s) {
-                Image(systemName: "hand.raised.fill").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.hold)
+                Image(systemName: "hand.raised.fill").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.holdText)
                     .accessibilityHidden(true)
                 Text(c.summary).font(T.body).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Theme.Space.xs)

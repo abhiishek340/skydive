@@ -116,8 +116,13 @@ import Testing
     @Test func scheduleClampsAndSummarizes() {
         let s = RoutineSchedule(routine: "r", hour: 25, minute: -3, weekdays: [6, 2, 2, 9])
         #expect(s.hour == 23 && s.minute == 0 && s.weekdays == [2, 6])
-        #expect(RoutineSchedule(routine: "r", hour: 9, minute: 5).summary(calendar: Self.utc) == "Every day at 09:05")
-        #expect(s.summary(calendar: Self.utc) == "Mon, Fri at 23:00")
+        let gb = Locale(identifier: "en_GB"), us = Locale(identifier: "en_US")
+        let daily = RoutineSchedule(routine: "r", hour: 9, minute: 5).summary(calendar: Self.utc, locale: gb)
+        #expect(daily.hasPrefix("Every day at ") && daily.hasSuffix("9:05"))  // "09:05" or "9:05", by ICU version
+        #expect(s.summary(calendar: Self.utc, locale: gb) == "Mon, Fri at 23:00")
+        // The user's locale decides 12- or 24-hour time, as in History.
+        let twelve = s.summary(calendar: Self.utc, locale: us).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(twelve == "Mon, Fri at 11:00 PM")
     }
 
     @Test func dueOnlyInsideTheWindowAndNeverCaughtUp() {

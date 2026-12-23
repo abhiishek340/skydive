@@ -133,12 +133,13 @@ struct RoutinesList: View {
 
     func row(_ title: String, caption: String, symbol: String) -> some View {
         HStack(spacing: Theme.Space.s) {
-            Image(systemName: symbol).font(.system(size: Theme.Metric.icon)).foregroundStyle(P.secondaryText)
+            Image(systemName: symbol).font(.system(size: Theme.Metric.icon)).foregroundStyle(.secondary)
                 .frame(width: 16)
                 .accessibilityHidden(true)  // the section (Saved, Suggested) and the caption say it
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(T.body).lineLimit(1)
-                Text(caption).font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
+                // System colours, as in the Tasks sidebar: title and caption dim together.
+                Text(title).font(T.body).foregroundStyle(.primary).lineLimit(1)
+                Text(caption).font(T.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .frame(minHeight: 32)

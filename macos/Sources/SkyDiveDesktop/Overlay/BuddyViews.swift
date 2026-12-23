@@ -135,46 +135,68 @@ struct ShimmerBand: View {
     }
 }
 
-/// Capsule under the buddy: state dot, word, stop button.
+/// Capsule under the buddy: state dot, word, and a trailing button: Stop
+/// while a task is under way, a dismiss ✕ on an error, nothing once done.
 public struct LabelPill: View {
     public let state: BuddyState
     public let text: String
     public var time: Double = 0
     public var onStop: () -> Void
+    public var onDismiss: () -> Void
 
-    public init(state: BuddyState, text: String, time: Double = 0, onStop: @escaping () -> Void) {
+    public init(state: BuddyState, text: String, time: Double = 0, onStop: @escaping () -> Void,
+                onDismiss: @escaping () -> Void = {}) {
         self.state = state
         self.text = text
         self.time = time
         self.onStop = onStop
+        self.onDismiss = onDismiss
+    }
+
+    /// The states where there is something running to stop.
+    static func stoppable(_ s: BuddyState) -> Bool {
+        [.listening, .thinking, .working, .waiting, .paused].contains(s)
     }
 
     public var body: some View {
         HStack(spacing: 8) {
             Circle().fill(state.dot).frame(width: 6, height: 6)
-                .opacity(state == .listening && !Theme.Motion.reduce ? 0.55 + 0.45 * cos(2 * .pi * time / 1.2) : 1)
+                .opacity(state == .listening && !Theme.Motion.reduce ? 0.7 + 0.3 * cos(2 * .pi * time / 1.2) : 1)
                 .accessibilityHidden(true)  // the word says the state
             CappedWidth(max: PillMetrics.textMax) { labelText }
-            Button(action: onStop) {
-                ZStack {
-                    Circle().fill(Theme.Palette.ink.opacity(0.10))
+            if Self.stoppable(state) {
+                pillButton(action: onStop, help: "Stop (Esc Esc)", label: "Stop task") {
                     RoundedRectangle(cornerRadius: 1.5).fill(Theme.Palette.ink).frame(width: 7, height: 7)
                 }
-                .frame(width: 18, height: 18)
-                .contentShape(Circle())
+            } else if state == .error {
+                pillButton(action: onDismiss, help: "Dismiss", label: "Dismiss") {
+                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.Palette.ink)
+                }
             }
-            .buttonStyle(.plain)
-            .help("Stop (Esc Esc)")
-            .accessibilityLabel("Stop task")
         }
         .padding(.leading, 12)
-        .padding(.trailing, 4)
+        .padding(.trailing, Self.stoppable(state) || state == .error ? 4 : 12)
         .frame(height: 26)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         // Contain, not combine: Stop stays its own button for VoiceOver.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("SkyDive, \(text)")
+    }
+
+    private func pillButton<G: View>(action: @escaping () -> Void, help: String, label: String,
+                                     @ViewBuilder glyph: () -> G) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(Theme.Palette.ink.opacity(0.10))
+                glyph()
+            }
+            .frame(width: 18, height: 18)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(label)
     }
 
     @ViewBuilder var labelText: some View {

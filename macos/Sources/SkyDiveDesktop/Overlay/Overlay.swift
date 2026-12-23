@@ -194,7 +194,8 @@ struct PillContent: View {
                             onApprove: { model.answerConfirm(true) }, onCancel: { model.answerConfirm(false) })
                     .onHover { model.hoverConfirm($0) }
             } else if model.state != .idle && !model.labelText.isEmpty {
-                LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })
+                LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() },
+                          onDismiss: { model.set(state: .idle) })
             }
         }
         .animation(Theme.Motion.snappy, value: model.state)

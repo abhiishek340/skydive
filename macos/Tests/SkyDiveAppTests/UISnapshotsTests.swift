@@ -219,6 +219,7 @@ final class SnapshotHarness {
         render(HistoryView(state: state { $0.tasks = [] }), "history-empty", dark, .window())
         render(HistoryView(state: routinesState(), tab: .routines), "history-routines", dark, .window())
         let r = routinesState()
+        r.routines.clearNote()  // picking the suggestion drops the "Scheduled …" note
         render(HistoryView(state: r, tab: .routines, routine: r.routines.candidates.first.map { .suggested($0.id) }),
                "history-routines-suggested", dark, .window())
         render(HistoryView(state: state(), tab: .routines), "history-routines-empty", dark, .window())

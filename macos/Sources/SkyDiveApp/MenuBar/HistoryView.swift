@@ -85,6 +85,7 @@ struct HistoryView: View {
         }
         .tint(P.accent)
         .frame(width: Self.size.width, height: Self.size.height)
+        .background(NoInitialFieldFocus())
         .sheet(item: $receiptFor) { ReceiptView(task: $0) }
         .confirmationDialog(
             "Delete “\(deleteRoutine ?? "this routine")”?",
@@ -99,6 +100,10 @@ struct HistoryView: View {
         } message: {
             Text("Its schedules are deleted too.")
         }
+        // The last note ("Scheduled …") is about the routine it came from: drop
+        // it when the user picks another row (not when a saved or deleted row
+        // leaves the list and the selection clears).
+        .onChange(of: routineSelection) { old, new in if old != nil, new != nil { routines.clearNote() } }
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
             if routineSelection == nil { routineSelection = Routines.shown(routines, query, selection: nil) }
@@ -130,14 +135,11 @@ struct HistoryView: View {
                 .accessibilityHidden(true)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            Picker("Show", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .axControl("Show", hint: "Tasks or Routines", value: tab.rawValue)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Self.sidebarInset)
+            // Equal segments across the search field's width, so the two share edges.
+            FillSegmented(label: "Show", items: Tab.allCases.map { ($0.rawValue, $0) }, selection: $tab)
+                .axControl("Show", hint: "Tasks or Routines", value: tab.rawValue)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Self.sidebarInset)
             .padding(.bottom, Theme.Space.s)
         }
     }
@@ -146,8 +148,10 @@ struct HistoryView: View {
         HStack(spacing: Theme.Space.s) {
             StepGlyph(status: Self.rowStatus(t))
             VStack(alignment: .leading, spacing: 1) {
-                Text(t.title).font(T.body).lineLimit(1)
-                Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
+                // System colours: in a vibrant or inactive sidebar the title and
+                // caption dim together, so the caption never out-ranks the title.
+                Text(t.title).font(T.body).foregroundStyle(.primary).lineLimit(1)
+                Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .frame(minHeight: 32)
@@ -299,7 +303,7 @@ struct HistoryView: View {
         case .done where s.ok: Image(systemName: "checkmark").font(size).foregroundStyle(P.accent)
         case .done, .failed: Image(systemName: "xmark").font(size).foregroundStyle(P.danger)
         case .active: ProgressView().controlSize(.mini)
-        case .waiting: Image(systemName: "hourglass").font(size).foregroundStyle(P.hold)
+        case .waiting: Image(systemName: "hourglass").font(size).foregroundStyle(P.holdText)
         case .todo: Image(systemName: "circle").font(.system(size: 8)).foregroundStyle(P.tertiaryText)
         }
     }
@@ -321,7 +325,7 @@ struct HistoryView: View {
     }
 
     static let clockNames = ["See", "Send", "Think", "Act", "App", "Check"]
-    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.5), P.accent, P.accentBright.opacity(0.6), P.info, P.info.opacity(0.45)]
+    static let clockColors: [Color] = [P.secondaryText, P.secondaryText.opacity(0.5), P.accent, P.accentBright.opacity(0.6), P.info, P.info.opacity(0.45)]
 
     var legend: some View {
         HStack(spacing: Theme.Space.m) {
@@ -504,4 +508,60 @@ private struct SearchFocus: ViewModifier {
             content
         }
     }
+}
+
+/// A segmented control whose segments share the available width equally
+/// (SwiftUI's segmented picker keeps its natural width on macOS).
+struct FillSegmented<Value: Hashable>: NSViewRepresentable {
+    let label: String
+    let items: [(String, Value)]
+    @Binding var selection: Value
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let c = NSSegmentedControl(labels: items.map(\.0), trackingMode: .selectOne,
+                                   target: context.coordinator, action: #selector(Coordinator.changed(_:)))
+        c.segmentDistribution = .fillEqually
+        c.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        c.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        c.setAccessibilityLabel(label)
+        return c
+    }
+
+    func updateNSView(_ c: NSSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        c.selectedSegment = items.firstIndex { $0.1 == selection } ?? -1
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject {
+        var parent: FillSegmented
+        init(_ parent: FillSegmented) { self.parent = parent }
+        @objc func changed(_ c: NSSegmentedControl) {
+            guard parent.items.indices.contains(c.selectedSegment) else { return }
+            parent.selection = parent.items[c.selectedSegment].1
+        }
+    }
+}
+
+/// AppKit makes a new window's first text field key, with its text selected
+/// (a suggested routine's name in History). This hands that focus back to the
+/// window once, when the view lands in it, so nothing opens mid-edit; a click
+/// or Tab still focuses the field.
+struct NoInitialFieldFocus: NSViewRepresentable {
+    final class Probe: NSView {
+        private var done = false
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard !done, let w = window else { return }
+            done = true
+            RunLoop.main.perform {
+                guard let editor = w.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+                w.makeFirstResponder(nil)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ nsView: Probe, context: Context) {}
 }

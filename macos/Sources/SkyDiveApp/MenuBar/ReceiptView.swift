@@ -222,7 +222,8 @@ struct ReceiptView: View {
                                 .frame(minHeight: Theme.Metric.row)
                         }
                         ForEach(Array(r.steps.enumerated()), id: \.1.n) { i, s in
-                            stepRow(s)
+                            // The Policy section lists the command lines; without it, the step shows its own.
+                            stepRow(s, showLine: r.policy.isEmpty)
                             if i < r.steps.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
                         }
                     }
@@ -292,13 +293,13 @@ struct ReceiptView: View {
         ["asked", "unverified", "stopped"].contains(status) ? .warning : .critical
     }
 
-    func stepRow(_ s: ReceiptExport.StepLine) -> some View {
-        HStack(spacing: Theme.Space.s) {
+    func stepRow(_ s: ReceiptExport.StepLine, showLine: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
             Text("\(s.n)").font(T.caption.monospacedDigit()).foregroundStyle(P.tertiaryText)
                 .frame(minWidth: 16, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.words.isEmpty ? s.line : s.words).font(T.body).lineLimit(1)
-                if !s.words.isEmpty && s.words != s.line {
+                if showLine && !s.words.isEmpty && s.words != s.line {
                     Text(s.line).font(T.mono).foregroundStyle(P.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -314,6 +315,7 @@ struct ReceiptView: View {
         }
         .padding(.vertical, Theme.Space.xs)
         .frame(minHeight: Theme.Metric.row)
+        .help(s.line)
         .accessibilityElement(children: .ignore)
         .axText("Step \(s.n), \(s.words.isEmpty ? s.line : s.words)", value: Self.spokenOutcome(s))
     }
@@ -325,7 +327,7 @@ struct ReceiptView: View {
     }
 
     func policyRow(_ l: ReceiptExport.PolicyLine) -> some View {
-        HStack(spacing: Theme.Space.s) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
             Text("\(l.turn)").font(T.caption.monospacedDigit()).foregroundStyle(P.tertiaryText)
                 .frame(minWidth: 16, alignment: .trailing)
             Text(l.line).font(T.mono).foregroundStyle(P.text).lineLimit(1).truncationMode(.middle)

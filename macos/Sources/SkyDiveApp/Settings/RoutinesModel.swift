@@ -93,6 +93,9 @@ final class RoutinesModel: ObservableObject {
 
     func dismiss(_ c: Candidate) { candidates.removeAll { $0.id == c.id } }
 
+    /// Drops the last note (another routine was selected: it no longer applies).
+    func clearNote() { note = nil }
+
     /// Deletes a routine and its schedules.
     func delete(name: String) {
         var lib = library

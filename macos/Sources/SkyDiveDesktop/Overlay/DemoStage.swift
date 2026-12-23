@@ -36,7 +36,7 @@ public struct DemoStageView: View {
                         .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: NSColor(hex: 0xF2F3F5))))
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.black.opacity(0.12), lineWidth: 0.5))
                 }
-                Text(card.result).font(Theme.Typography.mono).foregroundStyle(Color(nsColor: NSColor(hex: 0x5A606C)))
+                Text(card.result).font(.system(size: 12)).foregroundStyle(Color(nsColor: NSColor(hex: 0x5A606C)))
                 Spacer()
             }
             .padding(16)

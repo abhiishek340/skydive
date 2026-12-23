@@ -23,12 +23,25 @@ public struct RoutineSchedule: Codable, Equatable, Identifiable, Sendable {
         self.weekdays = Array(Set(weekdays.filter { (1...7).contains($0) })).sorted()
     }
 
-    /// "Every day at 09:30", "Mon, Fri at 18:05".
-    public func summary(calendar: Calendar = .current) -> String {
-        let time = String(format: "%02d:%02d", hour, minute)
+    /// "Every day at 9:30 AM", "Mon, Fri at 6:05 PM": the time in the user's
+    /// locale (12- or 24-hour), as History shows task times.
+    public func summary(calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var cal = calendar
+        cal.locale = locale
+        let time = timeText(calendar: cal)
         guard !weekdays.isEmpty, weekdays.count < 7 else { return "Every day at \(time)" }
-        let names = calendar.shortWeekdaySymbols
+        let names = cal.shortWeekdaySymbols
         return weekdays.map { names[$0 - 1] }.joined(separator: ", ") + " at \(time)"
+    }
+
+    /// The hour and minute as a short time in `calendar`'s locale.
+    func timeText(calendar: Calendar) -> String {
+        guard let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) else {
+            return String(format: "%02d:%02d", hour, minute)
+        }
+        let style = Date.FormatStyle(date: .omitted, time: .shortened, locale: calendar.locale ?? .current,
+                                     calendar: calendar, timeZone: calendar.timeZone)
+        return date.formatted(style)
     }
 
     /// The first time this schedule fires after `date`, or nil.

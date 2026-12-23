@@ -130,6 +130,9 @@ public enum Theme {
                 public static let secondaryText = HexPair(0x5F636B, 0xA1A5AE, hcLight: 0x3C4048, hcDark: 0xC8CCD4)
                 /// Green text: granted, saved.
                 public static let successText = HexPair(0x137A50, 0x4FD39A, hcLight: 0x0B5E3C, hcDark: 0x86E6BC)
+                /// Amber text: a waiting step's countdown. `hold` itself is about 2:1 on white,
+                /// so it is for rings and glyphs only.
+                public static let holdText = HexPair(0x8A5A00, 0xFFBB2E, hcLight: 0x6B4500, hcDark: 0xFFD27A)
             }
 
             // Brand
@@ -149,6 +152,7 @@ public enum Theme {
             public static let success = Theme.dynamic(0x1FA971, 0x38C98B, hcLight: 0x0E7A4E, hcDark: 0x7EE0B4)
             public static let dangerText = Hex.dangerText.color
             public static let successText = Hex.successText.color
+            public static let holdText = Hex.holdText.color
 
             // System
             public static let text = Color.primary

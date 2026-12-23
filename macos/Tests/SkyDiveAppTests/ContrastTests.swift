@@ -63,10 +63,10 @@ private func ratio(_ text: Color, on background: NSColor, _ appearance: NSAppear
 @Test func textColoursMeetAAOnEveryBackground() {
     let texts: [(String, Color)] = [
         ("text", P.text), ("secondary text", P.secondaryText), ("accent text", P.accentText),
-        ("danger text", P.dangerText), ("success text", P.successText),
+        ("danger text", P.dangerText), ("success text", P.successText), ("hold text", P.holdText),
     ]
     // Plus every custom text colour in its Increase Contrast variant, on white and on near-black.
-    for pair in [P.Hex.secondaryText, P.Hex.accentText, P.Hex.dangerText, P.Hex.successText] {
+    for pair in [P.Hex.secondaryText, P.Hex.accentText, P.Hex.dangerText, P.Hex.successText, P.Hex.holdText] {
         #expect(contrast(rgba(pair.hcLight), rgba(0xFFFFFF)) >= 7)
         #expect(contrast(rgba(pair.hcDark), rgba(0x1E1E1E)) >= 7)
     }
@@ -97,6 +97,7 @@ private func ratio(_ text: Color, on background: NSColor, _ appearance: NSAppear
         ("actionFill", P.Hex.actionFill, P.actionFill), ("accentText", P.Hex.accentText, P.accentText),
         ("secondaryText", P.Hex.secondaryText, P.secondaryText),
         ("dangerText", P.Hex.dangerText, P.dangerText), ("successText", P.Hex.successText, P.successText),
+        ("holdText", P.Hex.holdText, P.holdText),
     ]
     for (name, pair, color) in pairs {
         for (aName, appearance) in appearances {
