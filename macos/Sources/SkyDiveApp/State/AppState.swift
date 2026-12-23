@@ -1830,14 +1830,6 @@ extension TaskRecord {
     }
 }
 
-/// Coalesces History saves. A running task changes its record several times
-/// a step (progress, each command's clocks), and each save masks and encodes
-/// all of History (up to 200 records) and rewrites history.json: about 0.13 s
-/// per save on the main thread with a full History of 40-step tasks (debug
-/// build). Changes while a task runs are written at most once per `delay`;
-/// a task's end, a disconnect and quitting are written at once. Masking,
-/// encoding and the file write run in order on a serial queue, off the main
-/// thread. `later`, `now` and `flush` are called on the main thread.
 /// The settings a session reads when it starts (Share, "Ask before…",
 /// Pointer), as `AppState.sessionStartedWith` keeps them.
 struct SessionSettings: Equatable {
@@ -1870,6 +1862,14 @@ struct SessionSettings: Equatable {
     }
 }
 
+/// Coalesces History saves. A running task changes its record several times
+/// a step (progress, each command's clocks), and each save masks and encodes
+/// all of History (up to 200 records) and rewrites history.json: about 0.13 s
+/// per save on the main thread with a full History of 40-step tasks (debug
+/// build). Changes while a task runs are written at most once per `delay`;
+/// a task's end, a disconnect and quitting are written at once. Masking,
+/// encoding and the file write run in order on a serial queue, off the main
+/// thread. `later`, `now` and `flush` are called on the main thread.
 final class HistorySaver {
     typealias Write = ([TaskRecord], String?) -> Void
     private let write: Write
