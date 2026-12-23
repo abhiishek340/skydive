@@ -83,3 +83,24 @@ def test_a_client_that_names_no_platform_is_not_refused_on_a_windows_brain(monke
     # OS says nothing about the client's, so open still goes out.
     _, lines, _ = run(monkeypatch, None, "dry-run", [['open "Notes"', 'done "opened Notes"']], host="windows")
     assert lines == ['open "Notes"', 'done "opened Notes"']
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux"])
+@pytest.mark.parametrize("mode", ["background", "dry-run"])
+def test_an_instant_open_says_the_client_cannot_open(monkeypatch, platform, mode):
+    # "open Notepad" typed to a Windows or Linux client ended "did not run: the
+    # safety check blocked it", as if a policy had refused it.
+    from test_server import send, until
+
+    as_brain_host(monkeypatch, platform)
+
+    async def go():
+        async with client(mode, platform=platform) as (ws, s):
+            await send(ws, "input.text.append", text="open Notepad")
+            err = await until(ws, "error", code="instant")
+            await s.job
+            return err["message"], s.acted
+
+    message, acted = asyncio.run(go())
+    assert message == "\u201copen Notepad\u201d did not run: this client cannot open apps, folders or links"
+    assert not acted

@@ -762,6 +762,9 @@ class SessionBrain(Brain):
         timing.dispatched_t = self.clock.now()
         timing.extra["verdict"] = "deny"
         what = "open apps, folders or links" if cmd.verb == "open" else "copy pictures to the clipboard"
+        # Why, for an instant command's ending (session._instant_failure): not
+        # a safety check, the client cannot do it.
+        timing.extra["cannot"] = f"this client cannot {what}"
         self.confirmed.append(f"{cmd.as_written} (not run: this client cannot {what})")
         self.feedback.append(
             f"{cmd.as_written} did not run: this client cannot {what}, so the rest of that turn was skipped. "

@@ -462,6 +462,40 @@ fn private_mode_stays_on_the_target_app() {
     assert!(r.h.posted.borrow().is_empty());
 }
 
+/// The Windows and Linux clients have no launcher: a typed "open" ends
+/// saying so, not as a blocked safety check, and nothing reaches the client.
+#[test]
+fn an_open_typed_to_a_windows_or_linux_client_says_it_cannot_open() {
+    let Some(b) = scripted("done \"nothing\"\n") else {
+        return;
+    };
+    for client in ["skydive-windows/0.1", "skydive-linux/0.1"] {
+        for request in ["open FixtureApp", "open Notes"] {
+            let mut cfg = ClientConfig {
+                client_name: client.into(),
+                platform: ClientConfig::new(client).platform,
+                ..private(&b, "FixtureApp")
+            };
+            cfg.confirm = ConfirmPolicy::Deny;
+            let mut r = open(&b, cfg, vec![message_field()]);
+            r.c.send_text(request).unwrap();
+            let ev = r.until("the task's end", |e| {
+                matches!(e, BrainEvent::TaskUpdated(t) if t.title == request && (t.state == "done" || t.state == "stopped"))
+            });
+            let BrainEvent::TaskUpdated(t) = ev else { unreachable!() };
+            let (status, reason) = ending(&t);
+            assert_eq!(status, "error", "{client} {request}: {reason}");
+            assert!(
+                reason.contains("this client cannot open apps"),
+                "{client} {request}: {reason}"
+            );
+            assert!(!reason.contains("safety check"), "{reason}");
+            assert!(r.lines().is_empty(), "nothing went to the client: {:?}", r.lines());
+            assert!(r.h.posted.borrow().is_empty() && r.h.acted.borrow().is_empty());
+        }
+    }
+}
+
 // ------------------------------------------------------------- 6. instant
 
 /// "scroll down" runs at once, without a model: this brain's model needs a

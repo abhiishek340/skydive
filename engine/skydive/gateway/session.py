@@ -1688,7 +1688,8 @@ class Session:
         if failed and failed[0].extra.get("error"):
             why = str(failed[0].extra["error"])
         elif failed:
-            why = "guide_mode" if b.cfg.guide else "the safety check blocked it"
+            # A Windows or Linux client cannot open or copy (wire._client_cannot): say that.
+            why = "guide_mode" if b.cfg.guide else (failed[0].extra.get("cannot") or "the safety check blocked it")
         else:
             why = "stopped"
         return self.INSTANT_ERRORS.get(why.split(":")[0], why)
