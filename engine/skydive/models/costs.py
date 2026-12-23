@@ -259,36 +259,39 @@ class CostMeter:
                 fh.write(json.dumps(row) + "\n")
 
     def _rows(self) -> list[dict[str, Any]]:
+        """The ledger's lines, each with `usd` a finite number of at least 0 or
+        None (unpriced) and token counts whole numbers of at least 0. A line
+        that is not a JSON object (cut off by a crash, damaged bytes) is
+        skipped and a value of the wrong type (a hand edit) read as unpriced or
+        0 tokens: the ledger never fails the task that reads it."""
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            lines = self.path.read_bytes().splitlines()
         except OSError:
             return []
         rows = []
         for line in lines:
             try:
-                row = json.loads(line)
+                row = json.loads(line.decode("utf-8", errors="replace"))
             except ValueError:
                 continue  # a cut-off last line from a crash: skip it, keep the rest
             if isinstance(row, dict):
+                row["usd"] = _number(row.get("usd"))
+                for k in ("input_tokens", "output_tokens"):
+                    n = _number(row.get(k))
+                    row[k] = int(n) if n is not None else 0
                 rows.append(row)
         return rows
 
     def task_total(self, task: str) -> tuple[float | None, int, int]:
         """(USD or None when any turn was unpriced, input tokens, output tokens) of `task`."""
         rows = [r for r in self._rows() if r.get("task") == task]
-        usd = [r.get("usd") for r in rows]
+        usd = [r["usd"] for r in rows]
         total = None if any(u is None for u in usd) else round(sum(u for u in usd if u is not None), 6)
-        return (
-            total,
-            sum(int(r.get("input_tokens") or 0) for r in rows),
-            sum(int(r.get("output_tokens") or 0) for r in rows),
-        )
+        return total, sum(r["input_tokens"] for r in rows), sum(r["output_tokens"] for r in rows)
 
     def spent_today(self) -> float:
         today = self._day()
-        return round(
-            sum(r["usd"] for r in self._rows() if r.get("day") == today and isinstance(r.get("usd"), (int, float))), 6
-        )
+        return round(sum(r["usd"] for r in self._rows() if r.get("day") == today and r["usd"] is not None), 6)
 
     def check_budget(self, planner: str) -> None:
         """Raise BudgetExceeded when a new task must not start: today's spend
