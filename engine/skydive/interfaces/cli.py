@@ -160,6 +160,18 @@ def build_parser() -> argparse.ArgumentParser:
     lb.add_argument("--out-dir", help="logs and results.json (default: a temp dir)")
     lb.add_argument("--json", help="also copy results.json here")
     b.set_defaults(func=cmd_bench)
+
+    def port_number(text: str) -> int:
+        """A TCP port: 1 to 65535 (0 would listen on a random port the token
+        file and the startup line do not name)."""
+        try:
+            port = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"invalid port {text!r}") from None
+        if not 1 <= port <= 65535:
+            raise argparse.ArgumentTypeError(f"{port} is not a port from 1 to 65535")
+        return port
+
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
     serve.add_argument(
         "--fallback",
@@ -168,7 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="a planner tried when the chosen one is busy or down (repeatable, in order; replaces the config's list)",
     )
     serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--port", type=port_number, default=8765)
     serve.add_argument(
         "--allow-unauthenticated",
         action="store_true",

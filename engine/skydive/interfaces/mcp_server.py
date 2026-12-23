@@ -45,6 +45,27 @@ def shows_errors(tool: Callable[P, Coroutine[Any, Any, T]]) -> Callable[P, Corou
     return call
 
 
+class SetupError(ValueError):
+    """`skydive mcp` cannot start as asked: said in one line, not a traceback."""
+
+
+def http_token() -> str:
+    token = os.environ.get("SKYDIVE_MCP_TOKEN", "")
+    if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
+        raise SetupError("Set SKYDIVE_MCP_TOKEN to a random token (32+ printable ASCII characters, no spaces)")
+    return token
+
+
+def http_address(http: str) -> tuple[str, int]:
+    """(host, port) of `--http 127.0.0.1:PORT`: loopback only."""
+    host, sep, port = http.rpartition(":")
+    if not sep or host != "127.0.0.1":
+        raise SetupError(f"--http takes 127.0.0.1:PORT (MCP HTTP is loopback only), got {http!r}")
+    if not (port.isascii() and port.isdigit()) or not 1 <= int(port) <= 65535:
+        raise SetupError(f"--http needs a port from 1 to 65535, got {port!r}")
+    return host, int(port)
+
+
 class LocalHTTP(MCPServer):
     """Stateless streamable HTTP on loopback, behind a bearer token. mcp 2 takes
     the binding and stateless_http per app or run, not per server, so they are
@@ -59,10 +80,7 @@ class LocalHTTP(MCPServer):
         await super().run_streamable_http_async(**kwargs)
 
     def streamable_http_app(self, **kwargs: Any) -> Starlette:
-        token = os.environ.get("SKYDIVE_MCP_TOKEN", "")
-        if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
-            raise ValueError("Set SKYDIVE_MCP_TOKEN to a random token (32+ printable ASCII characters, no spaces)")
-        expected = ("Bearer " + token).encode()
+        expected = ("Bearer " + http_token()).encode()
         kwargs.update(stateless_http=True, host=self.host)
         app = super().streamable_http_app(**kwargs)
 
@@ -246,18 +264,18 @@ def build(bridge: Bridge | None = None, host: str = "127.0.0.1", port: int = 876
 
 
 def run(http: str | None) -> None:
+    """Raises SetupError for a bad --http or token."""
     if not http:
         build().run()
         return
-    host, port = http.rsplit(":", 1)
-    if host != "127.0.0.1":
-        raise ValueError("MCP HTTP requires 127.0.0.1")
+    host, port = http_address(http)
+    http_token()  # before anything starts
 
     async def serve_http() -> None:
         # A shared local brain must survive individual stateless HTTP requests.
         bridge = Bridge()
         try:
-            await build(bridge, host, int(port), http=True).run_streamable_http_async()
+            await build(bridge, host, port, http=True).run_streamable_http_async()
         finally:
             await bridge.close()
 

@@ -1,0 +1,67 @@
+"""Bad command-line input gives one clear line and a non-zero exit, never a
+traceback: `skydive mcp --http` and `skydive serve --port` (found by deep
+testing of the command line)."""
+
+import secrets
+
+import pytest
+
+from skydive.interfaces import cli, mcp_server
+
+
+@pytest.mark.parametrize(
+    "http, says",
+    [
+        ("8766", "127.0.0.1:PORT"),
+        ("localhost:8766", "loopback only"),
+        ("0.0.0.0:8766", "loopback only"),
+        ("127.0.0.1:abc", "port from 1 to 65535"),
+        ("127.0.0.1:0", "port from 1 to 65535"),
+        ("127.0.0.1:70000", "port from 1 to 65535"),
+        ("127.0.0.1:", "port from 1 to 65535"),
+    ],
+)
+def test_mcp_http_needs_a_loopback_address_and_a_port(http, says, monkeypatch, capsys):
+    monkeypatch.setenv("SKYDIVE_MCP_TOKEN", secrets.token_hex(32))
+    monkeypatch.setattr(mcp_server, "build", lambda *a, **k: pytest.fail("the server must not start"))
+    assert cli.main(["mcp", "--http", http]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and says in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("token", [None, "short", "x" * 31, "has a space " + "x" * 40])
+def test_mcp_http_needs_a_token_before_it_starts(token, monkeypatch, capsys):
+    if token is None:
+        monkeypatch.delenv("SKYDIVE_MCP_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("SKYDIVE_MCP_TOKEN", token)
+    monkeypatch.setattr(mcp_server, "build", lambda *a, **k: pytest.fail("the server must not start"))
+    assert cli.main(["mcp", "--http", "127.0.0.1:8899"]) == 2
+    assert "error: Set SKYDIVE_MCP_TOKEN" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [["mcp"], ["mcp", "--http", "127.0.0.1:8899"]])
+def test_ctrl_c_ends_mcp_without_a_traceback(argv, monkeypatch):
+    monkeypatch.setenv("SKYDIVE_MCP_TOKEN", secrets.token_hex(32))
+
+    class Interrupted:
+        def run(self):
+            raise KeyboardInterrupt
+
+        async def run_streamable_http_async(self):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(mcp_server, "build", lambda *a, **k: Interrupted())
+    assert cli.main(argv) == 0
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "99999", "-1", "abc"])
+def test_serve_refuses_a_port_out_of_range(port, capsys):
+    with pytest.raises(SystemExit) as exit:
+        cli.main(["serve", "--port", port])
+    assert exit.value.code == 2
+    assert "argument --port" in capsys.readouterr().err
+
+
+def test_serve_takes_the_highest_port():
+    assert cli.build_parser().parse_args(["serve", "--port", "65535"]).port == 65535

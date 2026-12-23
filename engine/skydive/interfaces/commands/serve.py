@@ -259,7 +259,14 @@ def cmd_speech_model(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_mcp(args: argparse.Namespace) -> None:
-    from skydive.interfaces.mcp_server import run
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from skydive.interfaces.mcp_server import SetupError, run
 
-    run(args.http)
+    try:
+        run(args.http)
+    except SetupError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:  # Ctrl-C ends the server; no traceback
+        return 0
+    return 0
