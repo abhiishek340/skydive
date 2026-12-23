@@ -160,3 +160,38 @@ def test_a_stale_socket_answers_nothing(home):
         assert not asyncio.run(hub.brain_answers(d / "control-4.sock"))
     finally:
         path.unlink()
+
+
+def test_a_windows_endpoint_counts_only_when_its_brain_answers_with_the_token(tmp_path, monkeypatch):
+    """Before: any program listening on the endpoint file's old port counted
+    as a running brain, so a stale file (the brain was killed) kept every
+    later brain from starting. Runs on any OS: Windows' control is TCP."""
+    import json as _json
+
+    monkeypatch.setattr(hub.sys, "platform", "win32")  # the probe Windows uses: TCP plus the file's token
+
+    async def run():
+        async def hang_up(reader, writer):
+            writer.close()
+
+        async def refuse(reader, writer):
+            await reader.readline()
+            writer.write(b'{"error": "unauthorized"}\n')
+            await writer.drain()
+            writer.close()
+
+        results = []
+        for handler in (hang_up, refuse):
+            server = await asyncio.start_server(handler, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+            path = tmp_path / f"stale-{handler.__name__}.json"
+            path.write_text(_json.dumps({"port": port, "token": "t"}))
+            async with server:
+                results.append(await hub.brain_answers(path))
+        live = tmp_path / "control-live.json"
+        control = await hub._start_windows_control(hub.Hub(Config(provider="fake", decider="fake")), live)
+        async with control:
+            results.append(await hub.brain_answers(live))
+        return results
+
+    assert asyncio.run(run()) == [False, False, True]

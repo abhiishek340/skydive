@@ -243,14 +243,28 @@ async def brain_answers(path: Path) -> bool:
     left by a brain that died answers nothing."""
     try:
         if sys.platform == "win32":
-            port = int(json.loads(Path(path).read_text(encoding="utf-8"))["port"])
-            _, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 2)
-        else:
-            _, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), 2)
+            return await _windows_brain_answers(Path(path))
+        _, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), 2)
     except (OSError, ValueError, KeyError, TypeError, TimeoutError):
         return False
     writer.close()
     return True
+
+
+async def _windows_brain_answers(path: Path) -> bool:
+    """The endpoint file names a loopback port, which any program may hold
+    once the brain that wrote it is gone (killed, crashed, console closed):
+    only a brain that accepts the file's token and answers counts."""
+    endpoint = json.loads(path.read_text(encoding="utf-8"))
+    port, token = int(endpoint["port"]), str(endpoint["token"])
+    reader, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 2)
+    try:
+        writer.write(json.dumps({"op": "tasks", "token": token}).encode() + b"\n")
+        await writer.drain()
+        reply = json.loads(await asyncio.wait_for(reader.readline(), 2) or b"null")
+    finally:
+        writer.close()
+    return isinstance(reply, dict) and reply.get("error") != "unauthorized"
 
 
 def _remove_token_on_sigterm(port: int, token: str, cleanup: Callable[[], None] | None = None) -> None:
