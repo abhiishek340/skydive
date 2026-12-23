@@ -163,7 +163,7 @@ public struct LabelPill: View {
             Circle().fill(state.dot).frame(width: 6, height: 6)
                 .opacity(state == .listening && !Theme.Motion.reduce ? 0.7 + 0.3 * cos(2 * .pi * time / 1.2) : 1)
                 .accessibilityHidden(true)  // the word says the state
-            CappedWidth(max: PillMetrics.textMax) { labelText }
+            CappedWidth(max: PillMetrics.textMax) { labelText }.help(text)
             if Self.stoppable(state) {
                 pillButton(action: onStop, help: "Stop (Esc Esc)", label: "Stop task") {
                     RoundedRectangle(cornerRadius: 1.5).fill(Theme.Palette.ink).frame(width: 7, height: 7)
@@ -176,7 +176,8 @@ public struct LabelPill: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, Self.stoppable(state) || state == .error ? 4 : 12)
-        .frame(height: 26)
+        .padding(.vertical, 4)
+        .frame(minHeight: 26)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         // Contain, not combine: Stop stays its own button for VoiceOver.
@@ -200,7 +201,9 @@ public struct LabelPill: View {
     }
 
     @ViewBuilder var labelText: some View {
-        let t = Text(text).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink).lineLimit(1)
+        // An error is read, not glanced at: it may wrap to a second line.
+        let t = Text(text).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink)
+            .lineLimit(state == .error ? 2 : 1).fixedSize(horizontal: false, vertical: true)
         if state == .thinking && !Theme.Motion.reduce {
             let phase = time.truncatingRemainder(dividingBy: 1.1) / 1.1
             t.overlay(
@@ -222,8 +225,9 @@ enum PillMetrics {
     static let text = Theme.Typography.headline
     /// The countdown number inside the ring.
     static let ring = Theme.Typography.caption.weight(.semibold).monospacedDigit()
-    /// A long word or summary is cut with "…" here instead of stretching the pill.
-    static let textMax: CGFloat = 220
+    /// A long word or summary wraps (confirm, error) or is cut with "…" here
+    /// instead of stretching the pill.
+    static let textMax: CGFloat = 280
 }
 
 /// Countdown ring + summary + Cancel / Allow. Replaces the label pill.
@@ -263,8 +267,11 @@ public struct ConfirmPill: View {
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)  // the pill's label says the seconds
             CappedWidth(max: PillMetrics.textMax) {
-                Text(summary).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink).lineLimit(1)
+                // Two lines: this is the action being approved, so it must be readable.
+                Text(summary).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
+            .help(summary)
             .padding(.trailing, 4)
             Button("Cancel", action: onCancel)
                 .buttonStyle(PillTextButton(color: Theme.Palette.ink, fill: Theme.Palette.ink.opacity(0.07)))
@@ -276,7 +283,8 @@ public struct ConfirmPill: View {
                 .help("Allow (Return)")
         }
         .padding(.horizontal, 6)
-        .frame(height: 34)
+        .padding(.vertical, 6)
+        .frame(minHeight: 34)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
         .accessibilityElement(children: .contain)
@@ -301,7 +309,7 @@ struct PillTextButton: ButtonStyle {
 }
 
 /// Shows its one child at its natural width up to `max`, then proposes `max`
-/// so a one-line Text truncates with "…" (a plain `.frame(maxWidth:)` inside
+/// so a Text wraps up to its line limit, then truncates with "…" (a plain `.frame(maxWidth:)` inside
 /// a `.fixedSize()` pill would let the text overflow instead).
 struct CappedWidth: Layout {
     let max: CGFloat

@@ -229,8 +229,6 @@ struct ReceiptView: View {
                     }
                     if let m = r.summary {
                         DetailSection("Policy") {
-                            Text(Self.summaryWords(m)).font(T.caption).foregroundStyle(P.secondaryText)
-                                .padding(.bottom, Theme.Space.xs)
                             ForEach(Array(r.policy.enumerated()), id: \.offset) { i, l in
                                 policyRow(l)
                                 if i < r.policy.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
@@ -278,9 +276,9 @@ struct ReceiptView: View {
             Text(r.title).font(T.title).foregroundStyle(P.text).lineLimit(2).textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
             if let e = r.ending, e.status != "done" {
-                NoticeRow(Self.tone(e.status), e.reason.isEmpty ? "\(e.headline)." : "\(e.headline): \(e.reason)")
+                NoticeRow(Self.tone(e.status), HistoryView.endingWords(e.headline, e.reason))
             } else if let e = r.ending {
-                Label(e.reason.isEmpty ? e.headline : "\(e.headline): \(e.reason)", systemImage: "checkmark.circle.fill")
+                Label(e.reason.isEmpty ? e.headline : HistoryView.endingWords(e.headline, e.reason), systemImage: "checkmark.circle.fill")
                     .font(T.secondary).foregroundStyle(P.text)
             } else {
                 Text("Ended (\(r.state)).").font(T.secondary).foregroundStyle(P.secondaryText)
@@ -338,12 +336,5 @@ struct ReceiptView: View {
         .frame(minHeight: Theme.Metric.row)
         .accessibilityElement(children: .ignore)
         .axText("Turn \(l.turn), \(l.line)", value: "\(l.policy), \(ReceiptExport.resultWords(l))")
-    }
-
-    /// "3 turns, 3 commands · 0 asked, 0 approved · done check 8%".
-    static func summaryWords(_ m: ReceiptExport.Summary) -> String {
-        var s = "\(m.turns) turns, \(m.commands) commands · \(m.asked) asked, \(m.approved) approved"
-        if let p = m.done_check_p { s += " · done check \(Int((p * 100).rounded()))%" }
-        return s
     }
 }

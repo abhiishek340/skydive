@@ -343,12 +343,13 @@ struct DropMark: View {
     }
 }
 
-/// A key as a ghost keycap: mono text, secondary, hairline outline.
+/// A key as a ghost keycap: system text (SF Mono draws ⌃ as a caret),
+/// secondary, hairline outline.
 struct Keycap: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(T.mono)
+            .font(T.caption.monospacedDigit())
             .foregroundStyle(P.secondaryText)
             .padding(.horizontal, Theme.Space.xs)
             .frame(minWidth: 20, minHeight: 20)

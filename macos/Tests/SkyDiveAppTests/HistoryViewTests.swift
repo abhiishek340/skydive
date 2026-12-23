@@ -41,7 +41,7 @@ import Testing
     var t = TaskRecord(id: "1", title: "Send", state: "stopped", started: Date(), mode: "background")
     #expect(HistoryView.endingNotice(t)?.text == "Stopped.")
     t.ending = TaskEnding(status: "stuck", reason: "No Attach button.")
-    #expect(HistoryView.endingNotice(t)?.text == "Stuck: No Attach button.")
+    #expect(HistoryView.endingNotice(t)?.text == "Stuck. No Attach button.")
     t.ending = TaskEnding(status: "timeout", reason: "  ")
     #expect(HistoryView.endingNotice(t)?.text == "Timed out.")
     t.state = "done"

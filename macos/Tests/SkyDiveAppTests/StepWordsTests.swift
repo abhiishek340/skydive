@@ -7,8 +7,15 @@ import Testing
     @Test func failedStepsSayTheyDidNotHappen() {
         #expect(Step.failedWords(for: #"open "chorme""#) == "Could not open chorme")
         #expect(Step.failedWords(for: "click 10 20") == "Could not click")
-        #expect(Step.failedWords(for: "press cmd+a") == "Could not press cmd+a")
+        #expect(Step.failedWords(for: "press cmd+a") == "Could not press ⌘A")
         #expect(Step.words(for: #"open "Chrome""#) == "Opened Chrome")  // a step that ran is unchanged
+    }
+
+    @Test func wordsUseCurlyQuotesAndKeyGlyphs() {
+        #expect(Step.words(for: #"type "Jev""#) == "Typed “Jev”")
+        #expect(Step.words(for: #"say "hi""#) == "Said “hi”")
+        #expect(Step.words(for: "press cmd+s") == "Pressed ⌘S")
+        #expect(Step.words(for: "press return") == "Pressed Return")
     }
 
     @Test func aFailedTypeNeverShowsItsText() {

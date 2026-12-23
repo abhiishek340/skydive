@@ -10,7 +10,7 @@ struct Step: Identifiable, Codable, Equatable {
     enum Status: String, Codable { case done, active, waiting, todo, failed }
     var id: String  // cmd_id
     var line: String
-    var text: String  // plain words: "Typed \"Jev\""
+    var text: String  // plain words: "Typed “Jev”"
     var status: Status
     var ok = true
     var via = ""
@@ -893,7 +893,7 @@ final class AppState: ObservableObject {
     private func endLiveWithoutSession() {
         guard live else { return }
         endLive(notify: false)
-        overlay.model.showError("No brain to talk to: Live is off")
+        overlay.model.showError("Live is off: not connected")
     }
 
     /// A key or the model changed: restart the brain we started so it picks them up.
@@ -1160,7 +1160,7 @@ final class AppState: ObservableObject {
         // this Mac (the brain refuses it too), before asking for any consent.
         if voiceKeptLocal || voiceStaysLocal {
             wantsLive = false
-            overlay.model.showError("Voice stays on this Mac: Live is off")
+            overlay.model.showError("Live needs cloud voice")
             return
         }
         // The Live model's company must be in what the user accepted; if it
@@ -1513,7 +1513,7 @@ extension Step {
         case .type, .typeElement: return "Could not type"
         case .click, .pressElement: return "Could not click"
         case .double: return "Could not double-click"
-        case .press(let k): return "Could not press \(k.joined(separator: "+"))"
+        case .press(let k): return "Could not press \(keysWords(k))"
         case .scroll: return "Could not scroll"
         case .drag: return "Could not drag"
         case .move: return "Could not move"
@@ -1523,26 +1523,32 @@ extension Step {
         }
     }
 
+    /// Keys as macOS menus show them: ["cmd", "s"] -> "⌘S".
+    static func keysWords(_ keys: [String]) -> String {
+        let combo = keys.joined(separator: "+")
+        return Shortcut(combo)?.display ?? combo
+    }
+
     /// Plain words for a command line ("click 712 116" -> "Clicked").
     static func words(for line: String) -> String {
         guard let c = CommandParser.parse(line)?.command else { return line }
         switch c {
-        case .type(let t): return "Typed \"\(t)\""
+        case .type(let t): return "Typed “\(t)”"
         case .click: return "Clicked"
         case .double: return "Double-clicked"
-        case .press(let k): return "Pressed \(k.joined(separator: "+"))"
+        case .press(let k): return "Pressed \(keysWords(k))"
         case .scroll: return "Scrolled"
         case .drag: return "Dragged"
         case .move: return "Moved"
         case .wait(let ms): return "Waited \(ms) ms"
-        case .say(let t): return "Said \"\(t)\""
+        case .say(let t): return "Said “\(t)”"
         case .done(let t): return t.isEmpty ? "Done" : t
         case .inspect: return "Looked closer"
         case .pressElement: return "Pressed"
-        case .typeElement(_, let t): return "Typed \"\(t)\""
+        case .typeElement(_, let t): return "Typed “\(t)”"
         case .focusElement: return "Focused"
         case .open(let name): return "Opened \(name)"
-        case .pointAt(_, _, let l), .pointElement(_, let l): return l.isEmpty ? "Pointed" : "Pointed at \"\(l)\""
+        case .pointAt(_, _, let l), .pointElement(_, let l): return l.isEmpty ? "Pointed" : "Pointed at “\(l)”"
         case .draw(let d): return DrawWords.done(d)
         case .clearInk: return "Cleared the drawings"
         default: return line

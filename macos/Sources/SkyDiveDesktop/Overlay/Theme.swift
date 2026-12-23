@@ -200,7 +200,8 @@ public enum Theme {
             public static let secondary = Font.callout
             /// Section headers, timestamps (11). Use with `P.secondaryText`.
             public static let caption = Font.subheadline
-            /// Keycaps, model ids, receipt command lines only.
+            /// Model ids and receipt command lines only. Not shortcuts: SF Mono
+            /// draws ⌃ as a caret.
             public static let mono = Font.system(.subheadline, design: .monospaced)
             /// Legacy (WS1 shim): use `secondary`.
             public static let callout = secondary

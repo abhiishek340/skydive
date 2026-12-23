@@ -36,7 +36,7 @@ struct ShortcutRecorder: View {
                 }
                 Button { recording ? stop() : start() } label: {
                     Text(recording ? "Type Shortcut" : current?.display ?? "None")
-                        .font(recording ? T.secondary : T.mono)
+                        .font(recording ? T.secondary : T.body.monospacedDigit())
                         .foregroundStyle(recording || current == nil ? P.secondaryText : P.text)
                         .frame(minWidth: 88)
                 }

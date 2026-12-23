@@ -99,9 +99,9 @@ enum Shots {
         var current = TaskRecord(id: "9", run: "shots/9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6),
                                  mode: "background")
         current.steps = [
-            step("c1", "say \"search for Jev\"", "Heard \"search for Jev\"", .done, [120, 60, 520, 40, 80, 80]),
+            step("c1", "say \"search for Jev\"", "Heard “search for Jev”", .done, [120, 60, 520, 40, 80, 80]),
             step("c2", "click 712 116", "Clicked the search field", .done, [90, 40, 610, 60, 210, 130]),
-            step("c3", "type \"Jev\"", "Typed \"Jev\"", .done, [80, 40, 430, 90, 120, 80]),
+            step("c3", "type \"Jev\"", "Typed “Jev”", .done, [80, 40, 430, 90, 120, 80]),
             step("c4", "click 852 116", "Press Search", .waiting, []),
             step("c5", "done \"Check the results\"", "Check the results", .todo, []),
         ]

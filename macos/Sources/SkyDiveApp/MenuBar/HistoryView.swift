@@ -72,7 +72,7 @@ struct HistoryView: View {
     var body: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
             Group {
                 switch tab {
@@ -150,11 +150,12 @@ struct HistoryView: View {
             VStack(alignment: .leading, spacing: 1) {
                 // System colours: in a vibrant or inactive sidebar the title and
                 // caption dim together, so the caption never out-ranks the title.
-                Text(t.title).font(T.body).foregroundStyle(.primary).lineLimit(1)
+                Text(t.title).font(T.body).foregroundStyle(.primary).lineLimit(2)
                 Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .frame(minHeight: 32)
+        .help(t.title)
         .accessibilityElement(children: .ignore)
         // The glyph's tick or cross is said in words: colour and shape alone say nothing to VoiceOver.
         .axText(t.title, value: "\(Self.rowStatus(t).words), \(Self.rowCaption(t))")
@@ -434,10 +435,16 @@ struct HistoryView: View {
         if let e = t.ending, e.status != "done" {
             let soft = ["asked", "unverified", "stopped"].contains(e.status)
             let reason = e.reason.trimmingCharacters(in: .whitespacesAndNewlines)
-            return NoticeRow(soft ? .warning : .critical, reason.isEmpty ? "\(e.headline)." : "\(e.headline): \(reason)")
+            return NoticeRow(soft ? .warning : .critical, endingWords(e.headline, reason))
         }
         if t.ending == nil, t.state == "stopped" { return NoticeRow(.warning, "Stopped.") }
         return nil
+    }
+
+    /// "Stuck. No Attach button." Two sentences, not "Stuck: No…": the
+    /// reason is a sentence and starts with a capital.
+    static func endingWords(_ headline: String, _ reason: String) -> String {
+        reason.isEmpty ? "\(headline)." : "\(headline). \(reason)"
     }
 
     /// A task with a receipt to show and export (P-15): not running or waiting.
