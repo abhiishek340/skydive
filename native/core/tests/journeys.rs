@@ -12,8 +12,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{BrainOpts, FakeBrain, brain, scripted, start};
-use skydive_client_core::backend::AxAction;
+use skydive_client_core::backend::{AxAction, Backends};
 use skydive_client_core::fakes::{self, FakeHandles};
+use skydive_client_core::open::OpenTarget;
 use skydive_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use skydive_client_core::protocol::{BrainEvent, Mode, TaskUpdated};
 use skydive_client_core::safety::{ConfirmPolicy, UserEvent, UserEventKind};
@@ -68,8 +69,20 @@ fn message_field() -> AxNode {
 }
 
 fn connect(b: &FakeBrain, cfg: ClientConfig, tree: Vec<AxNode>) -> Result<Run, String> {
+    connect_with(b, cfg, tree, |_| {})
+}
+
+/// `connect`, with the fake backends changed first (`|b| b.open = None`: a
+/// client that cannot open).
+fn connect_with(
+    b: &FakeBrain,
+    cfg: ClientConfig,
+    tree: Vec<AxNode>,
+    change: impl FnOnce(&mut Backends),
+) -> Result<Run, String> {
     let target = cfg.scope.binding();
-    let (backends, h) = fakes::backends(target);
+    let (mut backends, h) = fakes::backends(target);
+    change(&mut backends);
     h.tree.borrow_mut().extend(tree);
     let t = WsTransport::connect(&b.url, T)?;
     let mut c = Client::new(cfg, t, backends);
@@ -462,28 +475,42 @@ fn private_mode_stays_on_the_target_app() {
     assert!(r.h.posted.borrow().is_empty());
 }
 
-/// The Windows and Linux clients have no launcher: a typed "open" ends
-/// saying so, not as a blocked safety check, and nothing reaches the client.
+/// One typed request to a Windows or Linux client in a Private session on
+/// the fixture app; `opener: false` is a client without a launcher.
+fn typed_open(b: &FakeBrain, client: &str, request: &str, opener: bool) -> (Run, String, String) {
+    let mut cfg = ClientConfig {
+        client_name: client.into(),
+        platform: ClientConfig::new(client).platform,
+        ..private(b, "FixtureApp")
+    };
+    cfg.confirm = ConfirmPolicy::Deny;
+    let mut r = connect_with(b, cfg, vec![message_field()], |bk| {
+        if !opener {
+            bk.open = None;
+        }
+    })
+    .expect("the session opens");
+    r.c.capture_once().unwrap();
+    r.c.send_text(request).unwrap();
+    let ev = r.until("the task's end", |e| {
+        matches!(e, BrainEvent::TaskUpdated(t) if t.title == request && (t.state == "done" || t.state == "stopped"))
+    });
+    let BrainEvent::TaskUpdated(t) = ev else { unreachable!() };
+    let (status, reason) = ending(&t);
+    (r, status, reason)
+}
+
+/// A Windows or Linux client without a launcher (it does not declare
+/// `open`): a typed "open" ends saying so, not as a blocked safety check,
+/// and nothing reaches the client.
 #[test]
-fn an_open_typed_to_a_windows_or_linux_client_says_it_cannot_open() {
+fn an_open_typed_to_a_client_without_a_launcher_says_it_cannot_open() {
     let Some(b) = scripted("done \"nothing\"\n") else {
         return;
     };
     for client in ["skydive-windows/0.1", "skydive-linux/0.1"] {
         for request in ["open FixtureApp", "open Notes"] {
-            let mut cfg = ClientConfig {
-                client_name: client.into(),
-                platform: ClientConfig::new(client).platform,
-                ..private(&b, "FixtureApp")
-            };
-            cfg.confirm = ConfirmPolicy::Deny;
-            let mut r = open(&b, cfg, vec![message_field()]);
-            r.c.send_text(request).unwrap();
-            let ev = r.until("the task's end", |e| {
-                matches!(e, BrainEvent::TaskUpdated(t) if t.title == request && (t.state == "done" || t.state == "stopped"))
-            });
-            let BrainEvent::TaskUpdated(t) = ev else { unreachable!() };
-            let (status, reason) = ending(&t);
+            let (r, status, reason) = typed_open(&b, client, request, false);
             assert_eq!(status, "error", "{client} {request}: {reason}");
             assert!(
                 reason.contains("this client cannot open apps"),
@@ -494,6 +521,46 @@ fn an_open_typed_to_a_windows_or_linux_client_says_it_cannot_open() {
             assert!(r.h.posted.borrow().is_empty() && r.h.acted.borrow().is_empty());
         }
     }
+}
+
+/// A Windows or Linux client with a launcher declares `open`: "open
+/// FixtureApp" reaches it and opens the shared app, brought forward because
+/// the user asked; "open Notes" is outside the shared app and nothing opens.
+#[test]
+fn an_open_typed_to_a_client_with_a_launcher_opens_the_shared_app() {
+    let Some(b) = scripted("done \"nothing\"\n") else {
+        return;
+    };
+    for client in ["skydive-windows/0.1", "skydive-linux/0.1"] {
+        let (r, status, reason) = typed_open(&b, client, "open FixtureApp", true);
+        assert_eq!(status, "done", "{client}: {reason}");
+        assert_eq!(r.lines(), ["open \"FixtureApp\""], "{client}");
+        let opened = r.h.opened.borrow().clone();
+        assert_eq!(opened.len(), 1, "{opened:?}");
+        assert!(
+            matches!(&opened[0], (OpenTarget::App(a), true) if a.name == "FixtureApp"),
+            "{opened:?}"
+        );
+        assert!(r.h.posted.borrow().is_empty());
+
+        let (r, status, reason) = typed_open(&b, client, "open Notes", true);
+        assert_eq!(status, "error", "{client}: {reason}");
+        assert!(reason.contains("it is outside the shared app"), "{client}: {reason}");
+        assert!(r.h.opened.borrow().is_empty());
+    }
+}
+
+/// A name nothing matches goes back as `open_not_found`; the brain then
+/// hands the request to the model (here a scripted one that gives up).
+#[test]
+fn an_open_of_an_unknown_name_is_not_found() {
+    let Some(b) = scripted("done \"nothing\"\n") else {
+        return;
+    };
+    let (r, status, reason) = typed_open(&b, "skydive-linux/0.1", "open Nothing Like It", true);
+    assert!(r.h.opened.borrow().is_empty());
+    let refused: Vec<_> = r.c.results.iter().filter_map(|x| x.error.clone()).collect();
+    assert_eq!(refused, ["open_not_found"], "{status}: {reason}");
 }
 
 // ------------------------------------------------------------- 6. instant

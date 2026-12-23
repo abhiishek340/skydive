@@ -68,8 +68,8 @@ fn same_events_media_header_and_modes() {
         .collect();
     assert_eq!(s["x-modes"], json!(modes));
     assert_eq!(s["x-endpoint"]["default_url"], json!(DEFAULT_BRAIN_URL));
-    for cap in CAPABILITIES {
-        assert!(s["x-capabilities"].as_array().unwrap().contains(&json!(cap)));
+    for cap in CAPABILITIES.into_iter().chain([OPEN_CAPABILITY]) {
+        assert!(s["x-capabilities"].as_array().unwrap().contains(&json!(cap)), "{cap}");
     }
 }
 

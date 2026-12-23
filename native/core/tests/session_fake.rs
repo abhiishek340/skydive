@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use skydive_client_core::fakes::{self, FakeHandles};
 use skydive_client_core::media;
+use skydive_client_core::open::OpenTarget;
 use skydive_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
 use skydive_client_core::protocol::*;
 use skydive_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
@@ -729,21 +730,243 @@ fn a_failed_post_releases_and_so_do_release_all_and_exit() {
     assert!(h.held.borrow().is_empty());
 }
 
+/// A session for `open`: `never_touch` is what session.created lists, and
+/// `opener: false` takes the fake launcher away (a client that cannot open).
+fn open_session(
+    mode: Mode,
+    private: bool,
+    never_touch: Value,
+    opener: bool,
+) -> (Client<MemTransport>, Brain, FakeHandles) {
+    let (client_end, brain_end) = mem_pair();
+    let (mut backends, handles) = fakes::backends(private.then_some(APP));
+    if !opener {
+        backends.open = None;
+    }
+    let mut cfg = ClientConfig::new("skydive-test/0.1");
+    cfg.mode = mode;
+    cfg.drive_consent = mode == Mode::Drive;
+    if private {
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        };
+    }
+    let mut brain = Brain(brain_end);
+    brain.say(
+        "session.created",
+        json!({"session": "s_1", "brain": "skydive/0.1", "never_touch": never_touch}),
+    );
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    let caps: Vec<&str> = create["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(caps.contains(&OPEN_CAPABILITY), opener, "{caps:?}");
+    (c, brain, handles)
+}
+
+fn open_line(c: &mut Client<MemTransport>, brain: &mut Brain, name: &str, mode: Mode, front: bool) -> Value {
+    let mut cmd = json!({"cmd_id": "c1", "line": format!("open \"{name}\""), "mode": mode.as_str()});
+    if front {
+        cmd["front"] = json!(true);
+    }
+    command(brain, c, json!([cmd])).remove(0)
+}
+
+fn opened(h: &FakeHandles) -> Vec<(String, bool)> {
+    h.opened
+        .borrow()
+        .iter()
+        .map(|(t, front)| {
+            let what = match t {
+                OpenTarget::App(a) => format!("app {}", a.name),
+                OpenTarget::Folder(p) => format!("folder {p}"),
+                OpenTarget::Link(u) => format!("link {u}"),
+            };
+            (what, *front)
+        })
+        .collect()
+}
+
 #[test]
-fn open_is_planned_in_dry_run_and_never_leaves_the_target() {
-    let open = |name: &str, mode: &str| json!([{"cmd_id": "c1", "line": format!("open \"{name}\""), "frame_seq": 1, "mode": mode}]);
-    let (mut c, mut brain, _) = session(Mode::DryRun, false);
-    let r = command(&mut brain, &mut c, open("Notepad", "dry-run"));
-    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["open"]}));
-    let (mut c, mut brain, h) = session(Mode::Background, true);
-    let r = command(&mut brain, &mut c, open("Notepad", "background"));
-    assert_eq!(r[0]["error"], json!("off_target_app"));
-    let r = command(&mut brain, &mut c, open("fixtureapp.exe", "background"));
+fn a_client_with_a_launcher_says_it_opens_and_one_without_says_it_cannot() {
+    let (mut c, mut brain, _) = open_session(Mode::DryRun, false, json!([]), false);
+    let r = open_line(&mut c, &mut brain, "Notepad", Mode::DryRun, false);
+    assert_eq!(r["observed"], json!({"via": "dry-run", "planned": ["open"]}));
+    let (mut c, mut brain, h) = open_session(Mode::Background, true, json!([]), false);
+    let r = open_line(&mut c, &mut brain, "Notepad", Mode::Background, false);
+    assert_eq!(r["error"], json!("off_target_app"));
+    let r = open_line(&mut c, &mut brain, "fixtureapp.exe", Mode::Background, false);
     assert_eq!(
-        r[0]["error"],
+        r["error"],
         json!("bad_command: this client cannot open apps or folders yet")
     );
     assert!(h.posted.borrow().is_empty());
+    open_session(Mode::DryRun, false, json!([]), true); // asserts `open` is declared
+}
+
+#[test]
+fn dry_run_resolves_and_reports_the_kind_and_launches_nothing() {
+    let (mut c, mut brain, h) = open_session(Mode::DryRun, false, json!([]), true);
+    for (name, kind) in [
+        ("Notepad", "app"),
+        ("chrome", "app"),
+        ("vs code", "app"),
+        ("Downloads", "folder"),
+        ("~/Documents", "folder"),
+        ("https://example.com/a", "url"),
+        ("mailto:a@example.com?subject=Hi", "draft"),
+    ] {
+        let r = open_line(&mut c, &mut brain, name, Mode::DryRun, false);
+        assert_eq!(
+            r["observed"],
+            json!({"via": "dry-run", "planned": ["open"], "open": kind}),
+            "{name}"
+        );
+    }
+    for (name, code) in [
+        ("Nothing Like It", "open_not_found"),
+        ("Music folder", "open_not_found"), // no such folder on this computer
+        ("no", "open_not_found"),           // too short for a loose match
+        ("file:///etc/passwd", "open_scheme_refused"),
+        ("ms-settings:display", "open_scheme_refused"),
+        ("https://user@example.com", "open_invalid_url"),
+    ] {
+        let r = open_line(&mut c, &mut brain, name, Mode::DryRun, false);
+        let error = r["error"].as_str().unwrap();
+        assert_eq!(error.split(':').next(), Some(code), "{name}: {error}");
+    }
+    assert!(h.opened.borrow().is_empty());
+}
+
+#[test]
+fn drive_opens_and_brings_forward() {
+    let (mut c, mut brain, h) = open_session(Mode::Drive, false, json!([]), true);
+    let r = open_line(&mut c, &mut brain, "chrome", Mode::Drive, false);
+    assert_eq!(r["observed"], json!({"via": "launcher", "open": "app"}));
+    open_line(&mut c, &mut brain, "Downloads folder", Mode::Drive, false);
+    open_line(&mut c, &mut brain, "https://example.com", Mode::Drive, false);
+    assert_eq!(
+        opened(&h),
+        [
+            ("app Google Chrome".to_string(), true),
+            ("folder /home/user/Downloads".to_string(), true),
+            ("link https://example.com".to_string(), true),
+        ]
+    );
+    // A launcher error is the result.
+    *h.fail_launch.borrow_mut() = Some("open_failed: ShellExecuteW 0x2".into());
+    let r = open_line(&mut c, &mut brain, "Notes", Mode::Drive, false);
+    assert_eq!(r["error"], json!("open_failed: ShellExecuteW 0x2"));
+    assert!(h.posted.borrow().is_empty(), "open posts no input");
+}
+
+#[test]
+fn background_opens_only_the_target_and_front_brings_it_forward() {
+    let (mut c, mut brain, h) = open_session(Mode::Background, true, json!([]), true);
+    let r = open_line(&mut c, &mut brain, "FixtureApp", Mode::Background, false);
+    assert_eq!(r["observed"], json!({"via": "launcher", "open": "app"}));
+    assert_eq!(opened(&h), [("app FixtureApp".to_string(), false)], "no focus taken");
+    // Everything else is refused before anything launches.
+    for name in [
+        "Notepad",
+        "Downloads",
+        "~/Documents",
+        "https://example.com",
+        "mailto:a@example.com",
+    ] {
+        let r = open_line(&mut c, &mut brain, name, Mode::Background, true);
+        assert_eq!(r["error"], json!("off_target_app"), "{name}");
+    }
+    assert_eq!(h.opened.borrow().len(), 1);
+    // A link opens when its handler is the target; a draft never does.
+    *h.link_handler.borrow_mut() = fakes::fake_apps().into_iter().find(|a| a.name == "FixtureApp");
+    let r = open_line(&mut c, &mut brain, "https://example.com", Mode::Background, false);
+    assert_eq!(r["observed"]["open"], json!("url"));
+    let r = open_line(&mut c, &mut brain, "mailto:a@example.com", Mode::Background, false);
+    assert_eq!(r["error"], json!("off_target_app"));
+    // The user's own open brings it forward, and their input takes over from then on.
+    let r = open_line(&mut c, &mut brain, "fixtureapp", Mode::Background, true);
+    assert_eq!(
+        r["observed"],
+        json!({"via": "launcher", "open": "app", "foreground": "taken"})
+    );
+    assert!(h.opened.borrow().last().unwrap().1);
+    assert!(
+        c.log.iter().any(|l| l.contains("user input now takes over")),
+        "{:?}",
+        c.log
+    );
+    // The target answers to its process names too (`--private pid:N`).
+    h.process_names.borrow_mut().push("/apps/bin/notepad".into());
+    let r = open_line(&mut c, &mut brain, "Notepad", Mode::Background, false);
+    assert_eq!(r["observed"]["open"], json!("app"));
+}
+
+#[test]
+fn never_touch_apps_are_refused_by_name_and_by_what_the_name_resolved_to() {
+    let list = json!(["1Password", "Google Chrome", "Mail"]);
+    let (mut c, mut brain, h) = open_session(Mode::Drive, false, list, true);
+    for name in ["1Password", "1password app", "chro", "Google Chrome", "Mail"] {
+        let r = open_line(&mut c, &mut brain, name, Mode::Drive, true);
+        assert_eq!(
+            r["error"],
+            json!("never_touch: that would reach an app the user marked never touch"),
+            "{name}"
+        );
+    }
+    // A link whose handler is listed (by any of its names) is refused too.
+    let mut mail = fakes::fake_apps().remove(1);
+    mail.generic = vec!["Mail Client".into()];
+    *h.link_handler.borrow_mut() = Some(mail);
+    let r = open_line(&mut c, &mut brain, "mailto:a@example.com", Mode::Drive, false);
+    assert_eq!(r["error"].as_str().unwrap().split(':').next(), Some("never_touch"));
+    // The same refusals in dry-run, and nothing launched.
+    let (mut c, mut brain, _) = open_session(Mode::DryRun, false, json!(["Visual Studio Code"]), true);
+    let r = open_line(&mut c, &mut brain, "vs code", Mode::DryRun, false);
+    assert_eq!(r["error"].as_str().unwrap().split(':').next(), Some("never_touch"));
+    assert!(h.opened.borrow().is_empty());
+    // Other apps still open.
+    let r = open_line(&mut c, &mut brain, "Notes", Mode::DryRun, false);
+    assert_eq!(r["observed"]["open"], json!("app"));
+}
+
+#[test]
+fn skydive_never_opens_itself() {
+    let (mut c, mut brain, h) = open_session(Mode::Drive, false, json!([]), true);
+    let r = open_line(&mut c, &mut brain, "SkyDive", Mode::Drive, true);
+    assert_eq!(
+        r["error"],
+        json!("own_window: that would reach SkyDive itself, not the app")
+    );
+    // This client's own program under another name.
+    h.open_apps.borrow_mut().push(skydive_client_core::open::AppEntry {
+        name: "Helper".into(),
+        launch: "/apps/Helper".into(),
+        program: Some("/apps/bin/skydive-test".into()),
+        ..Default::default()
+    });
+    let r = open_line(&mut c, &mut brain, "Helper", Mode::Drive, true);
+    assert_eq!(r["error"].as_str().unwrap().split(':').next(), Some("own_window"));
+    // A link that would open in it.
+    *h.link_handler.borrow_mut() = fakes::fake_apps().into_iter().find(|a| a.name == "SkyDive");
+    let r = open_line(&mut c, &mut brain, "https://example.com", Mode::Drive, true);
+    assert_eq!(r["error"].as_str().unwrap().split(':').next(), Some("own_window"));
+    assert!(h.opened.borrow().is_empty());
+}
+
+#[test]
+fn guide_never_opens() {
+    let (mut c, mut brain, h) = open_session(Mode::Guide, false, json!([]), true);
+    let r = open_line(&mut c, &mut brain, "Notes", Mode::Guide, true);
+    assert_eq!(r["error"], json!("bad_command: guide mode never acts"));
+    assert!(h.opened.borrow().is_empty());
 }
 
 #[test]

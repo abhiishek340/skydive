@@ -173,6 +173,10 @@ fn every_line(mode: &str) -> Value {
         "wait 1",
         "open \"FixtureApp\"",
         "open \"Notes\"",
+        "open \"Downloads\"",
+        "open \"Nothing Like It\"",
+        "open \"https://example.com\"",
+        "open \"file:///etc/passwd\"",
         "point 640 360 \"the Search button\"",
         "circle 640 360 40",
         "arrow 10 10 200 200",
@@ -365,6 +369,8 @@ fn every_refusal_uses_an_error_code_the_brain_reads() {
         "off_target_app",
         "element_disabled",
         "stale_target",
+        "open_not_found",
+        "open_scheme_refused",
     ] {
         assert!(seen.contains(code), "never exercised {code}: {seen:?}");
     }
@@ -422,7 +428,8 @@ fn a_newer_brains_commands_run_as_the_line_says() {
         "brand_new": [1]});
     let mut plain = vec![];
     let mut rich = vec![];
-    for (i, line) in ["click 640 360", "open \"Safari\"", "type \"x\"", "copy 0 0 10 10"]
+    // Notes is one of the fake opener's apps (fakes::fake_apps).
+    for (i, line) in ["click 640 360", "open \"Notes\"", "type \"x\"", "copy 0 0 10 10"]
         .iter()
         .enumerate()
     {

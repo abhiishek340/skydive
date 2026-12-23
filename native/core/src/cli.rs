@@ -632,6 +632,7 @@ mod tests {
             provider: None,
             decider: None,
             auth: None,
+            never_touch: None,
         };
         assert_eq!(connecting_line("ws://x"), "connecting to the brain at ws://x");
         assert_eq!(

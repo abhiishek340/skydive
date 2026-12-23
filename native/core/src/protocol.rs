@@ -121,6 +121,10 @@ pub const BRAIN_TO_CLIENT: [&str; 22] = [
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
+/// Declared by a client that can `open` apps, folders and links (one whose
+/// backends have an opener): the brain sends `open` lines to it. Without it
+/// the brain refuses them for a Windows or Linux client.
+pub const OPEN_CAPABILITY: &str = "open";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -371,6 +375,10 @@ pub struct SessionCreated {
     /// Present when session.create carried a claim (crate::auth).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<BrainProof>,
+    /// The user's never-touch apps; the brain sends them only to a client
+    /// that declares `never_touch`. `open` refuses what resolves to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub never_touch: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -412,6 +420,10 @@ pub struct WireCommand {
     /// the client parses and checks the line itself and goes by the line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<CommandAction>,
+    /// On an `open` the user asked for directly ("open Chrome"): bring the
+    /// app forward, in Background too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<bool>,
 }
 
 /// A line's action and the gate's reading of it (T12.3).
@@ -581,12 +593,15 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(BrainEvent::parse(r#"{"type":"nope","data":{}}"#).is_err());
-        // Optional fields this client does not act on (`front` on a user's
-        // open, `ax_only`) decode without an error.
+        // `front` on a user's open decodes; a field this client does not
+        // act on (`ax_only`) decodes without an error.
         let open = r#"{"type":"computer.commands","id":"e","session":"s","ts":1,
             "data":{"cmds":[{"cmd_id":"c2","line":"open \"Safari\"","mode":"background","front":true,"ax_only":false}]}}"#;
         match BrainEvent::parse(open).unwrap() {
-            BrainEvent::Commands(c) => assert_eq!(c.cmds[0].line, r#"open "Safari""#),
+            BrainEvent::Commands(c) => {
+                assert_eq!(c.cmds[0].line, r#"open "Safari""#);
+                assert_eq!(c.cmds[0].front, Some(true));
+            }
             other => panic!("{other:?}"),
         }
         assert_eq!(

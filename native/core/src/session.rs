@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
+use crate::backend::{AxAction, Backends, Opener};
 use crate::frame_gate::{self, DeliveryGate};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
+use crate::open::{self, NeverTouch, OpenTarget};
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, AxNode, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
@@ -125,6 +126,9 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// The user's never-touch apps from `session.created` (sent only to a
+    /// client that declares `never_touch`): `open` never launches one.
+    never_touch: NeverTouch,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -162,6 +166,7 @@ impl<T: Transport> Client<T> {
             encode_failures: 0,
             ax_failures: 0,
             monitor: None,
+            never_touch: NeverTouch::default(),
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -200,6 +205,9 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        if self.b.open.is_some() {
+            capabilities.push(OPEN_CAPABILITY.to_string()); // the brain sends `open` lines
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -468,7 +476,10 @@ impl<T: Transport> Client<T> {
             self.auth_nonce = None;
         }
         match event {
-            BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
+            BrainEvent::SessionCreated(c) => {
+                self.session = Some(c.session.clone());
+                self.never_touch = NeverTouch::new(c.never_touch.as_deref().unwrap_or_default());
+            }
             BrainEvent::Label(l) => {
                 if matches!(l.label.as_str(), "Paused" | "Listening") {
                     // The task ended. As on macOS, what is left never runs and
@@ -620,7 +631,14 @@ impl<T: Transport> Client<T> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
         }
-        let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        let line = lines::parse(&c.line).map_err(|e| {
+            // A refused link keeps its own code, as on macOS.
+            if e.starts_with("open_scheme_refused") || e.starts_with("open_invalid_url") {
+                e
+            } else {
+                format!("bad_command: {e}")
+            }
+        })?;
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }
@@ -638,7 +656,7 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "hid-events", "released": released }));
         }
         if let Line::Open { target } = &line {
-            return self.open(target);
+            return self.open(target, c.front == Some(true));
         }
         // Only a line with a screen point needs the frame it was read from;
         // keys and text go where the keyboard focus is.
@@ -742,23 +760,112 @@ impl<T: Transport> Client<T> {
         Ok(strongest)
     }
 
-    /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    /// The wire's `front` (an open the user asked for, to bring forward in
-    /// Background) is ignored here for the same reason: nothing opens yet.
-    /// A launcher added later should activate the app when `front` is set.
-    fn open(&self, name: &str) -> Result<Value, String> {
-        let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
-        {
-            return Err("off_target_app".into());
+    /// `open "name"`: no input events. As on macOS, every refusal runs on
+    /// what the name resolved to before anything launches: a never-touch app
+    /// (`never_touch`), SkyDive itself (`own_window`), and in Private mode
+    /// anything but the target app (`off_target_app`; a folder, a mail draft,
+    /// a link whose handler is not the target). Dry-run resolves and reports
+    /// the kind only. Drive brings what opened forward; Background opens it
+    /// without taking the user's focus, unless `front` (an open the user
+    /// asked for directly) asks to bring it forward, which turns takeover
+    /// on as a Background action that took the foreground does. What the
+    /// brain gets back is the kind (app, folder, url, draft), never a name.
+    ///
+    /// A client without an opener plans it in dry-run and says it cannot.
+    fn open(&mut self, name: &str, front: bool) -> Result<Value, String> {
+        let private_names = match &self.cfg.scope {
+            CaptureScope::Private {
+                name: target, binding, ..
+            } => {
+                let mut names = vec![target.clone()];
+                if let Some(o) = &self.b.open {
+                    names.extend(o.process_names(*binding));
+                }
+                Some(names)
+            }
+            CaptureScope::FullScreen { .. } => None,
+        };
+        let Some(opener) = self.b.open.as_mut() else {
+            let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
+            if let Some(names) = &private_names
+                && app(name) != app(&names[0])
+            {
+                return Err("off_target_app".into());
+            }
+            if self.cfg.mode == Mode::DryRun {
+                return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+            }
+            return Err("bad_command: this client cannot open apps or folders yet".into());
+        };
+        if self.never_touch.matches(name) {
+            return Err(open::NEVER_TOUCH.into());
         }
+        let own = opener.own_program();
+        let target = match open::link(name).map_err(String::from)? {
+            Some(url) => {
+                let handler = opener.link_handler(&url).map(|h| opener.describe(&h));
+                if let Some(h) = &handler {
+                    if self.never_touch.matches_any(h.all_names()) {
+                        return Err(open::NEVER_TOUCH.into());
+                    }
+                    if open::is_own_app(h, own.as_deref()) {
+                        return Err(open::OWN_APP.into());
+                    }
+                }
+                if let Some(names) = &private_names {
+                    // Only into the target, when it is the link's handler; a
+                    // mail draft opens a mail app, never the target.
+                    let mail = url.to_ascii_lowercase().starts_with("mailto:");
+                    if mail || !handler.is_some_and(|h| open::is_target_app(&h, names)) {
+                        return Err("off_target_app".into());
+                    }
+                }
+                OpenTarget::Link(url)
+            }
+            None => {
+                let catalog = opener.catalog();
+                let o: &dyn Opener = opener.as_ref();
+                let found = open::resolve(name, &catalog, &|p| o.is_folder(p), &|a| o.describe(a));
+                found.ok_or("open_not_found")?
+            }
+        };
+        match &target {
+            OpenTarget::App(app) => {
+                // The name did not match, but the app may be listed by another of its names.
+                if self.never_touch.matches_any(app.all_names()) {
+                    return Err(open::NEVER_TOUCH.into());
+                }
+                // Never SkyDive itself: its windows would become where keys go.
+                if open::is_own_app(app, own.as_deref()) {
+                    return Err(open::OWN_APP.into());
+                }
+                if let Some(names) = &private_names
+                    && !open::is_target_app(app, names)
+                {
+                    return Err("off_target_app".into());
+                }
+            }
+            OpenTarget::Folder(_) if private_names.is_some() => return Err("off_target_app".into()),
+            OpenTarget::Folder(_) | OpenTarget::Link(_) => {}
+        }
+        let kind = target.kind();
         if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+            return Ok(json!({ "via": "dry-run", "planned": ["open"], "open": kind }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        // check_mode refused Guide; only Background and Drive get here.
+        let forward = self.cfg.mode == Mode::Drive || front;
+        let via = opener.launch(&target, forward)?;
+        let mut observed = json!({ "via": via, "open": kind });
+        if self.cfg.mode == Mode::Background && forward {
+            // The user's keys may now land in what opened (upstream #747).
+            if !self.focus_taken {
+                self.log
+                    .push("an open brought an app forward: user input now takes over".into());
+            }
+            self.focus_taken = true;
+            observed["foreground"] = json!("taken");
+        }
+        Ok(observed)
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {

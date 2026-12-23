@@ -117,11 +117,33 @@ consent flow, so the headless binaries refuse it).
 
 These clients have no on-screen overlay yet: `point` and the four drawing
 lines the brain sends them (`circle`, `arrow`, `highlight`, `clear`) are
-checked and acknowledged, but nothing is shown. They cannot `open` apps or
-`copy` pictures to the clipboard either; the brain never sends those lines to
-them and tells the model to use the keyboard and pointer instead. A typed
-request such as `--text "open Notes"` ends with exit 1 and says this client
-cannot open apps, folders or links.
+checked and acknowledged, but nothing is shown. They cannot `copy` pictures
+to the clipboard: the brain never sends that line to them.
+
+`open` (an app, a folder or a link) works on both. The client declares the
+`open` capability, so the brain sends `open` lines and the planner prompt
+offers them. Names resolve as on macOS (core/src/open.rs): a path is only a
+folder; "X folder" is a folder and "X app" an app; an exact app name wins,
+then a well-known folder (Downloads, Documents, Music), then the one app
+whose name words start with what was said (at least 3 letters). An
+ambiguous or unknown name is `open_not_found`, and the brain hands the
+request to the model. Links are http, https and mailto only. Before anything
+launches, the client refuses a never-touch app (`never_touch`), SkyDive
+itself (`own_window`) and, in Private mode, anything but the shared app
+(`off_target_app`). Dry-run resolves and reports the kind only.
+
+| | Windows | Linux |
+|---|---|---|
+| Apps | Start Menu shortcuts (ProgramData, then AppData), Notepad, Calculator, Paint, File Explorer and Task Manager from System32, App Paths (HKCU, then HKLM) | `.desktop` files in the XDG data dirs (Name, GenericName, Exec, desktop id); NoDisplay and Hidden skipped |
+| Folders | known folders (SHGetKnownFolderPath) | XDG user dirs (`~/.config/user-dirs.dirs`) |
+| Launch | ShellExecuteExW, `open` verb, no parameters | `gtk-launch <id>`, else Exec's argv with field codes removed; `xdg-open` for folders and links; never a shell |
+| Bring forward | Drive or a user's own open: AllowSetForegroundWindow, SW_SHOWNORMAL | the desktop decides |
+| Background, not forward | SW_SHOWNOACTIVATE (an app may ignore it, a running one may still come forward) | no activation token passed; many desktops focus the new window anyway |
+
+Not resolved yet: Microsoft Store apps with no Start Menu shortcut or App
+Paths entry on Windows, and Flatpak or Snap apps whose `.desktop` files sit
+outside the XDG data dirs on Linux. `open` was tested with fakes here, not on
+a real Windows or Linux desktop.
 
 ## Linux client
 

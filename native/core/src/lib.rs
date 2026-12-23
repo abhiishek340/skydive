@@ -14,6 +14,7 @@ pub mod frame_gate;
 pub mod interrupt;
 pub mod lines;
 pub mod media;
+pub mod open;
 pub mod plan;
 pub mod privacy;
 pub mod protocol;

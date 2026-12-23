@@ -6,8 +6,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input, Opener};
 use crate::frame_gate::{self, PixelLayout};
+use crate::open::{AppEntry, Catalog, KnownFolder, OpenTarget, PathStyle};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -255,7 +256,108 @@ impl ProcessProbe for FakeProbe {
 }
 
 /// Handles to inspect the fakes after they are boxed into `Backends`.
+/// The fake's home folder and its apps: FixtureApp (the Private-mode target
+/// the tests bind), Notes, Notepad, Google Chrome, Visual Studio Code,
+/// 1Password and SkyDive itself.
+pub const FAKE_HOME: &str = "/home/user";
+
+pub fn fake_apps() -> Vec<AppEntry> {
+    let entry = |name: &str, program: &str| AppEntry {
+        name: name.into(),
+        aliases: vec![],
+        generic: vec![],
+        launch: format!("/apps/{name}"),
+        program: Some(program.into()),
+    };
+    vec![
+        entry("FixtureApp", "/apps/bin/FixtureApp"),
+        entry("Notes", "/apps/bin/notes"),
+        entry("Notepad", "/apps/bin/notepad"),
+        entry("Google Chrome", "/apps/bin/chrome"),
+        entry("Visual Studio Code", "/apps/bin/code"),
+        entry("1Password", "/apps/bin/1password"),
+        entry("SkyDive", "/apps/bin/skydive"),
+    ]
+}
+
+/// An opener that launches nothing: it records what the session asked to
+/// open (`opened`: the target and whether to bring it forward).
+pub struct FakeOpener {
+    pub apps: Rc<RefCell<Vec<AppEntry>>>,
+    pub folders: Rc<RefCell<Vec<String>>>,
+    pub opened: Rc<RefCell<Vec<(OpenTarget, bool)>>>,
+    /// The app links open in (None: the OS does not say).
+    pub link_handler: Rc<RefCell<Option<AppEntry>>>,
+    /// Names the bound target answers to besides `--private NAME`.
+    pub process_names: Rc<RefCell<Vec<String>>>,
+    /// The next launch fails with this error.
+    pub fail_launch: Rc<RefCell<Option<String>>>,
+}
+
+impl Default for FakeOpener {
+    fn default() -> Self {
+        let home = FAKE_HOME;
+        FakeOpener {
+            apps: Rc::new(RefCell::new(fake_apps())),
+            folders: Rc::new(RefCell::new(vec![
+                home.into(),
+                format!("{home}/Downloads"),
+                format!("{home}/Documents"),
+                format!("{home}/Desktop"),
+            ])),
+            opened: Rc::default(),
+            link_handler: Rc::default(),
+            process_names: Rc::default(),
+            fail_launch: Rc::default(),
+        }
+    }
+}
+
+impl Opener for FakeOpener {
+    fn catalog(&mut self) -> Catalog {
+        let home = FAKE_HOME;
+        let folder = |name: &str, sub: &str| KnownFolder::new(name, &format!("{home}{sub}"));
+        Catalog {
+            home: home.into(),
+            style: PathStyle::Unix,
+            apps: self.apps.borrow().clone(),
+            folders: vec![
+                folder("home", ""),
+                folder("downloads", "/Downloads"),
+                folder("documents", "/Documents"),
+                folder("desktop", "/Desktop"),
+                folder("music", "/Music"),
+            ],
+        }
+    }
+    fn is_folder(&self, path: &str) -> bool {
+        self.folders.borrow().iter().any(|f| f == path)
+    }
+    fn link_handler(&self, _url: &str) -> Option<AppEntry> {
+        self.link_handler.borrow().clone()
+    }
+    fn process_names(&self, _target: TargetBinding) -> Vec<String> {
+        self.process_names.borrow().clone()
+    }
+    fn own_program(&self) -> Option<String> {
+        Some("/apps/bin/skydive-test".into())
+    }
+    fn launch(&mut self, target: &OpenTarget, front: bool) -> Result<&'static str, String> {
+        if let Some(e) = self.fail_launch.borrow_mut().take() {
+            return Err(e);
+        }
+        self.opened.borrow_mut().push((target.clone(), front));
+        Ok("launcher")
+    }
+}
+
 pub struct FakeHandles {
+    pub opened: Rc<RefCell<Vec<(OpenTarget, bool)>>>,
+    pub open_apps: Rc<RefCell<Vec<AppEntry>>>,
+    pub open_folders: Rc<RefCell<Vec<String>>>,
+    pub link_handler: Rc<RefCell<Option<AppEntry>>>,
+    pub process_names: Rc<RefCell<Vec<String>>>,
+    pub fail_launch: Rc<RefCell<Option<String>>>,
     pub windows: Rc<RefCell<Vec<WindowInfo>>>,
     pub grabs: Rc<RefCell<u32>>,
     pub fail_grabs: Rc<RefCell<u32>>,
@@ -291,7 +393,14 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     }
     let ax = FakeAccessibility::default();
     let input = FakeInput::default();
+    let opener = FakeOpener::default();
     let handles = FakeHandles {
+        opened: opener.opened.clone(),
+        open_apps: opener.apps.clone(),
+        open_folders: opener.folders.clone(),
+        link_handler: opener.link_handler.clone(),
+        process_names: opener.process_names.clone(),
+        fail_launch: opener.fail_launch.clone(),
         windows: capture.windows.clone(),
         grabs: capture.grabs.clone(),
         fail_grabs: capture.fail_grabs.clone(),
@@ -316,6 +425,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
             ax: Box::new(ax),
             input: Box::new(input),
             probe: Box::new(probe),
+            open: Some(Box::new(opener)),
         },
         handles,
     )

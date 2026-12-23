@@ -1,6 +1,7 @@
 //! The OS seams. Each client implements these for its platform; `fakes`
 //! implements them for tests on any OS.
 
+use crate::open::{AppEntry, Catalog, OpenTarget};
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -104,10 +105,50 @@ pub trait Input {
     fn let_go(&mut self) -> Result<Vec<String>, String>;
 }
 
+/// `open "name"`: what names resolve against, and the launcher. The session
+/// resolves (crate::open), runs every check on what the name resolved to
+/// (never-touch, SkyDive itself, the Private-mode target), and only then
+/// calls `launch`. Windows: Start Menu shortcuts, App Paths, known folders,
+/// ShellExecuteW. Linux: `.desktop` files, XDG user dirs, gtk-launch and
+/// xdg-open with argv, never a shell.
+pub trait Opener {
+    /// The apps and well-known folders, read for each `open` line.
+    fn catalog(&mut self) -> Catalog;
+    /// True for an existing folder (not a file).
+    fn is_folder(&self, path: &str) -> bool;
+    /// An app with what its listing left out filled in (a shortcut's
+    /// program), read only for apps a name matched. Default: as listed.
+    fn describe(&self, app: &AppEntry) -> AppEntry {
+        app.clone()
+    }
+    /// The app a link opens in, when the OS says (checked against the
+    /// never-touch list, SkyDive itself and the Private-mode target).
+    fn link_handler(&self, _url: &str) -> Option<AppEntry> {
+        None
+    }
+    /// Names the bound target process answers to besides `--private NAME`:
+    /// its process name, executable path and file name.
+    fn process_names(&self, _target: TargetBinding) -> Vec<String> {
+        Vec::new()
+    }
+    /// This client's own program, never opened.
+    fn own_program(&self) -> Option<String> {
+        std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())
+    }
+    /// Open what the session resolved and checked. `front`: bring it
+    /// forward (Drive, or a user's own open in Background); otherwise open
+    /// it without taking the user's focus where the OS allows. Returns
+    /// `observed.via`.
+    fn launch(&mut self, target: &OpenTarget, front: bool) -> Result<&'static str, String>;
+}
+
 /// Every OS seam a client needs, boxed so the session is OS-neutral.
 pub struct Backends {
     pub capture: Box<dyn Capture>,
     pub ax: Box<dyn Accessibility>,
     pub input: Box<dyn Input>,
     pub probe: Box<dyn ProcessProbe>,
+    /// None: this client cannot open apps, folders or links (it does not
+    /// declare the `open` capability, and the brain does not send `open`).
+    pub open: Option<Box<dyn Opener>>,
 }
