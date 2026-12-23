@@ -145,6 +145,18 @@ def test_a_right_hand_modifier_held_keeps_the_password_field_focused(monkeypatch
     assert ran == lines, ran
 
 
+@pytest.mark.parametrize("hold", ["cmd", "rightcmd"])
+def test_a_paste_under_a_held_cmd_says_it_pastes(monkeypatch, hold):
+    """`hold cmd` then `press v` pastes the clipboard as Cmd+V does. The
+    question says so: "type 1 character" would ask about one key while the
+    whole clipboard, which may hold a password, goes into the field."""
+    out: dict = {}
+    lines = [f"hold {hold}", "press v", f"release {hold}"]
+    ran, asked = asyncio.run(drive(monkeypatch, "background", "mcp", lines, focus=SECURE, approve=True, out=out))
+    assert asked == [PASTE + f" (held: {hold})"], asked
+    assert ran == lines, ran
+
+
 @pytest.mark.parametrize("line", NOT_TEXT)
 def test_other_keys_into_a_password_field_never_ask_as_typing(monkeypatch, line):
     out: dict = {}

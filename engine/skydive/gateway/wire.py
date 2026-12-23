@@ -43,6 +43,7 @@ from skydive.policy.gate import (
     SafetyGate,
     Verdict,
     line_keys,
+    typed_chars,
     types_into_field,
 )
 from skydive.storage.routines import Recording
@@ -226,18 +227,19 @@ def secret_text(cmd: Command, verdict: Verdict) -> bool:
     return Category.CREDENTIALS in verdict.categories and types_into_field(cmd)
 
 
-def shown_line(cmd: Command, secret: bool) -> str:
+def shown_line(cmd: Command, secret: bool, held: Iterable[str] = ()) -> str:
     """The line as the confirmation shows it: with secret typed text, only
     how many characters it types (`type 7 characters`, `type #3 7
     characters`; a press or hold of a character key `type 1 character`, a
-    paste `paste the clipboard`); otherwise the line itself."""
+    paste `paste the clipboard`, `press v` under a held Cmd too); otherwise
+    the line itself. `held`: the keys already down."""
     if not secret:
         return cmd.raw
     if cmd.verb not in TEXT_VERBS:
-        keys = line_keys(cmd)
-        if pastes(frozenset(keys)) and not keys & CHAR_KEYS - {"v"}:
+        typed = typed_chars(cmd, held)
+        if not typed and pastes(frozenset(line_keys(cmd) | {unside(k) for k in held})):
             return "paste the clipboard"
-        n = max(1, len(keys & CHAR_KEYS))
+        n = max(1, typed)
         return f"type {n} character{'' if n == 1 else 's'}"
     n = len(cmd.args["text"])
     where = f" #{cmd.args['el']}" if cmd.verb == "el_type" else ""
@@ -415,7 +417,7 @@ class WireGate(SafetyGate):
         # so a button that calls itself "Cancel" reads as the app's label.
         # Text typed into a password or credential field never reaches the
         # screen: the prompt says how many characters, not which.
-        line = shown_line(cmd, secret_text(cmd, verdict))
+        line = shown_line(cmd, secret_text(cmd, verdict), self.held)
         if verdict.reason.startswith("target is "):
             what = f"{line} (the app labels it {verdict.reason.removeprefix('target is ')})"
         elif verdict.reason.startswith("the focused element") or verdict.stage == "unsure":
