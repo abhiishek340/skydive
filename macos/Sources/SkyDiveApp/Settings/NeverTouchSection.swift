@@ -5,7 +5,8 @@ import SwiftUI
 /// Settings > Privacy > Never Touch: apps SkyDive never captures or touches
 /// (P-12). The list is added to the brain's config file list (it can never
 /// remove one there) and reaches only the brain SkyDive starts; a change
-/// restarts it.
+/// restarts it. The app also enforces the list itself (SessionConfig
+/// .neverTouch), so a brain it did not start cannot skip it.
 struct NeverTouchSection: View {
     @ObservedObject var state: AppState
     @ViewState private var draft = ""

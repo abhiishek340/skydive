@@ -62,6 +62,10 @@ public struct SessionConfig {
     /// on by default). Full-screen capture only: Private mode frames never
     /// hold the drawing layer.
     public var drawingsVisible = true
+    /// The user's never-touch apps (Settings). The client enforces them
+    /// itself, added to the brain's list in session.created: a brain this
+    /// app did not start never got them.
+    public var neverTouch: [String] = []
     public init() {}
 }
 
@@ -344,12 +348,18 @@ public final class ClientSession {
         // the never-touch list (and, with a token, the brain's proof).
     }
 
-    /// Apps the user marked never touch, from session.created: blacked out of
-    /// every frame and never given input (NeverTouchList).
+    /// Apps the user marked never touch, from session.created plus the
+    /// Settings list (`config.neverTouch`): blacked out of every frame and
+    /// never given input (NeverTouchList). The brain's list can add apps,
+    /// never remove one of the user's.
     private(set) var neverTouch = NeverTouchList()
 
     func applyNeverTouch(_ entries: [String]?) {
-        neverTouch = NeverTouchList(entries ?? [])
+        var merged: [String] = []
+        for e in config.neverTouch + (entries ?? []) where !merged.contains(where: { $0.caseInsensitiveCompare(e) == .orderedSame }) {
+            merged.append(e)
+        }
+        neverTouch = NeverTouchList(merged)
         executor.neverTouch = neverTouch
         if !neverTouch.isEmpty { events.log("never touch: \(neverTouch.entries.count) app(s) blacked out and refused") }
     }

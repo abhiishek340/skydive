@@ -969,6 +969,7 @@ final class AppState: ObservableObject {
         overlay.setVisibleToCapture(letModelSeeSkyDive)
         cfg.drawingsVisible = drawingsVisible
         overlay.drawing.setVisibleToModel(drawingsVisible)
+        cfg.neverTouch = brainTuning.neverTouch  // enforced here even when the brain never got it
         cfg.speakLive = liveVoice
         cfg.speech = speechSettings
         // Read only when the cloud voice is picked; it stays in this process.

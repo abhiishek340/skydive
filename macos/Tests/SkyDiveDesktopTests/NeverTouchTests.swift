@@ -99,6 +99,35 @@ import Testing
         s.close()
     }
 
+    /// The Settings list reaches only a brain the app starts. A brain started
+    /// elsewhere sends its own list, or none: the client enforces both.
+    @MainActor @Test func theSettingsListIsEnforcedWhateverTheBrainSends() {
+        func session(brainSends list: [String]?) -> ClientSession {
+            var cfg = SessionConfig()
+            cfg.mode = .background
+            cfg.captureEnabled = false
+            cfg.neverTouch = ["1Password", "com.example.bank"]
+            let s = ClientSession(config: cfg)
+            s.opened()
+            var data: [String: JSONValue] = ["session": "s_1", "brain": "elsewhere/1.0"]
+            if let list { data["never_touch"] = .array(list.map { .string($0) }) }
+            s.handle(Envelope(type: EventType.sessionCreated, ts: 0, data: .object(data)))
+            return s
+        }
+        let none = session(brainSends: nil)
+        defer { none.close() }
+        #expect(none.executor.neverTouch.matches(name: "1Password 8", bundleID: nil))
+        #expect(none.executor.neverTouch.matches(name: "Bank", bundleID: "com.example.bank"))
+        #expect(none.configCapture().neverTouch == none.neverTouch)  // blacked out of frames too
+        #expect(!none.executor.neverTouch.matches(name: "Notes", bundleID: "com.apple.Notes"))
+
+        let both = session(brainSends: ["Mail", "1password"])
+        defer { both.close() }
+        #expect(both.neverTouch.entries == ["1Password", "com.example.bank", "Mail"])  // merged, no duplicate
+        #expect(both.executor.neverTouch.matches(name: "Mail", bundleID: nil))
+        #expect(both.executor.neverTouch.matches(name: "1Password", bundleID: nil))
+    }
+
     @Test func wholeScreenFramesGoOutWithTheWindowsBlack() {
         let w = 200, h = 100
         let white = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
