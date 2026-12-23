@@ -236,7 +236,7 @@ private func action(_ title: String, of row: NoticeRow?) -> NoticeAction? {
         let s = rig.state()
         s.answer = "hello"
         s.insertAnswer(after: 0)
-        #expect(s.answerNote == "Not connected to the brain.")
+        #expect(s.answerNote == "Not connected")  // a short note, like "Copied"; no "brain"
         #expect(!s.insertPending)
     }
 

@@ -149,7 +149,7 @@ final class RoutinesModel: ObservableObject {
     /// Why Run is unavailable now, or nil.
     var runBlocked: String? {
         switch brainAccepts {
-        case nil: return "Connect to the brain to run a routine."
+        case nil: return "Connect to run a routine."
         case false?: return "The connected brain does not accept routines."
         default: return nil
         }
@@ -171,7 +171,7 @@ final class RoutinesModel: ObservableObject {
             note = "Sent “\(name)”. It runs in the current mode; see History."
             problem = nil
         } else {
-            problem = "Not connected to the brain."
+            problem = "Not connected."
         }
     }
 
@@ -185,7 +185,7 @@ final class RoutinesModel: ObservableObject {
             if brainAccepts == true, startRun(name, true) {
                 note = "Scheduled “\(name)” sent."
             } else {
-                let why = runBlocked ?? (consentMissing() ? "Sharing is not allowed yet." : "Not connected to the brain.")
+                let why = runBlocked ?? (consentMissing() ? "Sharing is not allowed yet." : "Not connected.")
                 note = "Scheduled “\(name)” skipped: \(why)"
             }
         }

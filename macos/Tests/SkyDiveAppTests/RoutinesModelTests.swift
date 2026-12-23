@@ -96,7 +96,7 @@ import Testing
         m.run(name: "not saved")
         #expect(w.runs.count == 1 && w.runs[0] == ("weekly report", false))
         m.disconnected()
-        #expect(m.runBlocked != nil)
+        #expect(m.runBlocked == "Connect to run a routine.")  // plain words: no "brain"
     }
 
     @Test func dueSchedulesAreSentAsScheduledRuns() {
@@ -139,7 +139,7 @@ import Testing
         m.save(m.candidates[0], name: "weekly report")
         m.run(name: "weekly report")
         #expect(w.runs.isEmpty)
-        #expect(m.problem == RoutinesModel.consentProblem && asked == 1)  // not "Not connected to the brain."
+        #expect(m.problem == RoutinesModel.consentProblem && asked == 1)  // not "Not connected."
         m.consentMissing = { false }
         m.run(name: "weekly report")
         #expect(w.runs.count == 1 && m.problem == nil)

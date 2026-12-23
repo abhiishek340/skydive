@@ -1694,7 +1694,7 @@ final class AppState: ObservableObject {
     func insertAnswer(after delay: TimeInterval = 0.35) {
         guard let answer else { return }
         guard let session, status == .connected else {
-            answerNote = "Not connected to the brain."
+            answerNote = "Not connected"  // short, as "Copied" and "Inserted"
             return
         }
         NSApp.deactivate()
