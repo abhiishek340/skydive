@@ -294,7 +294,7 @@ final class AppState: ObservableObject {
     @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
     /// Ask before sending, deleting, paying or entering credentials (default
     /// on). Off: SkyDive never asks. Sent to the brain in session.create.
-    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky, tightens: confirmRisky) } }
+    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
     /// Settings > Privacy > Safety "Time to decide". A stored value outside
     /// the three choices (1 to 10 s were allowed before) is kept and listed.
     @Published var countdown: Int {
@@ -329,7 +329,7 @@ final class AppState: ObservableObject {
     @Published var letModelSeeSkyDive: Bool {
         didSet {
             defaults.set(letModelSeeSkyDive, forKey: "seeSkyDive")
-            captureChanged(oldValue != letModelSeeSkyDive, tightens: !letModelSeeSkyDive)
+            captureChanged(oldValue != letModelSeeSkyDive)
         }
     }
     /// Settings > Privacy > Share "All displays": every display in each frame
@@ -337,7 +337,7 @@ final class AppState: ObservableObject {
     @Published var shareAllDisplays: Bool {
         didSet {
             defaults.set(shareAllDisplays, forKey: "shareAllDisplays")
-            captureChanged(oldValue != shareAllDisplays, tightens: !shareAllDisplays)
+            captureChanged(oldValue != shareAllDisplays)
         }
     }
     /// Drawings: the model may draw on screen, sees its own drawings in the
@@ -352,7 +352,7 @@ final class AppState: ObservableObject {
         didSet {
             defaults.set(drawingsVisible, forKey: "drawingsVisible")
             overlay.drawing.setVisibleToModel(drawingsVisible)
-            captureChanged(oldValue != drawingsVisible, tightens: !drawingsVisible)
+            captureChanged(oldValue != drawingsVisible)
         }
     }
     @Published var cursorSpeed: Theme.Buddy.Speed {
@@ -361,8 +361,8 @@ final class AppState: ObservableObject {
     @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
     /// `screen` (default): the whole display goes to the model. `app`: Private
     /// mode, only `privateApp`'s windows.
-    @Published var captureMode: CaptureMode { didSet { defaults.set(captureMode.rawValue, forKey: "captureMode"); captureChanged(oldValue != captureMode, tightens: captureMode == .app) } }
-    @Published var privateApp: String { didSet { defaults.set(privateApp, forKey: "privateApp"); captureChanged(oldValue != privateApp && captureMode == .app, tightens: true) } }
+    @Published var captureMode: CaptureMode { didSet { defaults.set(captureMode.rawValue, forKey: "captureMode"); captureChanged(oldValue != captureMode) } }
+    @Published var privateApp: String { didSet { defaults.set(privateApp, forKey: "privateApp"); captureChanged(oldValue != privateApp && captureMode == .app) } }
     /// The companies the user accepted in the disclosure (what SkyDive
     /// sends, and to whom). Stored as a set, so turning Live on or switching
     /// the model to a company not in it asks again before any frame or audio
@@ -542,7 +542,13 @@ final class AppState: ObservableObject {
     /// last one may still be going (sent once `session.created` arrives).
     var pendingSpeech: [PendingSpeech] = []
     var forcedMode: InputMode?
-    var session: ClientSession?
+    var session: ClientSession? {
+        // openSession assigns it right after reading these settings into its config.
+        didSet { if session !== oldValue { sessionStartedWith = session == nil ? nil : sessionSettingsNow } }
+    }
+    /// The settings the running session read when it started (Share, "Ask
+    /// before…", Pointer): what `sessionSettingsChanged` compares a change with.
+    private(set) var sessionStartedWith: SessionSettings?
     /// Replaced in tests by a fake that never opens the microphone.
     var mic: MicInput = MicStreamer()
     /// Where the pointer is, in global points; replaced in tests.
@@ -816,22 +822,35 @@ final class AppState: ObservableObject {
     }
 
     /// A capture change takes effect on a fresh session.
-    /// `tightens`: the change shares less or asks more (see `sessionSettingsChanged`).
-    func captureChanged(_ changed: Bool, tightens: Bool = false) {
+    func captureChanged(_ changed: Bool) {
         guard changed, !holdingCaptureChanges else { return }
-        sessionSettingsChanged(tightens: tightens)
+        sessionSettingsChanged()
+    }
+
+    /// The settings a session reads when it starts, as it reads them.
+    var sessionSettingsNow: SessionSettings {
+        SessionSettings(confirmRisky: confirmRisky, captureMode: captureMode,
+                        privateApp: captureMode == .app ? privateApp : "",
+                        allDisplays: shareAllDisplays && captureMode == .screen,
+                        seeSkyDive: letModelSeeSkyDive, drawingsVisible: drawingsVisible, pointerTolerance: pointerTolerance)
     }
 
     /// A setting the session reads when it starts (Share, "Ask before…",
-    /// Pointer) changed; a fresh session picks it up. Reconnecting ends the
-    /// running task and drops queued requests, so during a task:
-    /// - a change that shares less or asks more applies now: the task stops,
-    ///   and the popover and Settings say so;
+    /// Pointer) changed; a fresh session picks it up. Compared with what the
+    /// running session started with: back to those, nothing is left to apply.
+    /// Reconnecting ends the running task and drops queued requests, so during a task:
+    /// - settings that share less or ask more than the session's apply now:
+    ///   the task stops, and the popover and Settings say so;
     /// - any other change waits for the task (`applyWaitingSettings`).
-    func sessionSettingsChanged(tightens: Bool = false) {
+    func sessionSettingsChanged() {
         guard session != nil else { return }
+        let now = sessionSettingsNow
+        if let start = sessionStartedWith, now == start {
+            settingsWaitForTask = false  // undone: the session already runs with these
+            return
+        }
         guard taskInFlight else { return connect() }
-        guard tightens else {
+        guard let start = sessionStartedWith, now.tighter(than: start) else {
             settingsWaitForTask = true
             return
         }
@@ -866,7 +885,6 @@ final class AppState: ObservableObject {
         get { captureMode == .app ? .oneApp : shareAllDisplays ? .allDisplays : .thisDisplay }
         set {
             let before = shareScope
-            let narrower = newValue.rank < before.rank
             holdingCaptureChanges = true
             switch newValue {
             case .oneApp: captureMode = .app  // all displays only applies to the whole screen
@@ -875,7 +893,7 @@ final class AppState: ObservableObject {
                 captureMode = .screen
             }
             holdingCaptureChanges = false
-            captureChanged(shareScope != before, tightens: narrower)
+            captureChanged(shareScope != before)
         }
     }
 
@@ -1795,6 +1813,29 @@ extension TaskRecord {
 /// a task's end, a disconnect and quitting are written at once. Masking,
 /// encoding and the file write run in order on a serial queue, off the main
 /// thread. `later`, `now` and `flush` are called on the main thread.
+/// The settings a session reads when it starts (Share, "Ask before…",
+/// Pointer), as `AppState.sessionStartedWith` keeps them.
+struct SessionSettings: Equatable {
+    var confirmRisky: Bool
+    var captureMode: CaptureMode
+    var privateApp: String  // "" unless one app is shared
+    var allDisplays: Bool  // whole-screen sharing only
+    var seeSkyDive: Bool
+    var drawingsVisible: Bool
+    var pointerTolerance: PointerTolerance
+
+    private var shareRank: Int { (captureMode == .app ? ShareScope.oneApp : allDisplays ? .allDisplays : .thisDisplay).rank }
+
+    /// These share less or ask more than `start` in at least one way: a
+    /// narrower share or another shared app, "Ask before…" on, SkyDive or
+    /// the drawings hidden from the model.
+    func tighter(than start: SessionSettings) -> Bool {
+        shareRank < start.shareRank || (captureMode == .app && start.captureMode == .app && privateApp != start.privateApp)
+            || (confirmRisky && !start.confirmRisky) || (!seeSkyDive && start.seeSkyDive)
+            || (!drawingsVisible && start.drawingsVisible)
+    }
+}
+
 final class HistorySaver {
     typealias Write = ([TaskRecord], String?) -> Void
     private let write: Write

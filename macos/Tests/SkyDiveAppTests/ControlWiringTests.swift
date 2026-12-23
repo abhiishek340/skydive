@@ -852,9 +852,61 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         let s = running(rig)
         s.pointerTolerance = .assistive  // waits
         #expect(s.settingsWaitForTask && rig.brainStarts == 0)
-        s.confirmRisky.toggle()  // Ask before off: waits too
-        s.confirmRisky.toggle()  // on again: now
-        expectStoppedNow(rig, s, "Ask before on")
+        s.confirmRisky = false  // Ask before off: waits too
+        #expect(s.settingsWaitForTask && rig.brainStarts == 0)
+        s.shareScope = .oneApp  // shares less: now, with the others
+        expectStoppedNow(rig, s, "Share to one app")
+        s.session = nil
+    }
+
+    /// Undoing a change that waits leaves the session as it started: the
+    /// task keeps running and nothing is left to apply. "Safer" is judged
+    /// against what the session started with, not the value just before.
+    @Test func undoingAWaitingChangeKeepsTheTask() {
+        let undos: [(String, (AppState) -> Void, (AppState) -> Void)] = [
+            ("Ask before", { $0.confirmRisky = false }, { $0.confirmRisky = true }),
+            ("Share", { $0.shareScope = .allDisplays }, { $0.shareScope = .thisDisplay }),
+            ("SkyDive shown", { $0.letModelSeeSkyDive = true }, { $0.letModelSeeSkyDive = false }),
+            ("Drawings shown", { $0.drawingsVisible = true }, { $0.drawingsVisible = false }),
+            ("Pointer", { $0.pointerTolerance = .assistive }, { $0.pointerTolerance = .standard }),
+        ]
+        for (what, change, undo) in undos {
+            let rig = Rig("settings-undo")
+            defer { rig.tearDown() }
+            let s = rig.consented()
+            s.confirmRisky = true  // no session yet: nothing reconnects
+            s.shareScope = .thisDisplay
+            s.letModelSeeSkyDive = false
+            s.drawingsVisible = false
+            s.pointerTolerance = .standard
+            let r = running(rig)
+            s.session = r.session  // started with the values above
+            s.brainSession = r.brainSession
+            s.tasks = r.tasks
+            change(s)
+            #expect(s.settingsWaitForTask, "\(what): waits")
+            undo(s)
+            #expect(rig.brainStarts == 0 && s.tasks[0].state == "active", "\(what): the task keeps running")
+            #expect(!s.settingsWaitForTask && !s.stoppedForSettings, "\(what): nothing left to apply")
+            s.session = nil
+        }
+    }
+
+    @Test func anotherSharedAppAndBackKeepsTheTask() {
+        let rig = Rig("settings-undo-app")
+        defer { rig.tearDown() }
+        let s = rig.consented()
+        s.shareScope = .oneApp
+        s.privateApp = "Mail"
+        let r = running(rig)
+        s.session = r.session
+        s.brainSession = r.brainSession
+        s.tasks = r.tasks
+        s.shareScope = .allDisplays  // wider: waits
+        s.shareScope = .oneApp  // back to Mail only
+        #expect(rig.brainStarts == 0 && !s.settingsWaitForTask && !s.stoppedForSettings)
+        s.privateApp = "Notes"  // another app: now
+        expectStoppedNow(rig, s, "Another shared app")
         s.session = nil
     }
 
