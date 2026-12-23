@@ -819,8 +819,11 @@ class Session:
             await self.start_scheduled(d["text"])
             return
         # Typed by the user, unless it is a History replay: a replayed
-        # title may be model text, so it never becomes a user task.
-        await self.start(d["text"], user=not replay, pointer=_point(d.get("pointer")))
+        # title may be model text, so it never becomes a user task, and it
+        # runs as a dry run for that task only: the session keeps its mode.
+        await self.start(
+            d["text"], mode="dry-run" if replay else None, user=not replay, pointer=_point(d.get("pointer"))
+        )
 
     async def start_scheduled(self, name: str) -> None:
         """A scheduled routine run (T11.3): refused while the screen is locked or

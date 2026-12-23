@@ -201,7 +201,7 @@
       "properties": {
         "text": {"type": "string"},
         "routine_only": {"type": "boolean", "description": "Explicit Run button. Reject if the named routine is absent. Never treat the name as a new planner prompt."},
-        "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
+        "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered, and it runs as a dry run for that task only (the session keeps its mode). Absent or false: typed by the user."},
         "scheduled": {"type": "boolean", "description": "Only with routine_only: a run the client started on a schedule (T11.3). The brain refuses it while the screen is locked or not shared, and makes the first scheduled run of each routine a dry run."}
       },
       "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "run weekly report", "routine_only": true, "scheduled": true}]

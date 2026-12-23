@@ -208,7 +208,8 @@ struct HistoryView: View {
             HStack(spacing: Theme.Space.xs) {
                 IconButton("arrow.counterclockwise", help: "Replay as Dry Run",
                            hint: "Asks for this task again in Dry Run: it plans and clicks nothing") {
-                    state.mode = .dryRun
+                    // The brain runs a replay as a dry run for that task only:
+                    // the mode you picked stays (it used to switch to Dry Run for good).
                     state.ask(t.title, replay: true)  // never remembered: the title may be model text
                 }
                 shareMenu(t)

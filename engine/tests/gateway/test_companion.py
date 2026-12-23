@@ -368,3 +368,22 @@ def test_history_replay_is_never_a_user_task(monkeypatch):
             await until(ws, "error", code="bad_event")
 
     asyncio.run(run())
+
+
+def test_history_replay_is_a_dry_run_for_that_task_only(monkeypatch):
+    """Before: History's "Replay as Dry Run" switched the app to Dry Run for
+    good, so later requests silently did nothing. Now the replay alone is a
+    dry run and the session keeps its mode."""
+    planner = FakeProvider(script='click 10 10\ndone "ok"\n')
+    monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client("background") as (ws, s):
+            await send(ws, "input.text.append", text="draft the report", replay=True)
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == "click 10 10" and c["mode"] == "dry-run"
+            await ack(ws, c)
+            await updates_until(ws, "draft the report", "done")
+            assert s.mode == "background" and s.session_mode == "background"
+
+    asyncio.run(run())
