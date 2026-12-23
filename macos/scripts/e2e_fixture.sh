@@ -46,6 +46,13 @@
 #                and an after picture (owner-only, at most 640 px wide) that
 #                its receipt names; FixtureApp's playground shows a password
 #                field, so a task there keeps none and says why
+#   queue-takeover a second queue_restore client connected while the first
+#                owns the saved queue gets nothing, then takes it, paused,
+#                once the first lets go, and saves its queue from then on
+#   window-title client.state carries FixtureApp's focused window title
+#                (P-14), on change, spaces collapsed, capped at 200; the
+#                recipient check matches a send on it. Needs a FixtureApp.app
+#                with FIXTURE_TITLE_FROM_SEARCH, else says so and checks less
 #   queue-restore requests waiting behind a task survive a brain restart
 #                (P-30): they come back paused to a client that declares
 #                queue_restore, nothing runs on its own, task.activate starts
@@ -163,6 +170,7 @@ scenario_never_touch() {
   grep -E "session.created|capture|frame seq|cmd |error|never" "$LOG/client.log" || true
   expect_match "the client says why it was refused" "$(grep 'disconnected' "$LOG/client.log" | head -1)" 'never touch'
   expect "frames of FixtureApp sent" "$(grep -c 'frame seq=' "$LOG/client.log" || true)" "0"
+  expect "window titles sent" "$(grep -c 'client.state window_title "' "$LOG/client.log" || true)" "0"
   expect "commands that ran" "$(grep -c 'cmd c_[0-9]* ok' "$LOG/client.log" || true)" "0"
   expect "input events FixtureApp received" "$(fixture_events)" "$before"
   expect "search field" "$(value search-field)" ""
@@ -802,6 +810,56 @@ scenario_receipt_pictures() {
   e2e_cleanup
 }
 
+# The window titles client.state carried, in order, one per line.
+sent_titles() { sed -n 's/^.* client\.state window_title "\(.*\)" ([0-9]* characters)$/\1/p' "$LOG/client.log"; }
+# Search FixtureApp for QUERY through the brain, then wait for its title in client.state.
+search_for() {
+  ctl act "click $(at search-field)" "press cmd+a" "type $1" "press return" >>"$LOG/act.json" 2>&1 || true
+}
+
+scenario_window_title() {
+  e2e_log window-title
+  echo "== window-title: client.state names FixtureApp's focused window (P-14), cleaned and capped"
+  E2E_TITLE_FROM_SEARCH=1 start_fixture
+  front="$(frontmost)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' 'done "nothing to do"' >"$SCRIPT"  # act builds the brain's model too: the file must exist
+  start_brain --decider fake --runs-dir "$LOG/data/runs"
+  start_requests_client --mode background --confirm yes --once 90
+  wait_for "$LOG/client.log" 'client\.state window_title "' 5 || true
+  expect "the title sent" "$(sent_titles | tail -1)" "FixtureApp"
+  sleep 1.2  # a title that changes is sent at most once a second
+  search_for '"Ada Lovelace"'
+  wait_for "$LOG/client.log" 'window_title "FixtureApp: Ada' 5 || true
+  if [ "$(value result-label)" = "Results for Ada Lovelace" ] && ! sent_titles | grep -q 'FixtureApp: Ada'; then
+    title_now="$("$CLIENT" ax --app FixtureApp --depth 1 2>/dev/null | head -2 | tr '\n' ' ')"
+    echo "   (FixtureApp kept its title after the search: this FixtureApp.app predates FIXTURE_TITLE_FROM_SEARCH; rebuild it. AX: $title_now)"
+    expect "the title sent" "$(sent_titles | tail -1)" "FixtureApp"
+    e2e_cleanup
+    return
+  fi
+  expect "a new title, sent on change" "$(sent_titles | tail -1)" "FixtureApp: Ada Lovelace"
+  # The recipient check reads it: a send to Ada Lovelace, with no To field
+  # on screen, matches on the window title (receipt evidence). The search
+  # added result rows, so the Send button moved: locate it now.
+  printf '%s\n' "click $(at send-button)" 'done "sent"' >"$SCRIPT"
+  request "send a message to Ada Lovelace"
+  wait_endings 1 15 || true
+  expect_match "the recipient check matched on the title" \
+    "$(grep 'receipt 1 ' "$LOG/client.log")" "window title 'FixtureApp: Ada Lovelace' matches 'Ada Lovelace'"
+  sleep 1.2
+  search_for '"Ada      Lovelace   again"'
+  wait_for "$LOG/client.log" 'window_title "FixtureApp: Ada Lovelace again"' 5 || true
+  expect "spaces collapsed" "$(sent_titles | tail -1)" "FixtureApp: Ada Lovelace again"
+  sleep 1.2
+  long="$("$PY" -c 'print("x" * 250)')"
+  search_for "\"$long\""
+  wait_for "$LOG/client.log" 'window_title "FixtureApp: xxx' 5 || true
+  expect "capped at 200 characters" "$(grep 'window_title "FixtureApp: xxx' "$LOG/client.log" | tail -1 | sed 's/.*(\([0-9]*\) characters)$/\1/')" "200"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
 # The brain's saved queue (P-30): its requests' words, one per line.
 saved_queue() {
   [ -f "$LOG/data/queue-$PORT.json" ] || { echo "(no file)"; return; }
@@ -813,6 +871,74 @@ for r in json.load(open(sys.argv[1]))["requests"]:
 }
 # The id of the newest listed task titled TITLE.
 task_id_of() { grep -F " \"$1\"" "$LOG/client.log" | grep -E 'task [0-9]+ ' | tail -1 | sed 's/.* task \([0-9]*\) .*/\1/'; }
+
+scenario_queue_takeover() {
+  e2e_log queue-takeover
+  echo "== queue-takeover: a second client takes the saved queue once the first lets go (P-30)"
+  start_fixture
+  front="$(frontmost)"
+  button="$(at search-button)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' 'wait 5000' 'wait 5000' 'wait 5000' 'wait 5000' 'done "should not get here"' >"$SCRIPT"
+  start_brain --decider fake
+  start_requests_client --mode background --confirm yes --once 90 --queue-restore
+  request "wait a long time"
+  wait_for "$LOG/client.log" 'task 1 active "wait a long time"' 5 || true
+  request "press the search button"
+  request "scroll down"
+  wait_for "$LOG/client.log" 'task 3 queued ' 5 || true
+  sleep 0.5
+  expect "saved" "$(saved_queue | tr '\n' ';')" "press the search button | None;scroll down | None;"
+  # Restart this run's brain (by its pid); the first client goes with it.
+  kill "$BRAINPID"
+  for _ in $(seq 50); do
+    kill -0 "$BRAINPID" 2>/dev/null || break
+    sleep 0.1
+  done
+  BRAINPID=""
+  stop_client
+  mv "$LOG/client.log" "$LOG/client-before.log"
+  mv "$LOG/brain.log" "$LOG/brain-before.log"
+  printf '%s\n---\n%s\n' "click $button" 'done "searched"' >"$SCRIPT"
+  start_brain --decider fake
+  # Client A takes the saved queue.
+  start_requests_client --mode background --confirm yes --once 90 --queue-restore
+  wait_for "$LOG/client.log" 'queued "scroll down" paused' 5 || true
+  expect "A got both back, paused" "$(grep -cE 'task [0-9]+ queued "(press the search button|scroll down)" paused' "$LOG/client.log" || true)" "2"
+  a_pid=$CLIENTPID
+  # Client B connects while A is still attached: it must not get them yet.
+  REQB="$LOG/requests-b.txt"
+  : >"$REQB"
+  "$CLIENT" connect --brain "ws://127.0.0.1:$PORT" --target-app FixtureApp --capture app --requests "$REQB" \
+    --mode background --confirm yes --once 60 --queue-restore >"$LOG/client-b.log" 2>&1 &
+  b_pid=$!
+  wait_for "$LOG/client-b.log" "frame seq=1 " 10 || true
+  sleep 2
+  expect "B gets nothing while A owns the queue" "$(grep -c ' queued ' "$LOG/client-b.log" || true)" "0"
+  # A lets go (its own pid): B takes the saved queue, paused.
+  kill "$a_pid"
+  CLIENTPID=$b_pid  # e2e_cleanup stops B
+  wait_for "$LOG/client-b.log" 'queued "scroll down" paused' 5 || true
+  expect "B got both, paused" \
+    "$(grep -E 'task [0-9]+ queued ' "$LOG/client-b.log" | sed 's/^.* task [0-9]* //' | sort -u | tr '\n' ';')" \
+    'queued "press the search button" paused;queued "scroll down" paused;'
+  sleep 3
+  expect "nothing ran on its own" "$(grep -cE ' active |cmd c_' "$LOG/client-b.log" || true)" "0"
+  id="$(grep -F ' "press the search button"' "$LOG/client-b.log" | grep -E 'task [0-9]+ ' | tail -1 | sed 's/.* task \([0-9]*\) .*/\1/')"
+  printf '@activate %s\n' "$id" >>"$REQB"
+  wait_for "$LOG/client-b.log" '"press the search button" ending=' 10 || true
+  sleep 0.5
+  expect "B started it" "$(grep -F '"press the search button" ending=' "$LOG/client-b.log" | tail -1 | sed 's/.* ending=//; s/ routine offered.*//')" "done: Searched"
+  expect "and acted" "$(value result-label)" "Type something first"
+  expect "B saves its queue now" "$(saved_queue | tr '\n' ';')" "scroll down | None;"
+  ctl stop >"$LOG/stop.json" 2>&1 || true
+  wait_for "$LOG/client-b.log" '"scroll down" ending=' 5 || true
+  expect "a stop ends it" "$(grep -F '"scroll down" ending=' "$LOG/client-b.log" | tail -1 | sed 's/.* ending=//')" \
+    "stopped: Not started: you stopped"
+  expect "and clears the file" "$(saved_queue)" "(no file)"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
 
 scenario_queue_restore() {
   e2e_log queue-restore
@@ -941,7 +1067,7 @@ scenario_idle() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-keys secure-batch speed open stop quit phrases queue routine replay receipts receipt-pictures queue-restore idle
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-keys secure-batch speed open stop quit phrases queue routine replay receipts receipt-pictures queue-restore queue-takeover window-title idle
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
@@ -961,7 +1087,9 @@ for s in "$@"; do
     replay) scenario_replay ;;
     receipts) scenario_receipts ;;
     receipt-pictures) scenario_receipt_pictures ;;
+    window-title) scenario_window_title ;;
     queue-restore) scenario_queue_restore ;;
+    queue-takeover) scenario_queue_takeover ;;
     idle) scenario_idle ;;
     *) echo "unknown scenario '$s'" >&2; exit 2 ;;
   esac

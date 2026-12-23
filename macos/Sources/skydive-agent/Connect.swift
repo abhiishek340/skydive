@@ -120,6 +120,17 @@ enum Connect {
             }
             log(line)
         }
+        // The focused window's title client.state carries (P-14), on change.
+        // Private mode only: on the whole screen it is another app's, so only
+        // its length is logged.
+        var sentTitle: String??
+        s.events.stateSent = { st in
+            guard sentTitle != .some(st.window_title) else { return }
+            sentTitle = .some(st.window_title)
+            guard let t = st.window_title else { return log("client.state window_title none") }
+            log(cfg.isPrivate ? "client.state window_title \"\(t)\" (\(t.count) characters)"
+                : "client.state window_title [\(t.count) characters]")
+        }
         s.events.receipt = { r in
             // Already scrubbed by the brain (typed text masked): logged as sent.
             let json = (try? JSONEncoder().encode(r.receipt)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"

@@ -106,6 +106,9 @@ public struct SessionEvents {
     public var handsFree: (HandsFreeState) -> Void = { _ in }
     public var receipt: (TaskReceipt) -> Void = { _ in }
     public var watch: (WatchUpdated) -> Void = { _ in }
+    /// A client.state went to the brain (only when it changed). For the
+    /// headless client's log; the app does not use it.
+    public var stateSent: (ClientState) -> Void = { _ in }
     /// Esc was pressed (once or twice): hands-free turns off (T9.8).
     public var escape: () -> Void = {}
     public var voiceHeard: (VoiceHeard) -> Void = { _ in }
@@ -939,6 +942,7 @@ public final class ClientSession {
             data = .object(o)
         }
         connection.send(Envelope(type: EventType.clientState, session: sessionID, ts: clock.now(), data: data))
+        events.stateSent(s)
     }
 
     // MARK: - Incoming

@@ -92,7 +92,9 @@ start_fixture() {
     exit 2
   fi
   # E2E_PLAYGROUND=0: only the main controls (no password field on screen).
+  # E2E_TITLE_FROM_SEARCH=1: each search sets the window title.
   open -g -n --env FIXTURE_ACCESSORY=1 --env FIXTURE_PLAYGROUND="${E2E_PLAYGROUND:-1}" --env FIXTURE_LOG=1 \
+    --env FIXTURE_TITLE_FROM_SEARCH="${E2E_TITLE_FROM_SEARCH:-0}" \
     --stderr "$LOG/fixture.log" "$FIXTURE"
   FIXPID=""
   for _ in $(seq 50); do

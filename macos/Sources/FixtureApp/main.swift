@@ -18,6 +18,8 @@ import SwiftUI
 //                         and capture then refuses ("no capturable window")
 //   FIXTURE_LOG=1         log every input event the app receives (stderr)
 //   FIXTURE_ACTIVATE=1    activate on launch (manual runs only)
+//   FIXTURE_TITLE_FROM_SEARCH=1  each search sets the window title to
+//                         "FixtureApp: <query>" (the client's window_title, P-14)
 
 final class FixtureModel: ObservableObject {
     @Published var query = ""
@@ -33,8 +35,11 @@ final class FixtureModel: ObservableObject {
     @Published var keys = "Not clicked"
     @Published var drag = "Not held"
     @Published var topRow = 0
+    /// FIXTURE_TITLE_FROM_SEARCH=1: told each search's query.
+    var onSearch: ((String) -> Void)?
 
     func search() {
+        onSearch?(query)
         searches += 1
         result = query.isEmpty ? "Type something first" : "Results for \(query)"
         results = query.isEmpty ? [] : (1...3).map { "\(query) result \($0)" }
@@ -283,6 +288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 420, height: playground ? FixtureView.playgroundHeight : 340),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "FixtureApp"
+        if ProcessInfo.processInfo.environment["FIXTURE_TITLE_FROM_SEARCH"] == "1" {
+            model.onSearch = { [weak w] q in w?.title = q.isEmpty ? "FixtureApp" : "FixtureApp: \(q)" }
+        }
         w.contentView = NSHostingView(rootView: FixtureView(model: model, playground: playground))
         w.isReleasedWhenClosed = false
         if let screen = NSScreen.main {
