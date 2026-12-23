@@ -37,8 +37,8 @@ struct GeneralSettings: View {
             Section {
                 LabeledContent("Talk (hold)") {
                     HStack(spacing: Theme.Space.s) {
-                        if state.companion.talk != .defaultTalk {
-                            Button("Use Default") { state.companion.talk = .defaultTalk }.buttonStyle(LinkButton())
+                        if state.companion.talk != state.defaultTalk {
+                            Button("Use Default") { state.useDefaultTalk() }.buttonStyle(LinkButton())
                         }
                         ShortcutRecorder(current: state.companion.talk,
                                          others: [state.companion.stop, state.companion.open, state.companion.dictate],

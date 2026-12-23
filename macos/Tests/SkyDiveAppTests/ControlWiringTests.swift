@@ -479,6 +479,24 @@ private func action(_ title: String, of row: NoticeRow?) -> NoticeAction? {
         #expect(rig.reload().companion.talk == .defaultTalk)
     }
 
+    @Test func useDefaultAvoidsTheInputSourceShortcut() {
+        let rig = Rig("shortcuts-default")
+        defer { rig.tearDown() }
+        let s = rig.state()
+        s.systemHoldsShortcut = { _ in false }
+        s.companion.talk = Self.custom
+        s.useDefaultTalk()
+        #expect(s.companion.talk == .defaultTalk)  // ⌃Space where nothing holds it
+        s.systemHoldsShortcut = { $0 == .defaultTalk }  // macOS switches input sources on ⌃Space
+        #expect(s.defaultTalk == SystemShortcuts.fallbackTalk)
+        s.companion.talk = Self.custom
+        s.companion.stop = SystemShortcuts.fallbackTalk
+        s.useDefaultTalk()
+        #expect(s.companion.talk == SystemShortcuts.fallbackTalk)  // ⌃⇧Space, never ⌃Space
+        #expect(s.companion.stop == nil)  // it had the same keys
+        #expect(rig.reload().companion.talk == SystemShortcuts.fallbackTalk)
+    }
+
     @Test func memoryAndMicrophoneChangesDoNotReRegisterShortcuts() {
         let rig = Rig("shortcuts-quiet")
         defer { rig.tearDown() }

@@ -83,6 +83,7 @@ final class SnapshotHarness {
         let s = AppState(store: store, memory: MemoryStore(directory: memoryDir), loginItem: LaunchAtLogin(service: FakeLoginItem()),
                          microphones: FakeMicrophones())
         s.agentAccounts = OnboardingRender.accounts([.codex, .claude])  // no CLI runs
+        s.systemHoldsShortcut = { _ in false }  // the same shots on every Mac
         s.onboarded = true
         s.consent = Disclosure.Consent(accepted: Set(s.recipients(includeLive: false)))
         _ = Shots.sample(s)

@@ -635,6 +635,27 @@ final class AppState: ObservableObject {
         d.set(true, forKey: simplifiedSettingsKey)
     }
 
+    /// macOS acts on this shortcut itself (an input-source shortcut); replaced in tests.
+    var systemHoldsShortcut: (Shortcut) -> Bool = {
+        SystemShortcuts.holds($0, symbolicHotKeys: AppState.symbolicHotKeys, keyboardSources: AppState.keyboardSources)
+    }
+
+    /// Talk's default on this Mac: ⌃Space, or ⌃⇧Space where macOS switches
+    /// input sources on ⌃Space (as a first launch picks).
+    var defaultTalk: Shortcut { systemHoldsShortcut(.defaultTalk) ? SystemShortcuts.fallbackTalk : .defaultTalk }
+
+    /// Settings' "Use Default" for Talk. Another shortcut on the same keys is
+    /// cleared: two actions cannot share them.
+    func useDefaultTalk() {
+        let talk = defaultTalk
+        var c = companion
+        c.talk = talk
+        if c.stop == talk { c.stop = nil }
+        if c.open == talk { c.open = nil }
+        if c.dictate == talk { c.dictate = nil }
+        companion = c
+    }
+
     /// macOS's own shortcut table and enabled keyboards (read-only preferences).
     static var symbolicHotKeys: [String: Any]? {
         UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
