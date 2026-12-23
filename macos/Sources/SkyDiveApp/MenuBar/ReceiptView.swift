@@ -184,27 +184,38 @@ enum ReceiptFormat: String, CaseIterable {
 
 /// Receipt exports for a menu: copy as text, or save as a file where the
 /// user picks. Nothing is uploaded. Used by History's Share menu and the
-/// receipt sheet's Export menu.
+/// receipt sheet's Export menu; a save or copy that fails goes to `failed`.
 struct ReceiptMenuItems: View {
     let task: TaskRecord
+    var failed: (String) -> Void = { _ in }
 
     var body: some View {
-        Button("Copy Receipt") { Self.copy(task, as: .text) }
-        Button("Save Receipt as Text…") { Self.save(task, as: .text) }
-        Button("Save Receipt as JSON…") { Self.save(task, as: .json) }
+        Button("Copy Receipt") { if let why = Self.copy(task, as: .text) { failed(why) } }
+        Button("Save Receipt as Text…") { if let why = Self.save(task, as: .text) { failed(why) } }
+        Button("Save Receipt as JSON…") { if let why = Self.save(task, as: .json) { failed(why) } }
     }
 
-    @MainActor static func save(_ t: TaskRecord, as f: ReceiptFormat) {
+    /// Asks where, then writes; nil when saved or cancelled, else what went wrong.
+    @MainActor static func save(_ t: TaskRecord, as f: ReceiptFormat) -> String? {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = f.fileName(started: t.started)
         panel.allowedContentTypes = [f.contentType]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? f.render(ReceiptExport(t)).write(to: url, atomically: true, encoding: .utf8)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return write(f.render(ReceiptExport(t)), to: url)
     }
 
-    @MainActor static func copy(_ t: TaskRecord, as f: ReceiptFormat) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(f.render(ReceiptExport(t)), forType: .string)
+    /// nil when written, else a short line for a notice.
+    static func write(_ text: String, to url: URL) -> String? {
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return nil
+        } catch {
+            return "Couldn't save the receipt. \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor static func copy(_ t: TaskRecord, as f: ReceiptFormat, to pasteboard: PasteboardWriting = SystemPasteboard()) -> String? {
+        pasteboard.write(f.render(ReceiptExport(t))) ? nil : "Couldn't copy the receipt."
     }
 }
 
@@ -212,7 +223,14 @@ struct ReceiptMenuItems: View {
 /// what Export writes: the masked record, not the live one.
 struct ReceiptView: View {
     let task: TaskRecord
+    /// A failed save or copy from Export, until dismissed.
+    @ViewState var problem: String?
     @Environment(\.dismiss) private var dismiss
+
+    init(task: TaskRecord, problem: String? = nil) {
+        self.task = task
+        _problem = ViewState(initialValue: problem)
+    }
 
     var body: some View {
         let r = ReceiptExport(task)
@@ -257,14 +275,18 @@ struct ReceiptView: View {
             }
             Divider()
             HStack(spacing: Theme.Space.s) {
-                Menu("Export") { ReceiptMenuItems(task: task) }
+                Menu("Export") { ReceiptMenuItems(task: task) { problem = $0 } }
                     .menuStyle(.button)
                     .buttonStyle(.secondaryAction)
                     .fixedSize()
                     .axControl("Export", hint: "Copy the receipt, or save it as text or JSON. Typed text masked, keys redacted.")
-                // The privacy line stays in view, next to what it is about.
-                Label(ReceiptExport.footer, systemImage: "lock")
-                    .font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
+                if let why = problem {  // in place of the privacy line, where Export was clicked
+                    NoticeRow(.critical, why, actions: [.dismiss { problem = nil }])
+                } else {
+                    // The privacy line stays in view, next to what it is about.
+                    Label(ReceiptExport.footer, systemImage: "lock")
+                        .font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
+                }
                 Spacer(minLength: Theme.Space.s)
                 Button("Done") { dismiss() }.buttonStyle(.primaryAction).keyboardShortcut(.defaultAction)
             }
@@ -273,6 +295,7 @@ struct ReceiptView: View {
         .frame(width: 560, height: 460)
         .background(P.windowBackground)
         .escapeCloses { dismiss() }
+        .announcing(problem)
     }
 
     func header(_ r: ReceiptExport) -> some View {

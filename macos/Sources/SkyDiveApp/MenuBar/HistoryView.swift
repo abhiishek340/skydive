@@ -23,6 +23,8 @@ struct HistoryView: View {
     @ViewState var routineSelection: RoutineSelection?
     @ViewState var query = ""
     @ViewState var receiptFor: TaskRecord?
+    /// A receipt save or copy from Share that failed, until dismissed.
+    @ViewState var exportProblem: String?
     @ViewState var timingOpen: Bool
     /// The routine Delete is about to remove (asks first).
     @ViewState var deleteRoutine: String?
@@ -87,6 +89,8 @@ struct HistoryView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(NoInitialFieldFocus())
         .sheet(item: $receiptFor) { ReceiptView(task: $0) }
+        .onChange(of: selection) { exportProblem = nil }  // it was about the task that was showing
+        .announcing(exportProblem)
         .confirmationDialog(
             "Delete “\(deleteRoutine ?? "this routine")”?",
             isPresented: Binding(get: { deleteRoutine != nil }, set: { if !$0 { deleteRoutine = nil } }),
@@ -181,6 +185,7 @@ struct HistoryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 header(t)
+                if let why = exportProblem { NoticeRow(.critical, why, actions: [.dismiss { exportProblem = nil }]) }
                 if let notice = Self.endingNotice(t) { notice }
                 if !t.notes.isEmpty {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.secondaryText)
@@ -222,7 +227,7 @@ struct HistoryView: View {
         let finished = Self.finished(t)
         return Menu {
             Button("Show Receipt") { receiptFor = t }.disabled(!finished)
-            ReceiptMenuItems(task: t).disabled(!finished)
+            ReceiptMenuItems(task: t) { exportProblem = $0 }.disabled(!finished)
             Divider()
             Button("Copy Log") { Self.copyLog(t) }.disabled(t.steps.isEmpty)
         } label: {

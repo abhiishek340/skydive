@@ -1,5 +1,6 @@
 import Foundation
 import SkyDiveCore
+import SkyDiveDesktop
 import Testing
 @testable import SkyDiveApp
 
@@ -131,4 +132,24 @@ func receiptExportRedactsEveryEngineKeyShape(_ secret: String) {
     let tail = String(secret.suffix(12))
     let out = ReceiptExport.redacted("set it up with \(secret) please")
     #expect(!out.contains(tail) && out.contains("[redacted]"), "\(out)")
+}
+
+private final class BrokenPasteboard: PasteboardWriting {
+    func write(_ text: String) -> Bool { false }
+}
+
+@Test func savingAReceiptReportsAWriteError() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("skydive-receipt-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let ok = dir.appendingPathComponent("r.txt")
+    #expect(ReceiptMenuItems.write("receipt\n", to: ok) == nil)
+    #expect(try String(contentsOf: ok, encoding: .utf8) == "receipt\n")
+    // A folder that is not there: the save fails, and says so.
+    let why = ReceiptMenuItems.write("receipt\n", to: dir.appendingPathComponent("missing/r.txt"))
+    #expect(why?.hasPrefix("Couldn't save the receipt.") == true)
+}
+
+@MainActor @Test func copyingAReceiptReportsAPasteboardError() throws {
+    #expect(ReceiptMenuItems.copy(try finishedTask(), as: .text, to: BrokenPasteboard()) == "Couldn't copy the receipt.")
 }
