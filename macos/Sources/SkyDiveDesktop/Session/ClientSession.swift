@@ -390,7 +390,7 @@ public final class ClientSession {
         c.onError = { [weak self] e in
             DispatchQueue.main.async {
                 self?.events.log(e)
-                if e.contains("target app exited") { self?.capturing = false }
+                if e.contains("target app exited") { self?.targetAppExited() }
             }
         }
         c.onStreamDied = { [weak self, weak c] _ in
@@ -1410,6 +1410,18 @@ public final class ClientSession {
         guard let cmd = inFlight, let waiting = waitingCmd, cmd.cmd_id == waiting, ids.contains(waiting) else { return }
         events.log("cmd \(waiting): wait cancelled by the brain")
         finish(cmd, ExecOutcome(ok: false, error: "bad_command: wait cancelled by the brain", via: "none"))
+    }
+
+    /// The shared app quit (its capture stopped for good). In Background a
+    /// `wait` line still running ends now, refused as no_target_app like the
+    /// next line would be, so the brain ends the task at once ("The app you
+    /// shared quit") instead of after the wait. Other lines are never cut short.
+    func targetAppExited() {
+        capturing = false
+        guard config.mode == .background, config.targetApp != nil,
+              let cmd = inFlight, let waiting = waitingCmd, cmd.cmd_id == waiting else { return }
+        events.log("cmd \(waiting): wait ended, the shared app quit")
+        finish(cmd, ExecOutcome(ok: false, error: "no_target_app", via: "none"))
     }
 
     // MARK: - Stop paths

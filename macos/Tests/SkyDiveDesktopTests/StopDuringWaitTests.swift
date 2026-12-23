@@ -19,9 +19,10 @@ extension MainThreadTimingTests {
     }
 
     @MainActor
-    func session() -> (ClientSession, Box) {
+    func session(_ mode: InputMode = .dryRun, target: String? = nil) -> (ClientSession, Box) {
         var config = SessionConfig()
-        config.mode = .dryRun
+        config.mode = mode
+        config.targetApp = target
         config.captureEnabled = false
         let s = ClientSession(config: config)
         let sent = Box()
@@ -30,8 +31,8 @@ extension MainThreadTimingTests {
     }
 
     @MainActor
-    func commands(_ s: ClientSession, _ lines: [(String, String)]) {
-        let cmds: [JSONValue] = lines.map { .object(["cmd_id": .string($0.0), "line": .string($0.1), "mode": "dry-run"]) }
+    func commands(_ s: ClientSession, _ lines: [(String, String)], mode: String = "dry-run") {
+        let cmds: [JSONValue] = lines.map { .object(["cmd_id": .string($0.0), "line": .string($0.1), "mode": .string(mode)]) }
         s.handle(Envelope(type: EventType.commands, ts: 0, data: .object(["cmds": .array(cmds)])))
     }
 
@@ -87,6 +88,39 @@ extension MainThreadTimingTests {
         s.inFlight = WireCommand(cmdID: "c_2", line: "click 10 10", mode: "dry-run")
         s.handle(Envelope(type: EventType.commandsCancel, ts: 2, data: ["cmd_ids": ["c_2"]]))
         #expect(s.inFlight?.cmd_id == "c_2" && sent.results.count == 1)
+    }
+
+    /// The shared app quits during a `wait` in Background: the wait ends at
+    /// once as no_target_app, so the brain ends the task then, not after the wait.
+    @MainActor @Test func theSharedAppQuittingEndsARunningWait() async throws {
+        let (s, sent) = session(.background, target: "FixtureApp")
+        commands(s, [("c_1", "wait 5000")], mode: "background")
+        #expect(s.inFlight?.cmd_id == "c_1")
+        let start = Date()
+        s.targetAppExited()
+        await until(2) { sent.results.count == 1 }
+        #expect(Date().timeIntervalSince(start) < 0.5)
+        #expect(sent.results.map(\.cmd_id) == ["c_1"])
+        #expect(sent.results.first?.ok == false && sent.results.first?.error == "no_target_app")
+        #expect(s.inFlight == nil && !s.capturing)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(sent.results.count == 1)  // never answered twice
+    }
+
+    /// Without a shared app, outside Background, or on a line that is not a
+    /// wait, nothing is cut short.
+    @MainActor @Test func aQuitLeavesOtherLinesAndModesAlone() async throws {
+        let (dry, drySent) = session(.dryRun, target: "FixtureApp")
+        commands(dry, [("c_1", "wait 100")])
+        dry.targetAppExited()
+        #expect(dry.inFlight?.cmd_id == "c_1" && drySent.results.isEmpty)
+        await until(2) { drySent.results.count == 1 }
+        #expect(drySent.results.first?.ok == true)
+
+        let (bg, bgSent) = session(.background, target: "FixtureApp")
+        bg.inFlight = WireCommand(cmdID: "c_2", line: "click 10 10", mode: "background")
+        bg.targetAppExited()
+        #expect(bg.inFlight?.cmd_id == "c_2" && bgSent.results.isEmpty)
     }
 }
 }

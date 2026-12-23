@@ -15,7 +15,8 @@
 #   secure       typing into the password field asks first; a denied ask
 #                types nothing, an approved one types
 #   stop         a stop mid-task ends it promptly and lets go of held input
-#   quit         FixtureApp quits mid-task: the task fails, nothing lands elsewhere
+#   quit         FixtureApp quits during a wait: the task ends at once, nothing
+#                lands elsewhere
 #
 # Input goes only to the FixtureApp this script opened, by pid (Background
 # mode): the real pointer never moves and FixtureApp is never activated.
@@ -205,13 +206,21 @@ scenario_quit() {
   ctl run_task "search then wait" >"$LOG/run.json" 2>&1 || true
   wait_for "$LOG/client.log" 'cmd c_[0-9]+ ok type ' 10 || true
   expect "typed before the quit" "$(value search-field)" "Jev"
+  # The quit comes during `wait 4000`: the client ends that wait as
+  # no_target_app, so the task ends now, not when the wait runs out.
+  t0=$(now_ms)
   stop_fixture
-  sleep 6
+  wait_for "$LOG/client.log" "error stopped: The app you shared quit" 6 || true
+  t1=$(now_ms)
+  echo "   (the task ended $((t1 - t0)) ms after the quit, the kill included)"
+  expect "the task ended within 1.5 s of the quit, mid-wait" "$([ $((t1 - t0)) -le 1500 ] && echo yes || echo no)" "yes"
+  sleep 1
   grep -E "cmd |error|task |label|capture|disconnected" "$LOG/client.log" || true
   expect "client still running" "$(kill -0 "$CLIENTPID" 2>/dev/null && echo yes || echo no)" "yes"
   expect "brain still running" "$(kill -0 "$BRAINPID" 2>/dev/null && echo yes || echo no)" "yes"
   expect "lines that acted after the quit" "$(grep -cE 'cmd c_[0-9]+ ok (click|type|press)' "$LOG/client.log" | awk '{print ($1 > 2) ? $1 - 2 : 0}')" "0"
   expect "refused lines after the quit (no retries)" "$(grep -c 'FAIL .*error=no_target_app' "$LOG/client.log" || true)" "1"
+  expect "the running wait was the refused line" "$(grep -c 'FAIL wait 4000 .*error=no_target_app' "$LOG/client.log" || true)" "1"
   expect "the task ended, saying why" "$(grep -c 'error stopped: The app you shared quit' "$LOG/client.log" || true)" "1"
   expect "frontmost unchanged" "$(frontmost)" "$front"
   e2e_cleanup
