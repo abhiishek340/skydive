@@ -319,7 +319,9 @@ def test_duplicate_early_and_stale_acknowledgements_are_ignored(tmp_path):
                         answered = len(cmds)
                         await asyncio.sleep(0.01)
                 view = await c.ended()
-                assert view["state"] == "done" and view["ending"]["reason"] == "Done: ok"
+                assert view["state"] == "done" and view["ending"]["reason"].startswith(
+                    "Dry Run, nothing was done (planned: ok)"
+                )
                 assert answered == 3 and not c.of("error")
 
     asyncio.run(run())
