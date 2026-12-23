@@ -28,7 +28,7 @@ from skydive.policy.never_touch import NeverTouchRefused, check_session
 from skydive.system.config import Config
 
 
-def wire_gate(platform, *, front=None, target=None, policy=None, never_touch=()):
+def wire_gate(platform, *, front=None, target=None, policy=None, never_touch=(), mode="background", capabilities=()):
     session = SimpleNamespace(
         cfg=SimpleNamespace(
             risk_threshold=0.6,
@@ -38,8 +38,9 @@ def wire_gate(platform, *, front=None, target=None, policy=None, never_touch=())
             app_policy=policy or {},
             never_touch=list(never_touch),
         ),
-        mode="background",
+        mode=mode,
         held=set(),
+        capabilities=set(capabilities),
         state={} if front is None else {"held": [], "frontmost_app": front, "pointer": {"x": 1, "y": 1}},
         target_app=target,
         platform=platform,
@@ -114,6 +115,48 @@ def test_a_never_touch_entry_written_as_an_exe_blocks_input_to_that_app(monkeypa
     as_brain_host(monkeypatch, "windows")
     g = wire_gate("windows", target="KeePass", never_touch=["KeePass.exe"])
     assert g.never_touch_rule(parse_line('type "x"', width=1000, height=800))
+
+
+@pytest.mark.parametrize("front", [None, "firefox"])
+@pytest.mark.parametrize("line", ['type "hunter2"', "press enter", "click 10 10"])
+def test_private_drive_input_while_the_target_is_not_in_front_is_refused_without_the_clients_list(
+    monkeypatch, front, line
+):
+    """P-08/P-32: in Private mode `frontmost_app` is the target's name, or
+    null while another app is in front (or, on Wayland, always: no app in
+    front is known). Drive input goes to the app in front, which may be a
+    never-touch app that took focus, and a client that cannot list windows
+    (Wayland) was never sent the list to refuse it itself."""
+    as_brain_host(monkeypatch, "linux")
+    g = wire_gate("linux", front=front, target="gedit", never_touch=["keepassxc"], mode="drive")
+    if front is None:
+        g.s.state = {"held": [], "frontmost_app": None, "pointer": {"x": 1, "y": 1}}
+    v = verdict(g, line)
+    assert (v.action, v.stage) == ("deny", "hard_deny"), v
+    assert "gedit" in v.reason and "never-touch" in v.reason
+
+
+def test_private_drive_input_into_the_target_in_front_still_runs(monkeypatch):
+    as_brain_host(monkeypatch, "linux")
+    g = wire_gate("linux", front="gedit", target="gedit", never_touch=["keepassxc"], mode="drive")
+    assert verdict(g, 'type "hello"').action == "allow"
+    assert not g.never_touch_rule(parse_line("release all", width=1000, height=800))
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        dict(mode="background"),  # input goes into the target's process alone
+        dict(mode="drive", capabilities={"never_touch"}),  # the client has the list and refuses it itself
+        dict(mode="drive", never_touch=()),  # no list
+        dict(mode="drive", target=None),  # full screen: the app in front is reported and checked
+    ],
+)
+def test_the_target_not_in_front_refuses_only_where_nothing_else_keeps_the_list(monkeypatch, case):
+    as_brain_host(monkeypatch, "linux")
+    args = dict(front="firefox", target="gedit", never_touch=["keepassxc"]) | case
+    g = wire_gate("linux", **args)
+    assert verdict(g, 'type "hello"').action == "allow", case
 
 
 def test_a_private_session_on_a_never_touch_app_is_refused_whatever_names_it():

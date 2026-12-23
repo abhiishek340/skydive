@@ -31,7 +31,7 @@ from skydive.control.grammar import (
 )
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
-from skydive.policy.action import unside
+from skydive.policy.action import KINDS, unside
 from skydive.policy.categories import Category, pastes
 from skydive.policy.front_app import client_app_name
 from skydive.policy.gate import (
@@ -46,6 +46,7 @@ from skydive.policy.gate import (
     typed_chars,
     types_into_field,
 )
+from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
 from skydive.system.telemetry import KEY_PLACEHOLDER, mask_inputs
@@ -386,6 +387,32 @@ class WireGate(SafetyGate):
         # name returned shows in stop reasons, and the gate's lookup folds it.
         written = getattr(getattr(self.s, "cfg", None), "app_policy", None) or self.app_policy
         return client_app_name(getattr(self.s, "platform", None), name, self.never_touch.entries, written)
+
+    def never_touch_rule(self, cmd: Command) -> str:
+        """Also, in a Private Drive session: input while the shared app is
+        not reported in front, when a never-touch list is set and the client
+        was not given it (it cannot list windows: Wayland). Drive input goes
+        to the app in front, which `app()` does not name in Private mode
+        (the target is); the client reports only the target's name, or null
+        while another app is in front (spec/README.md), and that app may be
+        one on the list. Letting go and plain moves still run."""
+        if why := super().never_touch_rule(cmd):
+            return why
+        s = self.s
+        target = s.target_app
+        if (
+            not self.never_touch
+            or not target
+            or s.mode != "drive"
+            or NEVER_TOUCH in (getattr(s, "capabilities", None) or ())
+            or KINDS.get(cmd.verb) in (None, "move", "release", "open", "tool")
+            or s.state.get("frontmost_app") == target
+        ):
+            return ""
+        return (
+            f"{target!r} is not known to be in front, and this client cannot keep input "
+            "from apps on your never-touch list"
+        )
 
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the
