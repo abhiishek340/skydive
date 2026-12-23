@@ -149,7 +149,7 @@ def test_a_read_only_data_folder_stops_the_brain_with_words_not_a_traceback(tmp_
     config.write_text(f'data_dir = "{data}"\n')
     try:
         with patch("skydive.gateway.hub.listen", side_effect=AssertionError("the brain must not start listening")):
-            code = cli.main(["serve", "--config", str(config), "--port", "0", "--provider", "fake"])
+            code = cli.main(["serve", "--config", str(config), "--port", "65000", "--provider", "fake"])
     finally:
         data.chmod(0o700)
     err = capsys.readouterr().err
