@@ -103,6 +103,7 @@ def app_env(home: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
     env.update(
         HOME=str(home),
+        USERPROFILE=str(home),  # Path.home() on Windows
         SKYDIVE_SESSION_TOKEN_STDIN="1",
         SKYDIVE_KEYS_STDIN="1",
         SKYDIVE_SETTINGS_STDIN="1",
