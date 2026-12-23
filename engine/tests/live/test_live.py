@@ -1069,6 +1069,43 @@ def test_tool_act_reports_a_failure_inside_a_hold():
     assert batches == [["hold mouse", "press shift", "release mouse"]]  # the line after it did not run
 
 
+def test_the_pointer_line_before_a_hold_opens_its_batch():
+    from skydive.live.resolve import Found
+
+    agent, batches = _batching_agent()
+    agent.refs = {"t1": Found(10, 10, "from", "ax", 0.0)}
+    out = asyncio.run(agent.tool_act(["press tab", "move @t1", "hold mouse", "release mouse", "click @t1"]))
+    assert out["ok"], out
+    assert batches == [["press tab"], ["move 10 10", "hold mouse", "release mouse"], ["click 10 10"]]
+
+
+def test_a_live_drag_runs_through_the_real_act():
+    """Each batch runs in a fresh brain (LiveService.act), which refuses a
+    hold whose start point it never saw: `move @from` must go with the hold."""
+    from skydive.live.resolve import Found
+
+    async def run():
+        s, _ = local_session()
+        agent = LiveAgent.__new__(LiveAgent)
+        agent.s = s
+        agent.act_lock = asyncio.Lock()
+        agent.last_act_t = None
+        agent.refs = {"t1": Found(100, 100, "from", "ax", 0.0), "t2": Found(200, 200, "to", "ax", 0.0)}
+        try:
+            return await agent.tool_act(["move @t1", "hold mouse", "move @t2", "release mouse"])
+        finally:
+            await s.close()
+
+    out = asyncio.run(run())
+    assert out["ok"], out
+    assert out["done"] == [
+        "move 100 100 (ok, simulated)",
+        "hold mouse (ok, simulated)",
+        "move 200 200 (ok, simulated)",
+        "release mouse (ok, simulated)",
+    ]
+
+
 def test_a_held_key_is_not_a_mouse_hold():
     agent, batches = _batching_agent()
     asyncio.run(agent.tool_act(["hold shift", "press tab", "release shift"]))

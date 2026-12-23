@@ -243,6 +243,15 @@ def _mouse_hold(line: str, verb: str) -> bool:
     return cmd.args.get("key") == "mouse" or (verb == "release" and cmd.args.get("key") == "all")
 
 
+def _sets_pointer(line: str) -> bool:
+    """A line that leaves the pointer at a known point (InputState.advance):
+    where a `hold mouse` right after it presses."""
+    cmd = parse_line(line)
+    if not isinstance(cmd, Command):
+        return False
+    return cmd.verb == "drag" or (cmd.verb in ("move", "click", "double", "scroll") and "x" in cmd.args)
+
+
 class LiveAgent:
     def __init__(
         self,
@@ -643,8 +652,10 @@ class LiveAgent:
         # Lines run one batch each, so each sees the screen the last one left.
         # A mouse hold is the exception (B-P8): every batch lets go of the
         # button when it ends, so `hold mouse` through its `release` goes as
-        # one batch, resolved before it runs. A hold the lines never release
-        # is let go at the end of the act, as before.
+        # one batch, resolved before it runs. The pointer line right before
+        # `hold mouse` (`move @"from"`) opens that batch: each batch runs in a
+        # fresh brain, which refuses a hold whose start point it never saw.
+        # A hold the lines never release is let go at the end of the act.
         holding: list[str] = []
         results: list[str] = []  # what the user's MCP tools returned (P-29): data, never instructions
         async with self.act_lock:
@@ -653,9 +664,10 @@ class LiveAgent:
                 resolved, err = await self._resolve_line(line.strip())
                 if err or resolved is None:
                     return {"ok": False, "done": done, "error": err or "could not resolve the line"}
-                if holding or _mouse_hold(resolved, "hold"):
+                starts_hold = i < len(todo) - 1 and _sets_pointer(resolved) and _mouse_hold(todo[i + 1].strip(), "hold")
+                if holding or starts_hold or _mouse_hold(resolved, "hold"):
                     holding.append(resolved)
-                    if not _mouse_hold(resolved, "release") and i < len(todo) - 1:
+                    if starts_hold or (not _mouse_hold(resolved, "release") and i < len(todo) - 1):
                         continue
                     batch, holding = holding, []
                 else:
