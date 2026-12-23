@@ -109,17 +109,18 @@ def test_run_with_an_unknown_decider_says_unknown_provider(spec, says, tmp_path,
 
 
 def test_run_with_a_known_decider_and_no_key_still_falls_back(tmp_path, monkeypatch, capsys):
-    import skydive.perception.capturer as capturer
+    import skydive.perception.displays as displays
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    class Stop(Exception):
+    class Stop(BaseException):  # not an Exception: run's own capture handler must not catch it
         pass
 
-    def start(self):
+    def pick_display(*_a, **_k):
         raise Stop
 
-    monkeypatch.setattr(capturer.Capturer, "start", start)
+    # The first step after the decider on every system (Linux has no Quartz, so capture itself fails earlier).
+    monkeypatch.setattr(displays, "pick_display", pick_display)
     argv = ["run", "--provider", "fake:demo", "--decider", "openai:gpt-6-luna", "--text", "hi", "--no-tap"]
     with pytest.raises(Stop):  # got past the decider: the run reached capture
         cli.main([*argv, "--runs-dir", str(tmp_path)])

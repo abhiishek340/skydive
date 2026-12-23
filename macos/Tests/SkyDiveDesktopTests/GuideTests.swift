@@ -294,7 +294,9 @@ final class FakeSink: PCMSink {
         let sink = FakeSink()
         let reqs = Box<[URLRequest]>([])
         let chunk = Data(repeating: 1, count: 4_800)
-        let tts = OpenAISpeech(key: "k", sink: sink, fetch: Self.slowFetch(Array(repeating: chunk, count: 20), requests: reqs))
+        let held = Box(true)  // the first line stays mid-stream until the stop, on any runner
+        let tts = OpenAISpeech(key: "k", sink: sink,
+                               fetch: Self.slowFetch(Array(repeating: chunk, count: 20), held: held, requests: reqs))
         tts.speak("one long line")
         tts.speak("a second line that must never play")
         await waitUntil { !sink.chunks.isEmpty }
@@ -304,6 +306,7 @@ final class FakeSink: PCMSink {
         #expect(sink.chunks.count == played && played < 20)  // nothing more after stop
         #expect(sink.flushes == 1)  // what was scheduled is dropped
         #expect(reqs.value.count == 1)  // the queued line was never fetched
+        held.value = false
         // It speaks again after a stop.
         tts.speak("again")
         await waitUntil { reqs.value.count == 2 }
