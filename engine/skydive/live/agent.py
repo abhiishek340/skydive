@@ -60,6 +60,10 @@ Tools:
 
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
 
+# Lines one act or draw call takes. More are refused before any runs, never
+# cut short silently: the model would take the dropped lines as done.
+MAX_TOOL_LINES = 12
+
 TOOLS = [
     ToolSpec(
         "act",
@@ -67,7 +71,11 @@ TOOLS = [
         {
             "type": "object",
             "properties": {
-                "lines": {"type": "array", "items": {"type": "string"}, "description": "One command per item."}
+                "lines": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": f"One command per item, at most {MAX_TOOL_LINES}.",
+                }
             },
             "required": ["lines"],
         },
@@ -93,7 +101,11 @@ TOOLS = [
         {
             "type": "object",
             "properties": {
-                "lines": {"type": "array", "items": {"type": "string"}, "description": "One draw line per item."}
+                "lines": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": f"One draw line per item, at most {MAX_TOOL_LINES}.",
+                }
             },
             "required": ["lines"],
         },
@@ -228,6 +240,10 @@ def act_failed(status: str) -> bool:
         kind = outcome.split()[1].rstrip(",") if len(outcome.split()) > 1 else ""
         return kind not in {"done", "pressed"}
     return outcome.startswith(_ACT_FAIL)
+
+
+def _too_many(n: int) -> str:
+    return f"{n} lines, at most {MAX_TOOL_LINES} per call: none ran. Send them in calls of {MAX_TOOL_LINES} or fewer."
 
 
 def _results(results: list[str]) -> dict[str, list[str]]:
@@ -660,6 +676,8 @@ class LiveAgent:
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
             return {"ok": False, "error": "no lines"}
+        if len(lines) > MAX_TOOL_LINES:
+            return {"ok": False, "done": [], "error": _too_many(len(lines))}
         done: list[str] = []
         # Lines run one batch each, so each sees the screen the last one left.
         # A mouse hold is the exception (B-P8): every batch lets go of the
@@ -671,7 +689,7 @@ class LiveAgent:
         holding: list[str] = []
         results: list[str] = []  # what the user's MCP tools returned (P-29): data, never instructions
         async with self.act_lock:
-            todo = list(lines[:12])
+            todo = list(lines)
             for i, line in enumerate(todo):
                 resolved, err = await self._resolve_line(line.strip())
                 if err or resolved is None:
@@ -700,9 +718,11 @@ class LiveAgent:
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
             return {"ok": False, "error": "no lines"}
+        if len(lines) > MAX_TOOL_LINES:
+            return {"ok": False, "error": _too_many(len(lines))}
         frame = self.s.ring.newest()
         ready: list[str] = []
-        for line in lines[:12]:
+        for line in lines:
             line = line.strip()
             while m := REF.search(line):
                 desc = m.group(1) or m.group(2)
