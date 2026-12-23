@@ -434,6 +434,18 @@ def keys_into_field(cmd: Command, held: Iterable[str] = ()) -> bool:
     return bool(keys) and (typed_chars(cmd, held) > 0 or pastes(frozenset(keys | {_unside(k) for k in held})))
 
 
+def shown_combo(keys: Iterable[str], shortcut: Iterable[str]) -> str:
+    """`keys`, down together, as a reason or evidence names them: a
+    character key down besides `shortcut` (the combo that matched) typed a
+    character, maybe part of a password (S-16). Reasons and evidence go to
+    the audit log, the run log and the receipt, so it reads [key], as the
+    confirmation's `(held: ...)` does."""
+    from skydive.system.telemetry import KEY_PLACEHOLDER
+
+    hit = set(shortcut)
+    return "+".join(sorted(k if k in hit or k not in CHAR_KEYS else KEY_PLACEHOLDER for k in keys))
+
+
 def types_into_field(cmd: Command, held: Iterable[str] = ()) -> bool:
     """Typed text, or keys that put text into the focused field."""
     return cmd.verb in TEXT_VERBS or keys_into_field(cmd, held)
@@ -812,11 +824,10 @@ class SafetyGate:
         return "mouse" in set(held) | self.held
 
     def _combo(self, keys: set[str]) -> Verdict | None:
-        combo = "+".join(sorted(keys))
-        if any(c <= keys for c in self.confirm_combos):
-            return Verdict("confirm", f"deletes: {combo}")
-        if any(c <= keys for c in self.send_combos):
-            return Verdict("confirm", f"sends: {combo}")
+        for combos, what in ((self.confirm_combos, "deletes"), (self.send_combos, "sends")):
+            hit = next((c for c in combos if c <= keys), None)
+            if hit is not None:
+                return Verdict("confirm", f"{what}: {shown_combo(keys, hit)}")
         return None
 
     def rule_check(self, cmd: Command, held: Iterable[str] = ()) -> Verdict | None:

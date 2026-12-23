@@ -536,16 +536,15 @@ def _key_findings(action: Action, platform: str) -> list[Finding]:
         keys.add("return")
     if not keys:
         return []
-    combo = "+".join(sorted(keys))
     out = []
     deletes = gate.CONFIRM_COMBOS + {"windows": gate.WINDOWS_CONFIRM_COMBOS, "linux": gate.LINUX_CONFIRM_COMBOS}.get(
         platform, []
     )
     sends = gate.SEND_COMBOS if platform == "macos" else gate.WINDOWS_SEND_COMBOS
-    if any(c <= keys for c in deletes):
-        out.append(Finding(Category.DELETE, f"keys {combo} delete"))
-    if any(c <= keys for c in sends):
-        out.append(Finding(Category.SEND, f"keys {combo} send"))
+    if hit := next((c for c in deletes if c <= keys), None):
+        out.append(Finding(Category.DELETE, f"keys {gate.shown_combo(keys, hit)} delete"))
+    if hit := next((c for c in sends if c <= keys), None):
+        out.append(Finding(Category.SEND, f"keys {gate.shown_combo(keys, hit)} send"))
     return out
 
 

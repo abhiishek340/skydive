@@ -26,9 +26,12 @@ import asyncio
 import json
 
 import pytest
+from brain_host import as_brain_host
 from test_password_field_every_path import EVERY, INSIDE, PASSWORD, SECURE, drive
 
 from skydive.control.grammar import parse_line
+from skydive.models.deciders.fake import FakeDecider
+from skydive.policy.audit import AuditLog
 from skydive.policy.gate import PASSWORD_FIELD, SafetyGate, keys_into_field, typed_chars
 from skydive.system.telemetry import mask_inputs
 
@@ -454,3 +457,30 @@ def test_keys_into_a_password_field_never_reach_the_log_or_any_event(monkeypatch
     text = "\n".join(p.read_text() for p in logs)
     assert "press [key]" in text
     assert not any(k in text for k in secrets), [k for k in secrets if k in text]
+
+
+@pytest.mark.parametrize(
+    ("platform", "line", "held", "reason"),
+    [
+        ("macos", "press cmd+return", {"q"}, "sends: [key]+cmd+return"),
+        ("macos", "press return", {"cmd", "q"}, "sends: [key]+cmd+return"),
+        ("macos", "press cmd+delete", {"rightshift", "q"}, "deletes: [key]+cmd+delete+shift"),
+        ("macos", "press cmd+shift+d", set(), "sends: cmd+d+shift"),  # a combo's own key stays
+        ("windows", "press option+s", {"q"}, "sends: [key]+option+s"),
+    ],
+)
+def test_a_shortcut_with_a_character_key_held_never_names_that_key(monkeypatch, tmp_path, platform, line, held, reason):
+    """`hold q` typed a q, which may be part of a password (S-16). A send or
+    delete shortcut pressed while it is down asks, and its reason goes to
+    the audit log, the run log and the receipt: it says `[key]` for the
+    held character, as the confirmation's `(held: ...)` does."""
+    as_brain_host(monkeypatch, platform)
+    audit = AuditLog(tmp_path, name="t")
+    gate = SafetyGate(FakeDecider({"risk": 0}), audit=audit, platform=platform)
+    gate.held |= held  # earlier `hold` lines that ran
+    v = asyncio.run(gate.check(parse_line(line)))
+    audit.close()
+    assert (v.action, v.reason) == ("confirm", reason)
+    text = (tmp_path / "t.jsonl").read_text()
+    assert '"sends' in text or '"deletes' in text  # the decision is there, its evidence too
+    assert not any(k in text for k in ("+q", "q+")), text
