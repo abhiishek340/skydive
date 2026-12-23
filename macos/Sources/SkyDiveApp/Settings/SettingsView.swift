@@ -148,7 +148,7 @@ struct PrivacySettings: View {
 
     var body: some View {
         Form {
-            if let waitingNotice { Section { waitingNotice } }
+            if let waitingNotice { Section { waitingNotice.inForm() } }
             Section {
                 Picker("Share", selection: Binding(get: { state.shareScope }, set: { state.shareScope = $0 })) {
                     ForEach(ShareScope.allCases) { Text($0.title).tag($0) }

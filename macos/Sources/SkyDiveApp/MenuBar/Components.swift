@@ -189,6 +189,8 @@ struct NoticeRow: View {
     /// "+N" (more notices waiting) and what clicking it does; set by `NoticeSlot`.
     /// It sits before the icon actions, so a dismiss ✕ stays last.
     var more: (count: Int, next: () -> Void)?
+    /// In a Settings form row: as tall as the other rows (see `inForm()`).
+    var compact = false
 
     init(icon: String, tint: Color, text: String, actions: [NoticeAction] = [], kind: String? = nil) {
         self.icon = icon
@@ -232,7 +234,7 @@ struct NoticeRow: View {
                 buttons(iconActions)
             }
         }
-        .padding(.vertical, Theme.Space.xs)
+        .padding(.vertical, compact ? 0 : Theme.Space.xs)
         .accessibilityElement(children: .contain)
     }
 
@@ -265,6 +267,14 @@ struct NoticeRow: View {
         }
     }
 
+    /// The same notice sized for a form row: no extra padding, and its
+    /// buttons take only a line's height, like the row's other controls.
+    func inForm() -> NoticeRow {
+        var copy = self
+        copy.compact = true
+        return copy
+    }
+
     /// The same notice with a "+N" counter that calls `next`.
     func withMore(_ count: Int, next: @escaping () -> Void) -> NoticeRow {
         var copy = self
@@ -278,9 +288,12 @@ struct NoticeRow: View {
             case .text(let title):
                 Button(title, action: a.perform).buttonStyle(.borderless).font(T.secondary).foregroundStyle(P.accentText)
                     .fixedSize()
+                    .frame(height: compact ? SettingsView.rowControl : nil)
                     .axControl(title.replacingOccurrences(of: "…", with: ""))
             case .icon(let symbol, let help):
-                IconButton(symbol, help: help, action: a.perform).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                IconButton(symbol, help: help, action: a.perform)
+                    .frame(height: compact ? SettingsView.rowControl : nil)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
         }
     }
