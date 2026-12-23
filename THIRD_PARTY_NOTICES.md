@@ -93,7 +93,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | certifi | 2026.11.20 | Mozilla Public License 2.0 (MPL 2.0) |
 | h11 | 0.16.0 | MIT License |
 | httpcore | 1.0.9 | BSD-3-Clause |
-| idna | 3.20 | BSD-3-Clause |
+| idna | 3.21 | BSD-3-Clause |
 | typing-extensions | 4.16.0 | PSF-2.0 |
 | websockets | 15.0.1 | BSD License |
 | python-socks | 3.2.2 | Apache-2.0 |
