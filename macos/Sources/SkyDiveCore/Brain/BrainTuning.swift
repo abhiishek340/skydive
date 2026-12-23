@@ -3,7 +3,9 @@ import Foundation
 /// Brain settings the app can set besides the model (P-16, P-12): ask when
 /// unsure (`act_min_confidence`), compaction (`context_tokens`, `compact_at`)
 /// and never-touch apps (`never_touch`). They reach only the brain the app
-/// starts, as `serve` flags; a brain someone else runs keeps its own config.
+/// starts: the numbers as `serve` flags, the never-touch apps on the brain's
+/// stdin (`settingsLine`, P-31), never as arguments, which every process of
+/// this user can read (`ps`). A brain someone else runs keeps its own config.
 ///
 /// A nil number is not passed, so the brain's config file (or its default)
 /// decides. Never-touch apps are added to the config file's list by the
@@ -63,9 +65,10 @@ public struct BrainTuning: Equatable, Sendable {
     /// One app name or bundle id as the list stores it, or nil when it is not
     /// one: blank, too long, or holding a control character (a new line could
     /// never match an app).
+    /// Its length counts Unicode scalars, as the brain counts characters.
     public static func cleanApp(_ name: String) -> String? {
         let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t.count <= maxAppLength,
+        guard !t.isEmpty, t.unicodeScalars.count <= maxAppLength,
               !t.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
         return t
     }
@@ -83,11 +86,11 @@ public struct BrainTuning: Equatable, Sendable {
         list.reduce(into: [String]()) { out, name in out = adding(name, to: out) }
     }
 
-    // MARK: - serve flags
+    // MARK: - serve flags and the stdin settings line
 
     /// Extra `serve` flags. Only valid values pass, and each is one
-    /// `--flag=value` argument, so a stored app name that starts with "-" can
-    /// never become another flag.
+    /// `--flag=value` argument. Never-touch apps are not among them: they go
+    /// down stdin (`settingsLine`).
     public var serveArguments: [String] {
         var out: [String] = []
         if let v = actMinConfidence, Self.validActMinConfidence(v) {
@@ -99,9 +102,22 @@ public struct BrainTuning: Equatable, Sendable {
         if let v = compactAt, Self.validCompactAt(v) {
             out.append("--compact-at=\(Self.number(v))")
         }
-        out += Self.cleanedApps(neverTouch).map { "--never-touch=\($0)" }
         return out
     }
+
+    /// The stdin line after the keys (P-31): `{"never_touch":[...]}` with the
+    /// valid, distinct apps, for engine/skydive/gateway/auth.py
+    /// `read_settings_line`. One line: JSON escapes any control character.
+    /// Sent even when the list is empty, since the brain waits for it.
+    public var settingsLine: String {
+        let body: [String: [String]] = ["never_touch": Self.cleanedApps(neverTouch)]
+        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: data, encoding: .utf8) else { return Self.emptySettingsLine }
+        return text
+    }
+
+    /// The settings line of a brain started with no app settings.
+    public static let emptySettingsLine = #"{"never_touch":[]}"#
 
     /// A number as Python's float() reads it, whatever the Mac's locale ("0.6", never "0,6").
     static func number(_ v: Double) -> String {

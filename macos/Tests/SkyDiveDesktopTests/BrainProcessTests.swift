@@ -43,6 +43,9 @@ import Testing
         b.logURL = scratchLog(name)
         b.baseEnvironment = ProcessInfo.processInfo.environment.filter { !$0.key.hasSuffix("_API_KEY") }
         b.baseEnvironment["SKYDIVE_DATA_DIR"] = Self.scratchDataDir()
+        // The engine of this checkout, not the one the venv was installed
+        // from (a git worktree shares the main checkout's .venv).
+        b.baseEnvironment["PYTHONPATH"] = Self.root + "/engine"
         return b
     }
 
@@ -121,6 +124,18 @@ import Testing
         let open = Pipe()
         #expect(BrainProcess.sendToken("t0k3n", to: open.fileHandleForWriting))
         #expect(open.fileHandleForReading.availableData == Data("t0k3n\n".utf8))
+    }
+
+    /// The order the brain reads (engine/skydive/interfaces/commands/serve.py):
+    /// the token, the keys, then the settings (never-touch apps, P-31).
+    @Test func theSettingsLineFollowsTheKeys() {
+        let p = Pipe()
+        let settings = BrainTuning(neverTouch: ["1Password"]).settingsLine
+        #expect(BrainProcess.sendToken("t0k3n", keysLine: "{}", settingsLine: settings, to: p.fileHandleForWriting))
+        #expect(p.fileHandleForReading.availableData == Data("t0k3n\n{}\n{\"never_touch\":[\"1Password\"]}\n".utf8))
+        let noKeys = Pipe()  // no keys line, no settings line: the brain would read them as keys
+        #expect(BrainProcess.sendToken("t0k3n", settingsLine: settings, to: noKeys.fileHandleForWriting))
+        #expect(noKeys.fileHandleForReading.availableData == Data("t0k3n\n".utf8))
     }
 
     /// A stand-in brain: `python -m skydive.interfaces.cli serve --port N`
@@ -227,6 +242,38 @@ import Testing
         #expect(!shown.contains(Self.syntheticKey))
         let attrs = try FileManager.default.attributesOfItem(atPath: b.logURL.path)
         #expect((attrs[.posixPermissions] as? Int) == 0o600)
+        b.stop()
+    }
+
+    /// P-31: the never-touch apps reach our brain on stdin, never in the
+    /// arguments every process of this user can read (`ps`); a change
+    /// restarts it.
+    @Test(.enabled(if: BrainProcessTests.hasVenv)) func neverTouchAppsReachTheBrainButNotItsArguments() throws {
+        let b = repoBrain("never-touch")
+        let port = freePort()
+        let url = "ws://127.0.0.1:\(port)/v1/session"
+        let secret = "Private Bank \(UUID().uuidString.prefix(8))"
+        func go(_ t: BrainTuning) -> BrainProcess.Outcome {
+            let lock = NSLock()
+            var out: BrainProcess.Outcome?
+            b.ensure(brainURL: url, providerSpec: "fake:demo", arguments: t.serveArguments, settingsLine: t.settingsLine,
+                     keys: { [:] }) { o in lock.withLock { out = o } }
+            let deadline = Date().addingTimeInterval(30)
+            while lock.withLock({ out }) == nil, Date() < deadline {
+                if Thread.isMainThread { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } else { Thread.sleep(forTimeInterval: 0.02) }
+            }
+            return lock.withLock { out } ?? .failed("timeout")
+        }
+        #expect(go(BrainTuning(neverTouch: [secret, "1Password"])) == .started, "log: \(b.logTail())")
+        let first = try #require(b.process?.processIdentifier)
+        let argv = arguments(of: first).joined(separator: " ")
+        #expect(argv.contains("serve") && !argv.contains("--never-touch") && !argv.contains(secret), "argv: \(argv)")
+        let log = b.logTail()
+        #expect(log.contains("(2 from SkyDive.app)") && !log.contains(secret), "log: \(log)")
+        #expect(go(BrainTuning(neverTouch: [secret, "1Password"])) == .started)
+        #expect(b.process?.processIdentifier == first, "same list, same brain")
+        #expect(go(BrainTuning(neverTouch: [secret])) == .started)
+        #expect(b.process?.processIdentifier != first, "a never-touch change restarts the brain")
         b.stop()
     }
 

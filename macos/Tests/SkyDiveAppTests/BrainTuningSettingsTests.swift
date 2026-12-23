@@ -23,9 +23,12 @@ private func tuningState(_ suite: String) -> (AppState, UserDefaults)? {
 
     state.setBrainTuning(BrainTuning(actMinConfidence: 0.8, contextTokens: 32_000, compactAt: 0.5, neverTouch: ["1Password"]))
     let args = state.brainArguments
-    for flag in ["--act-min-confidence=0.8", "--context-tokens=32000", "--compact-at=0.5", "--never-touch=1Password"] {
+    for flag in ["--act-min-confidence=0.8", "--context-tokens=32000", "--compact-at=0.5"] {
         #expect(args.contains(flag), "\(flag)")
     }
+    // P-31: never-touch apps reach the brain on stdin, never as arguments `ps` shows.
+    #expect(!args.contains { $0.hasPrefix("--never-touch") || $0.contains("1Password") })
+    #expect(state.brainTuning.settingsLine == #"{"never_touch":["1Password"]}"#)
     // Saved in the injected store and read back by the next launch.
     #expect(AppState(store: store).brainTuning == state.brainTuning)
 }

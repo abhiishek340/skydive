@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import BinaryIO
 
-from skydive.interfaces.commands.args import config_from_args
+from skydive.interfaces.commands.args import add_never_touch, config_from_args
 from skydive.policy.redaction import redact
 from skydive.system.config import Config, split_spec
 from skydive.system.keys import APP_KEYS_ENV, KEY_ENV_FOR, key_vendor, usable_decider, vendor_has_key
@@ -115,13 +115,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
     cfg = config_from_args(args)
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
-    from skydive.gateway.auth import is_loopback, read_keys_line, read_token_line
+    from skydive.gateway.auth import is_loopback, read_keys_line, read_settings_line, read_token_line
 
     token = None
+    from_app_never_touch: int | None = None
     if os.environ.get("SKYDIVE_SESSION_TOKEN_STDIN") == "1":
         # The app writes this run's session token as the first stdin line
-        # (gateway/auth.py), then its keys (S-10), before the exit-with-app
-        # watcher takes over stdin. Read first: the notes below report keys.
+        # (gateway/auth.py), then its keys (S-10), then its settings (P-31),
+        # before the exit-with-app watcher takes over stdin. Read first: the
+        # notes below report keys.
         try:
             token = read_token_line(sys.stdin.buffer)
             if os.environ.get("SKYDIVE_KEYS_STDIN") == "1":
@@ -129,10 +131,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 # Into this process's environment only after it started: not
                 # in the environment the OS shows other processes.
                 os.environ.update(read_keys_line(sys.stdin.buffer, listed))
+            if os.environ.get("SKYDIVE_SETTINGS_STDIN") == "1":
+                # Never-touch apps on stdin, not as --never-touch arguments
+                # other processes can read; added to the config's list only.
+                settings = read_settings_line(sys.stdin.buffer)
+                from_app_never_touch = len(settings["never_touch"])
+                add_never_touch(cfg, settings["never_touch"])
         except (OSError, ValueError) as exc:
             print(f"error: {redact(str(exc))}", file=sys.stderr)
             return 2
     print(interpreter_line(), flush=True)
+    if from_app_never_touch:
+        print(f"note: never touch: {len(cfg.never_touch)} apps ({from_app_never_touch} from SkyDive.app)", flush=True)
     for note in serve_notes(cfg):
         print(f"note: {note}", flush=True)
     remote = not is_loopback(args.host)

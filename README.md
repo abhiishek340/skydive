@@ -230,7 +230,8 @@ Any setting also works as `SKYDIVE_<KEY>` (lists comma-separated; tables not sup
 </details>
 
 - **App:** `act_min_confidence`, `context_tokens` and `compact_at` come from the config file (or the defaults);
-  the app no longer sets them. Settings > Privacy > Never Touch adds to `never_touch`. Changes restart the engine.
+  the app no longer sets them. Settings > Privacy > Never Touch adds to `never_touch`
+  (sent to the engine on stdin, not as arguments other programs can read). Changes restart the engine.
 - **`skydive serve` flags:** `--act-min-confidence`, `--context-tokens`, `--compact-at`, `--never-touch APP` and
   `--fallback SPEC` (both repeatable), `--pointer`.
 

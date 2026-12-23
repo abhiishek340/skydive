@@ -35,11 +35,13 @@ private func freshStore(_ suite: String) -> UserDefaults {
     #expect(!state.letModelSeeSkyDive)
     #expect(store.object(forKey: "speed") == nil)
     // The brain gets no tuning flag (its own defaults: asks when unsure at
-    // 60%), and still every never-touch app.
+    // 60%), and still every never-touch app, on its stdin.
     state.applyBrainSettings = {}
     let args = state.brainArguments
     #expect(!args.contains { $0.hasPrefix("--act-min-confidence") || $0.hasPrefix("--context-tokens") || $0.hasPrefix("--compact-at") })
-    #expect(args.contains("--never-touch=1Password") && args.contains("--never-touch=com.example.bank"))
+    // Never-touch apps go down stdin, not in the arguments (P-31).
+    #expect(!args.contains { $0.hasPrefix("--never-touch") })
+    #expect(state.brainTuning.settingsLine == #"{"never_touch":["1Password","com.example.bank"]}"#)
     // Saved: the next launch reads the same.
     #expect(BrainTuning.load(from: store) == BrainTuning(neverTouch: ["1Password", "com.example.bank"]))
     #expect(!store.bool(forKey: "seeSkyDive"))

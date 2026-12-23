@@ -32,6 +32,7 @@ import Testing
         #expect(!env.values.contains(Self.fake))
         #expect(env["OPENAI_API_KEY"] == "inherited")  // the app's own environment is passed on as before
         #expect(env["SKYDIVE_APP_KEYS"] == "OPENROUTER_API_KEY" && env["SKYDIVE_KEYS_STDIN"] == "1")
+        #expect(env["SKYDIVE_SETTINGS_STDIN"] == "1")  // P-31: never-touch apps follow the keys on stdin
         #expect(env["SKYDIVE_EXIT_WITH_APP"] == "1" && env["PYTHONUNBUFFERED"] == "1" && env["PATH"] == "/usr/bin")
         #expect(BrainLaunch.childEnvironment(base: [:], keys: [:])["SKYDIVE_APP_KEYS"] == "")
     }

@@ -100,12 +100,14 @@ public enum BrainLaunch {
     /// the brain quits when the app closes its stdin, so a crashed app never
     /// leaves a brain with stale keys behind. The key values go down stdin
     /// after the session token (`keysLine`), never into the environment,
-    /// which other processes of this user can read (S-10).
+    /// which other processes of this user can read (S-10); the app's
+    /// never-touch apps follow them (`BrainTuning.settingsLine`, P-31).
     public static func childEnvironment(base: [String: String], keys: [String: String]) -> [String: String] {
         var env = base
         let given = keys.filter { !$0.value.isEmpty }
         env["SKYDIVE_APP_KEYS"] = given.keys.sorted().joined(separator: ",")
         env["SKYDIVE_KEYS_STDIN"] = "1"
+        env["SKYDIVE_SETTINGS_STDIN"] = "1"
         env["SKYDIVE_EXIT_WITH_APP"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
         return env

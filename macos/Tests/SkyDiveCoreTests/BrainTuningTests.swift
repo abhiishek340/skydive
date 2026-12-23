@@ -11,8 +11,7 @@ import Testing
 
     @Test func eachSetValueBecomesOneFlagWithItsValue() {
         let t = BrainTuning(actMinConfidence: 0.75, contextTokens: 128_000, compactAt: 0.5, neverTouch: ["1Password", "com.example.bank"])
-        #expect(t.serveArguments == ["--act-min-confidence=0.75", "--context-tokens=128000", "--compact-at=0.5",
-                                     "--never-touch=1Password", "--never-touch=com.example.bank"])
+        #expect(t.serveArguments == ["--act-min-confidence=0.75", "--context-tokens=128000", "--compact-at=0.5"])
     }
 
     @Test func theEdgesTheBrainAcceptsPass() {
@@ -58,10 +57,18 @@ import Testing
         }
     }
 
-    @Test func anAppNameCanNeverBecomeAnotherFlag() {
-        let args = BrainTuning(neverTouch: ["--allow-remote", "-x"]).serveArguments
-        #expect(args == ["--never-touch=--allow-remote", "--never-touch=-x"])
-        #expect(args.allSatisfy { $0.hasPrefix("--never-touch=") })
+    /// P-31: never-touch apps go down the brain's stdin as one JSON line
+    /// (engine/skydive/gateway/auth.py read_settings_line), never as
+    /// arguments every process of this user can read with `ps`.
+    @Test func neverTouchAppsGoInTheSettingsLineNotTheArguments() throws {
+        let t = BrainTuning(neverTouch: ["1Password", "--allow-remote", "com.example/bank"])
+        #expect(t.serveArguments.isEmpty)
+        #expect(t.settingsLine == #"{"never_touch":["1Password","--allow-remote","com.example/bank"]}"#)
+        #expect(BrainTuning().settingsLine == BrainTuning.emptySettingsLine)
+        let tricky = BrainTuning(neverTouch: ["Quote \" and \\ back", "Банк"]).settingsLine
+        #expect(!tricky.contains("\n"))  // one line
+        let decoded = try JSONSerialization.jsonObject(with: Data(tricky.utf8)) as? [String: [String]]
+        #expect(decoded == ["never_touch": ["Quote \" and \\ back", "Банк"]])
     }
 
     @Test func theNeverTouchListIsTrimmedDistinctAndBounded() {
@@ -74,7 +81,10 @@ import Testing
         let full = (0..<BrainTuning.maxApps).map { "App \($0)" }
         #expect(BrainTuning.adding("One more", to: full) == full)
         #expect(BrainTuning.cleanedApps(["Mail", "", "MAIL", " Notes", "x\u{0}y"]) == ["Mail", "Notes"])
-        #expect(BrainTuning(neverTouch: ["Mail", "mail", " "]).serveArguments == ["--never-touch=Mail"])
+        #expect(BrainTuning(neverTouch: ["Mail", "mail", " "]).settingsLine == #"{"never_touch":["Mail"]}"#)
+        // The brain counts Unicode scalars: a name of fewer characters but more scalars than the limit is refused.
+        let flags = String(repeating: "🇫🇷", count: BrainTuning.maxAppLength / 2 + 1)
+        #expect(flags.count <= BrainTuning.maxAppLength && BrainTuning.cleanApp(flags) == nil)
     }
 
     @Test func savedValuesComeBackAndOutOfRangeOnesAreDropped() throws {

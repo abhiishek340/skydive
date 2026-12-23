@@ -609,9 +609,10 @@ final class AppState: ObservableObject {
     /// brain once the control has been still for `tuningRestartDelay` (a
     /// slider drag restarts it once, not on every step).
     func setBrainTuning(_ new: BrainTuning) {
-        let before = brainTuning.serveArguments
+        // The flags, and the never-touch apps, which go down stdin (P-31).
+        let before = (brainTuning.serveArguments, brainTuning.settingsLine)
         brainTuning = new
-        guard brainTuning.serveArguments != before else { return }
+        guard brainTuning.serveArguments != before.0 || brainTuning.settingsLine != before.1 else { return }
         tuningRestart?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.applyBrainSettings() }
         tuningRestart = work
@@ -881,8 +882,9 @@ final class AppState: ObservableObject {
     lazy var ensureBrain: (String, @escaping (BrainProcess.Outcome) -> Void) -> Void = { [unowned self] url, done in
         let accounts = self.keyAccountsForBrain
         let read = self.brainKeys
+        // Never-touch apps go down the brain's stdin, never in its arguments (P-31).
         self.brain.ensure(brainURL: url, providerSpec: self.providerSpec, arguments: self.brainArguments,
-                          keys: { read(accounts) }, done: done)
+                          settingsLine: self.brainTuning.settingsLine, keys: { read(accounts) }, done: done)
     }
 
     /// No session can open (the brain did not start, for example after a

@@ -4,7 +4,8 @@ import SkyDiveCore
 
 /// Starts the local brain when nothing listens on the brain port, and stops it
 /// when the app quits. Keys go down the child's stdin after the session token
-/// (S-10: never its environment, arguments, files, logs or the WebSocket), and are read from the
+/// (S-10: never its environment, arguments, files, logs or the WebSocket), then
+/// the never-touch apps (P-31: never its arguments). Keys are read from the
 /// Keychain only when this class starts or checks its own brain: a brain
 /// someone else runs never gets them. Output goes to
 /// ~/Library/Logs/SkyDive/brain.log. The child exits when the app goes away
@@ -22,6 +23,8 @@ public final class BrainProcess {
     /// The command of the brain this object started last (nil before the first start).
     public private(set) var lastCommand: BrainLaunch.Command?
     private(set) var keysPrint: Int?
+    /// The stdin settings line (never-touch apps) our brain was started with.
+    public private(set) var settings: String?
     private var stdinPipe: Pipe?
     private let tokenLock = NSLock()
     private var _token: String?
@@ -111,8 +114,11 @@ public final class BrainProcess {
     /// when the URL is local and nothing listens; restarts our own child when
     /// the spec or a key changed. `keys` (the Keychain read) is called only for
     /// a brain this object starts or already owns. Calls `done` on the main queue.
-    /// `arguments`: extra `serve` flags (voice settings); a change restarts our child too.
+    /// `arguments`: extra `serve` flags (voice settings); `settingsLine`: the
+    /// never-touch apps for stdin (`BrainTuning.settingsLine`). A change in
+    /// either restarts our child too.
     public func ensure(brainURL: String, providerSpec: String, arguments: [String] = [],
+                       settingsLine: String = BrainTuning.emptySettingsLine,
                        keys: @escaping () -> [String: String], done: @escaping (Outcome) -> Void) {
         guard let ep = BrainLaunch.localEndpoint(brainURL) else {
             DispatchQueue.main.async { done(.alreadyRunning) }  // remote brain: not ours to start
@@ -123,7 +129,8 @@ public final class BrainProcess {
             if running {
                 let k = keys()
                 current = k
-                if spec != providerSpec || args != arguments || keysPrint != BrainLaunch.fingerprint(k) { stopNow() }
+                if spec != providerSpec || args != arguments || settings != settingsLine
+                    || keysPrint != BrainLaunch.fingerprint(k) { stopNow() }
             }
             if Self.listening(host: ep.host, port: ep.port) {
                 let mine = running
@@ -131,13 +138,13 @@ public final class BrainProcess {
                 return
             }
             let outcome = start(host: ep.host, port: ep.port, providerSpec: providerSpec, arguments: arguments,
-                                keys: current ?? keys())
+                                settingsLine: settingsLine, keys: current ?? keys())
             DispatchQueue.main.async { done(outcome) }
         }
     }
 
     func start(host: String, port: Int, providerSpec: String, arguments: [String] = [],
-               keys: [String: String]) -> Outcome {
+               settingsLine: String = BrainTuning.emptySettingsLine, keys: [String: String]) -> Outcome {
         let cmd: BrainLaunch.Command
         do {
             cmd = try BrainLaunch.command(
@@ -178,11 +185,13 @@ public final class BrainProcess {
         }
         // A brain that already exited (a bad interpreter, an import error) is
         // reported by the wait below; the write must not end this app.
-        Self.sendToken(token, keysLine: BrainLaunch.keysLine(keys), to: pipe.fileHandleForWriting)
+        Self.sendToken(token, keysLine: BrainLaunch.keysLine(keys), settingsLine: settingsLine,
+                       to: pipe.fileHandleForWriting)
         setToken(token, pid: p.processIdentifier)
         process = p
         spec = providerSpec
         args = arguments
+        settings = settingsLine
         keysPrint = BrainLaunch.fingerprint(keys)
         stdinPipe = pipe
         let deadline = Date().addingTimeInterval(startTimeout)
@@ -200,11 +209,16 @@ public final class BrainProcess {
     /// the brain is gone already. Without F_SETNOSIGPIPE a write to a pipe
     /// nobody reads raises SIGPIPE, which ends this whole process (it ended
     /// the test runner when `/usr/bin/false` exited before the write).
-    /// `keysLine`, when given, follows the token as the second line (S-10).
+    /// `keysLine`, when given, follows the token as the second line (S-10),
+    /// and `settingsLine` follows the keys as the third (P-31; only with keys).
     @discardableResult
-    static func sendToken(_ token: String, keysLine: String? = nil, to handle: FileHandle) -> Bool {
+    static func sendToken(_ token: String, keysLine: String? = nil, settingsLine: String? = nil,
+                          to handle: FileHandle) -> Bool {
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let text = token + "\n" + (keysLine.map { $0 + "\n" } ?? "")
+        var text = token + "\n"
+        if let keysLine {
+            text += keysLine + "\n" + (settingsLine.map { $0 + "\n" } ?? "")
+        }
         do {
             try handle.write(contentsOf: Data(text.utf8))
             return true
@@ -239,6 +253,7 @@ public final class BrainProcess {
         setToken(nil)
         spec = nil
         args = []
+        settings = nil
         keysPrint = nil
     }
 

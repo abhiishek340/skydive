@@ -15,6 +15,18 @@ def apply_key_envs(cfg: Config, pairs: list[str] | None) -> None:
         cfg.set_key_env(vendor.strip().lower(), env.strip())
 
 
+def add_never_touch(cfg: Config, apps: list[str]) -> int:
+    """Like every config layer, the command line and SkyDive.app's stdin
+    settings only add never-touch apps (P-12, P-31). Returns how many were new."""
+    listed = list(cfg.never_touch)
+    for app in (a.strip() for a in apps):
+        if app and app not in listed:
+            listed.append(app)
+    added = len(listed) - len(cfg.never_touch)
+    cfg.never_touch = listed
+    return added
+
+
 def config_from_args(args: argparse.Namespace) -> Config:
     overrides = {
         "provider": getattr(args, "provider", None),
@@ -41,12 +53,7 @@ def config_from_args(args: argparse.Namespace) -> Config:
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     if getattr(args, "never_touch", None):
-        # Like every config layer, the command line only adds never-touch apps (P-12).
-        listed = list(cfg.never_touch)
-        for app in (a.strip() for a in args.never_touch):
-            if app and app not in listed:
-                listed.append(app)
-        cfg.never_touch = listed
+        add_never_touch(cfg, args.never_touch)
     if getattr(args, "exclude_app", None):
         cfg.exclude_bundle_ids = list(cfg.exclude_bundle_ids) + list(args.exclude_app)
     apply_key_envs(cfg, getattr(args, "key_env", None))

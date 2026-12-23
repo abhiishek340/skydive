@@ -27,6 +27,7 @@ import re
 import secrets
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import IO, Any
 
@@ -172,6 +173,49 @@ def read_keys_line(stream: IO[Any], allowed: set[str]) -> dict[str, str]:
             raise ValueError(f"the app's key line has an invalid value for {name}")
         out[name] = value
     return out
+
+
+# The app's settings follow the keys on stdin as one more JSON line (P-31):
+# today only its never-touch apps, which as `--never-touch` arguments every
+# process of the user could read (`ps`). Only known fields, each checked;
+# the brain adds the apps to its config's list, never removes one.
+MAX_SETTINGS_LINE = 64 * 1024
+MAX_NEVER_TOUCH = 256  # the most session.created carries (spec SessionCreated.never_touch)
+MAX_APP_CHARS = 256
+
+
+def read_settings_line(stream: IO[Any]) -> dict[str, list[str]]:
+    """The line after the keys: {"never_touch": ["1Password", ...]}, its
+    apps stripped and without repeats. ValueError when it is missing, too
+    long or holds anything else (another field, a name that is not a
+    string, blank, too long or with a control character, too many names);
+    the message never carries a name."""
+    line = stream.readline(MAX_SETTINGS_LINE + 1)
+    if isinstance(line, str):
+        line = line.encode("utf-8", "replace")
+    if not line.endswith(b"\n") or len(line) > MAX_SETTINGS_LINE:
+        raise ValueError("the app sent no complete settings line on stdin")
+    try:
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        raise ValueError("the app's settings line is not a JSON object") from None
+    if not isinstance(data, dict):
+        raise ValueError("the app's settings line is not a JSON object")
+    if unknown := sorted(str(k)[:64] for k in data if k != "never_touch"):
+        raise ValueError(f"the app's settings line has unexpected fields {unknown}")
+    apps = data.get("never_touch", [])
+    if not isinstance(apps, list) or len(apps) > MAX_NEVER_TOUCH:
+        raise ValueError(f"the app's never_touch must be a list of at most {MAX_NEVER_TOUCH} apps")
+    out: list[str] = []
+    for app in apps:
+        name = app.strip() if isinstance(app, str) else ""
+        # The app's own rule (BrainTuning.cleanApp): no control or format
+        # character (a new line could never match an app).
+        if not (0 < len(name) <= MAX_APP_CHARS) or any(unicodedata.category(c) in ("Cc", "Cf") for c in name):
+            raise ValueError("the app's never_touch has an invalid app name")
+        if name not in out:
+            out.append(name)
+    return {"never_touch": out}
 
 
 def is_loopback(host: str) -> bool:
