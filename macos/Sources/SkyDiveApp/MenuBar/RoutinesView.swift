@@ -333,16 +333,3 @@ struct DetailSection<Content: View>: View {
     }
 }
 
-/// Legacy: Settings' Routines pane, until Settings drops that tab. Routines
-/// live in the History window now.
-struct RoutinesPane: View {
-    let state: AppState
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("Routines Moved", systemImage: "clock.arrow.circlepath")
-        } description: {
-            Text("Find them in History, under Routines.")
-        }
-    }
-}

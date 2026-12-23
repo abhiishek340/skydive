@@ -23,13 +23,13 @@ struct AgentSettings: View {
         Form {
             Section {
                 ForEach(Self.order, id: \.self) { name in
-                    AgentRow(title: Self.title(name), subtitle: subtitle(name), badge: badge(name),
+                    AgentRadioRow(title: Self.title(name), subtitle: subtitle(name), badge: badge(name),
                              selected: state.provider == name, enabled: enabled(name)) {
                         state.chooseModel(name)
                     }
                     if state.provider == name, let account = BrainLaunch.provider(named: name).keyAccount {
                         KeyField(state: state, account: account, hint: BrainLaunch.provider(named: name).keyHint)
-                            .padding(.leading, AgentRow.indent)
+                            .padding(.leading, AgentRadioRow.indent)
                     }
                 }
             } footer: {
@@ -115,7 +115,7 @@ struct AgentSettings: View {
 
 /// One provider in the Agent list: a radio mark, the name, a short subtitle
 /// and an optional badge. The whole row is the button.
-struct AgentRow: View {
+struct AgentRadioRow: View {
     let title: String
     var subtitle: String?
     var badge: String?

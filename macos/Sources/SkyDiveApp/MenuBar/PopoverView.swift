@@ -100,8 +100,8 @@ struct PopoverView: View {
         var list: [Notice] = []
         if let brain = brainNotice { list.append(brain) }
         if let offer = state.modelOffer {
-            var actions: [NoticeAction] = [.button(offer.title) { if !state.acceptModelOffer() { openSettings() } }]
-            if offer.provider != nil { actions.append(.button(L("Other…")) { openSettings() }) }
+            var actions: [NoticeAction] = [.button(offer.title) { if !state.acceptModelOffer() { state.openSettings(tab: .agent) } }]
+            if offer.provider != nil { actions.append(.button(L("Other…")) { state.openSettings(tab: .agent) }) }
             list.append(Notice("model", priority: 2, NoticeRow(.warning, offer.note, actions: actions)))
         }
         if let problem = state.lastProblem {
@@ -119,7 +119,7 @@ struct PopoverView: View {
             ])))
         } else if let clash = state.shortcutNote {
             list.append(Notice("shortcut", priority: 5, NoticeRow(.warning, clash, actions: [
-                .button(L("Change…")) { openSettings() },
+                .button(L("Change…")) { state.openSettings(tab: .general) },
             ])))
         }
         if let update = state.updateNote {
