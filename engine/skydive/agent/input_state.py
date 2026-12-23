@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from skydive.control.grammar import Command
+from skydive.policy.action import unside
 from skydive.policy.categories import secure_field
 from skydive.policy.gate import MODIFIER_KEYS, leaves_field_at, typed_chars
 
@@ -39,12 +40,13 @@ def moves_focus(cmd: Command) -> bool:
     if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type"):
         return True
     if v in ("hold", "release"):
-        # Any key but a lone modifier: arrows, Escape, letters with a held
-        # Cmd (a shortcut may open a window) all may move focus.
-        return a.get("key") == "all" or a.get("key") not in MODIFIER_KEYS
+        # Any key but a lone modifier (a right-hand one too: `rightshift` is
+        # Shift): arrows, Escape, letters with a held Cmd (a shortcut may
+        # open a window) all may move focus.
+        return a.get("key") == "all" or unside(str(a.get("key"))) not in MODIFIER_KEYS
     # Every press but plain modifiers: arrows move through a list or a
     # dialog's buttons, Escape closes a sheet, Cmd+N opens a window.
-    return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
+    return v == "press" and not {unside(k) for k in a["keys"]} <= MODIFIER_KEYS
 
 
 def unnames_focus(cmd: Command, listed: bool = False) -> bool:

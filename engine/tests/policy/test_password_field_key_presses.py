@@ -130,6 +130,21 @@ def test_a_paste_into_a_password_field_asks(monkeypatch):
     assert [c.get("secure_ok") for c in keyed(out, "press cmd+v")] == [True]
 
 
+@pytest.mark.parametrize(("hold", "key"), [("rightshift", "a"), ("rightoption", "p"), ("rightcmd", "v")])
+def test_a_right_hand_modifier_held_keeps_the_password_field_focused(monkeypatch, hold, key):
+    """A right-hand modifier is the modifier (`rightshift` is Shift): holding
+    or letting go of it moves no focus, so a reported password field stays
+    the focused element and the key typed or pasted into it asks. Read as a
+    key that may move focus, it made the report stale and the key went
+    unasked, without `secure_ok`, to a client that may not check."""
+    out: dict = {}
+    lines = [f"hold {hold}", f"press {key}", f"release {hold}"]
+    ran, asked = asyncio.run(drive(monkeypatch, "background", "mcp", lines, focus=SECURE, approve=True, out=out))
+    assert len(asked) == 1 and "(into a password field)" in asked[0], asked
+    assert [c.get("secure_ok") for c in keyed(out, f"press {key}")] == [True]
+    assert ran == lines, ran
+
+
 @pytest.mark.parametrize("line", NOT_TEXT)
 def test_other_keys_into_a_password_field_never_ask_as_typing(monkeypatch, line):
     out: dict = {}
