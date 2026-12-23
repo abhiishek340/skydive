@@ -208,6 +208,8 @@ scenario_quit() {
   expect "client still running" "$(kill -0 "$CLIENTPID" 2>/dev/null && echo yes || echo no)" "yes"
   expect "brain still running" "$(kill -0 "$BRAINPID" 2>/dev/null && echo yes || echo no)" "yes"
   expect "lines that acted after the quit" "$(grep -cE 'cmd c_[0-9]+ ok (click|type|press)' "$LOG/client.log" | awk '{print ($1 > 2) ? $1 - 2 : 0}')" "0"
+  expect "refused lines after the quit (no retries)" "$(grep -c 'FAIL .*error=no_target_app' "$LOG/client.log" || true)" "1"
+  expect "the task ended, saying why" "$(grep -c 'error stopped: The app you shared quit' "$LOG/client.log" || true)" "1"
   expect "frontmost unchanged" "$(frontmost)" "$front"
   e2e_cleanup
 }

@@ -551,6 +551,23 @@ def recoverable(error: object, mode: str) -> str | None:
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 
 
+APP_QUIT = "The app you shared quit"
+
+
+def app_quit(error: object, s: Session) -> bool:
+    """A client with a shared app says `no_target_app` in Background only
+    when that app is not running: it quit (the clients find the target by
+    name, never by the point). Without a shared app the refusal stays
+    recoverable: the planner can open or click into one."""
+    return (
+        isinstance(error, str)
+        and error.split(":")[0].strip() == "no_target_app"
+        and s.mode == "background"
+        and bool(s.target_app)
+        and not s.local
+    )
+
+
 def client_to_session(at: object, frame: Frame | None) -> float | None:
     """A client-clock time on the session clock, offset by the newest frame
     (its client timestamp vs when it reached the brain; on loopback the
@@ -686,6 +703,10 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("the screen did not update")
+            elif app_quit(error, s):
+                # The shared app is gone: no other line can reach it, so the
+                # task ends now instead of retrying until it runs out of turns.
+                self.killswitch.trigger(APP_QUIT)
             elif (timing.extra.get("target_mismatch") or timing.extra.get("not_meant")) and (
                 self._recoveries < MAX_RECOVERIES
             ):

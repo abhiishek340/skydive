@@ -25,7 +25,7 @@ from test_server import ack, client, send, until
 from skydive.agent.prompts import BACKGROUND_HINT, system_prompt
 from skydive.control.grammar import GUIDE_VERBS, MUTATING, Command, grid_to_frame, parse_line
 from skydive.gateway.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
-from skydive.gateway.wire import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
+from skydive.gateway.wire import APP_QUIT, CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.providers.fake import FakeProvider
 
@@ -132,6 +132,29 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
 
     asyncio.run(run())
     assert len(seen) == MAX_RECOVERIES + 1
+
+
+def test_the_shared_app_quitting_ends_the_task_at_once_in_plain_words(monkeypatch):
+    """With a shared app the client finds the target by name, so
+    `no_target_app` means that app quit: no other line can reach it. The task
+    ended only after every retry, each one refused the same way."""
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    planner(monkeypatch, [[f"press cmd+{k}"] for k in "lkjhg"], seen)
+
+    async def run():
+        async with client("background", platform="macos", target_app="FixtureApp") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.max_turns = 10
+            await send(ws, "input.text.append", text="search for kites")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await refuse(ws, c, "no_target_app")
+            ended = await until(ws, "task.updated", state="stopped")
+            return ended["ending"]
+
+    ending = asyncio.run(run())
+    assert len(seen) == 1  # no second turn
+    assert ending == {"status": "stopped", "reason": APP_QUIT}, ending
 
 
 @pytest.mark.parametrize(
