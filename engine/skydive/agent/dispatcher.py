@@ -158,7 +158,7 @@ class Dispatcher(BrainState):
         timing = ActionTiming(0, 0, f"release mouse  [{why}]", frame.t, now, now, now, now)
         self.input.releasing = True
         try:
-            await self._release_where_pressed(release, timing, frame)
+            await self._release_where_pressed(release, timing, frame, why)
         finally:
             self.input.releasing = False
 
@@ -183,13 +183,16 @@ class Dispatcher(BrainState):
         """Send `release mouse` without waiting for it to run. Commands run
         in this process here, so a move back cannot stall: nothing to do."""
 
-    async def _release_where_pressed(self, release: Command, timing: ActionTiming, frame: Frame) -> None:
+    async def _release_where_pressed(
+        self, release: Command, timing: ActionTiming, frame: Frame, why: str = "the release was refused"
+    ) -> None:
         """A refused `release mouse` still leaves the button down, and letting
         go where the pointer is (Stop and Esc twice release every held
         button) would fire the control under it. Move back to where the
         button went down and let go there, only once the move ran: dragging
         off a control before letting go cancels it. Both lines skip the gate:
-        they undo a press the gate allowed."""
+        they undo a press the gate allowed. `why`: the reason the verdict
+        gives (a refused release, or the run or batch that is ending)."""
         at = self.input.take_held_at()
         if at is None:
             return
@@ -199,7 +202,7 @@ class Dispatcher(BrainState):
         self.input.pointer_at = at
         for c in (back, release):
             done = asyncio.get_running_loop().create_future()
-            done.set_result(Verdict("allow", "release where pressed (the release was refused)"))
+            done.set_result(Verdict("allow", f"release where pressed ({why})"))
             now = self.clock.now()
             t = ActionTiming(
                 timing.turn, timing.index, f"{c.raw}  [release where pressed]", timing.frame_t, now, now, now, now
