@@ -872,10 +872,29 @@ final class AppState: ObservableObject {
     /// A task runs or waits in this session: a reconnect would end it.
     var taskInFlight: Bool { current != nil || !waiting.isEmpty }
 
-    /// After a task update: applies a waiting setting once nothing runs or waits.
+    /// Applies a waiting setting once nothing runs or waits.
     func applyWaitingSettings() {
+        waitingApply?.cancel()
+        waitingApply = nil
         guard settingsWaitForTask, !taskInFlight else { return }
         connect()
+    }
+
+    /// How long a waiting setting waits, after the last task ended, for that
+    /// task's receipt (the brain sends it just after the ending task.updated)
+    /// before it reconnects anyway: not every run has a receipt.
+    var receiptGrace: TimeInterval = 1.5
+    private var waitingApply: DispatchWorkItem?
+
+    /// After a task update: once nothing runs or waits, a waiting setting
+    /// applies when the ended task's receipt arrives (`taskReceipt`) or after
+    /// `receiptGrace`. Reconnecting at once closed the session, and the
+    /// receipt sent on it was lost.
+    func applyWaitingSettingsSoon() {
+        guard settingsWaitForTask, !taskInFlight, waitingApply == nil else { return }
+        let item = DispatchWorkItem { [weak self] in self?.applyWaitingSettings() }
+        waitingApply = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + receiptGrace, execute: item)
     }
     private var holdingCaptureChanges = false
 
@@ -1003,6 +1022,8 @@ final class AppState: ObservableObject {
             failPending("The dry run ended when SkyDive reconnected.")
         }
         settingsWaitForTask = false  // the new session reads every setting
+        waitingApply?.cancel()
+        waitingApply = nil
         session?.close()
         session = nil
         label = .idle  // the closed session's label no longer applies
@@ -1221,11 +1242,7 @@ final class AppState: ObservableObject {
             guard let self else { return }
             self.watches = AppState.applying(w, to: self.watches)
         }
-        s.events.receipt = { [weak self] r in
-            guard let self else { return }
-            TaskBook.attach(r, session: self.brainSession, in: &self.tasks)
-            self.history.now(self.tasks, session: self.brainSession)
-        }
+        s.events.receipt = { [weak self] r in self?.taskReceipt(r) }
         s.events.commandDone = { [weak self] c, out in
             if c.line.hasPrefix("type ") { self?.insertFinished(ok: out.ok, dryRun: c.mode == InputMode.dryRun.rawValue) }
             self?.commandDone(c, out)
@@ -1700,6 +1717,14 @@ final class AppState: ObservableObject {
         // A task that went well clears the last problem (T10.4).
         if t.state == "done", t.ending.map({ $0.status == "done" || $0.status == "asked" }) ?? true { lastProblem = nil }
         if t.state == "active" { stoppedForSettings = false }  // about the task before this one
+        applyWaitingSettingsSoon()
+    }
+
+    /// task.receipt: attached to its task's record and saved. It follows the
+    /// task.updated that ended the task, so a setting waiting for it applies now.
+    func taskReceipt(_ r: TaskReceipt) {
+        TaskBook.attach(r, session: brainSession, in: &tasks)
+        history.now(tasks, session: brainSession)
         applyWaitingSettings()
     }
 

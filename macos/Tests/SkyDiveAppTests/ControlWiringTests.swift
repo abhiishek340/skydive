@@ -765,6 +765,65 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         s.session = nil
     }
 
+    static func receipt(task: String) -> TaskReceipt {
+        let json = #"""
+        {"task_id": \#(task), "receipt": {"request": "Book the hotel", "mode": "background", "planner": "fake",
+         "status": "done", "reason": "Done", "turns": 1, "commands": 1,
+         "lines": [{"turn": 1, "line": "click 10 10", "verdict": "allow", "result": "ok"}],
+         "lines_left_out": 0, "confirmations": {"asked": 0, "approved": 0}, "evidence": []}}
+        """#
+        return try! JSONDecoder().decode(TaskReceipt.self, from: Data(json.utf8))
+    }
+
+    /// The brain sends the ended task's receipt just after its last
+    /// task.updated, on the same session: a waiting setting reconnects only
+    /// once it arrived, so History keeps it.
+    @Test func aWaitingChangeAppliesAfterTheEndedTasksReceipt() {
+        let rig = Rig("settings-wait-receipt")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.receiptGrace = 60
+        let session = s.session
+        s.confirmRisky = false  // waits
+        s.taskUpdated(TaskUpdated(taskID: "1", state: "done", title: "Book the hotel", origin: "user"))
+        #expect(s.tasks[0].state == "done")
+        #expect(rig.brainStarts == 0 && s.session === session, "the receipt still comes on this session")
+        s.taskReceipt(Self.receipt(task: "1"))
+        #expect(s.tasks[0].receipt?.commands == 1)
+        #expect(rig.brainStarts == 1 && !s.settingsWaitForTask, "applied once the receipt arrived")
+        s.session = nil
+    }
+
+    /// Not every run sends a receipt: the change applies shortly after anyway.
+    @Test func withoutAReceiptAWaitingChangeAppliesShortlyAfter() async {
+        let rig = Rig("settings-wait-no-receipt")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.receiptGrace = 0.05
+        s.confirmRisky = false  // waits
+        s.taskUpdated(TaskUpdated(taskID: "1", state: "stopped", title: "Book the hotel", origin: "user"))
+        #expect(rig.brainStarts == 0)
+        let deadline = Date().addingTimeInterval(5)
+        while rig.brainStarts == 0 && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(rig.brainStarts == 1 && !s.settingsWaitForTask)
+        s.session = nil
+    }
+
+    /// A request queued behind the ended task starts instead: nothing applies.
+    @Test func aReceiptWhileARequestWaitsKeepsTheChangeWaiting() {
+        let rig = Rig("settings-wait-receipt-queued")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.receiptGrace = 60
+        s.confirmRisky = false  // waits
+        s.tasks.insert(TaskRecord(id: "b", run: TaskBook.run(session: "s1", task: "2"), title: "Then the flight", state: "queued",
+                                  started: Date(), mode: "background"), at: 0)
+        s.taskUpdated(TaskUpdated(taskID: "1", state: "done", title: "Book the hotel", origin: "user"))
+        s.taskReceipt(Self.receipt(task: "1"))
+        #expect(rig.brainStarts == 0 && s.settingsWaitForTask)
+        s.session = nil
+    }
+
     @Test func aQueuedRequestAlsoHoldsTheChange() {
         let rig = Rig("settings-wait-queued")
         defer { rig.tearDown() }
