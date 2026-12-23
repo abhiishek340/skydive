@@ -41,6 +41,48 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var origin: String? = nil
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
+
+    init(id: String, run: String? = nil, title: String, state: String, started: Date, ended: Date? = nil, mode: String,
+         notes: [String] = [], steps: [Step] = [], ending: TaskEnding? = nil, receipt: Receipt? = nil) {
+        self.id = id
+        self.run = run
+        self.title = title
+        self.state = state
+        self.started = started
+        self.ended = ended
+        self.mode = mode
+        self.notes = notes
+        self.steps = steps
+        self.ending = ending
+        self.receipt = receipt
+    }
+
+    enum CodingKeys: String, CodingKey { case id, run, title, state, started, ended, mode, notes, steps, ending, receipt }
+
+    /// A record from history.json. Only what identifies it is required; a
+    /// list, ending or receipt that is missing (an older file) or cannot be
+    /// read (a newer or hand-edited one) loads empty, and a step that cannot
+    /// be read is dropped on its own, so one bad value never costs the record.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        run = try? c.decodeIfPresent(String.self, forKey: .run)
+        title = try c.decode(String.self, forKey: .title)
+        state = try c.decode(String.self, forKey: .state)
+        started = try c.decode(Date.self, forKey: .started)
+        ended = try? c.decodeIfPresent(Date.self, forKey: .ended)
+        mode = (try? c.decodeIfPresent(String.self, forKey: .mode)) ?? ""
+        notes = (try? c.decodeIfPresent([String].self, forKey: .notes)) ?? []
+        steps = ((try? c.decodeIfPresent([LenientValue<Step>].self, forKey: .steps)) ?? []).compactMap(\.value)
+        ending = try? c.decodeIfPresent(TaskEnding.self, forKey: .ending)
+        receipt = try? c.decodeIfPresent(Receipt.self, forKey: .receipt)
+    }
+}
+
+/// Decodes `T`, or nil when that one value is bad (history.json).
+struct LenientValue<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 /// A request waiting for the brain. A string literal is a typed request.
@@ -186,7 +228,11 @@ final class AppState: ObservableObject {
     /// global changed the settings another test's AppState read.
     static var store = UserDefaults.standard
     /// Where task memory lives; `--self-test` points it at its own folder.
-    static var memoryDirectory = MemoryStore.defaultDirectory
+    /// ~/.skydive; a throwaway folder in the test suite, which never reads
+    /// or writes the user's own memory.json.
+    static var memoryDirectory = HistoryStore.isTestProcess
+        ? FileManager.default.temporaryDirectory.appendingPathComponent("skydive-tests-memory-\(getpid())", isDirectory: true)
+        : MemoryStore.defaultDirectory
     static let shared = AppState(memory: MemoryStore(directory: memoryDirectory))
 
     @Published var mode: InputMode {
@@ -487,7 +533,7 @@ final class AppState: ObservableObject {
     }()
 
     /// `store`: where settings persist (default: `AppState.store`, read once here).
-    init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
+    init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(directory: AppState.memoryDirectory),
          loginItem: LaunchAtLogin = LaunchAtLogin(), microphones: AudioInputListing = CoreAudioInputs()) {
         self.defaults = store
         self.memory = memory
@@ -1578,18 +1624,44 @@ extension TaskRecord {
 }
 
 enum HistoryStore {
-    /// Off for `--self-test`: its dry run never reads or joins the user's history.
-    static var enabled = true
+    /// Off for `--self-test`, whose dry run never reads or joins the user's
+    /// history, and in the test suite, which must never read or rewrite the
+    /// user's own history.json or routines.json (tests pass their own URL).
+    static var enabled = !isTestProcess
     static var url: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("SkyDive")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return dir.appendingPathComponent("history.json")
     }
-    static func load() -> [TaskRecord] {
-        guard enabled, let d = try? Data(contentsOf: url) else { return [] }
-        let (records, changed) = cleaned((try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? [])
+
+    /// `swift test` runs the suites in swiftpm-testing-helper (or xctest).
+    static let isTestProcess: Bool = {
+        let name = ProcessInfo.processInfo.processName
+        return name == "swiftpm-testing-helper" || name == "xctest" || name.hasSuffix("PackageTests")
+            || Bundle.main.bundlePath.hasSuffix(".xctest")
+    }()
+
+    static func load() -> [TaskRecord] { enabled ? load(from: url) : [] }
+
+    /// The records `url` holds. A record that cannot be read is dropped on
+    /// its own (see TaskRecord.init(from:)). A file that is not a list at all
+    /// (damaged, cut off) loads as no records, but is first copied beside
+    /// itself as history.json.bad: the next save replaces history.json.
+    static func load(from url: URL) -> [TaskRecord] {
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        let decoded: [TaskRecord]
+        if let rows = try? JSONDecoder().decode([LenientValue<TaskRecord>].self, from: d) {
+            decoded = rows.compactMap(\.value)
+        } else {
+            let bad = url.appendingPathExtension("bad")
+            if (try? d.write(to: bad, options: .atomic)) != nil {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: bad.path)
+            }
+            decoded = []
+        }
+        let (records, changed) = cleaned(decoded)
         // A file written before typed text was masked is cleaned at once (T10.1).
-        if changed, let out = try? JSONEncoder().encode(records) { try? out.write(to: url, options: .atomic) }
+        if changed, let out = try? JSONEncoder().encode(records) { write(out, to: url) }
         return records
     }
 
@@ -1598,10 +1670,22 @@ enum HistoryStore {
         let out = records.map(\.forDisk)
         return (out, out != records)
     }
+
     static func save(_ t: [TaskRecord], session: String?) {
         guard enabled else { return }
+        save(t, session: session, to: url)
+    }
+
+    /// The newest records (TaskBook.retainingHistory), masked for disk.
+    static func save(_ t: [TaskRecord], session: String?, to url: URL) {
         let kept = TaskBook.retainingHistory(t, session: session).map(\.forDisk)
-        if let d = try? JSONEncoder().encode(kept) { try? d.write(to: url, options: .atomic) }
+        if let d = try? JSONEncoder().encode(kept) { write(d, to: url) }
+    }
+
+    /// Owner-only, like routines.json: History holds what the user asked for.
+    private static func write(_ data: Data, to url: URL) {
+        guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }
 
