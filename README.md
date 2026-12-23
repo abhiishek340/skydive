@@ -63,7 +63,8 @@ One App (Private mode).
 - **Settings during a task:** a change that shares less or asks more (narrowing Share, turning on "Ask before
   sending, deleting or paying", a stricter Pointer) applies at once and stops the task ("Stopped to apply your
   change."). One that shares more or asks less, or a looser Pointer, waits for the task to end ("Applies after this
-  task."). Undoing a waiting change leaves the task running.
+  task."). Undoing a waiting change leaves the task running. Background always uses the Standard Pointer, so a
+  Pointer change during a Background task neither stops it nor waits for it.
 
 **Terminal:**
 

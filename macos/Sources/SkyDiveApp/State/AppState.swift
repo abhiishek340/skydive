@@ -827,12 +827,17 @@ final class AppState: ObservableObject {
         sessionSettingsChanged()
     }
 
-    /// The settings a session reads when it starts, as it reads them.
+    /// The settings a session reads when it starts, as it reads them. Pointer
+    /// is the tolerance takeover detection uses in the session's mode: a
+    /// Background session always uses Standard, so a Pointer change never
+    /// counts for it (a mode change starts a new session, which reads it).
     var sessionSettingsNow: SessionSettings {
-        SessionSettings(confirmRisky: confirmRisky, captureMode: captureMode,
-                        privateApp: captureMode == .app ? privateApp : "",
-                        allDisplays: shareAllDisplays && captureMode == .screen,
-                        seeSkyDive: letModelSeeSkyDive, drawingsVisible: drawingsVisible, pointerTolerance: pointerTolerance)
+        let mode = session?.config.mode ?? effectiveMode
+        return SessionSettings(confirmRisky: confirmRisky, captureMode: captureMode,
+                               privateApp: captureMode == .app ? privateApp : "",
+                               allDisplays: shareAllDisplays && captureMode == .screen,
+                               seeSkyDive: letModelSeeSkyDive, drawingsVisible: drawingsVisible,
+                               pointerTolerance: pointerTolerance.effective(for: mode))
     }
 
     /// A setting the session reads when it starts (Share, "Ask before…",
@@ -1831,7 +1836,7 @@ extension TaskRecord {
 }
 
 /// The settings a session reads when it starts (Share, "Ask before…",
-/// Pointer), as `AppState.sessionStartedWith` keeps them.
+/// Pointer as its mode uses it), as `AppState.sessionStartedWith` keeps them.
 struct SessionSettings: Equatable {
     var confirmRisky: Bool
     var captureMode: CaptureMode

@@ -738,12 +738,14 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
 // task runs (or waits), the reconnect waits for it instead of ending it.
 @MainActor
 @Suite struct SettingsDuringATaskTests {
-    fileprivate func running(_ rig: Rig, queued: Bool = false) -> AppState {
+    fileprivate func running(_ rig: Rig, queued: Bool = false, mode: InputMode = .background) -> AppState {
         let s = rig.consented()
-        s.session = ClientSession(config: SessionConfig())  // never started
+        var cfg = SessionConfig()
+        cfg.mode = mode
+        s.session = ClientSession(config: cfg)  // never started
         s.brainSession = "s1"
         s.tasks = [TaskRecord(id: "a", run: TaskBook.run(session: "s1", task: "1"), title: "Book the hotel", state: queued ? "queued" : "active",
-                              started: Date(), mode: "background")]
+                              started: Date(), mode: mode.rawValue)]
         return s
     }
 
@@ -837,7 +839,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
     @Test func withNoTaskTheChangeAppliesAtOnce() {
         let rig = Rig("settings-now")
         defer { rig.tearDown() }
-        let s = running(rig)
+        let s = running(rig, mode: .drive)
         s.tasks = []
         s.pointerTolerance = .sensitive
         #expect(rig.brainStarts == 1 && !s.settingsWaitForTask)
@@ -871,7 +873,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             defer { rig.tearDown() }
             let s = rig.consented()
             before(s)  // no session yet: nothing reconnects
-            let r = running(rig)
+            let r = running(rig, mode: .drive)  // Pointer only counts in Drive and Dry Run
             s.session = r.session
             s.brainSession = r.brainSession
             s.tasks = r.tasks
@@ -896,7 +898,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             defer { rig.tearDown() }
             let s = rig.consented()
             before(s)
-            let r = running(rig)
+            let r = running(rig, mode: .drive)  // Pointer only counts in Drive and Dry Run
             s.session = r.session
             s.brainSession = r.brainSession
             s.tasks = r.tasks
@@ -908,10 +910,49 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         }
     }
 
+    /// Background takeover detection always uses Standard, whatever Pointer
+    /// says: a Pointer change during a Background task leaves it running and
+    /// leaves nothing waiting. A Drive session started later reads it.
+    @Test func pointerChangesLeaveABackgroundTaskAlone() {
+        for (what, before, change) in [("stricter", PointerTolerance.standard, PointerTolerance.sensitive),
+                                       ("looser", .standard, .assistive), ("stricter than assistive", .assistive, .standard)] {
+            let rig = Rig("settings-pointer-background")
+            defer { rig.tearDown() }
+            let s = rig.consented()
+            s.pointerTolerance = before  // no session yet: nothing reconnects
+            let r = running(rig, mode: .background)
+            s.session = r.session
+            s.brainSession = r.brainSession
+            s.tasks = r.tasks
+            let session = s.session
+            s.pointerTolerance = change
+            #expect(rig.brainStarts == 0 && s.session === session, "Pointer \(what): the task keeps its session")
+            #expect(s.tasks[0].state == "active" && !s.stoppedForSettings, "Pointer \(what): not stopped")
+            #expect(!s.settingsWaitForTask, "Pointer \(what): nothing waits, Background never reads it")
+            s.tasks[0].state = "done"
+            s.applyWaitingSettings()
+            #expect(rig.brainStarts == 0, "Pointer \(what): no reconnect after the task either")
+            s.mode = .drive  // a Drive session starts fresh and reads it
+            s.session = ClientSession(config: { var c = SessionConfig(); c.mode = .drive; return c }())
+            #expect(s.sessionStartedWith?.pointerTolerance == change, "Pointer \(what): Drive uses it")
+            s.session = nil
+        }
+    }
+
+    /// The same change during a Drive task still applies at once.
+    @Test func aStricterPointerStillStopsADriveTask() {
+        let rig = Rig("settings-pointer-drive")
+        defer { rig.tearDown() }
+        let s = running(rig, mode: .drive)
+        s.pointerTolerance = .sensitive
+        expectStoppedNow(rig, s, "Pointer stricter in Drive")
+        s.session = nil
+    }
+
     @Test func aSaferChangeAlsoAppliesOneThatWaited() {
         let rig = Rig("settings-safer-after-wait")
         defer { rig.tearDown() }
-        let s = running(rig)
+        let s = running(rig, mode: .drive)
         s.pointerTolerance = .assistive  // waits
         #expect(s.settingsWaitForTask && rig.brainStarts == 0)
         s.confirmRisky = false  // Ask before off: waits too
@@ -941,7 +982,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             s.letModelSeeSkyDive = false
             s.drawingsVisible = false
             s.pointerTolerance = .standard
-            let r = running(rig)
+            let r = running(rig, mode: .drive)  // Pointer only counts in Drive and Dry Run
             s.session = r.session  // started with the values above
             s.brainSession = r.brainSession
             s.tasks = r.tasks
