@@ -2727,3 +2727,40 @@ before and after the change):
 | Rust: `skydive-client-core` (reads the spec), `--test-threads=1` | **245 passed**, 2 ignored; no Rust file changed, so the other crates were not run |
 
 **Not done (backlog P-25):** the macOS app does not show the pictures yet and has no switch for the setting.
+
+### 2026-12-23 — A frame with a broken all-displays layout is dropped, never planned on
+
+**Done:**
+- A `media.frame.meta` whose `displays` failed the check answered with the generic `bad_event` text ("SkyDive could
+  not handle that request") but left the frame in the ring as the newest one, with `display` and `region` already
+  copied from the refused meta. Overlapping displays and a pointer display missing from the list passed the check.
+- `perception/layout.py` `checked_displays` stays the one check (the Mac app's all-displays frames already went
+  through it) and now also refuses: displays that overlap by more than a one-pixel sliver (the Mac app's
+  `DisplayLayout.of` rounds each display alone, so three side by side can share a pixel column: 13% of 200,000 simulated
+  three-wide layouts), more than one `pointer`, a frame `display` that is not in the list or not the one marked,
+  and a `region` that is not four finite numbers with a positive size. Gaps between displays and negative region
+  origins stay valid, as the spec allows. It raises `LayoutError` with the reason in plain words.
+- `gateway/session.py`: the meta is checked before anything is copied. A refused frame is dropped
+  (`FrameRing.drop`, which also takes back its change count), the previous good frame stays newest, and the client
+  gets `bad_event` with "SkyDive dropped a screen picture with a broken display layout: <reason>."
+- A slow meta was a hole: the frame sat in the ring until its meta came, so with the meta 5 ms behind the frame a
+  turn planned on the broken frame and the feed check counted it as alive. A client sending all-displays frames
+  (its newest frame's meta had `displays`) now has each new frame held out of the ring until its meta is checked;
+  only that meta or the client's next frame lets it in (another event does not). Other clients are unchanged.
+- No good frame: the usual checks apply (`wire.feed_stalled`, `stale_picture`), ending in "The screen stopped
+  updating for N s: check Screen Recording for SkyDive".
+- macOS: the capturer named the pointer's display as the frame's `display` even when that display had gone quiet
+  and dropped out of the frame, which the brain now refuses. It names it only when the frame shows it, else the
+  first display (`DisplayLayout.pointerDisplay`).
+- Spec: the `displays` description states the rules (no schema change).
+
+**Results** (this Mac; worktree venv `.venv-t`):
+
+| Check | Result |
+|---|---|
+| New `test_frame_layout.py` (16): fake clients over the real gateway. Nine broken shapes (outside the frame, below it, overlapping, zero width, negative height, 17 displays, pointer display not listed, two pointers, empty region) each dropped with the plain error, the previous frame kept, the next good frame taken; the scripted model never sees a dropped frame (meta at once and 20 ms late); valid frames with a negative origin, gaps, the pointer in a gap and the rounding sliver are kept; only broken frames end in the stopped-screen words (with and without `frame.request`, meta at once and late); an all-displays frame waits for its meta | passed; **12 failed before the fix**, and the three late-meta cases failed with the hold taken out |
+| `test_layout.py`: 13 new refusal cases and the spec-allowed layouts | passed |
+| Python: whole suite | **6428 passed**, 27 skipped, 2 xfailed; ruff check and format clean |
+| Swift: whole suite | **917 passed** (311 + 362 + 244), 9 skipped (repo-brain tests: no `.venv` in this worktree); `make ci-swift-lint` clean |
+| Rust: whole suite against this brain (`SKYDIVE_PYTHON`, `--test-threads=1`) | **376 passed**, 0 failed, 4 ignored; `brain_e2e.rs` 12 passed. No Rust file changed (fmt and clippy not rerun) |
+| Not run | a real Mac with several displays (fake clients only). Left open: the first all-displays frame of a session (or after one display) is not held, so a broken first frame with a late meta can be seen for those milliseconds before it is dropped |
