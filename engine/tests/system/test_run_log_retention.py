@@ -165,7 +165,8 @@ def test_links_folders_and_other_files_are_never_touched(tmp_path):
             link.symlink_to(target)
         except (OSError, NotImplementedError):
             continue
-        os.utime(link, (NOW - 400 * DAY,) * 2, follow_symlinks=False)
+        if os.utime in os.supports_follow_symlinks:  # not on Windows: the link keeps today's time there
+            os.utime(link, (NOW - 400 * DAY,) * 2, follow_symlinks=False)
         links.append(link)
     removed = prune_runs(runs, keep_days=1, keep_mb=1, now=NOW)
     assert removed == [gone]
