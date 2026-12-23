@@ -224,3 +224,15 @@ def test_late_audio_after_stop_is_dropped():
     h = HandsFree(session())
     h.feed(b"\x00\x00")  # off: nothing queued, nothing raised
     assert h.queue is None
+
+
+def test_cloud_speech_without_a_key_is_refused_instead_of_listening_deaf(monkeypatch):
+    # Every utterance would fail to transcribe, and failed ones are dropped
+    # without a word: the user would talk to a microphone that never answers.
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    s = session(stt="openai:gpt-4o-mini-transcribe")
+    monkeypatch.setattr(s.cfg, "api_key", lambda _vendor: None)
+    speak(s, {"cloud_ok": True, "wake_word": True}, [])
+    state = emitted(s, "handsfree.state")[0]
+    assert state["on"] is False and state["reason"].startswith("No key for OpenAI speech to text")
+    assert not s.handsfree.on

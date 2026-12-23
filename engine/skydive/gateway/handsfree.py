@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 
 from skydive.models.deciders import get_decider
 from skydive.models.deciders.base import Decider
-from skydive.voice.stt import make_stt, voice_stays_local
+from skydive.voice.stt import MissingSTTKey, make_stt, missing_key, voice_stays_local
 from skydive.voice.utterance import is_stop
 from skydive.voice.voice import VoicePipeline
 
@@ -89,6 +89,16 @@ class HandsFree:
             await s.emit("handsfree.state", on=False, reason=why)
             return
         stt = make_stt(s.cfg.stt, s.cfg)  # raises for an unknown spec: the session reports it
+        if missing_key(stt):
+            # Every utterance would fail to transcribe, and the pipeline drops
+            # failed ones without a word: say so now instead of listening deaf.
+            label = MissingSTTKey(stt.name).vendor_label
+            await s.emit(
+                "handsfree.state",
+                on=False,
+                reason=f"No key for {label} speech to text: add it in Settings > Models, or pick on-device speech",
+            )
+            return
         self.on, self.wake_word = True, wake_word
         self.queue = asyncio.Queue(maxsize=QUEUE_CHUNKS)
         self.last_speech = s.clock.now()
