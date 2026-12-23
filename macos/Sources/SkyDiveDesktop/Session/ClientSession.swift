@@ -1058,7 +1058,7 @@ public final class ClientSession {
                                    countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown))
         } else {
             let ok = config.autoConfirm ?? false
-            events.log("confirmation \(ok ? "approved" : "denied") by --confirm policy")
+            events.log("confirmation \(ok ? "approved" : "denied") by --confirm policy: \(TypedText.maskedSummary(r.summary))")
             send(EventType.confirmReply, ConfirmReply(confirmID: r.confirm_id, approved: ok))
         }
     }

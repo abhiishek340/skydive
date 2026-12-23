@@ -116,7 +116,7 @@ enum Connect {
         s.events.commandDone = { c, out in
             let obs = out.observed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
             // Typed text never goes to a log: it may be a password (TypedText).
-            log("cmd \(c.cmd_id) \(out.ok ? "ok" : "FAIL") \(TypedText.masked(c.line))  via=\(out.via)\(out.error.map { " error=\($0)" } ?? "") \(obs)")
+            log("cmd \(c.cmd_id) \(out.ok ? "ok" : "FAIL") \(TypedText.masked(c.line))  via=\(out.via)\(out.error.map { " error=\($0)" } ?? "") \(obs)\(c.front == true ? " front" : "")")
         }
         session = s
         s.start()

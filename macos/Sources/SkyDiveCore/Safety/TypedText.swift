@@ -66,6 +66,20 @@ public enum TypedText {
         }
     }
 
+    // The brain's count-only form for text it will not show (a password
+    // field): `type 7 characters`, `type #3 1 character`.
+    private static let countOnly = try! NSRegularExpression(pattern: #"^type(?: #\d+)? \d+ characters?(?= |$)"#)
+
+    /// A confirmation summary as a log may keep it: the brain's count-only
+    /// form (`type 7 characters (into a password field)`) holds no typed text
+    /// and stays readable; anything else is `masked`.
+    public static func maskedSummary(_ summary: String) -> String {
+        let range = NSRange(summary.startIndex..., in: summary)
+        guard let m = countOnly.firstMatch(in: summary, range: range), let end = Range(m.range, in: summary)?.upperBound
+        else { return masked(summary) }
+        return String(summary[..<end]) + masked(String(summary[end...]))
+    }
+
     /// Whether `line` carries typed text that `masked` hides.
     public static func hidesText(_ line: String) -> Bool { masked(line) != line }
 }

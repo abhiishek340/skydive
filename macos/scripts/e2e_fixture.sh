@@ -14,12 +14,20 @@
 #   never-touch  FixtureApp on the brain's never-touch list: refused
 #   secure       typing into the password field asks first; a denied ask
 #                types nothing, an approved one types
+#   secure-batch `click` into the password field and `type` in one batch:
+#                the typing asks, showing the count only, never the text
+#   speed        a click the app confirms through AX starts the next turn
+#                at once; an unconfirmed click with no visible change waits
+#   open         a user's instant "open FixtureApp" carries `front` (Dry run:
+#                nothing opens). E2E_FRONT=1 also runs it in Background and
+#                checks FixtureApp comes forward (it activates FixtureApp)
 #   stop         a stop mid-task ends it promptly and lets go of held input
 #   quit         FixtureApp quits during a wait: the task ends at once, nothing
 #                lands elsewhere
 #
 # Input goes only to the FixtureApp this script opened, by pid (Background
-# mode): the real pointer never moves and FixtureApp is never activated.
+# mode): the real pointer never moves and FixtureApp is never activated
+# (except `open` with E2E_FRONT=1, which activates FixtureApp only).
 # Setup and requirements: macos/scripts/e2e_lib.sh.
 set -eu
 E2E_PORT="${E2E_PORT:-8797}"
@@ -158,6 +166,123 @@ scenario_secure() {
   done
 }
 
+scenario_secure_batch() {
+  for answer in no yes; do
+    e2e_log "secure-batch-$answer"
+    echo "== secure-batch: click the password field and type, one batch, the ask answered $answer"
+    # A decider that scores every line 0 and counts as seeing the screen, so
+    # the click goes through without its own ask: only the password floor asks.
+    start_brain --decider fake --runs-dir "$LOG/data/runs"
+    start_fixture
+    start_client --mode background --confirm "$answer" --once 60
+    # The client reports the password field's frame (secure_rects) with the
+    # meta of a frame that changed, at most every 0.5 s.
+    sleep 1.5
+    field="$(at password-field)"
+    ctl act "click $field" 'type "hunter2"' >"$LOG/act.json" 2>&1 || true
+    cat "$LOG/act.json"
+    sleep 0.3
+    grep -E "safety|cmd |confirmation" "$LOG/client.log" || true
+    expect "asks (only the typing)" "$(grep -c 'safety c_[0-9]* confirm: ' "$LOG/client.log" || true)" "1"
+    expect_match "the click ran first" "$(grep 'cmd c_' "$LOG/client.log" | head -1)" "cmd c_[0-9]+ ok click $field "
+    expect "the summary shows the count, not the text" \
+      "$(grep -o 'by --confirm policy: .*' "$LOG/client.log" | head -1)" "by --confirm policy: type 7 characters (into a password field)"
+    if [ "$answer" = no ]; then
+      expect "password typed" "$(value password-state)" "Password: 0 characters"
+      expect "typing lines that ran" "$(grep -c 'cmd c_[0-9]* ok type' "$LOG/client.log" || true)" "0"
+    else
+      expect "password typed" "$(value password-state)" "Password: 7 characters"
+    fi
+    expect "the password in no log or data file" \
+      "$(grep -rl hunter2 "$LOG/client.log" "$LOG/brain.log" "$LOG/fixture.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+    e2e_cleanup
+  done
+}
+
+# settle_events: the brain's screen waits (run log), one per line:
+# WAIT TIMEOUT_MS WAITED_MS CHANGED
+settle_events() {
+  "$PY" -c '
+import json, sys
+for path in sys.argv[1:]:
+    for row in open(path):
+        e = json.loads(row)
+        if e.get("type") == "settle":
+            print(e["wait"], e["timeout_ms"], round(e["waited_ms"]), e["changed"])
+' "$LOG"/data/runs/*.jsonl
+}
+
+# When the first client log line matching ERE came, in ms since the client started.
+log_ms() { grep -E -- "$1" "$LOG/client.log" | head -1 | awk -F'[][]' '{ printf "%d\n", $2 * 1000 + 0.5 }'; }
+
+scenario_speed() {
+  for kind in ax pixel; do
+    e2e_log "speed-$kind"
+    [ "$kind" = ax ] && what="an AX-confirmed" || what="an unconfirmed pixel"
+    echo "== speed: $what click twice, then done (the second click changes nothing on screen)"
+    start_fixture
+    if [ "$kind" = ax ]; then
+      tgt="$(at search-button)"  # an AX press: the app confirms it
+    else
+      tgt="20 1250"  # the window's empty corner: pid events, nothing confirms it
+    fi
+    SCRIPT="$LOG/script.txt"
+    printf '%s\n---\n%s\n---\n%s\n' "click $tgt" "click $tgt" 'done "clicked"' >"$SCRIPT"
+    # The fake decider: the clicks do not ask, so only the brain's waits count.
+    start_brain --decider fake --runs-dir "$LOG/data/runs"
+    start_client --mode background --confirm yes --once 60
+    ctl run_task "click it twice" >"$LOG/run.json" 2>&1 || true
+    wait_for "$LOG/client.log" "task [0-9]+ (stopped|failed|done)" 20 || true
+    sleep 0.3
+    grep -E "cmd |task " "$LOG/client.log" || true
+    settle_events | sed 's/^/   settle /'
+    second="$(settle_events | sed -n 2p)"
+    gap=$(( $(log_ms 'ok done "clicked"') - $(log_ms 'cmd c_000000000002 ok click') ))
+    echo "   (second click to the done line: $gap ms)"
+    expect "the task ended" "$(grep -c 'task [0-9]* done' "$LOG/client.log" || true)" "1"
+    if [ "$kind" = ax ]; then
+      expect_match "clicks confirmed by AX" "$(grep -c 'ok click .*via=ax-press' "$LOG/client.log")" '^2$'
+      expect_match "the second wait: AX-confirmed, cut to 0.3 s" "$second" '^ax 300 [0-9]+ False$'
+      expect "the next turn within 0.8 s" "$([ "$gap" -lt 800 ] && echo yes || echo no)" "yes"
+    else
+      expect_match "clicks posted as pid events" "$(grep -c 'ok click .*via=pid-events' "$LOG/client.log")" '^2$'
+      expect_match "the second wait: unconfirmed, the full 1.5 s" "$second" '^full 1500 1[45][0-9][0-9] False$'
+      expect "the next turn after about 1.5 s" "$([ "$gap" -ge 1400 ] && [ "$gap" -lt 2500 ] && echo yes || echo no)" "yes"
+    fi
+    expect "settles (the done turn waits for nothing again)" "$(settle_events | wc -l | tr -d ' ')" "2"
+    e2e_cleanup
+  done
+}
+
+scenario_open() {
+  modes="dry-run"
+  [ "${E2E_FRONT:-0}" = 1 ] && modes="dry-run background"
+  for mode in $modes; do
+    e2e_log "open-$mode"
+    echo "== open: the user's instant \"open FixtureApp\" in $mode"
+    start_fixture
+    front="$(frontmost)"
+    start_brain --decider fake
+    start_client --mode "$mode" --once 30 --text "open FixtureApp"
+    wait_for "$LOG/client.log" "task [0-9]+ (stopped|failed|done)" 10 || true
+    sleep 0.5
+    grep -E "cmd |task |input.text" "$LOG/client.log" || true
+    expect_match "the open carries front" "$(grep 'cmd c_' "$LOG/client.log" | head -1)" 'ok open "FixtureApp" .*open=app front$'
+    expect "the task ended" "$(grep -c 'task [0-9]* done "open FixtureApp"' "$LOG/client.log" || true)" "1"
+    if [ "$mode" = dry-run ]; then
+      expect "frontmost unchanged" "$(frontmost)" "$front"
+    else
+      expect "FixtureApp came forward" "$(frontmost)" "FixtureApp"
+      expect "still one FixtureApp" "$(pgrep -x FixtureApp | wc -l | tr -d ' ')" "1"
+    fi
+    e2e_cleanup
+    if [ "$mode" = background ]; then
+      sleep 0.5
+      echo "   (frontmost after FixtureApp quit: $(frontmost); was $front)"
+    fi
+  done
+}
+
 scenario_stop() {
   e2e_log stop
   echo "== stop: a stop mid-task ends it and lets go of held input"
@@ -226,13 +351,16 @@ scenario_quit() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure stop quit
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-batch speed open stop quit
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
     dry-run) scenario_dry_run ;;
     never-touch) scenario_never_touch ;;
     secure) scenario_secure ;;
+    secure-batch) scenario_secure_batch ;;
+    speed) scenario_speed ;;
+    open) scenario_open ;;
     stop) scenario_stop ;;
     quit) scenario_quit ;;
     *) echo "unknown scenario '$s'" >&2; exit 2 ;;

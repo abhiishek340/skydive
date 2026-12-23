@@ -111,4 +111,16 @@ import Testing
         // Ordinary words stay readable, whatever their case.
         #expect(BrainLaunch.redact("asiaticmonsoonseason Basic usage: run", secrets: []) == "asiaticmonsoonseason Basic usage: run")
     }
+
+    /// A confirmation summary in the headless client's log: the brain's
+    /// count-only form stays readable, any typed text is still masked.
+    @Test func confirmSummaryKeepsOnlyTheCount() {
+        #expect(TypedText.maskedSummary("type 7 characters (into a password field)") == "type 7 characters (into a password field)")
+        #expect(TypedText.maskedSummary("type #3 1 character (the app labels it 'PIN')") == "type #3 1 character (the app labels it 'PIN')")
+        #expect(TypedText.maskedSummary(#"type "hunter2-Zq9Zq9" (the app labels it 'Name')"#)
+            == #"type "[typed text]" (the app labels it 'Name')"#)
+        #expect(!TypedText.maskedSummary("type hunter2-Zq9Zq9").contains(secret))
+        #expect(!TypedText.maskedSummary("type 7 charactersx hunter2-Zq9Zq9").contains(secret))
+        #expect(TypedText.maskedSummary("click 10 20 (the app labels it 'OK')") == "click 10 20 (the app labels it 'OK')")
+    }
 }
