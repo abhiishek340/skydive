@@ -199,6 +199,10 @@ public final class ClientSession {
         self.overlay = overlay
         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
+        // The Settings list holds from the start: a brain that sends commands
+        // before session.created (or never sends it) cannot get past it.
+        neverTouch = NeverTouchList(config.neverTouch)
+        executor.neverTouch = neverTouch
         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
         connection = BrainConnection(url: config.brainURL)
         history = FrameHistory(staleMs: config.staleMs)

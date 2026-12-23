@@ -838,9 +838,15 @@ public final class Executor {
         switch target {
         case .link(let url, let browser):
             kind = url.scheme?.lowercased() == "mailto" ? "draft" : "url"
-            if let handler = browser ?? defaultHandler(url), isOwnApp(handler.path) { return fail(Self.ownAppRefusal) }
+            if let handler = browser ?? defaultHandler(url) {
+                // A link opens its handler: `open "onepassword://..."` is an open of 1Password.
+                if isNeverTouchBundle(handler.path) { return fail(NeverTouchList.refusal) }
+                if isOwnApp(handler.path) { return fail(Self.ownAppRefusal) }
+            }
         case .app(let path):
             kind = "app"
+            // The name matched above; the bundle may still be listed by its id or display name.
+            if isNeverTouchBundle(path) { return fail(NeverTouchList.refusal) }
             // Never SkyDive itself: in Background its pid would become where keys go.
             if isOwnApp(path) { return fail(Self.ownAppRefusal) }
             if !isTargetApp(path) { return fail("off_target_app") }
@@ -897,6 +903,28 @@ public final class Executor {
         let t = clock.now()
         guard writeClipboard(png) else { return fail("copy_failed") }
         return ExecOutcome(ok: true, via: "clipboard", postedAt: t, observed: ["copied": "picture"])
+    }
+
+    /// Name and bundle id of the app bundle at a path, as never-touch matches
+    /// it: the bundle's file name, its display name and its id. Replaceable in tests.
+    public var bundleApps: (String) -> [RunningAppInfo] = { path in
+        let url = URL(fileURLWithPath: path)
+        let file = url.deletingPathExtension().lastPathComponent
+        let bundle = Bundle(url: url)
+        let id = bundle?.bundleIdentifier
+        var out = [RunningAppInfo(name: file, bundleID: id)]
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let n = bundle?.object(forInfoDictionaryKey: key) as? String, !n.isEmpty { out.append(RunningAppInfo(name: n, bundleID: id)) }
+        }
+        return out
+    }
+
+    /// Whether the app bundle at `path` is on the never-touch list: what
+    /// `open` resolved a name to (an app that is not running, or a bundle id
+    /// listed for a name), or the app a link opens in.
+    func isNeverTouchBundle(_ path: String) -> Bool {
+        guard !neverTouch.isEmpty else { return false }
+        return bundleApps(path).contains(where: neverTouch.matches)
     }
 
     /// The running process for an app bundle path. Replaceable in tests.

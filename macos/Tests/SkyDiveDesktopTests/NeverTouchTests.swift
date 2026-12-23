@@ -79,6 +79,55 @@ import Testing
         #expect(e.execute(.open(target: "1Password"), mapping: nil).error == NeverTouchList.refusal)
     }
 
+    /// `open` checks what it resolved, not only the name it was given: an
+    /// app listed by bundle id that is not running, an app listed by its
+    /// display name, and the app a link opens in (its handler: a mail link
+    /// opens the mail app, a web link the default browser). None is opened.
+    @Test(arguments: [InputMode.drive, .background, .dryRun])
+    func openingAListedAppByAnotherNameOrThroughALinkIsRefused(mode: InputMode) {
+        let (e, _) = executor(mode)
+        var opened = 0
+        e.performOpen = { _, _ in opened += 1; return nil }
+        e.isOwnApp = { _ in false }
+        let bank = "/Applications/My Bank.app", safari = "/Applications/Safari.app"
+        e.bundleApps = { path in
+            switch path {
+            case bank: return [RunningAppInfo(name: "My Bank", bundleID: "com.example.bank")]
+            case "/Applications/Microsoft Outlook.app": return [RunningAppInfo(name: "Microsoft Outlook", bundleID: "com.microsoft.Outlook")]
+            default: return [RunningAppInfo(name: "Safari", bundleID: "com.apple.Safari")]
+            }
+        }
+        // A name the list does not hold, resolved to a bundle whose id it does.
+        e.resolveOpen = { _ in .app(path: bank) }
+        #expect(e.execute(.open(target: "My Bank"), mapping: nil).error == NeverTouchList.refusal)
+        // A link whose handler is a listed app: mail links open Outlook here.
+        let outlook = "/Applications/Microsoft Outlook.app"
+        e.defaultHandler = { url in URL(fileURLWithPath: url.scheme == "mailto" ? outlook : safari) }
+        #expect(e.execute(.open(target: "mailto:bob@example.com"), mapping: nil).error == NeverTouchList.refusal)
+        #expect(opened == 0)
+        // Other apps and links still open.
+        e.resolveOpen = { _ in .app(path: safari) }
+        #expect(e.execute(.open(target: "Safari"), mapping: nil).ok)
+        #expect(e.execute(.open(target: "https://example.com"), mapping: nil).ok)
+        #expect(opened == (mode == .dryRun ? 0 : 2))
+    }
+
+    /// The Settings list holds before session.created: a brain that sends
+    /// commands first (or never sends it) still cannot reach a listed app.
+    @MainActor @Test func theSettingsListHoldsBeforeSessionCreated() {
+        var cfg = SessionConfig()
+        cfg.mode = .background
+        cfg.captureEnabled = false
+        cfg.neverTouch = ["1Password"]
+        let s = ClientSession(config: cfg)
+        defer { s.close() }
+        #expect(s.executor.neverTouch.matches(name: "1Password 8", bundleID: nil))
+        #expect(s.neverTouch.matches(name: "1Password 8", bundleID: nil))
+        s.executor.resolveOpen = { _ in .app(path: "/Applications/1Password 8.app") }
+        s.executor.performOpen = { _, _ in Issue.record("opened"); return nil }
+        #expect(s.executor.execute(.open(target: "1Password"), mapping: nil).error == NeverTouchList.refusal)
+    }
+
     /// Nothing streams before session.created, which carries the list; the
     /// client says it can honour one.
     @MainActor @Test func theSessionStreamsOnlyOnceItHasTheList() {
