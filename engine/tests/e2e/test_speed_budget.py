@@ -28,8 +28,10 @@ from brain_host import as_brain_host
 from protocol_client import brain, session
 
 from skydive.control.grammar import parse_line
+from skydive.gateway.tasks import TaskService
 from skydive.models.deciders.local import LocalDecider
 from skydive.policy.gate import SafetyGate
+from skydive.storage.tasks import HISTORY_KEEP, HISTORY_TRIM
 from skydive.system.config import Config
 
 THREE_TURNS = 'click 640 400\n---\nclick 600 300\n---\ndone "ok"\n'
@@ -172,3 +174,32 @@ def test_a_long_session_keeps_no_python_memory_per_task(tmp_path, script):
     grown = asyncio.run(run())
     print(f"\nlong session: {grown} bytes more held after 50 more tasks")
     assert grown < 250_000, f"{grown} bytes more held after 50 more tasks"
+
+
+def test_the_task_store_history_log_is_bounded():
+    """The store logs a line for every task added, activated, done or
+    forgotten, and nothing reads it back: a session that runs for days keeps
+    only the newest HISTORY_KEEP lines instead of all of them."""
+
+    async def run(service: TaskService) -> None:
+        class Sink:
+            async def emit(self, kind: str, **data: object) -> None:
+                pass
+
+        for i in range(HISTORY_KEEP):  # three or four lines each
+            t = service.begin(f"task {i}", user=True)
+            service.ended(t.id, "done", "ok")
+            service.end(t.id)
+            await service.publish(Sink())
+
+    service = TaskService()
+    asyncio.run(run(service))
+    db = service.store.db
+    rows = db.execute("SELECT COUNT(*) FROM history").fetchone()[0]
+    newest = db.execute("SELECT MAX(id) FROM history").fetchone()[0]
+    assert newest > 2 * HISTORY_KEEP, newest  # it was trimmed
+    assert rows <= HISTORY_KEEP + HISTORY_TRIM, rows
+    oldest = db.execute("SELECT MIN(id) FROM history").fetchone()[0]
+    assert oldest > newest - HISTORY_KEEP - HISTORY_TRIM, (oldest, newest)  # the newest lines are the ones kept
+    # The tasks and their notes were already bounded (KEEP_FINISHED).
+    assert db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] <= service.keep_finished + 1

@@ -41,6 +41,13 @@ class Task:
     status: str
 
 
+# The history log is written, never read back by the brain: it keeps the
+# newest HISTORY_KEEP lines, so a session that runs for days (one line per
+# task added, activated, done or forgotten) does not grow without end. Trimmed
+# every HISTORY_TRIM lines, not on each one.
+HISTORY_KEEP = 2000
+HISTORY_TRIM = 200
+
 # The columns this code reads and writes, per table.
 COLUMNS = {
     "tasks": {"id", "title", "status", "created", "updated"},
@@ -187,10 +194,13 @@ class TaskStore:
         return [r[0] for r in rows][::-1]
 
     def log(self, kind: str, text: str, task_id: int | None = None) -> None:
-        self.db.execute(
+        cur = self.db.execute(
             "INSERT INTO history (task_id, session, kind, text, created) VALUES (?,?,?,?,?)",
             (task_id, self.session, kind, text, time.time()),
         )
+        row = cur.lastrowid
+        if row is not None and row % HISTORY_TRIM == 0:
+            self.db.execute("DELETE FROM history WHERE id <= ?", (row - HISTORY_KEEP,))
         self.db.commit()
 
     def summary(self) -> str:
