@@ -91,7 +91,8 @@ start_fixture() {
     echo "another FixtureApp is running (pid $(pgrep -x FixtureApp | tr '\n' ' ')); quit it first" >&2
     exit 2
   fi
-  open -g -n --env FIXTURE_ACCESSORY=1 --env FIXTURE_PLAYGROUND=1 --env FIXTURE_LOG=1 \
+  # E2E_PLAYGROUND=0: only the main controls (no password field on screen).
+  open -g -n --env FIXTURE_ACCESSORY=1 --env FIXTURE_PLAYGROUND="${E2E_PLAYGROUND:-1}" --env FIXTURE_LOG=1 \
     --stderr "$LOG/fixture.log" "$FIXTURE"
   FIXPID=""
   for _ in $(seq 50); do

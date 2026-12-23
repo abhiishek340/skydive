@@ -42,6 +42,10 @@
 #                and the session acts again afterwards
 #   receipts     a planned task's receipt comes after its ending, typed text
 #                masked, and the text is in no log or data file
+#   receipt-pictures with --receipt-pictures=on: a Private task keeps a before
+#                and an after picture (owner-only, at most 640 px wide) that
+#                its receipt names; FixtureApp's playground shows a password
+#                field, so a task there keeps none and says why
 #   queue-restore requests waiting behind a task survive a brain restart
 #                (P-30): they come back paused to a client that declares
 #                queue_restore, nothing runs on its own, task.activate starts
@@ -721,6 +725,83 @@ print(json.dumps({k: r[k] for k in ("request", "mode", "status", "reason", "turn
   e2e_cleanup
 }
 
+# The receipt of the newest planned task in the run log, as one JSON line.
+last_receipt() {
+  "$PY" -c '
+import glob, json, sys
+rows = [json.loads(r) for p in sorted(glob.glob(sys.argv[1] + "/*.jsonl")) for r in open(p)]
+print(json.dumps([r for r in rows if r.get("type") == "receipt"][-1].get("pictures"), sort_keys=True))
+' "$LOG/data/runs"
+}
+# The kept pictures: "NAME MODE WIDTHxHEIGHT", one per line.
+kept_pictures() {
+  "$PY" -c '
+import os, stat, sys
+from PIL import Image
+d = sys.argv[1]
+for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+    p = os.path.join(d, n)
+    with Image.open(p) as im:
+        print(n, oct(stat.S_IMODE(os.stat(p).st_mode)), "%dx%d" % im.size)
+' "$LOG/data/receipt-pictures"
+}
+
+scenario_receipt_pictures() {
+  e2e_log receipt-pictures
+  echo "== receipt-pictures: before and after pictures of a Private task, kept on this machine (P-25)"
+  # FixtureApp without its playground: no password field on screen.
+  E2E_PLAYGROUND=0 start_fixture
+  button="$(at search-button)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' "click $button" 'done "searched"' >"$SCRIPT"
+  start_brain --decider fake --runs-dir "$LOG/data/runs" --receipt-pictures=on
+  start_requests_client --mode background --confirm yes --once 60
+  sleep 1.5
+  request "press the search button"
+  wait_endings 1 15 || true
+  sleep 0.5
+  expect "the task ran" "$(ending_of "press the search button")" "done: Searched"
+  pics="$(last_receipt)"
+  echo "   (receipt pictures: $pics)"
+  files="$(kept_pictures)"
+  echo "$files" | sed 's/^/   (kept: /; s/$/)/'
+  # The brain keeps pictures only for a client that declares secure_rects
+  # (it reports password fields): without it the receipt has no pictures.
+  expect "the receipt has pictures (skydive-agent declares secure_rects)" \
+    "$([ "$pics" != null ] && [ -n "$pics" ] && echo yes || echo no)" "yes"
+  expect "two pictures kept" "$(printf '%s\n' "$files" | grep -c '\.jpg ' || true)" "2"
+  expect "each owner-only" "$(printf '%s\n' "$files" | awk '{print $2}' | sort -u)" "0o600"
+  expect "the folder owner-only" "$(stat -f %Lp "$LOG/data/receipt-pictures")" "700"
+  expect "at most 640 px wide" "$(printf '%s\n' "$files" | awk '{split($3, s, "x"); if (s[1] > 640) print "wide"}' | wc -l | tr -d ' ')" "0"
+  expect "the run log's receipt names both" \
+    "$("$PY" -c 'import json, sys; p = json.loads(sys.argv[1]); print(p["before"], p["after"], "not_kept" in p)' "$pics")" \
+    "$(printf '%s\n' "$files" | awk '/-before\.jpg/ {b = $1} /-after\.jpg/ {a = $1} END {print b, a, "False"}')"
+  expect_match "the client's receipt names them too" "$(grep 'receipt 1 ' "$LOG/client.log")" '"pictures":\{[^}]*-before\.jpg'
+  e2e_cleanup
+
+  e2e_log receipt-pictures-password
+  echo "== receipt-pictures: a task that types into the password field keeps no picture"
+  start_fixture  # the playground: its password field is on screen
+  field="$(at password-field)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' "click $field" 'type "hunter2"' 'done "typed it"' >"$SCRIPT"
+  start_brain --decider fake --runs-dir "$LOG/data/runs" --receipt-pictures=on
+  start_requests_client --mode background --confirm yes --once 60
+  sleep 1.5
+  request "fill in the password"
+  wait_endings 1 15 || true
+  sleep 0.5
+  expect "typed after the yes" "$(value password-state)" "Password: 7 characters"
+  pics="$(last_receipt)"
+  echo "   (receipt pictures: $pics)"
+  expect "no picture kept, and why" "$pics" \
+    '{"after": null, "before": null, "not_kept": {"after": "a password field may be on screen", "before": "a password field may be on screen"}}'
+  expect "no file" "$(kept_pictures | wc -l | tr -d ' ')" "0"
+  expect "the password in no log or data file" \
+    "$(grep -rl hunter2 "$LOG/client.log" "$LOG/brain.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+  e2e_cleanup
+}
+
 # The brain's saved queue (P-30): its requests' words, one per line.
 saved_queue() {
   [ -f "$LOG/data/queue-$PORT.json" ] || { echo "(no file)"; return; }
@@ -851,7 +932,7 @@ scenario_idle() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-keys secure-batch speed open stop quit phrases queue routine replay receipts queue-restore idle
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-keys secure-batch speed open stop quit phrases queue routine replay receipts receipt-pictures queue-restore idle
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
@@ -870,6 +951,7 @@ for s in "$@"; do
     routine) scenario_routine ;;
     replay) scenario_replay ;;
     receipts) scenario_receipts ;;
+    receipt-pictures) scenario_receipt_pictures ;;
     queue-restore) scenario_queue_restore ;;
     idle) scenario_idle ;;
     *) echo "unknown scenario '$s'" >&2; exit 2 ;;
