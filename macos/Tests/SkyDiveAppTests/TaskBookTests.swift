@@ -126,6 +126,8 @@ private func step(_ id: String, _ line: String) -> Step {
     let old = #"[{"id": "1", "title": "t", "state": "stopped", "started": 0, "mode": "drive", "notes": [], "steps": []}]"#
     let records = try JSONDecoder().decode([TaskRecord].self, from: Data(old.utf8))
     #expect(records[0].ending == nil)
+    // Its row says how it ended, as its detail ("Stopped.") does, not only the time beside a red cross.
+    #expect(HistoryView.rowCaption(records[0]).hasSuffix(" · Stopped"))
 }
 
 @Test func everyEndingHasItsOwnHeadline() {

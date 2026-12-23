@@ -421,6 +421,8 @@ struct HistoryView: View {
     /// The start time, and how it ended when that was not plain done (T8.2).
     static func rowCaption(_ t: TaskRecord) -> String {
         let time = t.started.formatted(date: .omitted, time: .shortened)
+        // No ending recorded (an older brain or history.json): the detail says "Stopped.", so the row does too.
+        if t.ending == nil, t.state == "stopped" { return "\(time) · Stopped" }
         guard let e = t.ending, e.status != "done" else { return time }
         return "\(time) · \(e.headline)"
     }
