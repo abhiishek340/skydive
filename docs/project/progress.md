@@ -2244,3 +2244,48 @@ Rust clients, and speed and long-session memory.
   v1; wire types regenerated). Also fixed: once the requests paused by a failure were started or removed, a
   request queued later waited for good; a queued request that failed to start stayed listed as queued to the
   planner. Drag to reorder stays open (backlog P-30).
+
+### 2026-12-23 — Backlog P-32: Windows and Linux client sessions name their app and report the one in front
+
+**What changed:**
+- The Windows and Linux clients sent `--private NAME` as typed as `target_app` (`Notepad.exe`, a full path,
+  `pid:9`), compared whole by the brain, and never sent `client.state` outside tests, so in full screen no app
+  was known. Now the session's `target_app` is the bound app's name as `spec/app-name-vectors.json` defines it:
+  the exe stem on Windows (`winlist::find_target`); on Linux the first process name, comm, or the exe file name
+  when comm is the kernel's 15-byte cut of it (`gnome-terminal-server`, not `gnome-terminal-`), whatever named
+  the app (WM_CLASS, an AT-SPI name, `pid:N`).
+- A new client seam, `Foreground`, says which app is in front: the foreground window's process on Windows (a
+  Store app's frame counts as the app), the `_NET_ACTIVE_WINDOW`'s on X11, none on Wayland. `Client::report_state`
+  sends `client.state` when `frontmost_app` or the held keys change, reading at most every 500 ms; the runner
+  calls it before the request and in its loop, and the session reports again before command results, so the
+  brain checks its next line against the app in front then. In full screen `frontmost_app` is the app in front,
+  as the macOS client sends it (the spec restricts it only with a target); in Private mode still only the
+  target's own name, null while another app is in front. No spec change.
+- The brain: from a Windows or Linux client the gate gets the never-touch or `app_policy` entry that names the
+  app as `--private` would (`front_app.client_app_name`, the rule `skydive run` uses on those hosts), so
+  `[app_policy."Notepad.exe"]` or a full path applies to `notepad`. The never-touch check at session start uses it
+  too.
+- **Bug fixed (found here):** a never-touch entry written `KeePass.exe` is read as a bundle id (exact match), so a
+  Windows Private session on `KeePass` was not refused once the client sent the app's stem; and with the old
+  clients `--private keepass` already slipped past it. Both are refused now.
+- `native/scripts/fake_brain.py --deny-app APP` sets a deny-all app policy for the client end-to-end tests.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Rust, new: `session_fake.rs` (5: reported on change, throttled, Private mode names only the target, reported before results, nothing without a reader), `runner.rs` (2), `winlist.rs` (2), `proc.rs` (1), `target.rs` (2), `brain_e2e.rs` (1, real brain) | written before the code: against stubs all but the no-reader test failed; the runner tests did not compile before `private_scope`; the runner's reporting test and the real-brain test were re-checked by removing the fix (client loop calls; brain matching), and then failed |
+| Full Rust suite (`SKYDIVE_PYTHON` set, `--test-threads=1`) | **311 passed**, 0 failed, 4 ignored |
+| Python, new: `engine/tests/policy/test_client_front_app.py` (14, one over the session socket), 11 process-name vector cases in `test_front_app.py` | written first; 8 and 11 failed before the code |
+| Full Python suite | **5932 passed**, 27 skipped |
+| `make check-windows`, `make check-linux`, clippy `-D warnings` (host, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`), `cargo fmt --check`, ruff, `wire_types.py --check` | clean |
+
+**Not done or not measured:**
+- Nothing here ran on a real Windows or Linux desktop: `WinForeground` (GetForegroundWindow, GetCursorPos) and
+  `X11Foreground` (`_NET_ACTIVE_WINDOW`, `_NET_WM_PID`, WM_CLASS) are type-checked only; the naming rules they
+  call are tested with stand-in values. P-32 stays open for real-host runs.
+- Wayland full-screen sessions report no app, so no per-app policy applies there.
+- A Linux session reports one name, so a policy written under a WM_CLASS or AT-SPI name (`Navigator`) does not
+  apply to it; the Windows client's `--private` still takes no `pid:N`.
+- In Private mode the client's own `open` check now lists the app's name instead of the text typed (plus the
+  process names it already read), so it can only refuse more.
