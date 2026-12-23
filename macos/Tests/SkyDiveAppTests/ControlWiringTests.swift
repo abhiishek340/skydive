@@ -785,6 +785,93 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         s.session = nil
     }
 
+    /// A change that shares less or asks more, made during a task: it applies
+    /// at once (the task stops) and says so in the popover and Settings.
+    fileprivate func expectStoppedNow(_ rig: Rig, _ s: AppState, _ what: String) {
+        #expect(rig.brainStarts == 1, "\(what): reconnects now")
+        #expect(s.stoppedForSettings && !s.settingsWaitForTask, "\(what)")
+        #expect(s.tasks[0].state == "stopped" && s.tasks[0].ending?.reason == AppState.stoppedForChange, "\(what)")
+        #expect(notice("settings", in: s)?.text == AppState.stoppedForChange, "\(what): never silent")
+        #expect(PrivacySettings(state: s).waitingNotice?.text == AppState.stoppedForChange, "\(what)")
+    }
+
+    @Test func saferChangesApplyNowAndSaySo() {
+        let changes: [(String, (AppState) -> Void, (AppState) -> Void)] = [
+            ("Ask before on", { $0.confirmRisky = false }, { $0.confirmRisky = true }),
+            ("Share to one app", { $0.shareScope = .allDisplays }, { $0.shareScope = .oneApp }),
+            ("Share to this display", { $0.shareScope = .allDisplays }, { $0.shareScope = .thisDisplay }),
+            ("Another shared app", { $0.shareScope = .oneApp; $0.privateApp = "Mail" }, { $0.privateApp = "Notes" }),
+            ("All displays off", { $0.shareAllDisplays = true }, { $0.shareAllDisplays = false }),
+            ("SkyDive hidden", { $0.letModelSeeSkyDive = true }, { $0.letModelSeeSkyDive = false }),
+            ("Drawings hidden", { $0.drawingsVisible = true }, { $0.drawingsVisible = false }),
+        ]
+        for (what, before, change) in changes {
+            let rig = Rig("settings-safer")
+            defer { rig.tearDown() }
+            let s = rig.consented()
+            before(s)  // no session yet: nothing reconnects
+            let r = running(rig)
+            s.session = r.session
+            s.brainSession = r.brainSession
+            s.tasks = r.tasks
+            change(s)
+            expectStoppedNow(rig, s, what)
+            s.session = nil
+        }
+    }
+
+    @Test func looserChangesWaitForTheTask() {
+        let changes: [(String, (AppState) -> Void, (AppState) -> Void)] = [
+            ("Ask before off", { $0.confirmRisky = true }, { $0.confirmRisky = false }),
+            ("Share wider", { $0.shareScope = .oneApp }, { $0.shareScope = .thisDisplay }),
+            ("All displays on", { $0.shareAllDisplays = false }, { $0.shareAllDisplays = true }),
+            ("SkyDive shown", { $0.letModelSeeSkyDive = false }, { $0.letModelSeeSkyDive = true }),
+            ("Drawings shown", { $0.drawingsVisible = false }, { $0.drawingsVisible = true }),
+            ("Pointer", { $0.pointerTolerance = .standard }, { $0.pointerTolerance = .sensitive }),
+        ]
+        for (what, before, change) in changes {
+            let rig = Rig("settings-looser")
+            defer { rig.tearDown() }
+            let s = rig.consented()
+            before(s)
+            let r = running(rig)
+            s.session = r.session
+            s.brainSession = r.brainSession
+            s.tasks = r.tasks
+            change(s)
+            #expect(rig.brainStarts == 0 && s.tasks[0].state == "active", "\(what): the task keeps running")
+            #expect(s.settingsWaitForTask && !s.stoppedForSettings, "\(what)")
+            #expect(PrivacySettings(state: s).waitingNotice?.text == "Applies after this task.", "\(what)")
+            s.session = nil
+        }
+    }
+
+    @Test func aSaferChangeAlsoAppliesOneThatWaited() {
+        let rig = Rig("settings-safer-after-wait")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.pointerTolerance = .assistive  // waits
+        #expect(s.settingsWaitForTask && rig.brainStarts == 0)
+        s.confirmRisky.toggle()  // Ask before off: waits too
+        s.confirmRisky.toggle()  // on again: now
+        expectStoppedNow(rig, s, "Ask before on")
+        s.session = nil
+    }
+
+    @Test func theStoppedNoteGoesWithTheNextTaskOrDismiss() {
+        let rig = Rig("settings-stopped-note")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.shareScope = .oneApp
+        #expect(s.stoppedForSettings)
+        action("Dismiss", of: notice("settings", in: s))?.perform()
+        #expect(!s.stoppedForSettings)
+        s.stoppedForSettings = true
+        s.ask("open Notes")
+        #expect(!s.stoppedForSettings)
+        s.session = nil
+    }
+
     @Test func stopTaskInSettingsStopsTheTask() {
         let rig = Rig("settings-stop")
         defer { rig.tearDown() }

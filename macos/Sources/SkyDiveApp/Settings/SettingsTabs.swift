@@ -54,6 +54,14 @@ enum ShareScope: String, CaseIterable, Identifiable, Sendable {
         case .oneApp: return "One App"
         }
     }
+    /// How much is shared: one app < this display < all displays.
+    var rank: Int {
+        switch self {
+        case .oneApp: return 0
+        case .thisDisplay: return 1
+        case .allDisplays: return 2
+        }
+    }
 }
 
 /// One tab's form. Every tab is a grouped `Form` 500 pt wide; the window

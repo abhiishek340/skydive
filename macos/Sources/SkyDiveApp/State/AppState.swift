@@ -164,9 +164,15 @@ enum TaskBook {
     /// new session opens. Returns whether anything changed.
     @discardableResult
     static func stopOnDisconnect(session: String?, why: String, in tasks: inout [TaskRecord], now: Date = Date()) -> Bool {
+        let reason = why.isEmpty ? "Lost the connection to the brain" : "Lost the connection to the brain: \(why)"
+        return stop(session: session, reason: reason, in: &tasks, now: now)
+    }
+
+    /// Marks this session's running and queued records stopped, with `reason`.
+    @discardableResult
+    static func stop(session: String?, reason: String, in tasks: inout [TaskRecord], now: Date = Date()) -> Bool {
         guard let session else { return false }  // never connected: no record is this session's
         let prefix = run(session: session, task: "")
-        let reason = why.isEmpty ? "Lost the connection to the brain" : "Lost the connection to the brain: \(why)"
         var changed = false
         for i in tasks.indices where tasks[i].state == "active" || tasks[i].state == "queued" {
             guard tasks[i].run?.hasPrefix(prefix) ?? false else { continue }
@@ -264,7 +270,7 @@ final class AppState: ObservableObject {
     @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
     /// Ask before sending, deleting, paying or entering credentials (default
     /// on). Off: SkyDive never asks. Sent to the brain in session.create.
-    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
+    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky, tightens: confirmRisky) } }
     /// Settings > Privacy > Safety "Time to decide". A stored value outside
     /// the three choices (1 to 10 s were allowed before) is kept and listed.
     @Published var countdown: Int {
@@ -299,7 +305,7 @@ final class AppState: ObservableObject {
     @Published var letModelSeeSkyDive: Bool {
         didSet {
             defaults.set(letModelSeeSkyDive, forKey: "seeSkyDive")
-            captureChanged(oldValue != letModelSeeSkyDive)
+            captureChanged(oldValue != letModelSeeSkyDive, tightens: !letModelSeeSkyDive)
         }
     }
     /// Settings > Privacy > Share "All displays": every display in each frame
@@ -307,7 +313,7 @@ final class AppState: ObservableObject {
     @Published var shareAllDisplays: Bool {
         didSet {
             defaults.set(shareAllDisplays, forKey: "shareAllDisplays")
-            captureChanged(oldValue != shareAllDisplays)
+            captureChanged(oldValue != shareAllDisplays, tightens: !shareAllDisplays)
         }
     }
     /// Drawings: the model may draw on screen, sees its own drawings in the
@@ -322,7 +328,7 @@ final class AppState: ObservableObject {
         didSet {
             defaults.set(drawingsVisible, forKey: "drawingsVisible")
             overlay.drawing.setVisibleToModel(drawingsVisible)
-            captureChanged(oldValue != drawingsVisible)
+            captureChanged(oldValue != drawingsVisible, tightens: !drawingsVisible)
         }
     }
     @Published var cursorSpeed: Theme.Buddy.Speed {
@@ -331,8 +337,8 @@ final class AppState: ObservableObject {
     @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
     /// `screen` (default): the whole display goes to the model. `app`: Private
     /// mode, only `privateApp`'s windows.
-    @Published var captureMode: CaptureMode { didSet { defaults.set(captureMode.rawValue, forKey: "captureMode"); captureChanged(oldValue != captureMode) } }
-    @Published var privateApp: String { didSet { defaults.set(privateApp, forKey: "privateApp"); captureChanged(oldValue != privateApp && captureMode == .app) } }
+    @Published var captureMode: CaptureMode { didSet { defaults.set(captureMode.rawValue, forKey: "captureMode"); captureChanged(oldValue != captureMode, tightens: captureMode == .app) } }
+    @Published var privateApp: String { didSet { defaults.set(privateApp, forKey: "privateApp"); captureChanged(oldValue != privateApp && captureMode == .app, tightens: true) } }
     /// The companies the user accepted in the disclosure (what SkyDive
     /// sends, and to whom). Stored as a set, so turning Live on or switching
     /// the model to a company not in it asks again before any frame or audio
@@ -776,22 +782,38 @@ final class AppState: ObservableObject {
     }
 
     /// A capture change takes effect on a fresh session.
-    func captureChanged(_ changed: Bool) {
+    /// `tightens`: the change shares less or asks more (see `sessionSettingsChanged`).
+    func captureChanged(_ changed: Bool, tightens: Bool = false) {
         guard changed, !holdingCaptureChanges else { return }
-        sessionSettingsChanged()
+        sessionSettingsChanged(tightens: tightens)
     }
 
     /// A setting the session reads when it starts (Share, "Ask before…",
-    /// Pointer) changed. A fresh session picks it up, but reconnecting would
-    /// end the running task and drop queued requests, so then it waits for
-    /// them to finish (`applyWaitingSettings`).
-    func sessionSettingsChanged() {
+    /// Pointer) changed; a fresh session picks it up. Reconnecting ends the
+    /// running task and drops queued requests, so during a task:
+    /// - a change that shares less or asks more applies now: the task stops,
+    ///   and the popover and Settings say so;
+    /// - any other change waits for the task (`applyWaitingSettings`).
+    func sessionSettingsChanged(tightens: Bool = false) {
         guard session != nil else { return }
-        if taskInFlight { settingsWaitForTask = true } else { connect() }
+        guard taskInFlight else { return connect() }
+        guard tightens else {
+            settingsWaitForTask = true
+            return
+        }
+        // Saved with the next history write; the brain never finishes them now.
+        TaskBook.stop(session: brainSession, reason: Self.stoppedForChange, in: &tasks)
+        connect()
+        stoppedForSettings = true
     }
+
+    static let stoppedForChange = "Stopped to apply your change."
 
     /// Set while a changed setting waits for the running task (Settings says so).
     @Published var settingsWaitForTask = false
+    /// A safer setting ended the running task (popover and Settings say so
+    /// until dismissed or the next task starts).
+    @Published var stoppedForSettings = false
 
     /// A task runs or waits in this session: a reconnect would end it.
     var taskInFlight: Bool { current != nil || !waiting.isEmpty }
@@ -809,6 +831,7 @@ final class AppState: ObservableObject {
         get { captureMode == .app ? .oneApp : shareAllDisplays ? .allDisplays : .thisDisplay }
         set {
             let before = shareScope
+            let narrower = newValue.rank < before.rank
             holdingCaptureChanges = true
             switch newValue {
             case .oneApp: captureMode = .app  // all displays only applies to the whole screen
@@ -817,7 +840,7 @@ final class AppState: ObservableObject {
                 captureMode = .screen
             }
             holdingCaptureChanges = false
-            captureChanged(shareScope != before)
+            captureChanged(shareScope != before, tightens: narrower)
         }
     }
 
@@ -1168,6 +1191,7 @@ final class AppState: ObservableObject {
     func ask(_ text: String, replay: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        stoppedForSettings = false  // a new task: the note was about the last one
         if let session, status == .connected, disclosureAccepted {
             session.sendText(t, replay: replay)  // also resumes input after a stop
         } else {
@@ -1561,6 +1585,7 @@ final class AppState: ObservableObject {
         demoProgress(t)
         // A task that went well clears the last problem (T10.4).
         if t.state == "done", t.ending.map({ $0.status == "done" || $0.status == "asked" }) ?? true { lastProblem = nil }
+        if t.state == "active" { stoppedForSettings = false }  // about the task before this one
         applyWaitingSettings()
     }
 

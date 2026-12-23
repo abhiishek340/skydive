@@ -119,7 +119,7 @@ struct PopoverView: View {
     static func clipboardText(problem: String) -> String { TypedText.masked(problem) }
 
     /// Everything else, for the single slot, highest priority first:
-    /// brain → model → dry run → problem → shortcut → update.
+    /// brain → model → dry run → problem, task stopped for a change → shortcut → update.
     var slotNotices: [Notice] {
         var list: [Notice] = []
         if let brain = brainNotice { list.append(brain) }
@@ -136,6 +136,11 @@ struct PopoverView: View {
                     NSPasteboard.general.setString(Self.clipboardText(problem: problem), forType: .string)
                 },
                 .dismiss { state.lastProblem = nil },
+            ])))
+        }
+        if state.stoppedForSettings {  // never a silent stop
+            list.append(Notice("settings", priority: 4, NoticeRow(.warning, L(AppState.stoppedForChange), actions: [
+                .dismiss { state.stoppedForSettings = false },
             ])))
         }
         if let moved = state.talkMovedNote {

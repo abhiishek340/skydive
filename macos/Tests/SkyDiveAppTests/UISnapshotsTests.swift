@@ -166,6 +166,11 @@ final class SnapshotHarness {
                 s.takeoverNote = "Moving the mouse will not stop Background tasks: allow Input Monitoring."
                 s.lastProblem = "The brain stopped answering."
             }),
+            ("popover-settings-stopped", { s in  // a safer setting stopped the running task
+                s.label = .idle
+                s.tasks.removeAll { $0.state == "active" }
+                s.stoppedForSettings = true
+            }),
             ("popover-confirm", { s in  // a pending confirmation: Allow and Cancel under the running task
                 s.overlay.model.requestConfirm(id: "shot", summary: "Press Search", countdown: 8)
             }),
@@ -224,6 +229,12 @@ final class SnapshotHarness {
         }
         renderController(SettingsTabController(state: waiting, snapshot: true, expanded: false, speechPreview: speech),
                          "settings-privacy-waiting", dark, .settings)
+        let stopped = state { s in  // a safer Share stopped the task
+            s.settingsTab = .privacy
+            s.stoppedForSettings = true
+        }
+        renderController(SettingsTabController(state: stopped, snapshot: true, expanded: false, speechPreview: speech),
+                         "settings-privacy-stopped", dark, .settings)
         // A second model picked while the first downloads: it waits its turn.
         let queued = SpeechModels(preview: speech, queued: "whisper:turbo")
         render(Form { Section { SpeechModelPicker(state: state(), models: queued) } }.formStyle(.grouped).sheetFrame(width: 500),

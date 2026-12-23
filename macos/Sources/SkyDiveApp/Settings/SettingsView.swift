@@ -128,8 +128,12 @@ func errorLine(_ text: String) -> some View {
 struct PrivacySettings: View {
     @ObservedObject var state: AppState
 
-    /// A change made during a task waits for it (reconnecting now would end it).
+    /// A change made during a task: it waits for the task, or (sharing less,
+    /// asking more) it stopped the task.
     var waitingNotice: NoticeRow? {
+        if state.stoppedForSettings {
+            return NoticeRow(.warning, AppState.stoppedForChange, actions: [.dismiss { state.stoppedForSettings = false }])
+        }
         guard state.settingsWaitForTask else { return nil }
         return NoticeRow(.info, "Applies after this task.", actions: [.button("Stop Task") { state.stop() }])
     }
