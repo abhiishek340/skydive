@@ -20,7 +20,7 @@ from skydive.models.deciders.base import Answer, Decider, Question
 from skydive.models.providers import instantiate
 from skydive.system.config import Config, split_spec
 
-__all__ = ["get_decider", "Answer", "Decider", "Question", "DECIDERS"]
+__all__ = ["get_decider", "unknown_decider", "Answer", "Decider", "Question", "DECIDERS"]
 
 DECIDERS: dict[str, str] = {
     "local": "local",
@@ -35,6 +35,21 @@ DECIDERS: dict[str, str] = {
     "typesafe": "jev",
     "nemotron": "nemotron",
 }
+
+
+def unknown_decider(spec: str, config: Config | None = None) -> str:
+    """Why `spec` names no decider ("unknown provider 'nope' for the safety
+    checker; known: ..."), or "" when it names one. Checked before any key,
+    like providers.unknown_vendor: a typo such as nope:x is not a missing key,
+    and a planner vendor (anthropic:...) is no decider even with its key set."""
+    from skydive.models.providers import unknown_vendor
+
+    kind, rest = split_spec(spec)
+    if kind not in DECIDERS:
+        return f"unknown provider {kind!r} for the safety checker; known: {', '.join(sorted(DECIDERS))}"
+    if kind == "structured" and rest:
+        return unknown_vendor(rest, config)
+    return ""
 
 
 def get_decider(spec: str, config: Config | None = None) -> Decider:

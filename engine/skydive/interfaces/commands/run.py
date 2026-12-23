@@ -77,7 +77,7 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
     from skydive.control.executor import Executor
     from skydive.models.costs import BudgetExceeded, CostMeter
     from skydive.models.costs import describe as describe_cost
-    from skydive.models.deciders import get_decider
+    from skydive.models.deciders import get_decider, unknown_decider
     from skydive.models.providers import get_provider
     from skydive.models.providers._http import aclose_all
     from skydive.models.providers.router import get_planner
@@ -107,10 +107,19 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
         print(f"error: {redact(str(exc))}", file=sys.stderr)
         tele.close()
         return 2
+    if why := unknown_decider(cfg.decider, cfg):  # a typo is not a missing key, as for the model above
+        print(f"error: {redact(why)}", file=sys.stderr)
+        tele.close()
+        return 2
     decider_spec = usable_decider(cfg)
     if decider_spec != cfg.decider:
         out(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
-    decider = get_decider(decider_spec, cfg)
+    try:
+        decider = get_decider(decider_spec, cfg)
+    except ValueError as exc:  # a spec without a model, or a decider missing from this build
+        print(f"error: {redact(str(exc))}", file=sys.stderr)
+        tele.close()
+        return 2
     if live and not decider_sees_screen(decider):
         # D-012: no model would see what --live clicks and types.
         out(

@@ -11,6 +11,7 @@ from test_firstrun import _session
 from skydive.gateway.wire import MissingKey, ModelUnavailable
 from skydive.interfaces.commands.doctor import selected_key_report
 from skydive.interfaces.commands.serve import serve_notes
+from skydive.models.deciders import DECIDERS, unknown_decider
 from skydive.models.providers import VENDORS, get_provider, unknown_vendor
 from skydive.models.providers.router import get_planner
 from skydive.system.config import Config
@@ -102,3 +103,32 @@ def test_a_spoken_request_says_unknown_provider_like_a_typed_one(monkeypatch, tm
             assert "unknown provider vendor 'opnai'" in spoken["message"] and "No key" not in spoken["message"]
 
     asyncio.run(run())
+
+
+def test_unknown_decider_names_the_vendor_not_a_missing_key():
+    assert unknown_decider("nope:x").startswith("unknown provider 'nope' for the safety checker; known: ")
+    assert unknown_decider("anthropic:claude-x").startswith("unknown provider 'anthropic'")  # a planner, no decider
+    assert unknown_decider("structured:opnai:gpt-4o") == unknown_vendor(TYPO)
+    assert all(unknown_decider(f"{d}:m") == "" for d in DECIDERS if d != "structured")
+    assert unknown_decider("structured:openrouter:google/gemini-2.5-flash") == ""
+    assert unknown_decider("local") == "" and unknown_decider("jev:openrouter:typesafe/jev-1.14") == ""
+
+
+@pytest.mark.parametrize("decider", ["nope:x", "anthropic:claude-x", "structured:opnai:gpt-4o"])
+def test_serve_notes_say_an_unknown_decider_is_refused_and_serve_locally(decider, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")  # a stand-in: the vendor is checked first
+    cfg = Config(provider="fake:demo", decider=decider, stt="fake:search")
+    notes = serve_notes(cfg)
+    assert f"safety checker {decider} is refused: {unknown_decider(decider)}: using the offline 'local' checker" in (
+        notes
+    )
+    assert not any("has no key" in n for n in notes)
+    assert cfg.decider == "local"
+
+
+def test_serve_notes_keep_the_missing_key_note_for_a_known_decider(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    cfg = Config(provider="fake:demo", decider="openai:gpt-6-luna", stt="fake:search")
+    notes = serve_notes(cfg)
+    assert "safety checker openai:gpt-6-luna has no key, using the offline 'local' checker" in notes
+    assert cfg.decider == "local"

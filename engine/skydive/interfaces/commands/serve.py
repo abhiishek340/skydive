@@ -18,8 +18,14 @@ from skydive.system.keys import APP_KEYS_ENV, KEY_ENV_FOR, key_vendor, usable_de
 
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
+    from skydive.models.deciders import unknown_decider
+
     notes = []
-    if (decider := usable_decider(cfg)) != cfg.decider:
+    if why := unknown_decider(cfg.decider, cfg):
+        # A typo (nope:x) is not a missing key; an unattended brain still serves with the local checker.
+        notes.append(f"safety checker {cfg.decider} is refused: {why}: using the offline 'local' checker")
+        cfg.decider = "local"
+    elif (decider := usable_decider(cfg)) != cfg.decider:
         notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
         cfg.decider = decider
     if (

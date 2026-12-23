@@ -82,3 +82,46 @@ def test_run_with_a_bad_model_spec_says_so(spec, says, tmp_path, monkeypatch, ca
 def test_run_refuses_an_fps_of_zero_or_less(fps, capsys):
     assert cli.main(["run", "--provider", "fake:demo", "--text", "hi", "--fps", fps]) == 2
     assert "fps must be above 0" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "spec, says",
+    [
+        ("nope:x", "unknown provider 'nope' for the safety checker"),
+        ("nope", "unknown provider 'nope' for the safety checker"),
+        ("structured:nope:x", "unknown provider vendor 'nope'"),
+        # A planner vendor whose key is set is still no decider: before, this
+        # passed the key check and get_decider raised a traceback.
+        ("anthropic:claude-x", "unknown provider 'anthropic' for the safety checker"),
+    ],
+)
+def test_run_with_an_unknown_decider_says_unknown_provider(spec, says, tmp_path, monkeypatch, capsys):
+    """Before: `run --decider nope:x` said the checker "has no key" and went on
+    with the local one, though the problem was the vendor name."""
+    import skydive.perception.capturer as capturer
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")  # a stand-in: never sent
+    monkeypatch.setattr(capturer.Capturer, "start", lambda self: pytest.fail("nothing may be captured"))
+    argv = ["run", "--provider", "fake:demo", "--decider", spec, "--text", "hi", "--no-tap"]
+    assert cli.main([*argv, "--runs-dir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert says in err and "has no key" not in err and "Traceback" not in err
+
+
+def test_run_with_a_known_decider_and_no_key_still_falls_back(tmp_path, monkeypatch, capsys):
+    import skydive.perception.capturer as capturer
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    class Stop(Exception):
+        pass
+
+    def start(self):
+        raise Stop
+
+    monkeypatch.setattr(capturer.Capturer, "start", start)
+    argv = ["run", "--provider", "fake:demo", "--decider", "openai:gpt-6-luna", "--text", "hi", "--no-tap"]
+    with pytest.raises(Stop):  # got past the decider: the run reached capture
+        cli.main([*argv, "--runs-dir", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert "safety checker openai:gpt-6-luna has no key, using the offline 'local' checker" in out
