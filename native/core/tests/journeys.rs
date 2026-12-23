@@ -415,9 +415,13 @@ fn a_never_touch_app_is_never_opened() {
     assert_eq!(ending(&t).0, "stopped", "{t:?}");
     assert!(r.lines().is_empty(), "the open never went out: {:?}", r.lines());
     assert!(r.h.posted.borrow().is_empty());
-    assert_eq!(
-        r.errors(),
-        [("stopped".into(), "Task stopped: command failed or denied".into())]
+    // The ending says why, in plain words (not the old generic "command failed or denied").
+    let errors = r.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, "stopped");
+    assert!(
+        errors[0].1.starts_with("Task stopped:") && errors[0].1.contains("never-touch"),
+        "{errors:?}"
     );
 }
 
