@@ -266,6 +266,29 @@ final class SnapshotHarness {
         render(ReceiptView(task: Self.failedTask(),
                            problem: ReceiptMenuItems.failure(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError))),
                "receipt-save-failed", dark)
+        // P-25: the before picture kept, the after one not (a password field), from a temporary folder.
+        let pics = FileManager.default.temporaryDirectory.appendingPathComponent("skydive-snapshot-pictures-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: pics, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: pics) }
+        let stem = "20261223-140501-0123456789ab"
+        try? Self.samplePicture().write(to: pics.appendingPathComponent("\(stem)-before.jpg"))
+        var shot = Self.failedTask()
+        shot.receipt?.pictures = ReceiptPictures(before: "\(stem)-before.jpg", after: nil,
+                                                 not_kept: .init(after: "a password field may be on screen"))
+        render(ReceiptView(task: shot, picturesFolder: pics), "receipt-pictures", dark)
+    }
+
+    /// A window-like picture for the receipt shot: a title bar and two panes.
+    static func samplePicture() -> Data {
+        let w = 640, h = 400
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 0.96, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setFillColor(CGColor(gray: 0.85, alpha: 1)); ctx.fill(CGRect(x: 0, y: h - 36, width: w, height: 36))
+        ctx.setFillColor(CGColor(red: 0.85, green: 0.9, blue: 0.97, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 180, height: h - 36))
+        ctx.setFillColor(CGColor(red: 0.04, green: 0.48, blue: 0.53, alpha: 1)); ctx.fill(CGRect(x: 220, y: h - 90, width: 200, height: 26))
+        let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])!
     }
 
     /// Two saved routines (one scheduled) and a suggestion; the brain has them.

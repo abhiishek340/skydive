@@ -116,6 +116,17 @@ public struct BrainTuning: Equatable, Sendable {
         return text
     }
 
+    /// Settings > Privacy "Keep before and after pictures with receipts"
+    /// (P-25) for the brain the app starts: always passed, on or off, so the
+    /// switch decides whatever the brain's config file or environment says.
+    /// Not secret (the never-touch apps are), so a `serve` flag like the
+    /// numbers. It is a session setting in the app (AppState.receiptPictures):
+    /// a change reaches the brain when the next session starts, which
+    /// restarts the brain because its arguments changed.
+    public static func receiptPicturesArgument(_ on: Bool) -> String {
+        "--receipt-pictures=" + (on ? "on" : "off")
+    }
+
     /// The settings line of a brain started with no app settings.
     public static let emptySettingsLine = #"{"never_touch":[]}"#
 

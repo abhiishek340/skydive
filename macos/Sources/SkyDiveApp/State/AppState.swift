@@ -355,6 +355,18 @@ final class AppState: ObservableObject {
     @Published var drawingOn: Bool {
         didSet { defaults.set(drawingOn, forKey: "drawingOn"); overlay.drawing.store.setPaused(!drawingOn) }
     }
+    /// Settings > Privacy "Keep before and after pictures with receipts"
+    /// (P-25), off by default: the brain we start keeps two small pictures
+    /// per task on this Mac (`--receipt-pictures`), only in one-app sessions
+    /// and never when a password field may show. A session setting: turning
+    /// it on waits for a running task, turning it off stops it
+    /// (`sessionSettingsChanged`); the next session restarts our brain with it.
+    @Published var receiptPictures: Bool {
+        didSet {
+            defaults.set(receiptPictures, forKey: "receiptPictures")
+            captureChanged(oldValue != receiptPictures)
+        }
+    }
     @Published var drawingsVisible: Bool {
         didSet {
             defaults.set(drawingsVisible, forKey: "drawingsVisible")
@@ -627,6 +639,7 @@ final class AppState: ObservableObject {
         shareAllDisplays = d.bool(forKey: "shareAllDisplays")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
         drawingsVisible = d.object(forKey: "drawingsVisible") as? Bool ?? true
+        receiptPictures = d.bool(forKey: "receiptPictures")  // off unless turned on
         cursorSpeed = Theme.Buddy.Speed(rawValue: d.string(forKey: "cursorSpeed") ?? "") ?? .normal
         onboarded = d.bool(forKey: "onboarded")
         captureMode = CaptureMode(rawValue: d.string(forKey: "captureMode") ?? "") ?? .defaultMode
@@ -728,6 +741,7 @@ final class AppState: ObservableObject {
         BrainLaunch.Voice(local: voiceLocal, language: voiceLanguage, model: speechModel).serveArguments
             + BrainLaunch.fallbackArguments(fallbackProviders, primary: provider)
             + brainTuning.serveArguments
+            + [BrainTuning.receiptPicturesArgument(receiptPictures)]
     }
 
     /// Ask when unsure, compaction and never-touch apps for the brain we start
@@ -844,11 +858,14 @@ final class AppState: ObservableObject {
                                privateApp: captureMode == .app ? privateApp : "",
                                allDisplays: shareAllDisplays && captureMode == .screen,
                                seeSkyDive: letModelSeeSkyDive, drawingsVisible: drawingsVisible,
-                               pointerTolerance: pointerTolerance.effective(for: mode))
+                               pointerTolerance: pointerTolerance.effective(for: mode),
+                               receiptPictures: receiptPictures)
     }
 
     /// A setting the session reads when it starts (Share, "Ask before…",
-    /// Pointer) changed; a fresh session picks it up. Compared with what the
+    /// Pointer, receipt pictures) changed; a fresh session picks it up (for
+    /// receipt pictures, a restart of our brain, whose flags changed: see
+    /// BrainProcess.ensure). Compared with what the
     /// running session started with: back to those, nothing is left to apply.
     /// Reconnecting ends the running task and drops queued requests, so during a task:
     /// - settings that share less or ask more than the session's apply now:
@@ -1863,17 +1880,20 @@ struct SessionSettings: Equatable {
     var seeSkyDive: Bool
     var drawingsVisible: Bool
     var pointerTolerance: PointerTolerance
+    var receiptPictures: Bool  // reaches our brain as a serve flag (P-25)
 
     private var shareRank: Int { (captureMode == .app ? ShareScope.oneApp : allDisplays ? .allDisplays : .thisDisplay).rank }
 
     /// These share less or ask more than `start` in at least one way: a
     /// narrower share or another shared app, "Ask before…" on, SkyDive or
-    /// the drawings hidden from the model, or a stricter Pointer (a smaller
-    /// move stops a task: Sensitive < Standard < Assistive device).
+    /// the drawings hidden from the model, a stricter Pointer (a smaller
+    /// move stops a task: Sensitive < Standard < Assistive device), or
+    /// receipt pictures turned off.
     func tighter(than start: SessionSettings) -> Bool {
         shareRank < start.shareRank || (captureMode == .app && start.captureMode == .app && privateApp != start.privateApp)
             || (confirmRisky && !start.confirmRisky) || (!seeSkyDive && start.seeSkyDive)
             || (!drawingsVisible && start.drawingsVisible) || pointerRank < start.pointerRank
+            || (!receiptPictures && start.receiptPictures)
     }
 
     private var pointerRank: Int {

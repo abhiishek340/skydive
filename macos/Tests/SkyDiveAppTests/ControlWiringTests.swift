@@ -366,6 +366,7 @@ private func action(_ title: String, of row: NoticeRow?) -> NoticeAction? {
         s.speechModel = LocalSpeechModel.all[0].id
         s.companion.microphoneUID = "usb-1"
         s.companion.memoryEnabled = false
+        s.receiptPictures = true
 
         let r = rig.reload()
         #expect(r.mode == .guide)
@@ -382,6 +383,25 @@ private func action(_ title: String, of row: NoticeRow?) -> NoticeAction? {
         #expect(r.fallbackProviders == ["Gemini"])
         #expect(r.speechModel == LocalSpeechModel.all[0].id)
         #expect(r.companion.microphoneUID == "usb-1" && !r.companion.memoryEnabled)
+        #expect(r.receiptPictures)
+    }
+
+    /// P-25: receipt pictures are off until turned on, and the brain the app
+    /// starts gets the switch as `--receipt-pictures=on|off`, so the switch
+    /// decides whatever the brain's config file or environment says.
+    @Test func receiptPicturesStartOffAndReachTheBrainArguments() {
+        let rig = Rig("receipt-pictures")
+        defer { rig.tearDown() }
+        let s = rig.state()
+        #expect(!s.receiptPictures)
+        #expect(s.brainArguments.filter { $0.hasPrefix("--receipt-pictures") } == ["--receipt-pictures=off"])
+        s.receiptPictures = true
+        #expect(s.brainArguments.filter { $0.hasPrefix("--receipt-pictures") } == ["--receipt-pictures=on"])
+        #expect(rig.store.bool(forKey: "receiptPictures"))
+        #expect(!rig.reload().brainArguments.contains("--receipt-pictures=off"))
+        // The switch's sentence: where they stay and when they are not kept.
+        let note = PrivacySettings.receiptPicturesNote
+        for words in ["this Mac", "one-app", "password", "30 days"] { #expect(note.contains(words), "\(words)") }
     }
 
     @Test func driveOffLeavesDriveModeAndIsSaved() {
@@ -888,6 +908,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             ("Drawings hidden", { $0.drawingsVisible = true }, { $0.drawingsVisible = false }),
             ("Pointer stricter", { $0.pointerTolerance = .standard }, { $0.pointerTolerance = .sensitive }),
             ("Pointer stricter than assistive", { $0.pointerTolerance = .assistive }, { $0.pointerTolerance = .standard }),
+            ("Receipt pictures off", { $0.receiptPictures = true }, { $0.receiptPictures = false }),
         ]
         for (what, before, change) in changes {
             let rig = Rig("settings-safer")
@@ -913,6 +934,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             ("Drawings shown", { $0.drawingsVisible = false }, { $0.drawingsVisible = true }),
             ("Pointer looser", { $0.pointerTolerance = .standard }, { $0.pointerTolerance = .assistive }),
             ("Pointer looser than sensitive", { $0.pointerTolerance = .sensitive }, { $0.pointerTolerance = .standard }),
+            ("Receipt pictures on", { $0.receiptPictures = false }, { $0.receiptPictures = true }),
         ]
         for (what, before, change) in changes {
             let rig = Rig("settings-looser")
@@ -993,6 +1015,7 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             ("SkyDive shown", { $0.letModelSeeSkyDive = true }, { $0.letModelSeeSkyDive = false }),
             ("Drawings shown", { $0.drawingsVisible = true }, { $0.drawingsVisible = false }),
             ("Pointer", { $0.pointerTolerance = .assistive }, { $0.pointerTolerance = .standard }),
+            ("Receipt pictures", { $0.receiptPictures = true }, { $0.receiptPictures = false }),
         ]
         for (what, change, undo) in undos {
             let rig = Rig("settings-undo")

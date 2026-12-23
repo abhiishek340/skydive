@@ -76,8 +76,9 @@ private func freshStore(_ suite: String) -> UserDefaults {
     #expect(!s.voiceLocal)  // cloud speech unless a downloaded model is chosen
     #expect(!s.letModelSeeSkyDive)  // SkyDive's own windows stay out of the frames
     #expect(s.mode == .background)
-    // Nothing extra goes to the brain: no Whisper server, no tuning, no fallback.
-    #expect(s.brainArguments.isEmpty, "\(s.brainArguments)")
+    // Nothing extra goes to the brain: no Whisper server, no tuning, no
+    // fallback. Only receipt pictures, off (P-25): the switch decides.
+    #expect(s.brainArguments == ["--receipt-pictures=off"], "\(s.brainArguments)")
 }
 
 @MainActor
@@ -92,7 +93,7 @@ private func freshStore(_ suite: String) -> UserDefaults {
     let s = AppState(store: store)
     #expect(!s.drawingOn && !s.autoStartBrain && s.voiceLocal && s.cursorSpeed == .slow)
     #expect(s.voiceKeptLocal)  // Live stays refused, as before
-    #expect(s.brainArguments == BrainLaunch.Voice(local: true, language: "", model: "").serveArguments)
+    #expect(s.brainArguments == BrainLaunch.Voice(local: true, language: "", model: "").serveArguments + ["--receipt-pictures=off"])
 }
 
 // MARK: - Merged controls

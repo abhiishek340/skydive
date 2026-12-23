@@ -53,6 +53,10 @@ struct ReceiptExport: Codable, Equatable {
     var summary: Summary?
     var policy: [PolicyLine]
     var evidence: [String]
+    /// The before and after pictures as `data:image/jpeg;base64,…` (P-25):
+    /// nil, and left out of the JSON, unless the user picked "Save Receipt
+    /// with Pictures…" (`withPictures`). Never the ids or a path.
+    var pictures: [String: String]?
 
     static let footer = "Typed text masked. Keys redacted. No screenshots."
 
@@ -83,6 +87,22 @@ struct ReceiptExport: Codable, Equatable {
                        asked: $0.asked, approved: $0.asked == true ? $0.approved : nil)
         }
         evidence = (r?.evidence ?? []).map(clean)
+    }
+
+    /// The export with the pictures that load embedded, for the user's
+    /// explicit "Save Receipt with Pictures…"; nil when none loads (none
+    /// kept, or the files are gone or damaged).
+    static func withPictures(_ task: TaskRecord, folder: URL = ReceiptView.picturesFolder) -> ReceiptExport? {
+        var embedded: [String: String] = [:]
+        for shot in ReceiptShot.all(task.receipt, folder: folder) {
+            if case .picture(let data) = shot.look {
+                embedded[shot.slot.rawValue] = "data:image/jpeg;base64," + data.base64EncodedString()
+            }
+        }
+        guard !embedded.isEmpty else { return nil }
+        var e = ReceiptExport(task)
+        e.pictures = embedded
+        return e
     }
 
     private static func rounded(_ x: Double) -> Double { (x * 100).rounded() / 100 }
@@ -179,11 +199,11 @@ enum ReceiptFormat: String, CaseIterable {
     func render(_ e: ReceiptExport) -> String { self == .text ? e.text : e.json }
 
     /// "SkyDive receipt 2026-12-22 1405.txt": no title, which may be private.
-    func fileName(started: Date) -> String {
+    func fileName(started: Date, withPictures: Bool = false) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HHmm"
-        return "SkyDive receipt \(f.string(from: started)).\(fileExtension)"
+        return "SkyDive receipt \(f.string(from: started))\(withPictures ? " with pictures" : "").\(fileExtension)"
     }
 }
 
@@ -199,7 +219,21 @@ struct ReceiptMenuItems: View {
         Button("Copy Receipt") { if let why = Self.copy(task, as: .text) { failed(why) } }
         Button("Save Receipt as Text…") { if let why = Self.save(task, as: .text) { failed(why) } }
         Button("Save Receipt as JSON…") { if let why = Self.save(task, as: .json) { failed(why) } }
+        if Self.offersPictures(task) {
+            // The only export with screen pictures in it: the user asks for it by name (P-25).
+            Divider()
+            Button("Save Receipt with Pictures…") { if let why = Self.saveWithPictures(task) { failed(why) } }
+        }
     }
+
+    /// The receipt names at least one kept picture. Whether its file still
+    /// loads is checked on save, not on every redraw of a menu.
+    static func offersPictures(_ t: TaskRecord) -> Bool {
+        guard let p = t.receipt?.pictures else { return false }
+        return p.before != nil || p.after != nil
+    }
+
+    static let picturesGone = "The pictures are no longer on this Mac."
 
     /// Asks where, then writes; nil when saved or cancelled, else what went wrong.
     @MainActor static func save(_ t: TaskRecord, as f: ReceiptFormat) -> String? {
@@ -208,6 +242,16 @@ struct ReceiptMenuItems: View {
         panel.allowedContentTypes = [f.contentType]
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         return write(f.render(ReceiptExport(t)), to: url)
+    }
+
+    /// JSON with the pictures that load embedded; says so when none does.
+    @MainActor static func saveWithPictures(_ t: TaskRecord) -> String? {
+        guard let e = ReceiptExport.withPictures(t) else { return picturesGone }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = ReceiptFormat.json.fileName(started: t.started, withPictures: true)
+        panel.allowedContentTypes = [ReceiptFormat.json.contentType]
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return write(e.json, to: url)
     }
 
     /// nil when written, else a short line for a notice.
@@ -246,12 +290,19 @@ struct ReceiptMenuItems: View {
 /// what Export writes: the masked record, not the live one.
 struct ReceiptView: View {
     let task: TaskRecord
+    /// The receipt's before and after pictures (P-25); empty when it has none.
+    let shots: [ReceiptShot]
     /// A failed save or copy from Export, until dismissed.
     @ViewState var problem: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(task: TaskRecord, problem: String? = nil) {
+    /// Where the brain the app starts keeps receipt pictures (its default data_dir).
+    static var picturesFolder = ReceiptPictureFile.defaultFolder
+    static let shotHeight: CGFloat = 132
+
+    init(task: TaskRecord, problem: String? = nil, picturesFolder: URL = ReceiptView.picturesFolder) {
         self.task = task
+        shots = ReceiptShot.all(task.receipt, folder: picturesFolder)
         _problem = ViewState(initialValue: problem)
     }
 
@@ -261,6 +312,13 @@ struct ReceiptView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     header(r)
+                    if !shots.isEmpty {
+                        DetailSection("Screen") {
+                            HStack(alignment: .top, spacing: Theme.Space.m) {
+                                ForEach(shots, id: \.slot) { shotTile($0) }
+                            }
+                        }
+                    }
                     DetailSection("Steps") {
                         if r.steps.isEmpty {
                             Text("No steps recorded.").font(T.secondary).foregroundStyle(P.secondaryText)
@@ -339,6 +397,34 @@ struct ReceiptView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// One picture, or a gray box saying why there is none, with the reason
+    /// the brain did not keep it in small text. VoiceOver reads it as one
+    /// element: "Screen before the first action", and how it is.
+    func shotTile(_ s: ReceiptShot) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(s.title).font(T.caption).foregroundStyle(P.secondaryText)
+            if case .picture(let data) = s.look, let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(P.separator))  // around the picture, not the space beside it
+                    .frame(maxWidth: .infinity, maxHeight: Self.shotHeight)
+            } else {
+                shape.fill(P.fill)
+                    .overlay(Label(s.words ?? "Damaged", systemImage: s.look == .notKept ? "eye.slash" : "photo")
+                        .font(T.secondary).foregroundStyle(P.secondaryText))
+                    .frame(maxWidth: .infinity).frame(height: Self.shotHeight)
+            }
+            if let why = s.reason {
+                Text(why).font(T.caption).foregroundStyle(P.secondaryText).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(s.isPicture ? .isImage : [])
+        .axText(s.spokenLabel, value: s.spokenValue)
+    }
+
     static func tone(_ status: String) -> NoticeTone {
         ["asked", "unverified", "stopped"].contains(status) ? .warning : .critical
     }
@@ -388,5 +474,74 @@ struct ReceiptView: View {
         .frame(minHeight: Theme.Metric.row)
         .accessibilityElement(children: .ignore)
         .axText("Turn \(l.turn), \(l.line)", value: "\(l.policy), \(ReceiptExport.resultWords(l))")
+    }
+}
+
+/// One of a receipt's two pictures as the sheet shows it (P-25): the
+/// picture, or why there is none (missing, damaged, not kept), with the
+/// brain's reason for not keeping it.
+struct ReceiptShot: Equatable {
+    typealias Slot = ReceiptPictureFile.Slot
+    enum Look: Equatable {
+        case picture(Data)
+        case missing  // the file is gone: pruned, another data_dir, or a brain on another Mac
+        case damaged
+        case notKept
+    }
+
+    let slot: Slot
+    let look: Look
+    /// "Not kept: a password field may be on screen.", or nil.
+    let reason: String?
+    /// The brain's words, for VoiceOver.
+    private let rawReason: String?
+
+    init(slot: Slot, look: Look, reason: String?) {
+        self.slot = slot
+        self.look = look
+        let why = reason?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)
+        rawReason = why.flatMap { $0.isEmpty ? nil : String($0) }
+        self.reason = rawReason.map { "Not kept: " + ($0.hasSuffix(".") ? $0 : $0 + ".") }
+    }
+
+    var title: String { slot == .before ? "Before" : "After" }
+    var spokenLabel: String { slot == .before ? "Screen before the first action" : "Screen after the last action" }
+    var isPicture: Bool { if case .picture = look { return true } else { return false } }
+
+    /// What the box says in place of a picture.
+    var words: String? {
+        switch look {
+        case .picture: return nil
+        case .missing: return "Missing"
+        case .damaged: return "Damaged"
+        case .notKept: return "Not kept"
+        }
+    }
+
+    var spokenValue: String? {
+        switch look {
+        case .picture: return nil
+        case .missing: return "missing"
+        case .damaged: return "damaged"
+        case .notKept: return "not kept" + (rawReason.map { ", " + ($0.hasSuffix(".") ? String($0.dropLast()) : $0) } ?? "")
+        }
+    }
+
+    /// Both pictures of `receipt`, read from `folder`; empty when the
+    /// receipt has none (receipt pictures were off).
+    static func all(_ receipt: Receipt?, folder: URL) -> [ReceiptShot] {
+        guard let p = receipt?.pictures else { return [] }
+        return Slot.allCases.map { slot in
+            let id = slot == .before ? p.before : p.after
+            let why = slot == .before ? p.not_kept?.before : p.not_kept?.after
+            guard id != nil else { return ReceiptShot(slot: slot, look: .notKept, reason: why) }
+            let look: Look
+            switch ReceiptPictureFile.read(id, slot: slot, in: folder) {
+            case .picture(let data): look = .picture(data)
+            case .missing: look = .missing
+            case .damaged: look = .damaged
+            }
+            return ReceiptShot(slot: slot, look: look, reason: why)
+        }
     }
 }

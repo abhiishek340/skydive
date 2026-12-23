@@ -321,6 +321,39 @@ import Testing
         b.stop()
     }
 
+    /// P-25: Settings > Privacy "Keep before and after pictures with
+    /// receipts" reaches our brain as a serve flag, and a change restarts it.
+    @Test(.enabled(if: BrainProcessTests.hasVenv)) func receiptPicturesReachTheBrainAndRestartIt() throws {
+        let b = repoBrain("receipt-pictures")
+        let port = freePort()
+        let url = "ws://127.0.0.1:\(port)/v1/session"
+        func go(_ on: Bool) -> BrainProcess.Outcome {
+            let lock = NSLock()
+            var out: BrainProcess.Outcome?
+            b.ensure(brainURL: url, providerSpec: "fake:demo", arguments: [BrainTuning.receiptPicturesArgument(on)],
+                     keys: { [:] }) { o in lock.withLock { out = o } }
+            let deadline = Date().addingTimeInterval(30)
+            while lock.withLock({ out }) == nil, Date() < deadline {
+                if Thread.isMainThread { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } else { Thread.sleep(forTimeInterval: 0.02) }
+            }
+            return lock.withLock { out } ?? .failed("timeout")
+        }
+        #expect(go(false) == .started, "log: \(b.logTail())")
+        let first = try #require(b.process?.processIdentifier)
+        #expect(arguments(of: first).last == "--receipt-pictures=off")
+        #expect(!b.logTail().contains("receipt pictures: on"), "log: \(b.logTail())")
+        #expect(go(false) == .started)
+        #expect(b.process?.processIdentifier == first, "same setting, same brain")
+        #expect(go(true) == .started)
+        let second = try #require(b.process?.processIdentifier)
+        #expect(second != first, "turning pictures on restarts the brain")
+        #expect(arguments(of: second).last == "--receipt-pictures=on")
+        let deadline = Date().addingTimeInterval(10)
+        while !b.logTail().contains("receipt pictures: on"), Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        #expect(b.logTail().contains("receipt pictures: on"), "log: \(b.logTail())")
+        b.stop()
+    }
+
     @Test(.enabled(if: BrainProcessTests.hasVenv)) func brainExitsWhenTheAppGoesAway() throws {
         let b = repoBrain("orphan")
         let port = freePort()

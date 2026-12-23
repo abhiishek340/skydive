@@ -151,6 +151,28 @@ private func labels(_ entries: [AccessibilityLog.Entry]) -> [String] { entries.m
         #expect(labels(entries).contains("Export"))
     }
 
+    /// P-25: each receipt picture is named for VoiceOver, and says when it
+    /// is missing, damaged or was not kept. A receipt without pictures has none.
+    @Test func theReceiptNamesItsPictures() async throws {
+        let stem = "20261223-140501-0123456789ab"
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("skydive-a11y-pictures-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: d) }
+        try receiptTestJPEGForApp().write(to: d.appendingPathComponent("\(stem)-before.jpg"))
+        let task = try receiptTask(pictures: #"{"before": "\#(stem)-before.jpg", "after": "\#(stem)-after.jpg"}"#)
+        var entries = await spokenEntries(ReceiptView(task: task, picturesFolder: d))
+        expectReadable(entries, "receipt with pictures")
+        #expect(entries.contains { $0.label == "Screen before the first action" && $0.value == nil })
+        #expect(entries.contains { $0.label == "Screen after the last action" && $0.value == "missing" })
+        let notKept = try receiptTask(pictures: #"{"before": null, "after": null, "not_kept": {"before": "a password field may be on screen"}}"#)
+        entries = await spokenEntries(ReceiptView(task: notKept, picturesFolder: d))
+        #expect(entries.contains { $0.label == "Screen before the first action" && $0.value == "not kept, a password field may be on screen" })
+        #expect(entries.contains { $0.label == "Screen after the last action" && $0.value == "not kept" })
+        entries = await spokenEntries(ReceiptView(task: try receiptTask(pictures: nil), picturesFolder: d))
+        #expect(!entries.contains { $0.label.hasPrefix("Screen ") })
+        #expect(labels(entries).contains("Export"))
+    }
+
     @Test func theConsentWindowNamesItsControls() async {
         let s = a11yState("ai.skydive.tests.a11y.consent")
         var entries = await spokenEntries(DisclosureView(state: s))
@@ -255,4 +277,14 @@ private struct PermissionRowsProbe: View {
     #expect(overlay.contains(".nonactivatingPanel"))
     #expect(overlay.contains("becomesKeyOnlyIfNeeded = true"))
     #expect(!overlay.contains("makeKey"))
+}
+
+/// A small JPEG, as the brain writes a receipt picture.
+func receiptTestJPEGForApp() -> Data {
+    let ctx = CGContext(data: nil, width: 40, height: 24, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.setFillColor(CGColor(red: 0.1, green: 0.6, blue: 0.3, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 24))
+    let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+    return rep.representation(using: .jpeg, properties: [:])!
 }
