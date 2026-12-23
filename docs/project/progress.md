@@ -24,7 +24,7 @@ is labeled **not run**.
 | M4 Core decomposition and typing | Done | T4.1–T4.6 done; mypy gate on `agent`, `policy`, `models/providers`, `gateway` in CI |
 | M5 Policy engine v2 and audit log | Done | T5.1–T5.9; S-01, S-02 and S-14 closed; D-012 accepted |
 | M6 Model router | Done | T6.1–T6.7 |
-| M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack never-touch and all displays (P-08) |
+| M7 Perception and grounding | Done | T7.1–T7.6; Windows and Linux clients lack all displays, and never-touch on Wayland (P-08) |
 | M8 Verification and recovery | Done | T8.1–T8.7; receipts view and settings in M10 (P-15, P-16) |
 | M9 Voice experience | Done | T9.1–T9.9; macOS only (P-19); no realtime audio streaming (P-22) |
 | M10 Native app quality and UX | Done, T10.7 in part | T10.1–T10.6; T10.7 core module only (P-24); translations need review (P-23) |
@@ -2586,3 +2586,49 @@ before and after the change):
 | Python: whole suite | **6398 passed**, 27 skipped, 2 xfailed; ruff check and format clean |
 | Swift: whole suite | **916 passed** (310 + 362 + 244), 9 skipped (the repo-brain tests: no `.venv` in this worktree); `make ci-swift-lint` clean |
 | Not run | anything on a real Windows or Linux desktop (UIA `GetFocusedElement`/`ElementFromHandle`/`CurrentIsPassword`, the AT-SPI FOCUSED walk over D-Bus): type-checked only |
+
+### 2026-12-23 — P-08 (never-touch half): the Windows and Linux clients black out and refuse never-touch apps
+
+**Done:**
+- `native/core/src/never_touch.rs`, pure over a window list (topmost first, global points): which windows belong to a
+  listed app, what of a frame to black out, and whether planned input would land on one. An entry lists an app as the
+  brain matches it (whole words, an id only itself) or as `--private` names it (spec/app-name-vectors.json:
+  `KeePass.exe` lists KeePass); a window is listed with its app, or as the dialog of a listed window (Windows
+  `GW_OWNER`, X11 `WM_TRANSIENT_FOR`), or as a Windows Store frame showing a listed app. The exe stem and the
+  `--private` rule now live there; `winlist.rs` re-exports them.
+- Black-out: each visible listed window, clipped to the frame's region, minus the opaque windows of other apps above it
+  (less a border of 8 points, for rounded corners and edges); a possibly translucent window (Windows layered, X11
+  32-bit visual or opacity below full) hides nothing. Mapped to frame pixels rounded outward and grown a pixel, and
+  painted before the change grid is sampled and before encoding (Windows after the crop and downscale, Linux on the
+  canvas before `into_frame`, the portal path too).
+- Session (`core/src/session.rs`): a client whose backends list windows (`Backends.windows`, new `WindowList` seam)
+  declares `never_touch`. Nothing is captured before `session.created` and the brain's proof. With a list, every frame
+  carries `CapturePlan.black`; the window list is read again after the grab and a listed window that moved drops the
+  frame; a list that cannot be read sends no frame (counted against the retry budget). Input is refused with
+  `never_touch` when a press, release, scroll or drop lands on a listed window (its blacked-out part, or where it is the
+  topmost window taking clicks: a click-through overlay does not shield it), when keys go to a listed focused window
+  (Drive), or when the bound app itself is listed (Background input and element actions). A press without a point acts
+  where the OS pointer is, else where the agent's last events left it; unknown is refused. Dry run refuses the same.
+  A list sent to a client that cannot list windows stops all frames and input.
+- Windows (`winlist.rs` `app_windows`, `win/probe.rs` `WinWindows`): EnumWindows z-order, DWM extended frame bounds,
+  GW_OWNER, WS_EX_LAYERED and WS_EX_TRANSPARENT, the image path per process; a failed EnumWindows is an error, not an
+  empty list. Keys: the foreground window.
+- Linux X11 (`windows.rs` `app_windows`, `x11.rs` `X11Windows`): managed clients from `_NET_CLIENT_LIST_STACKING` (else
+  `_NET_CLIENT_LIST`) plus override-redirect windows, ordered by their frames' place among the root's children
+  (QueryTree), each frame's geometry with its border, `_NET_WM_PID` (windows without it are kept, named by WM_CLASS),
+  `WM_TRANSIENT_FOR`, depth, `_NET_WM_WINDOW_OPACITY`, InputOnly. Keys: the X input focus mapped to its client;
+  PointerRoot or the root as focus refuses keys (they follow the pointer).
+- Wayland: no window list, so the client does not declare `never_touch` (documented in `native/README.md` and
+  `spec/README.md`); the brain keeps refusing its whole-screen sessions while the list is set.
+- Left in P-08: all displays in one frame; a run on real Windows and X11 desktops; the limits listed there.
+
+**Results** (this Mac, Rust 1.98.1; `SKYDIVE_PYTHON` set to a worktree venv with the brain):
+
+| Check | Result |
+|---|---|
+| New tests: 24 in `never_touch.rs` (z-order, translucent and click-through windows, partly off-screen, two displays with a negative origin, HiDPI and 150 % mapping, minimized, dialogs and owner loops, Store frames, pixel painting in both layouts), 12 session tests in `session_fake.rs`, 2 Windows (`winlist`, `frame`), 4 Linux (`windows`, `pixels`), 1 end to end | passed |
+| `brain_e2e.rs`: a fake client declaring `never_touch` against the real brain (scripted fake model) with `--never-touch 1Password` | its whole-screen session is accepted, frames carry the black-out, the model's click on 1Password's window is refused with `never_touch` and the brain stops the task |
+| Rust: whole suite, `cargo test --locked --no-fail-fast -- --test-threads=1` | **354 passed**, 0 failed, 4 ignored (timing harnesses) |
+| clippy `-D warnings`: host, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`; `cargo fmt --check`; `make check-windows`; `make check-linux` | clean |
+| Python, Swift | **not run**: no Python or Swift file changed |
+| Not run | the real window readers on Windows or an X11 desktop (only type-checked); `docs/architecture/file-inventory.md` refreshed in its own commit |

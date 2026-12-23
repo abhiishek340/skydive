@@ -131,6 +131,21 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    /// Never-touch apps: paint `black` (global pixels, the capture plan's)
+    /// in this canvas, which shows `region`, before it is scaled, sampled
+    /// for the change gate or encoded (`into_frame`).
+    pub fn black_out(&mut self, region: [f64; 4], black: &[[f64; 4]]) {
+        let stride = self.width as usize * 3;
+        skydive_client_core::never_touch::black_out_frame(
+            &mut self.rgb,
+            [self.width, self.height],
+            stride,
+            PixelLayout::Rgb24,
+            region,
+            black,
+        );
+    }
+
     pub fn black(width: u32, height: u32) -> Canvas {
         Canvas {
             width,
@@ -264,6 +279,38 @@ pub fn to_canvas(rect: [f64; 4], region: [f64; 4], size: [u32; 2]) -> [i64; 4] {
 /// Frames wider than this are scaled down before encoding.
 pub const MAX_FRAME_WIDTH: u32 = 1920;
 pub const JPEG_QUALITY: u8 = 70;
+
+#[cfg(test)]
+mod black_out_tests {
+    use super::*;
+
+    /// P-08: a listed window across the top-left corner of a monitor right
+    /// of the primary; after the black-out and the scale-down nothing of it
+    /// is left.
+    #[test]
+    fn black_out_hides_a_listed_window_before_the_frame_is_made() {
+        let region = [1920.0, 0.0, 3840.0, 2160.0];
+        let listed = [1800.0, -50.0, 701.0, 401.0];
+        let (w, h) = (3840usize, 2160usize);
+        let mut rgb = vec![30u8; w * h * 3];
+        for y in 0..350 {
+            for x in 0..581 {
+                rgb[(y * w + x) * 3..][..3].fill(240);
+            }
+        }
+        let mut canvas = Canvas {
+            width: w as u32,
+            height: h as u32,
+            rgb,
+        };
+        canvas.black_out(region, &[listed]);
+        assert!(!canvas.rgb.contains(&240), "a listed pixel left");
+        let frame = canvas.into_frame(None);
+        assert!(frame.width <= MAX_FRAME_WIDTH);
+        let jpeg = frame.encode().unwrap();
+        assert!(!jpeg.is_empty());
+    }
+}
 
 #[cfg(test)]
 mod tests {

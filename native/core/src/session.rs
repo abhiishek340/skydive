@@ -15,8 +15,9 @@ use crate::backend::{AxAction, Backends, FrontApp, KeysTo, Opener};
 use crate::frame_gate::{self, DeliveryGate};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
+use crate::never_touch::{self, AppNames, KeyTarget};
 use crate::open::{self, NeverTouch, OpenTarget};
-use crate::plan::{self, Mapping};
+use crate::plan::{self, Mapping, PlannedEvent};
 use crate::privacy::{self, AxNode, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
@@ -134,8 +135,13 @@ pub struct Client<T: Transport> {
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
     /// The user's never-touch apps from `session.created` (sent only to a
-    /// client that declares `never_touch`): `open` never launches one.
+    /// client that declares `never_touch`): blacked out of every frame,
+    /// never given input (crate::never_touch), never launched by `open`.
     never_touch: NeverTouch,
+    /// Where the agent's last posted events left the pointer (global points):
+    /// a press or release without a point of its own acts there when the OS
+    /// does not say where the pointer is.
+    agent_point: Option<(f64, f64)>,
     /// When the app in front was last read, and what `client.state` last
     /// said (its `frontmost_app` and `held`): sent again only on a change.
     state_read: Option<Instant>,
@@ -181,6 +187,7 @@ impl<T: Transport> Client<T> {
             ax_failures: 0,
             monitor: None,
             never_touch: NeverTouch::default(),
+            agent_point: None,
             state_read: None,
             reported: None,
             pointer: Point { x: 0.0, y: 0.0 },
@@ -226,6 +233,11 @@ impl<T: Transport> Client<T> {
         }
         if self.b.open.is_some() {
             capabilities.push(OPEN_CAPABILITY.to_string()); // the brain sends `open` lines
+        }
+        if self.b.windows.is_some() {
+            // Only a client that can list windows blacks out and refuses
+            // never-touch apps; the brain sends it the list.
+            capabilities.push(NEVER_TOUCH_CAPABILITY.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -283,8 +295,16 @@ impl<T: Transport> Client<T> {
     /// heartbeat is due, with `[]`; frames in between are not encoded. A
     /// change whose frame failed to go out is retried with the next frame and
     /// reported as the whole frame (frame_gate::DeliveryGate).
+    ///
+    /// Nothing goes out before `session.created` (and the brain's proof):
+    /// until then the never-touch list is not known. With a list, each frame
+    /// goes out with those apps' windows painted black (`CapturePlan.black`);
+    /// a frame whose listed windows moved during the grab is dropped.
     pub fn capture_once(&mut self) -> Result<bool, String> {
         if self.stopped || self.guard.tripped().is_some() {
+            return Ok(false);
+        }
+        if self.session.is_none() || self.auth_nonce.is_some() {
             return Ok(false);
         }
         let display = self.cfg.scope.display();
@@ -299,13 +319,19 @@ impl<T: Transport> Client<T> {
             return Ok(false);
         };
         let windows = self.b.capture.windows();
-        let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
+        let mut plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
             Ok(p) => p,
             Err(why) => {
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
         };
+        if !self.never_touch.is_empty() {
+            match self.never_touch_black(plan.region)? {
+                Some(black) => plan.black = black,
+                None => return Ok(false),
+            }
+        }
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
@@ -325,6 +351,20 @@ impl<T: Transport> Client<T> {
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
             return Ok(false);
+        }
+        // The window list and the pixels are read at different moments: a
+        // listed window that moved or appeared meanwhile may show outside
+        // what was painted. Read again; anything not covered drops the frame.
+        if !self.never_touch.is_empty() {
+            match self.never_touch_black(plan.region)? {
+                Some(now) if never_touch::covered(&now, &plan.black) => {}
+                Some(_) => {
+                    self.log
+                        .push("no frame: a never-touch window moved during the capture".into());
+                    return Ok(false);
+                }
+                None => return Ok(false),
+            }
         }
         let size = [frame.width, frame.height];
         // A new region or frame size starts a fresh baseline, as the macOS
@@ -382,6 +422,89 @@ impl<T: Transport> Client<T> {
             self.send_table(target, seq, plan.region, size)?;
         }
         Ok(true)
+    }
+
+    /// What of `region` to paint black for the never-touch list: None (no
+    /// frame) when the windows cannot be listed, a failed read counted
+    /// against the retry budget.
+    fn never_touch_black(&mut self, region: [f64; 4]) -> Result<Option<Vec<[f64; 4]>>, String> {
+        let Some(list) = self.b.windows.as_mut() else {
+            // A list sent to a client that cannot list windows: nothing can
+            // keep those apps out of a frame, so no frame goes out at all.
+            self.log
+                .push("no frame: never-touch apps are set and this client cannot list windows".into());
+            return Ok(None);
+        };
+        match list.stack() {
+            Ok(stack) => Ok(Some(never_touch::blackout(&stack, &self.never_touch, region))),
+            Err(e) => {
+                retry(&mut self.capture_failures, &mut self.log, "window list", e)?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Whether input would reach a never-touch app (crate::never_touch):
+    /// `Err(never_touch)` when the planned `events` would, or when that
+    /// cannot be told (no window list, a failed read). `to_target`: the
+    /// bound process everything goes to (Background input, an element
+    /// action), refused whole when it is listed; keys go there too.
+    /// Otherwise keys go to the focused window, and a pointer event without
+    /// a point acts where the OS pointer is (else where the agent's last
+    /// events left it).
+    fn never_touch_check(&mut self, events: &[PlannedEvent], to_target: Option<TargetBinding>) -> Result<(), String> {
+        if self.never_touch.is_empty() {
+            return Ok(());
+        }
+        let refuse = |log: &mut Vec<String>, why: String| -> Result<(), String> {
+            log.push(format!("never touch: refused ({why})"));
+            Err(never_touch::REFUSAL.into())
+        };
+        let Some(list) = self.b.windows.as_mut() else {
+            return refuse(&mut self.log, "this client cannot list windows".into());
+        };
+        let stack = match list.stack() {
+            Ok(stack) => stack,
+            Err(e) => return refuse(&mut self.log, format!("window list: {e}")),
+        };
+        if let Some(t) = to_target {
+            let names = match &self.cfg.scope {
+                CaptureScope::Private { name, .. } => vec![AppNames {
+                    names: vec![name.clone()],
+                    image: None,
+                }],
+                CaptureScope::FullScreen { .. } => Vec::new(),
+            };
+            if never_touch::target_listed(&stack, &self.never_touch, t.pid, &names) {
+                return refuse(&mut self.log, "the bound app is listed".into());
+            }
+        }
+        let background = to_target.is_some();
+        let typing = events
+            .iter()
+            .any(|e| matches!(e, PlannedEvent::KeyDown { .. } | PlannedEvent::Unicode { .. }));
+        let keys = if background || !typing {
+            KeyTarget::Focus(None)
+        } else {
+            match list.focused() {
+                Ok(focus) => KeyTarget::Focus(focus),
+                Err(_) => KeyTarget::Unknown,
+            }
+        };
+        let pointer = if background {
+            None // a Background event carries its own point
+        } else {
+            self.b
+                .front
+                .as_mut()
+                .and_then(|f| f.pointer())
+                .map(|p| (p.x, p.y))
+                .or(self.agent_point)
+        };
+        if never_touch::refuses(events, &self.never_touch, &stack, pointer, keys) {
+            return refuse(&mut self.log, "the input would land on a listed app".into());
+        }
+        Ok(())
     }
 
     /// The target's accessibility tree; None after a failed read within the
@@ -684,13 +807,24 @@ impl<T: Transport> Client<T> {
             None => None,
         };
         let events = plan::plan(&line, mapping.as_ref())?;
+        // Dry run refuses what the real run would (as on macOS).
+        let to_target = target.filter(|_| self.cfg.mode == Mode::Background);
+        self.never_touch_check(&events, to_target)?;
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
         self.check_secure(&line, c.secure_ok == Some(true), target)?;
         match self.b.input.post(&events, self.cfg.mode, target) {
-            Ok(via) => Ok(json!({ "via": via })),
+            Ok(via) => {
+                if let Some((x, y)) = events.iter().rev().find_map(|e| match e {
+                    PlannedEvent::MouseMove { x, y } => Some((*x, *y)),
+                    _ => None,
+                }) {
+                    self.agent_point = Some((x, y));
+                }
+                Ok(json!({ "via": via }))
+            }
             Err(e) => {
                 // Part of the events may have gone out: let go of anything
                 // the agent still holds before reporting the failure.
@@ -965,6 +1099,8 @@ impl<T: Transport> Client<T> {
         if current.enabled == Some(false) && action != AxAction::Focus {
             return Err("element_disabled".into());
         }
+        // An element action goes to the bound target, whatever is on top.
+        self.never_touch_check(&[], Some(target))?;
         let read_back = json!({ "role": current.role, "title": current.title, "label": current.label });
         if self.cfg.mode == Mode::DryRun {
             let verb = match action {

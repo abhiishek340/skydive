@@ -132,6 +132,54 @@ front, so no app is reported and no per-app policy applies in full screen.
 In Private mode only the shared app's name is ever sent (null while another
 app is in front). Neither has run on a real Windows or Linux desktop.
 
+Never-touch apps (P-08, `core/src/never_touch.rs`): the Windows client and
+the Linux client on X11 list every top-level window, so they declare the
+`never_touch` capability, get the user's list in `session.created` and the
+brain accepts their whole-screen sessions while the list is set. As on macOS:
+
+- Nothing is captured or sent before `session.created`.
+- Every frame goes out with the listed apps' windows painted black, before
+  the change gate samples it and before it is encoded, in full screen and in
+  Private mode. The black-out follows the stacking order: where an opaque
+  window of another app lies above a listed one, that window shows (less a
+  border of 8 points, for rounded corners and edges). A window that may be
+  translucent hides nothing: on Windows a layered window, on X11 a 32-bit
+  visual or a `_NET_WM_WINDOW_OPACITY` below full. The window list is read
+  before and after each grab; a listed window that moved meanwhile drops the
+  frame. A list the client cannot read sends no frame.
+- A press, release, scroll or drop at a point over a listed window (its
+  blacked-out part, or where it is the topmost window taking clicks: a
+  click-through overlay above it does not count), keys while a listed window
+  has the keyboard focus (Drive), and any input or element action on a listed
+  bound app are refused with `never_touch`. A press without a point acts
+  where the pointer is; when that is unknown it is refused. Dry run refuses
+  what the real run would.
+- A window belongs to an app by its process (Windows: the exe stem and
+  image path; X11: `_NET_WM_PID`'s comm and executable file name, then
+  WM_CLASS), and to a listed app also when it is that app's dialog (Windows
+  `GW_OWNER`, X11 `WM_TRANSIENT_FOR`) or, on Windows, a Store app frame
+  showing it. An entry lists an app when it names it as the brain matches
+  (whole words, an id only itself) or as `--private` would
+  (spec/app-name-vectors.json: `KeePass.exe` lists KeePass).
+- Windows: EnumWindows (z-order), DWM extended frame bounds, GetWindow
+  (GW_OWNER), the foreground window for keys. X11: the root's children
+  (QueryTree) for the stacking, `_NET_CLIENT_LIST_STACKING` (else
+  `_NET_CLIENT_LIST`) for the managed windows plus override-redirect ones,
+  each frame's geometry, the X input focus for keys.
+- Wayland: no protocol or portal lets a client list other apps' windows or
+  their stacking, so the Wayland session does not declare `never_touch`;
+  the brain refuses its whole-screen sessions while the list is set
+  (Private mode still works, unless the shared app is listed).
+
+Limits: the window list and the pixels are read at different moments (the
+Windows capture hands over its latest frame), so a listed window moving
+during a grab can show where neither listing had it; DWM blur-behind and
+acrylic count as opaque (what they show beneath is a heavy blur); X11 shaped
+windows count as their bounding box; a Windows process whose image cannot be
+read has no name and is never listed. None of this has run on a real
+Windows or Linux desktop: the rules are tested with fakes and stand-in
+window lists, the backends are type-checked for both targets.
+
 Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's
 consent flow, so the headless binaries refuse it).
@@ -151,9 +199,9 @@ ambiguous or unknown name is `open_not_found`, and the brain hands the
 request to the model. Links are http, https and mailto only. Before anything
 launches, the client refuses SkyDive itself (`own_window`) and, in Private
 mode, anything but the shared app (`off_target_app`). The brain refuses an
-`open` of a never-touch app by name; the client's own check on what a name
-resolves to only runs once it declares `never_touch` (it does not yet, as it
-cannot black those apps out of frames). Dry-run resolves and reports the kind only.
+`open` of a never-touch app by name; a client that declares `never_touch`
+(below) also refuses one by what the name resolved to. Dry-run resolves and
+reports the kind only.
 
 | | Windows | Linux |
 |---|---|---|

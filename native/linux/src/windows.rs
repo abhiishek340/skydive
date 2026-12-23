@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use skydive_client_core::never_touch::{AppNames, AppWindow};
 use skydive_client_core::privacy::{ProcessProbe, TargetBinding, WindowInfo};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,6 +123,73 @@ pub fn private_sources(
     // Keep the stacking order of the listing (bottom first).
     out.sort_by_key(|s| owned.iter().position(|o| o.win.id == s.win.id));
     Ok(out)
+}
+
+/// One top-level window as never-touch matching needs it (P-08), read by
+/// the X11 backend: every managed client (`_NET_CLIENT_LIST_STACKING`, else
+/// `_NET_CLIENT_LIST`) and every override-redirect child of the root (menus,
+/// tooltips), or without a window manager every child of the root; ordered
+/// by where its frame stacks among the root's children (QueryTree, bottom
+/// first), which places override-redirect windows exactly. Windows without
+/// `_NET_WM_PID` are kept: WM_CLASS still names them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Stacked {
+    /// The client window (what `_NET_ACTIVE_WINDOW` and `WM_TRANSIENT_FOR` name).
+    pub id: u32,
+    pub pid: Option<u32>,
+    /// The frame (decorations included) in root coordinates, border too.
+    pub frame_rect: [i32; 4],
+    pub viewable: bool,
+    /// `_NET_WM_STATE_HIDDEN` (minimized).
+    pub hidden: bool,
+    /// `WM_TRANSIENT_FOR`: the window this dialog or popup belongs to.
+    pub transient_for: Option<u32>,
+    /// WM_CLASS instance and class.
+    pub wm_class: Vec<String>,
+    /// A 32-bit (ARGB) visual on the client or the frame: may be translucent.
+    pub argb: bool,
+    /// `_NET_WM_WINDOW_OPACITY` on the client or the frame, when set.
+    pub opacity: Option<u32>,
+    /// An InputOnly window: no pixels at all.
+    pub input_only: bool,
+}
+
+/// The stack as never-touch matching sees it (core never_touch), topmost
+/// first. Each window shows its process's app, named as `--private` names
+/// it (`names(pid)`: comm and the exe file name, crate::proc::names), then
+/// its WM_CLASS parts. A window that may be translucent (32-bit visual, an
+/// opacity below full) or has no pixels hides nothing under it.
+pub fn app_windows(bottom_first: &[Stacked], names: &dyn Fn(u32) -> Vec<String>) -> Vec<AppWindow> {
+    bottom_first
+        .iter()
+        .rev()
+        .map(|w| {
+            let mut all = w.pid.map(names).unwrap_or_default();
+            for c in &w.wm_class {
+                if !all.contains(c) {
+                    all.push(c.clone());
+                }
+            }
+            let [x, y, width, height] = w.frame_rect;
+            AppWindow {
+                id: w.id as u64,
+                owner: w.transient_for.filter(|t| *t != 0).map(u64::from),
+                pid: w.pid,
+                apps: if all.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![AppNames {
+                        names: all,
+                        image: None,
+                    }]
+                },
+                rect: [x as f64, y as f64, width as f64, height as f64],
+                visible: w.viewable && !w.hidden && !w.input_only,
+                opaque: !w.argb && !w.input_only && w.opacity.is_none_or(|o| o == u32::MAX),
+                click_through: false,
+            }
+        })
+        .collect()
 }
 
 /// Whether each redirected top-level frame holds only its app's own pixels.
@@ -288,6 +356,117 @@ impl PaintTracker {
             .filter(|(frame, _)| self.painted(*frame))
             .map(|(_, r)| r)
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::*;
+    use skydive_client_core::never_touch::{self, KeyTarget};
+    use skydive_client_core::open::NeverTouch;
+    use skydive_client_core::plan::PlannedEvent;
+
+    fn stacked(id: u32, pid: Option<u32>, rect: [i32; 4]) -> Stacked {
+        Stacked {
+            id,
+            pid,
+            frame_rect: rect,
+            viewable: true,
+            ..Default::default()
+        }
+    }
+
+    fn names(pid: u32) -> Vec<String> {
+        match pid {
+            10 => vec!["1password".into()],
+            20 => vec!["gedit".into()],
+            30 => vec!["gnome-terminal-server".into(), "gnome-terminal-".into()],
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_stack_is_topmost_first_with_names_from_proc_and_wm_class() {
+        let mut no_pid = stacked(3, None, [0, 0, 10, 10]);
+        no_pid.wm_class = vec!["keepassxc".into(), "KeePassXC".into()];
+        let mut dialog = stacked(4, Some(20), [50, 50, 100, 80]);
+        dialog.transient_for = Some(1);
+        let bottom_first = [stacked(1, Some(10), [0, 0, 800, 600]), no_pid, dialog];
+        let list = app_windows(&bottom_first, &names);
+        assert_eq!(
+            list.iter().map(|w| w.id).collect::<Vec<_>>(),
+            [4, 3, 1],
+            "topmost first"
+        );
+        assert_eq!(list[1].apps[0].names, ["keepassxc", "KeePassXC"], "WM_CLASS names it");
+        assert_eq!(list[0].owner, Some(1));
+        assert_eq!(list[2].rect, [0.0, 0.0, 800.0, 600.0]);
+        let nt = NeverTouch::new(&["1Password", "KeePassXC"]);
+        assert_eq!(
+            never_touch::listed(&list, &nt),
+            [true, true, true],
+            "the dialog of 1Password too"
+        );
+        // An unnamed window (no pid, no WM_CLASS) matches nothing.
+        let list = app_windows(&[stacked(9, None, [0, 0, 1, 1])], &names);
+        assert!(list[0].apps.is_empty());
+    }
+
+    #[test]
+    fn translucent_minimized_and_input_only_windows_hide_nothing() {
+        let mut argb = stacked(2, Some(30), [0, 0, 1000, 1000]);
+        argb.argb = true;
+        let mut faded = stacked(3, Some(30), [0, 0, 1000, 1000]);
+        faded.opacity = Some(0xC000_0000);
+        let mut full = stacked(4, Some(30), [0, 0, 1000, 1000]);
+        full.opacity = Some(u32::MAX);
+        let mut input = stacked(5, Some(30), [0, 0, 1000, 1000]);
+        input.input_only = true;
+        let mut minimized = stacked(6, Some(20), [0, 0, 1000, 1000]);
+        minimized.hidden = true;
+        let mut unmapped = stacked(7, Some(20), [0, 0, 1000, 1000]);
+        unmapped.viewable = false;
+        let listed = stacked(1, Some(10), [100, 100, 400, 300]);
+        let nt = NeverTouch::new(&["1Password"]);
+        for (top, hides) in [
+            (argb, false),
+            (faded, false),
+            (full, true),
+            (input, false),
+            (minimized, false),
+            (unmapped, false),
+        ] {
+            let id = top.id;
+            let list = app_windows(&[listed.clone(), top], &names);
+            let black = never_touch::blackout(&list, &nt, [0.0, 0.0, 1920.0, 1080.0]);
+            assert_eq!(black.is_empty(), hides, "window {id}: {black:?}");
+            let click = [
+                PlannedEvent::MouseMove { x: 200.0, y: 200.0 },
+                PlannedEvent::MouseDown {
+                    button: skydive_client_core::lines::Button::Left,
+                },
+            ];
+            assert_eq!(
+                never_touch::refuses(&click, &nt, &list, None, KeyTarget::Focus(None)),
+                !hides,
+                "window {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_window_on_another_monitor_or_partly_off_screen_is_clipped() {
+        // Monitors side by side: 1920x1080 at 0,0 and 2560x1440 at 1920,0.
+        let list = app_windows(&[stacked(1, Some(10), [1800, -40, 400, 300])], &names);
+        let nt = NeverTouch::new(&["1Password"]);
+        assert_eq!(
+            never_touch::blackout(&list, &nt, [0.0, 0.0, 1920.0, 1080.0]),
+            vec![[1800.0, 0.0, 120.0, 260.0]]
+        );
+        assert_eq!(
+            never_touch::blackout(&list, &nt, [1920.0, 0.0, 2560.0, 1440.0]),
+            vec![[1920.0, 0.0, 280.0, 260.0]]
+        );
     }
 }
 

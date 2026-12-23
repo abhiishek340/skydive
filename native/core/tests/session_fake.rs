@@ -1797,3 +1797,357 @@ fn dry_run_and_element_lines_plan_as_before() {
     assert_eq!(r[0]["observed"]["via"], json!("ax-insert"), "{r:?}");
     assert!(h.focus_checks.borrow().is_empty());
 }
+
+// ------------------------------------------------------------------ never touch (P-08)
+
+use skydive_client_core::fakes::FakeWindows;
+use skydive_client_core::never_touch::{AppNames, AppWindow};
+
+const NT_REFUSAL: &str = "never_touch: that would reach an app the user marked never touch";
+
+fn app_window(id: u64, name: &str, rect: [f64; 4]) -> AppWindow {
+    AppWindow {
+        id,
+        owner: None,
+        pid: Some(id as u32 * 10),
+        apps: vec![AppNames {
+            names: vec![name.into()],
+            image: None,
+        }],
+        rect,
+        visible: true,
+        opaque: true,
+        click_through: false,
+    }
+}
+
+/// gedit on the right on top of 1Password on the left (fixture-sized screen).
+fn nt_stack() -> Vec<AppWindow> {
+    vec![
+        app_window(1, "gedit", [700.0, 0.0, 580.0, 800.0]),
+        app_window(2, "1password", [0.0, 0.0, 800.0, 600.0]),
+    ]
+}
+
+/// A session whose client lists windows (`windows: Some`) or cannot (None),
+/// with `never_touch` as session.created lists it. Returns the capabilities
+/// the client declared.
+fn nt_session(
+    mode: Mode,
+    private: bool,
+    windows: Option<FakeWindows>,
+    never_touch: Value,
+) -> (Client<MemTransport>, Brain, FakeHandles, Vec<String>) {
+    let (client_end, brain_end) = mem_pair();
+    let (mut backends, handles) = fakes::backends(private.then_some(APP));
+    if let Some(w) = windows {
+        backends.windows = Some(Box::new(w));
+    }
+    let mut cfg = ClientConfig::new("skydive-test/0.1");
+    cfg.mode = mode;
+    cfg.drive_consent = mode == Mode::Drive;
+    if private {
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        };
+    }
+    let mut brain = Brain(brain_end);
+    brain.say(
+        "session.created",
+        json!({"session": "s_1", "brain": "skydive/0.1", "never_touch": never_touch}),
+    );
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    let caps = create["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    (c, brain, handles, caps)
+}
+
+fn frame_and_meta(c: &mut Client<MemTransport>, brain: &mut Brain) -> u64 {
+    assert!(c.capture_once().unwrap(), "{:?}", c.log);
+    let seq = brain.expect("media")["seq"].as_u64().unwrap();
+    brain.expect(ev::FRAME_META);
+    seq
+}
+
+#[test]
+fn never_touch_is_declared_only_by_a_client_that_lists_windows() {
+    let (_, _, _, caps) = nt_session(Mode::DryRun, false, Some(FakeWindows::default()), json!([]));
+    assert!(caps.iter().any(|c| c == NEVER_TOUCH_CAPABILITY), "{caps:?}");
+    let (_, _, _, caps) = nt_session(Mode::DryRun, false, None, json!([]));
+    assert!(!caps.iter().any(|c| c == NEVER_TOUCH_CAPABILITY), "{caps:?}");
+}
+
+#[test]
+fn nothing_is_captured_or_sent_before_the_list_is_known() {
+    let (client_end, brain_end) = mem_pair();
+    let (mut backends, h) = fakes::backends(None);
+    backends.windows = Some(Box::new(FakeWindows::default()));
+    let mut c = Client::new(ClientConfig::new("skydive-test/0.1"), client_end, backends);
+    let mut brain = Brain(brain_end);
+    assert_eq!(c.capture_once(), Ok(false), "no session.created yet");
+    assert_eq!(*h.grabs.borrow(), 0, "not even grabbed");
+    assert!(brain.idle());
+    // After session.created the first frame goes out.
+    brain.say(
+        "session.created",
+        json!({"session": "s_1", "brain": "skydive/0.1", "never_touch": []}),
+    );
+    c.start(Duration::from_secs(1)).unwrap();
+    brain.expect("session.create");
+    assert_eq!(c.capture_once(), Ok(true));
+}
+
+#[test]
+fn every_frame_goes_out_with_the_listed_windows_blacked_out() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::DryRun, false, Some(w.clone()), json!(["1Password"]));
+    frame_and_meta(&mut c, &mut brain);
+    // The fake screen changes only at FAKE_CHANGE_RECT, inside the listed
+    // window: blacked out before the change grid, so no change is seen and
+    // nothing of it goes out.
+    assert_eq!(c.capture_once(), Ok(false));
+    assert!(brain.idle());
+    assert_eq!(*h.encodes.borrow(), 1);
+    // Only what shows of 1Password: left of gedit, and under gedit's edge
+    // (never_touch::OCCLUDER_INSET_PT).
+    let blacked = h.blacked.borrow();
+    assert_eq!(blacked.len(), 2);
+    let shows = vec![[0.0, 0.0, 800.0, 8.0], [0.0, 8.0, 708.0, 592.0]];
+    assert!(blacked.iter().all(|b| b == &shows), "{blacked:?}");
+    // Listed before and after each grab.
+    assert_eq!(*w.reads.borrow(), 4);
+}
+
+#[test]
+fn without_a_list_no_window_is_read_and_nothing_is_blacked_out() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::DryRun, false, Some(w.clone()), json!([]));
+    frame_and_meta(&mut c, &mut brain);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "click 100 100", "frame_seq": 1, "mode": "dry-run"}]),
+    );
+    assert_eq!(r[0]["ok"], true, "{r:?}");
+    assert_eq!(*w.reads.borrow(), 0);
+    assert_eq!(h.blacked.borrow().as_slice(), &[Vec::<[f64; 4]>::new()]);
+}
+
+#[test]
+fn a_listed_window_that_moves_during_the_grab_drops_the_frame() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let mut moved = nt_stack();
+    moved[1].rect = [0.0, 100.0, 800.0, 700.0];
+    // Before the grab: where it was; after: where it went.
+    w.script.borrow_mut().extend([nt_stack(), moved]);
+    let (mut c, mut brain, h, _) = nt_session(Mode::DryRun, false, Some(w.clone()), json!(["1Password"]));
+    assert_eq!(c.capture_once(), Ok(false));
+    assert!(brain.idle(), "nothing sent");
+    assert_eq!(*h.encodes.borrow(), 0, "not even encoded");
+    assert!(
+        c.log.iter().any(|l| l.contains("moved during the capture")),
+        "{:?}",
+        c.log
+    );
+    // Shrinking (gedit grew over it) is fine: what was painted covers it.
+    let mut shrunk = nt_stack();
+    shrunk[0].rect = [400.0, 0.0, 880.0, 800.0];
+    w.script.borrow_mut().extend([nt_stack(), shrunk]);
+    frame_and_meta(&mut c, &mut brain);
+}
+
+#[test]
+fn a_window_list_that_cannot_be_read_sends_no_frame_and_refuses_input() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::Drive, false, Some(w.clone()), json!(["1Password"]));
+    frame_and_meta(&mut c, &mut brain);
+    *w.fail.borrow_mut() = Some("x11: connection lost".into());
+    assert_eq!(c.capture_once(), Ok(false));
+    assert!(brain.idle());
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "click 1000 100", "frame_seq": 1, "mode": "drive"}]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL);
+    assert!(h.posted.borrow().is_empty());
+    // A failure that keeps on ends the run, as a capture failure does.
+    let mut ended = None;
+    for _ in 0..10 {
+        if let Err(e) = c.capture_once() {
+            ended = Some(e);
+            break;
+        }
+    }
+    assert!(ended.unwrap().starts_with("window list failed"), "{:?}", c.log);
+}
+
+#[test]
+fn a_list_sent_to_a_client_that_cannot_list_windows_stops_frames_and_input() {
+    let (mut c, mut brain, h, _) = nt_session(Mode::Drive, false, None, json!(["1Password"]));
+    assert_eq!(c.capture_once(), Ok(false));
+    assert!(brain.idle());
+    assert_eq!(*h.grabs.borrow(), 0);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "type \"hi\"", "mode": "drive"}]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL);
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn clicks_on_a_listed_window_are_refused_and_others_posted() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::Drive, false, Some(w), json!(["1Password"]));
+    frame_and_meta(&mut c, &mut brain);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "click 100 100", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "c2", "line": "click 900 100", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "c3", "line": "scroll 100 100 0 200", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "c4", "line": "click 100 700", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "c5", "line": "drag 900 100 100 100", "frame_seq": 1, "mode": "drive"},
+        ]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL, "{r:?}");
+    assert_eq!(r[1]["ok"], true, "gedit is on top there: {r:?}");
+    assert_eq!(r[2]["error"], NT_REFUSAL);
+    assert_eq!(r[3]["ok"], true, "below 1Password: the desktop");
+    assert_eq!(r[4]["error"], NT_REFUSAL, "a drop on it");
+    let posted = h.posted.borrow();
+    let points: Vec<String> = posted
+        .iter()
+        .filter_map(|(_, e)| match e {
+            skydive_client_core::plan::PlannedEvent::MouseMove { x, y } => Some(format!("{x} {y}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        points,
+        ["900.5 100.5", "100.5 700.5"],
+        "nothing of the refused lines posted"
+    );
+}
+
+#[test]
+fn dry_run_refuses_what_the_real_run_would() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::DryRun, false, Some(w), json!(["1Password"]));
+    frame_and_meta(&mut c, &mut brain);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "click 100 100", "frame_seq": 1, "mode": "dry-run"},
+            {"cmd_id": "c2", "line": "click 900 100", "frame_seq": 1, "mode": "dry-run"},
+        ]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL);
+    assert_eq!(r[1]["observed"]["via"], "dry-run");
+    assert!(h.posted.borrow().is_empty());
+}
+
+#[test]
+fn keys_are_refused_while_a_listed_window_has_the_focus() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::Drive, false, Some(w.clone()), json!(["1Password"]));
+    *w.focused.borrow_mut() = Some(2);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "type \"hunter2\"", "mode": "drive"},
+            {"cmd_id": "c2", "line": "press return", "mode": "drive"},
+        ]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL);
+    assert_eq!(r[1]["error"], NT_REFUSAL);
+    assert!(h.posted.borrow().is_empty());
+    *w.focused.borrow_mut() = Some(1);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c3", "line": "type \"hi\"", "mode": "drive"}]),
+    );
+    assert_eq!(r[0]["ok"], true, "{r:?}");
+}
+
+#[test]
+fn a_press_without_a_point_acts_where_the_pointer_is() {
+    let w = FakeWindows::default();
+    *w.stack.borrow_mut() = nt_stack();
+    let (mut c, mut brain, h, _) = nt_session(Mode::Drive, false, Some(w), json!(["1Password"]));
+    // No OS pointer reader and no point posted yet: it could land anywhere.
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c1", "line": "hold mouse", "mode": "drive"}]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL, "{r:?}");
+    frame_and_meta(&mut c, &mut brain);
+    // After a click over gedit, the agent's pointer is there.
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c2", "line": "click 900 100", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "c3", "line": "hold mouse", "mode": "drive"},
+            {"cmd_id": "c4", "line": "release mouse", "mode": "drive"},
+        ]),
+    );
+    assert!(r.iter().all(|r| r["ok"] == true), "{r:?}");
+    assert!(h.held.borrow().is_empty());
+}
+
+#[test]
+fn background_input_and_element_actions_on_a_listed_target_are_refused() {
+    // The brain refuses a Private session on a listed app; the client checks
+    // again with what it sees (its windows match the list).
+    let w = FakeWindows::default();
+    let mut target = app_window(9, "1password", [100.0, 100.0, 800.0, 500.0]);
+    target.pid = Some(APP.pid);
+    *w.stack.borrow_mut() = vec![target];
+    let (mut c, mut brain, h, _) = nt_session(Mode::Background, true, Some(w.clone()), json!(["1Password"]));
+    h.tree.borrow_mut().push(button("Unlock", [600, 300, 80, 30], true));
+    frame_and_meta(&mut c, &mut brain);
+    brain.expect(ev::AX_ELEMENTS);
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "click 640 360", "frame_seq": 1, "mode": "background"},
+            {"cmd_id": "c2", "line": "press #1", "frame_seq": 1, "mode": "background", "element": {"table": "t1", "n": 1}},
+        ]),
+    );
+    assert_eq!(r[0]["error"], NT_REFUSAL, "{r:?}");
+    assert_eq!(r[1]["error"], NT_REFUSAL, "{r:?}");
+    assert!(h.posted.borrow().is_empty());
+    assert!(h.acted.borrow().is_empty());
+    // The same session on an app that is not listed acts.
+    w.stack.borrow_mut()[0].apps[0].names = vec!["FixtureApp".into()];
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([{"cmd_id": "c3", "line": "press #1", "frame_seq": 1, "mode": "background", "element": {"table": "t1", "n": 1}}]),
+    );
+    assert_eq!(r[0]["ok"], true, "{r:?}");
+}

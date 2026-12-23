@@ -131,6 +131,11 @@ pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 /// backends have an opener): the brain sends `open` lines to it. Without it
 /// the brain refuses them for a Windows or Linux client.
 pub const OPEN_CAPABILITY: &str = "open";
+/// Declared by a client that blacks out never-touch apps in every frame and
+/// refuses input that would land on one (one whose backends list windows):
+/// the brain then sends it the list in `session.created` and accepts its
+/// whole-screen sessions while the list is set.
+pub const NEVER_TOUCH_CAPABILITY: &str = "never_touch";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]

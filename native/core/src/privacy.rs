@@ -63,6 +63,11 @@ pub struct CapturePlan {
     pub keep: Option<Vec<[f64; 4]>>,
     /// Private mode: number of the target's windows in the frame.
     pub windows: Option<u32>,
+    /// Never-touch apps' windows (global points), painted black in the frame
+    /// before anything is sampled or encoded (crate::never_touch). Empty
+    /// without a never-touch list. `plan_capture` leaves it empty; the
+    /// session fills it in.
+    pub black: Vec<[f64; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +121,7 @@ pub fn plan_capture(
                 region: display_bounds,
                 keep: None,
                 windows: None,
+                black: Vec::new(),
             });
         }
         CaptureScope::Private { binding, .. } => *binding,
@@ -142,6 +148,7 @@ pub fn plan_capture(
         region,
         windows: Some(mine.len() as u32),
         keep: Some(mine),
+        black: Vec::new(),
     })
 }
 
@@ -328,7 +335,8 @@ mod tests {
             CapturePlan {
                 region: [0.0, 0.0, 1920.0, 1080.0],
                 keep: None,
-                windows: None
+                windows: None,
+                black: Vec::new(),
             }
         );
     }

@@ -366,6 +366,8 @@ fn unique<'a>(hits: impl Iterator<Item = &'a AppEntry>, describe: &dyn Fn(&AppEn
 /// (`com.example.bank`, `keepass.exe`) matches only itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NeverTouch {
+    /// The entries as given (trimmed, blanks dropped).
+    entries: Vec<String>,
     ids: Vec<String>,
     names: Vec<String>,
 }
@@ -390,6 +392,7 @@ impl NeverTouch {
     pub fn new<S: AsRef<str>>(entries: &[S]) -> Self {
         let mut nt = NeverTouch::default();
         for e in entries.iter().map(|e| e.as_ref().trim()).filter(|e| !e.is_empty()) {
+            nt.entries.push(e.to_string());
             if is_id(e) {
                 nt.ids.push(e.to_lowercase());
             } else {
@@ -404,6 +407,12 @@ impl NeverTouch {
 
     pub fn is_empty(&self) -> bool {
         self.ids.is_empty() && self.names.is_empty()
+    }
+
+    /// The entries as the brain sent them, trimmed (crate::never_touch
+    /// applies each one as `--private` would name an app, too).
+    pub fn entries(&self) -> &[String] {
+        &self.entries
     }
 
     pub fn matches(&self, app: &str) -> bool {

@@ -50,5 +50,9 @@ pub fn backends(target: Option<TargetBinding>) -> Result<Backends, String> {
             Box::new(open::ShellExecute),
         ))),
         front: Some(Box::new(probe::WinForeground)),
+        // EnumWindows lists every top-level window with its z-order: the
+        // client declares `never_touch`, blacks those apps out and refuses
+        // input aimed at them.
+        windows: Some(Box::new(probe::WinWindows)),
     })
 }

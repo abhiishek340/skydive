@@ -172,7 +172,7 @@ pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> 
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use skydive_client_core::backend::{Accessibility, AxAction, FocusedField, Foreground, Input, KeysTo};
+    use skydive_client_core::backend::{Accessibility, AxAction, FocusedField, Foreground, Input, KeysTo, WindowList};
     use skydive_client_core::privacy::{AxNode, ProcessProbe};
     use skydive_client_core::protocol::AxElement;
 
@@ -227,6 +227,13 @@ mod linux {
                 let front = x11::X11::connect()
                     .ok()
                     .map(|x| Box::new(x11::X11Foreground::new(x)) as Box<dyn Foreground>);
+                // The window stack for never-touch apps, on its own
+                // connection; without it the client does not declare
+                // `never_touch` (the brain then refuses a whole-screen
+                // session while the user's list is set).
+                let windows = x11::X11::connect()
+                    .ok()
+                    .map(|x| Box::new(x11::X11Windows::new(x)) as Box<dyn WindowList>);
                 let xtest = mode == Mode::Drive;
                 let input: Box<dyn Input> = if xtest {
                     Box::new(x11::XTestInput::new(x11::X11::connect()?)?)
@@ -243,6 +250,7 @@ mod linux {
                         probe: Box::new(ProcProbe),
                         open: Some(Box::new(crate::open::LinuxOpener::system())),
                         front,
+                        windows,
                     },
                     target,
                     target_name,
@@ -275,6 +283,11 @@ mod linux {
                         open: Some(Box::new(crate::open::LinuxOpener::system())),
                         // No Wayland protocol or portal says which app is in front.
                         front: None,
+                        // Nor lets a client list other apps' windows: it
+                        // cannot black out never-touch apps, so it does not
+                        // declare `never_touch` (whole-screen sessions are
+                        // refused while the list is set; Private mode works).
+                        windows: None,
                     },
                     target,
                     target_name,

@@ -188,6 +188,22 @@ pub fn composite(region: [f64; 4], layers: &[Layer]) -> Bgra {
     out
 }
 
+/// Never-touch apps: paint `black` (global pixels, the capture plan's) in
+/// `img`, which shows `region` at whatever size it has now (cropped,
+/// composited or scaled down), before the change grid is sampled and the
+/// JPEG encoded.
+pub fn black_out(img: &mut Bgra, region: [f64; 4], black: &[[f64; 4]]) {
+    let stride = img.width as usize * 4;
+    skydive_client_core::never_touch::black_out_frame(
+        &mut img.data,
+        [img.width, img.height],
+        stride,
+        skydive_client_core::frame_gate::PixelLayout::Bgra32,
+        region,
+        black,
+    );
+}
+
 /// Largest box (pixels averaged into one) the fast path takes: its sums fit
 /// 16 bits (`255 * 256`) and `reciprocal` divides them exactly.
 const MAX_FAST_BOX: usize = 256;
@@ -553,6 +569,39 @@ mod tests {
                 "region {region:?}"
             );
         }
+    }
+
+    /// P-08: a listed window on the second monitor (left of the primary,
+    /// negative origin), captured at 2560 wide and scaled down to 1920:
+    /// none of its pixels survive, the rest of the monitor does.
+    #[test]
+    fn black_out_hides_a_listed_window_after_the_crop_and_downscale() {
+        let monitor = [-2560.0, 0.0, 2560.0, 1440.0];
+        let listed = [-1000.0, 200.0, 301.0, 151.0];
+        let mut src = Bgra::black(2560, 1440);
+        for y in 0..1440usize {
+            for x in 0..2560usize {
+                let (gx, gy) = (x as f64 - 2560.0, y as f64);
+                let inside =
+                    gx >= listed[0] && gx < listed[0] + listed[2] && gy >= listed[1] && gy < listed[1] + listed[3];
+                let v = if inside { 250 } else { 40 };
+                src.data[(y * 2560 + x) * 4..][..3].copy_from_slice(&[v, v, v]);
+            }
+        }
+        let mut img = crop_fit(&src, [monitor[0], monitor[1]], monitor, MAX_WIDTH).unwrap();
+        assert_eq!(img.width, 1920);
+        black_out(&mut img, monitor, &[listed]);
+        // Downscaling averages a listed pixel into its neighbours: anything
+        // brighter than the background holds some of it.
+        assert!(
+            img.data.chunks_exact(4).all(|p| p[0] <= 40 && p[3] == 255),
+            "a listed pixel left"
+        );
+        assert!(img.data.chunks_exact(4).any(|p| p[0] == 40));
+        // Nothing to paint: the image is unchanged.
+        let before = img.clone();
+        black_out(&mut img, monitor, &[]);
+        assert_eq!(img, before);
     }
 
     #[test]

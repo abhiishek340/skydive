@@ -383,7 +383,7 @@ impl Capture for PortalCapture {
         ];
         let r = pixels::to_canvas(region, [0.0, 0.0, bounds[2], bounds[3]], [f.width, f.height]);
         // The whole buffer is the usual case: that paste would copy it unchanged.
-        let canvas = if r == [0, 0, f.width as i64, f.height as i64] && f.width > 0 && f.height > 0 {
+        let mut canvas = if r == [0, 0, f.width as i64, f.height as i64] && f.width > 0 && f.height > 0 {
             full
         } else {
             let mut canvas = Canvas::black(r[2].max(1) as u32, r[3].max(1) as u32);
@@ -396,6 +396,9 @@ impl Capture for PortalCapture {
             (true, Some(t)) if self.session.stream.source_type == Some(portal::SOURCE_WINDOW) => Some(t),
             (true, _) => return Err("Private mode without a window stream".into()),
         };
+        // Empty on Wayland (no window list, so no `never_touch`), painted
+        // all the same should a plan ever carry it.
+        canvas.black_out(plan.region, &plan.black);
         Ok(canvas.into_frame(owner))
     }
 }

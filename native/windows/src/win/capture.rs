@@ -318,10 +318,13 @@ impl WinCapture {
         self.streams.get_mut(&hwnd).unwrap().latest(d3d)
     }
 
-    /// The frame `img` sends: scaled down and sampled for the change gate
-    /// now, encoded (WIC, on this thread) only if the session sends it.
-    fn encode(&self, img: Bgra, owner: Option<TargetBinding>) -> Result<Frame, String> {
-        let img = frame::downscale(img, frame::MAX_WIDTH);
+    /// The frame `img` (showing `plan.region`) sends: scaled down, with the
+    /// never-touch apps' windows (`plan.black`) painted black, and sampled for
+    /// the change gate now; encoded (WIC, on this thread) only if the session
+    /// sends it.
+    fn encode(&self, img: Bgra, owner: Option<TargetBinding>, plan: &CapturePlan) -> Result<Frame, String> {
+        let mut img = frame::downscale(img, frame::MAX_WIDTH);
+        frame::black_out(&mut img, plan.region, &plan.black);
         let jpeg = self.jpeg.clone();
         Ok(Frame {
             width: img.width,
@@ -379,7 +382,7 @@ impl Capture for WinCapture {
             // scaled down in one pass (`encode` then has nothing to scale).
             let (img, rect) = self.monitor_stream(display)?;
             let img = frame::crop_fit(img, [rect[0] as f64, rect[1] as f64], plan.region, frame::MAX_WIDTH)?;
-            return self.encode(img, None);
+            return self.encode(img, None, plan);
         };
         // Private mode: only the bound instance's own windows, each from its
         // own capture item. Anything missing fails closed.
@@ -430,6 +433,6 @@ impl Capture for WinCapture {
             })
             .collect();
         let img = frame::composite(plan.region, &layers);
-        self.encode(img, Some(target))
+        self.encode(img, Some(target), plan)
     }
 }

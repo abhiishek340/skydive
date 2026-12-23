@@ -1,6 +1,7 @@
 //! The OS seams. Each client implements these for its platform; `fakes`
 //! implements them for tests on any OS.
 
+use crate::never_touch::AppWindow;
 use crate::open::{AppEntry, Catalog, OpenTarget};
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -45,7 +46,9 @@ pub trait Capture {
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]>;
     /// Top-level windows with their owning process (for Private mode).
     fn windows(&self) -> Vec<WindowInfo>;
-    /// Capture what `plan` allows: its region, masked to `plan.keep` when set.
+    /// Capture what `plan` allows: its region, masked to `plan.keep` when set,
+    /// with `plan.black` painted black (never-touch apps) before the change
+    /// grid is sampled; a backend that cannot paint it returns an error.
     /// Samples the change grid now and leaves the JPEG to `Frame::encoder`.
     /// Windows: Windows.Graphics.Capture (per window in Private mode).
     /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
@@ -193,6 +196,22 @@ pub trait Opener {
     fn launch(&mut self, target: &OpenTarget, front: bool) -> Result<&'static str, String>;
 }
 
+/// Every top-level window with the apps it shows, for never-touch apps
+/// (crate::never_touch). Windows: EnumWindows (z-order), the extended frame
+/// bounds, the owner window and each process's image; a Store app frame
+/// also shows the app drawn in it. Linux on X11: `_NET_CLIENT_LIST_STACKING`,
+/// each frame's geometry, `_NET_WM_PID`, WM_CLASS and `WM_TRANSIENT_FOR`.
+/// Wayland has none (no protocol lets a client list other apps' windows),
+/// so a Wayland session cannot honour the list and does not declare it.
+pub trait WindowList {
+    /// The windows now, topmost first, rects in global points. An error
+    /// means no frame goes out and no input is posted while the list is set.
+    fn stack(&mut self) -> Result<Vec<AppWindow>, String>;
+    /// The id (as in `stack`) of the window keys go to in Drive mode: the
+    /// foreground or active window. Ok(None): no window has the focus.
+    fn focused(&mut self) -> Result<Option<u64>, String>;
+}
+
 /// Every OS seam a client needs, boxed so the session is OS-neutral.
 pub struct Backends {
     pub capture: Box<dyn Capture>,
@@ -205,4 +224,9 @@ pub struct Backends {
     /// None: this client cannot tell which app is in front, and sends no
     /// `client.state`.
     pub front: Option<Box<dyn Foreground>>,
+    /// None: this client cannot list windows, so it cannot black out or
+    /// refuse never-touch apps. It does not declare the `never_touch`
+    /// capability, and the brain refuses its whole-screen sessions while the
+    /// user's list is set.
+    pub windows: Option<Box<dyn WindowList>>,
 }

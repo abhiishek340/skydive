@@ -11,7 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use skydive_client_core::backend::{Capture, Foreground, Frame, FrontApp, Input};
+use skydive_client_core::backend::{Capture, Foreground, Frame, FrontApp, Input, WindowList};
+use skydive_client_core::never_touch::AppWindow;
 use skydive_client_core::plan::{Held, PlannedEvent};
 use skydive_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use skydive_client_core::protocol::{DisplayInfo, Mode, Point};
@@ -34,7 +35,7 @@ use crate::monitor;
 use crate::pixels::{self, Canvas, PixelFormat};
 use crate::proc::ProcProbe;
 use crate::target::Candidate;
-use crate::windows::{self, Owned, PaintTracker, X11Window};
+use crate::windows::{self, Owned, PaintTracker, Stacked, X11Window};
 
 fn e<E: std::fmt::Display>(err: E) -> String {
     format!("x11: {err}")
@@ -42,6 +43,7 @@ fn e<E: std::fmt::Display>(err: E) -> String {
 
 struct Atoms {
     active_window: u32,
+    wm_opacity: u32,
     client_list_stacking: u32,
     client_list: u32,
     wm_pid: u32,
@@ -66,6 +68,7 @@ impl X11 {
         };
         let atoms = Atoms {
             active_window: atom(b"_NET_ACTIVE_WINDOW")?,
+            wm_opacity: atom(b"_NET_WM_WINDOW_OPACITY")?,
             client_list_stacking: atom(b"_NET_CLIENT_LIST_STACKING")?,
             client_list: atom(b"_NET_CLIENT_LIST")?,
             wm_pid: atom(b"_NET_WM_PID")?,
@@ -175,6 +178,122 @@ impl X11 {
             .filter_map(|id| self.describe(id))
             .filter(|w| w.pid.is_some())
             .collect()
+    }
+
+    /// The window stack for never-touch apps (crate::windows::Stacked),
+    /// bottom first. An error when the root cannot be read: never "no
+    /// windows". A window that vanishes while it is read is left out.
+    pub fn stacked(&self) -> Result<Vec<Stacked>, String> {
+        let children = self.conn.query_tree(self.root).map_err(e)?.reply().map_err(e)?.children;
+        let order: HashMap<Window, usize> = children.iter().enumerate().map(|(i, w)| (*w, i)).collect();
+        let mut ids = self.prop32(self.root, self.atoms.client_list_stacking, AtomEnum::WINDOW, 4096);
+        if ids.is_empty() {
+            ids = self.prop32(self.root, self.atoms.client_list, AtomEnum::WINDOW, 4096);
+        }
+        let managed = !ids.is_empty();
+        let mut seen: HashSet<Window> = ids.iter().copied().collect();
+        for c in &children {
+            if seen.contains(c) {
+                continue;
+            }
+            let extra = !managed
+                || self
+                    .conn
+                    .get_window_attributes(*c)
+                    .ok()
+                    .and_then(|a| a.reply().ok())
+                    .is_some_and(|a| a.override_redirect);
+            if extra {
+                ids.push(*c);
+                seen.insert(*c);
+            }
+        }
+        let mut out: Vec<(usize, Stacked)> = ids
+            .into_iter()
+            .filter_map(|id| {
+                let frame = self.frame_of(id)?;
+                Some((*order.get(&frame)?, self.describe_stacked(id, frame)?))
+            })
+            .collect();
+        out.sort_by_key(|(i, _)| *i);
+        Ok(out.into_iter().map(|(_, w)| w).collect())
+    }
+
+    fn describe_stacked(&self, id: Window, frame: Window) -> Option<Stacked> {
+        let attrs = self.conn.get_window_attributes(id).ok()?.reply().ok()?;
+        let frame_attrs = if frame == id {
+            attrs
+        } else {
+            self.conn.get_window_attributes(frame).ok()?.reply().ok()?
+        };
+        let geo = self.conn.get_geometry(frame).ok()?.reply().ok()?;
+        let depth = |w: Window| {
+            self.conn
+                .get_geometry(w)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .map(|g| g.depth)
+        };
+        let argb = geo.depth == 32 || (frame != id && depth(id) == Some(32));
+        let b = geo.border_width as i32;
+        let opacity = [id, frame].iter().find_map(|w| {
+            self.prop32(*w, self.atoms.wm_opacity, AtomEnum::CARDINAL, 1)
+                .first()
+                .copied()
+        });
+        let transient_for = self
+            .prop32(id, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW, 1)
+            .first()
+            .copied()
+            .filter(|t| *t != x11rb::NONE);
+        Some(Stacked {
+            id,
+            pid: self
+                .prop32(id, self.atoms.wm_pid, AtomEnum::CARDINAL, 1)
+                .first()
+                .copied()
+                .filter(|p| *p != 0),
+            frame_rect: [
+                geo.x as i32,
+                geo.y as i32,
+                geo.width as i32 + 2 * b,
+                geo.height as i32 + 2 * b,
+            ],
+            viewable: frame_attrs.map_state == MapState::VIEWABLE && attrs.map_state == MapState::VIEWABLE,
+            hidden: self
+                .prop32(id, self.atoms.wm_state, AtomEnum::ATOM, 64)
+                .contains(&self.atoms.wm_state_hidden),
+            transient_for,
+            wm_class: self.wm_class(id),
+            argb,
+            opacity,
+            input_only: attrs.class == xproto::WindowClass::INPUT_ONLY
+                || frame_attrs.class == xproto::WindowClass::INPUT_ONLY,
+        })
+    }
+
+    /// The client window keys go to (the X input focus, mapped to its
+    /// top-level client in `stack`). Ok(None) when nothing has the focus; an
+    /// error when keys follow the pointer (PointerRoot, or the root itself),
+    /// which cannot be told ahead.
+    pub fn focus_client(&self, stack: &[Stacked]) -> Result<Option<u32>, String> {
+        let focus = self.conn.get_input_focus().map_err(e)?.reply().map_err(e)?.focus;
+        if focus == x11rb::NONE {
+            return Ok(None);
+        }
+        if focus == u32::from(xproto::InputFocus::POINTER_ROOT) || focus == self.root {
+            return Err("the keyboard focus follows the pointer".into());
+        }
+        let frame = self.frame_of(focus).ok_or("the focused window vanished")?;
+        let clients: Vec<(u32, Option<u32>)> = stack.iter().map(|w| (w.id, self.frame_of(w.id))).collect();
+        Ok(Some(
+            clients
+                .iter()
+                .find(|(id, f)| *id == focus || *f == Some(frame))
+                .map(|(id, _)| *id)
+                // Not in the stack: the core refuses keys it cannot place.
+                .unwrap_or(focus),
+        ))
     }
 
     /// Monitors from RandR, primary first; the whole screen without RandR.
@@ -359,6 +478,31 @@ impl Foreground for X11Foreground {
             x: x as f64,
             y: y as f64,
         })
+    }
+}
+
+// ------------------------------------------------------------- window list
+
+/// The window stack and the keyboard focus for never-touch apps, on its
+/// own X connection.
+pub struct X11Windows {
+    x: X11,
+}
+
+impl X11Windows {
+    pub fn new(x: X11) -> X11Windows {
+        X11Windows { x }
+    }
+}
+
+impl WindowList for X11Windows {
+    fn stack(&mut self) -> Result<Vec<AppWindow>, String> {
+        Ok(windows::app_windows(&self.x.stacked()?, &crate::proc::names))
+    }
+
+    fn focused(&mut self) -> Result<Option<u64>, String> {
+        let stack = self.x.stacked()?;
+        Ok(self.x.focus_client(&stack)?.map(u64::from))
     }
 }
 
@@ -618,7 +762,9 @@ impl Capture for X11Capture {
     }
 
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
-        let (canvas, owner) = self.grab_canvas(display, plan)?;
+        let (mut canvas, owner) = self.grab_canvas(display, plan)?;
+        // Never-touch apps' windows, before anything is sampled or encoded.
+        canvas.black_out(plan.region, &plan.black);
         Ok(canvas.into_frame(owner))
     }
 }

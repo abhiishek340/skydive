@@ -4,7 +4,8 @@
 
 use std::ffi::c_void;
 
-use skydive_client_core::backend::{Foreground, FrontApp};
+use skydive_client_core::backend::{Foreground, FrontApp, WindowList};
+use skydive_client_core::never_touch::AppWindow;
 use skydive_client_core::privacy::{ProcessProbe, WindowInfo};
 use skydive_client_core::protocol::Point;
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT};
@@ -14,8 +15,9 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -104,12 +106,17 @@ unsafe extern "system" fn collect(h: HWND, lparam: LPARAM) -> BOOL {
 
 /// Every top-level window, topmost first.
 pub fn raw_windows() -> Vec<RawWindow> {
+    try_raw_windows().unwrap_or_default()
+}
+
+/// [`raw_windows`], with a failed enumeration as an error (never-touch
+/// apps must not pass as "no windows").
+pub fn try_raw_windows() -> Result<Vec<RawWindow>, String> {
     let mut hwnds: Vec<HWND> = Vec::new();
     // SAFETY: the callback only pushes into `hwnds`, which outlives the call.
-    if unsafe { EnumWindows(Some(collect), LPARAM(&mut hwnds as *mut Vec<HWND> as isize)) }.is_err() {
-        return Vec::new();
-    }
-    hwnds.into_iter().map(raw_window).collect()
+    unsafe { EnumWindows(Some(collect), LPARAM(&mut hwnds as *mut Vec<HWND> as isize)) }
+        .map_err(|e| format!("EnumWindows: {e}"))?;
+    Ok(hwnds.into_iter().map(raw_window).collect())
 }
 
 fn class_name(h: HWND) -> String {
@@ -181,6 +188,7 @@ fn raw_window(h: HWND) -> RawWindow {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         let class = class_name(h);
         let pid = pid_of(h);
+        let owner = GetWindow(h, GW_OWNER).map(|o| o.0 as isize).unwrap_or(0);
         RawWindow {
             hwnd: h.0 as isize,
             pid,
@@ -192,6 +200,9 @@ fn raw_window(h: HWND) -> RawWindow {
             iconic: IsIconic(h).as_bool(),
             tool: ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0,
             bounds: [r.left, r.top, r.right, r.bottom],
+            owner,
+            layered: ex & WS_EX_LAYERED.0 != 0,
+            transparent: ex & WS_EX_TRANSPARENT.0 != 0,
         }
     }
 }
@@ -207,6 +218,26 @@ pub struct WinProbe;
 impl ProcessProbe for WinProbe {
     fn start_time(&self, pid: u32) -> Option<u64> {
         start_time(pid)
+    }
+}
+
+/// The window stack for never-touch apps ([`winlist::app_windows`]) and the
+/// foreground window, which keys go to in Drive mode.
+pub struct WinWindows;
+
+impl WindowList for WinWindows {
+    fn stack(&mut self) -> Result<Vec<AppWindow>, String> {
+        let raws = try_raw_windows()?;
+        // One image read per process for this listing.
+        let seen = std::cell::RefCell::new(std::collections::HashMap::new());
+        let image = |pid: u32| seen.borrow_mut().entry(pid).or_insert_with(|| image_path(pid)).clone();
+        Ok(winlist::app_windows(&raws, &image))
+    }
+
+    fn focused(&mut self) -> Result<Option<u64>, String> {
+        // SAFETY: no arguments; returns the foreground window or null.
+        let h = unsafe { GetForegroundWindow() };
+        Ok((!h.0.is_null()).then_some(h.0 as u64))
     }
 }
 

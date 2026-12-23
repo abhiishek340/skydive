@@ -525,3 +525,103 @@ fn a_windows_client_refuses_a_password_field_and_a_no_types_nothing() {
     assert_eq!(*h.focus_checks.borrow(), vec![KeysTo::Target(APP)]);
     assert_ne!(ended, "done");
 }
+
+/// P-08: a client that lists windows declares `never_touch`, so the real
+/// brain accepts its whole-screen session while the user's list is set (a
+/// client that cannot is refused: journeys.rs). The client blacks out the
+/// listed app's window in its frames, and refuses the model's click on it
+/// with `never_touch`. The fake model runs in dry-run only, which refuses
+/// what a real run would (as on macOS). Fake model, fake screen and fake
+/// input: nothing on this machine is captured or touched.
+#[test]
+fn a_whole_screen_session_that_blacks_out_never_touch_apps_is_accepted_and_refuses_clicks_on_them() {
+    use skydive_client_core::fakes::FakeWindows;
+    use skydive_client_core::never_touch::{AppNames, AppWindow};
+
+    let script = "click 100 100\n---\ndone \"clicked\"\n";
+    let Some(b) = common::start(common::BrainOpts {
+        script: Some(script),
+        never_touch: vec!["1Password"],
+        ..Default::default()
+    }) else {
+        return;
+    };
+    let window = |id: u64, name: &str, rect: [f64; 4]| AppWindow {
+        id,
+        owner: None,
+        pid: Some(id as u32 + 100),
+        apps: vec![AppNames {
+            names: vec![name.into()],
+            image: None,
+        }],
+        rect,
+        visible: true,
+        opaque: true,
+        click_through: false,
+    };
+    let windows = FakeWindows::default();
+    *windows.stack.borrow_mut() = vec![
+        window(1, "1password", [0.0, 0.0, 600.0, 400.0]),
+        window(2, "gedit", [0.0, 0.0, 1280.0, 800.0]),
+    ];
+    let (mut backends, h) = fakes::backends(None);
+    backends.windows = Some(Box::new(windows.clone()));
+    let mut cfg = ClientConfig::new("skydive-linux/0.1");
+    cfg.session_token = Some(b.token.clone());
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, backends);
+    let created = c
+        .start(Duration::from_secs(5))
+        .expect("the whole-screen session is accepted");
+    assert_eq!(created.never_touch.as_deref(), Some(&["1Password".to_string()][..]));
+
+    c.capture_once().unwrap();
+    assert_eq!(
+        h.blacked.borrow()[0],
+        vec![[0.0, 0.0, 600.0, 400.0]],
+        "blacked out in the frame"
+    );
+    c.send_text("click the button").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut last = Instant::now();
+    let ended = loop {
+        assert!(Instant::now() < deadline, "no end: {:?} {:?}", c.results, c.log);
+        if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap()
+            && matches!(t.state.as_str(), "done" | "stopped")
+        {
+            break t.state;
+        }
+        if last.elapsed() > Duration::from_millis(300) {
+            c.capture_once().unwrap();
+            last = Instant::now();
+        }
+    };
+    let refused: Vec<_> = c
+        .results
+        .iter()
+        .filter(|r| r.error.as_deref() == Some(skydive_client_core::never_touch::REFUSAL))
+        .collect();
+    assert_eq!(
+        refused.len(),
+        1,
+        "the click on 1Password was refused: {:?} {ended}",
+        c.results
+    );
+    // Every click the client planned landed elsewhere.
+    for r in &c.results {
+        let planned = r
+            .observed
+            .as_ref()
+            .map(|o| o["planned"].to_string())
+            .unwrap_or_default();
+        assert!(!planned.contains("mouse_move 100.5 100.5"), "{:?}", c.results);
+    }
+    assert!(h.posted.borrow().is_empty(), "dry-run posts nothing");
+    // The brain stops the task on the client's refusal.
+    assert_eq!(ended, "stopped", "{:?}", c.log);
+    assert!(
+        h.blacked.borrow().iter().all(|b| b == &vec![[0.0, 0.0, 600.0, 400.0]]),
+        "every frame: {:?}",
+        h.blacked.borrow()
+    );
+}

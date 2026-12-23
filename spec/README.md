@@ -131,7 +131,9 @@ into on its own).
   blacks out those apps' windows in every frame and refuses any input that would
   land on one (`never_touch`). The brain refuses a whole-screen session from a
   client without the capability while the user's list is set, and a Private
-  session on a listed app.
+  session on a listed app. The macOS client, the Windows client and the Linux
+  client on X11 declare it; the Linux client on Wayland cannot list windows
+  and does not.
 - `open` (capability `open`): the macOS app always opens apps, folders and
   links; a Windows or Linux client gets `open` lines only when it declares
   the capability (it has a launcher). It refuses a never-touch app

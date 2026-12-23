@@ -8,8 +8,10 @@ use std::rc::Rc;
 
 use crate::backend::{
     Accessibility, AxAction, Backends, Capture, FocusedField, Foreground, Frame, FrontApp, Input, KeysTo, Opener,
+    WindowList,
 };
 use crate::frame_gate::{self, PixelLayout};
+use crate::never_touch::{self, AppWindow};
 use crate::open::{AppEntry, Catalog, KnownFolder, OpenTarget, PathStyle};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -52,6 +54,9 @@ pub struct FakeCapture {
     pub encodes: Rc<RefCell<u32>>,
     /// The next this many encodes fail.
     pub fail_encodes: Rc<RefCell<u32>>,
+    /// Each grab's `plan.black` (never-touch rects, global points), which the
+    /// fake paints black before sampling, as a real backend does.
+    pub blacked: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
     /// The fixture picture the changing screen draws on.
     changing: Vec<u8>,
 }
@@ -73,6 +78,7 @@ impl FakeCapture {
             screen: Rc::new(RefCell::new(None)),
             encodes: Rc::new(RefCell::new(0)),
             fail_encodes: Rc::new(RefCell::new(0)),
+            blacked: Rc::default(),
             changing: fixture_pixels(),
         }
     }
@@ -121,6 +127,22 @@ impl Capture for FakeCapture {
                 }
                 &self.changing
             }
+        };
+        self.blacked.borrow_mut().push(plan.black.clone());
+        let mut painted;
+        let pixels = if plan.black.is_empty() {
+            pixels
+        } else {
+            painted = pixels.clone();
+            never_touch::black_out_frame(
+                &mut painted,
+                FIXTURE_SIZE,
+                w * 3,
+                PixelLayout::Rgb24,
+                plan.region,
+                &plan.black,
+            );
+            &painted
         };
         let (encodes, fail) = (self.encodes.clone(), self.fail_encodes.clone());
         Ok(Frame {
@@ -393,6 +415,39 @@ impl Foreground for FakeForeground {
     }
 }
 
+/// The window stack and focus, as a test sets them; counts its reads.
+#[derive(Default, Clone)]
+pub struct FakeWindows {
+    pub stack: Rc<RefCell<Vec<AppWindow>>>,
+    /// Stacks the next reads return, in order, before `stack` again (a
+    /// window that moves between two reads).
+    pub script: Rc<RefCell<std::collections::VecDeque<Vec<AppWindow>>>>,
+    pub focused: Rc<RefCell<Option<u64>>>,
+    /// While set, every read fails with this error.
+    pub fail: Rc<RefCell<Option<String>>>,
+    pub reads: Rc<RefCell<u32>>,
+}
+
+impl WindowList for FakeWindows {
+    fn stack(&mut self) -> Result<Vec<AppWindow>, String> {
+        *self.reads.borrow_mut() += 1;
+        match self.fail.borrow().clone() {
+            Some(e) => Err(e),
+            None => Ok(self
+                .script
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or_else(|| self.stack.borrow().clone())),
+        }
+    }
+    fn focused(&mut self) -> Result<Option<u64>, String> {
+        match self.fail.borrow().clone() {
+            Some(e) => Err(e),
+            None => Ok(*self.focused.borrow()),
+        }
+    }
+}
+
 pub struct FakeHandles {
     pub opened: Rc<RefCell<Vec<(OpenTarget, bool)>>>,
     pub open_apps: Rc<RefCell<Vec<AppEntry>>>,
@@ -406,6 +461,7 @@ pub struct FakeHandles {
     pub screen: Rc<RefCell<Option<Vec<u8>>>>,
     pub encodes: Rc<RefCell<u32>>,
     pub fail_encodes: Rc<RefCell<u32>>,
+    pub blacked: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
     pub fail_reads: Rc<RefCell<u32>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
@@ -451,6 +507,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         screen: capture.screen.clone(),
         encodes: capture.encodes.clone(),
         fail_encodes: capture.fail_encodes.clone(),
+        blacked: capture.blacked.clone(),
         fail_reads: ax.fail_reads.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),
@@ -473,6 +530,9 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
             probe: Box::new(probe),
             open: Some(Box::new(opener)),
             front: None,
+            // Set by a test that lists windows (FakeWindows): the session then
+            // declares `never_touch`.
+            windows: None,
         },
         handles,
     )

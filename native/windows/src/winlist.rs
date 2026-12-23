@@ -1,13 +1,19 @@
 //! Top-level windows and process identity, pure: the real backend reads the
 //! raw values with EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
 //! IsIconic, DwmGetWindowAttribute (DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS),
-//! GetClassNameW, EnumChildWindows (Store app frames only) and the process
-//! image path, and hands them here. Process identity is pid plus creation
+//! GetClassNameW, EnumChildWindows (Store app frames only), the owner window
+//! (GW_OWNER), the layered and transparent styles and the process image path,
+//! and hands them here. Process identity is pid plus creation
 //! time (GetProcessTimes); a process counts as alive only while a zero-timeout
 //! wait on its handle times out (win/probe.rs), never from its exit time.
 
 use skydive_client_core::backend::FrontApp;
+use skydive_client_core::never_touch::{AppNames, AppWindow};
 use skydive_client_core::privacy::{TargetBinding, WindowInfo};
+
+/// The exe stem and the `--private` rule, shared with the core's never-touch
+/// matching (one definition: crate::never_touch).
+pub use skydive_client_core::never_touch::{exe_matches, exe_stem};
 
 /// A FILETIME (100 ns ticks since 1601) as one number: the process creation
 /// time that pins a pid to one process instance.
@@ -38,6 +44,14 @@ pub struct RawWindow {
     /// The window's own process image is ApplicationFrameHost.exe (read only
     /// for windows of FRAME_HOST_CLASS).
     pub frame_host: bool,
+    /// GetWindow(GW_OWNER): the window this one belongs to (a dialog's
+    /// parent window), 0 for none.
+    pub owner: isize,
+    /// WS_EX_LAYERED: drawn with transparency (per-pixel alpha or an alpha
+    /// for the whole window), so it may show what is under it.
+    pub layered: bool,
+    /// WS_EX_TRANSPARENT: with WS_EX_LAYERED, clicks pass through it.
+    pub transparent: bool,
 }
 
 /// The frame every Store (UWP) app is drawn in. It belongs to
@@ -129,23 +143,45 @@ pub fn first_window(candidates: &[isize], fallback: isize) -> isize {
     candidates.iter().copied().find(|h| *h != 0).unwrap_or(fallback)
 }
 
-/// An app's name on Windows: the file stem of an executable path (after the
-/// last `\\` or `/`, without `.exe` in any case). `skydive run` names the app
-/// in front the same way (engine/skydive/policy/front_app.py; both checked
-/// against spec/app-name-vectors.json).
-pub fn exe_stem(path: &str) -> &str {
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    match file.len().checked_sub(4) {
-        Some(i) if file.is_char_boundary(i) && file[i..].eq_ignore_ascii_case(".exe") => &file[..i],
-        _ => file,
-    }
-}
-
-/// `--private NAME`: the executable's file stem, case-insensitive
-/// (`notepad`, `Notepad.exe` and a full path all match notepad.exe).
-pub fn exe_matches(image_path: &str, name: &str) -> bool {
-    let want = exe_stem(name);
-    !want.is_empty() && exe_stem(image_path).eq_ignore_ascii_case(want)
+/// Every top-level window as never-touch matching sees it (core
+/// never_touch), topmost first as EnumWindows lists them. A window shows its
+/// own process's app, named by its exe stem and image path (`image` answers
+/// QueryFullProcessImageNameW), and every process that has a child window
+/// in it: a Store app frame, drawn by ApplicationFrameHost.exe, shows the app
+/// in its CoreWindow, so listing that app blacks out and refuses the frame.
+/// A process whose image cannot be read has no name and matches nothing.
+/// On screen as for Private mode (visible, not cloaked, not minimized); a
+/// layered window may be translucent, so it hides nothing under it, and a
+/// layered transparent one lets clicks through.
+pub fn app_windows(raws: &[RawWindow], image: &dyn Fn(u32) -> Option<String>) -> Vec<AppWindow> {
+    let app = |pid: u32| -> Option<AppNames> {
+        let path = image(pid)?;
+        let stem = exe_stem(&path).to_string();
+        Some(AppNames {
+            names: if stem.is_empty() { Vec::new() } else { vec![stem] },
+            image: Some(path),
+        })
+    };
+    raws.iter()
+        .map(|w| {
+            let mut pids = vec![w.pid];
+            for (_, pid, _) in &w.hosted {
+                if *pid != 0 && !pids.contains(pid) {
+                    pids.push(*pid);
+                }
+            }
+            AppWindow {
+                id: w.hwnd as u64,
+                owner: (w.owner != 0).then_some(w.owner as u64),
+                pid: (w.pid != 0).then_some(w.pid),
+                apps: pids.into_iter().filter(|p| *p != 0).filter_map(app).collect(),
+                rect: w.rect(),
+                visible: w.on_screen(),
+                opaque: !w.layered,
+                click_through: w.layered && w.transparent,
+            }
+        })
+        .collect()
 }
 
 /// Pick the app instance for `--private NAME`: the process of the topmost
@@ -455,6 +491,64 @@ mod tests {
         assert_eq!(front_app(&raw(4, 0, [0, 0, 1, 1]), &start, &image), None);
         assert_eq!(front_app(&raw(5, 99, [0, 0, 1, 1]), &start, &image), None);
         assert_eq!(front_app(&raw(6, 77, [0, 0, 1, 1]), &start, &image), None);
+    }
+
+    /// P-08: the window stack never-touch apps are matched against.
+    #[test]
+    fn app_windows_carry_names_owners_and_what_they_hide() {
+        let image = |pid: u32| match pid {
+            10 => Some(r"C:\Program Files\1Password\1Password.exe".to_string()),
+            20 => Some(r"C:\Windows\System32\notepad.exe".to_string()),
+            42 => Some(r"C:\Program Files\WindowsApps\Bank\Bank.exe".to_string()),
+            500 => Some(r"C:\Windows\System32\ApplicationFrameHost.exe".to_string()),
+            _ => None,
+        };
+        let mut dialog = raw(2, 20, [10, 10, 110, 60]);
+        dialog.owner = 1;
+        let mut minimized = raw(3, 10, [-32000, -32000, -31840, -31972]);
+        minimized.iconic = true;
+        let mut overlay = raw(4, 20, [0, 0, 1920, 1080]);
+        overlay.layered = true;
+        overlay.transparent = true;
+        let mut glass = raw(5, 20, [0, 0, 300, 300]);
+        glass.layered = true;
+        let mut frame = raw(6, 500, [400, 0, 1000, 600]);
+        frame.class = FRAME_HOST_CLASS.into();
+        frame.frame_host = true;
+        frame.hosted = vec![
+            ("ApplicationFrameTitleBarWindow".into(), 500, 61),
+            (CORE_WINDOW_CLASS.into(), 42, 62),
+        ];
+        let unreadable = raw(7, 99, [0, 0, 5, 5]);
+        let raws = [
+            raw(1, 10, [0, 0, 800, 600]),
+            dialog,
+            minimized,
+            overlay,
+            glass,
+            frame,
+            unreadable,
+        ];
+        let list = app_windows(&raws, &image);
+        assert_eq!(list.len(), raws.len(), "every window, in z-order");
+        assert_eq!(list[0].apps[0].names, ["1Password"]);
+        assert_eq!(list[0].rect, [0.0, 0.0, 800.0, 600.0]);
+        assert!(list[0].visible && list[0].opaque && !list[0].click_through);
+        assert_eq!(list[1].owner, Some(1), "the dialog belongs to window 1");
+        assert!(!list[2].visible, "minimized");
+        assert!(list[3].click_through && !list[3].opaque);
+        assert!(!list[4].click_through && !list[4].opaque, "layered: may be translucent");
+        let frame_apps: Vec<&str> = list[5].apps.iter().map(|a| a.names[0].as_str()).collect();
+        assert_eq!(frame_apps, ["ApplicationFrameHost", "Bank"]);
+        assert!(list[6].apps.is_empty(), "no image: no name");
+
+        let nt = skydive_client_core::open::NeverTouch::new(&["1Password", "Bank.exe"]);
+        let listed = skydive_client_core::never_touch::listed(&list, &nt);
+        assert_eq!(listed, [true, true, true, false, false, true, false]);
+        // The dialog of 1Password is notepad's process, but listed with it.
+        let black = skydive_client_core::never_touch::blackout(&list, &nt, [0.0, 0.0, 1920.0, 1080.0]);
+        assert!(black.contains(&[0.0, 0.0, 800.0, 600.0]), "{black:?}");
+        assert!(black.contains(&[400.0, 0.0, 600.0, 600.0]), "{black:?}");
     }
 
     /// spec/app-name-vectors.json: the names `skydive run` gives the app in
