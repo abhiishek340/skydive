@@ -174,6 +174,16 @@ final class SnapshotHarness {
                 s.watches = [WatchUpdated(watchID: "w1", condition: "when the build finishes", state: "watching")]
                 s.live = true
             }),
+            ("popover-dry-run", { s in  // a dry run planned "open Chrome": Run in Background, Dry Run in the field
+                s.mode = .dryRun
+                s.label = .idle
+                s.tasks.removeAll { $0.state == "active" }
+                var t = TaskRecord(id: "11", run: "shots/11", title: "open Chrome", state: "done", started: Date(), ended: Date(),
+                                   mode: "dry-run", ending: TaskEnding(status: "done", reason: "Dry Run, nothing was done"),
+                                   origin: "user")
+                t.steps = [Step(id: "c11", line: #"open "Google Chrome""#, text: "Opened Google Chrome", status: .done)]
+                s.tasks.insert(t, at: 0)
+            }),
         ]
         for (name, setup) in shapes {
             let s = state(setup)

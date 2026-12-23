@@ -16,6 +16,8 @@ struct PopoverView: View {
     @FocusState var askFocused: Bool
     /// Drive was chosen without consent: ask first.
     @ViewState var askDrive = false
+    /// The task whose dry-run offer was dismissed.
+    @ViewState var dismissedOffer: String?
     @Environment(\.uiSnapshot) private var snapshot
 
     var body: some View {
@@ -77,13 +79,15 @@ struct PopoverView: View {
             .axControl(state.listening ? L("Stop listening") : L("Talk"),
                        hint: "Or hold \(state.companion.talk.words) from any app")
             .help(state.listening ? L("Stop listening") : L("Talk"))
-            TextField(L("Ask SkyDive…"), text: $state.draft)
+            TextField(DryRunOffer.placeholder(effective: state.effectiveMode), text: $state.draft)
                 .textFieldStyle(.plain)
                 .font(T.body)
                 .focused($askFocused)
                 .onSubmit { state.ask(state.draft) }
                 .help("Instant, no model needed: " + SkyDive.instantExamples.joined(separator: ", "))
-                .axControl(L("Ask SkyDive"), hint: "Type a request and press Return")
+                .axControl(L("Ask SkyDive"), hint: state.effectiveMode == .dryRun
+                    ? "Dry Run: plans only, nothing is done. Type a request and press Return"
+                    : "Type a request and press Return")
             if state.draft.isEmpty {
                 Keycap(text: state.companion.talk.display)
                     .help(L("Hold to talk from any app"))
@@ -110,10 +114,11 @@ struct PopoverView: View {
     }
 
     /// Everything else, for the single slot, highest priority first:
-    /// brain → model → problem → shortcut → update.
+    /// brain → model → dry run → problem → shortcut → update.
     var slotNotices: [Notice] {
         var list: [Notice] = []
         if let brain = brainNotice { list.append(brain) }
+        if let offer = dryRunNotice { list.append(offer) }
         if let offer = state.modelOffer {
             var actions: [NoticeAction] = [.button(offer.title) { if !state.acceptModelOffer() { state.openSettings(tab: .agent) } }]
             if offer.provider != nil { actions.append(.button(L("Other…")) { state.openSettings(tab: .agent) }) }
@@ -144,6 +149,15 @@ struct PopoverView: View {
             ])))
         }
         return list
+    }
+
+    /// After a dry run that planned actions: one button that makes it act.
+    var dryRunNotice: Notice? {
+        guard let offer = state.dryRunOffer, offer.task != dismissedOffer else { return nil }
+        return Notice("dryRun", priority: 3, NoticeRow(icon: InputMode.dryRun.symbol, tint: P.accent, text: offer.text, actions: [
+            .button(offer.button) { state.take(offer) },
+            .dismiss { dismissedOffer = offer.task },
+        ], kind: "Note"))
     }
 
     /// The brain is not there: connecting (a spinner) or unreachable (Retry).
