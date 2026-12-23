@@ -222,6 +222,10 @@ final class SnapshotHarness {
                "settings-voice-queued", dark)
         let keys = state { s in s.keyIsSaved = { $0 == "OPENAI_API_KEY" || $0 == "ANTHROPIC_API_KEY" } }
         render(APIKeysSheet(state: keys), "settings-sheet-keys", dark)
+        let replacing = state { s in s.keyIsSaved = { $0 == "OPENAI_API_KEY" } }  // Replace clicked: the field, Save and Cancel
+        render(Form { Section { KeyField(state: replacing, account: "OPENAI_API_KEY", hint: "platform.openai.com/api-keys", replacing: true) } }
+                   .formStyle(.grouped).sheetFrame(width: 500),
+               "settings-key-replacing", dark)
         render(MemorySheet(state: state()), "settings-sheet-memory", dark)
         render(AppNotesSheet(state: state(), notes: AppNotesModel()), "settings-sheet-notes", dark)
         render(DisclosureView(state: state { s in s.consent = Disclosure.Consent() }), "disclosure", dark, .window(title: "SkyDive", fullSize: false))

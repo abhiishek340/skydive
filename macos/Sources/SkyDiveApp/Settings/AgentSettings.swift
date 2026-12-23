@@ -187,14 +187,25 @@ struct AgentRadioRow: View {
 }
 
 /// A Keychain account's key: "Key saved ✓ · Replace", or a secure field and
-/// Save. The key goes to the Keychain only; saving restarts the brain SkyDive started.
+/// Save (and Cancel, back to the saved key, while replacing one). The key goes to the Keychain only; saving restarts the brain SkyDive started.
 struct KeyField: View {
     @ObservedObject var state: AppState
     let account: String
     var hint: String = ""
     /// In a labelled row: everything sits at the trailing edge.
     var trailing = false
-    @ViewState private var draft = KeychainDraft()
+    @ViewState private var draft: KeychainDraft
+
+    /// `replacing` opens on the key field (snapshots of a key being replaced).
+    init(state: AppState, account: String, hint: String = "", trailing: Bool = false, replacing: Bool = false) {
+        _state = ObservedObject(wrappedValue: state)
+        self.account = account
+        self.hint = hint
+        self.trailing = trailing
+        var draft = KeychainDraft()
+        if replacing { draft.beginReplacement() }
+        _draft = ViewState(initialValue: draft)
+    }
 
     static let keychainHelp = "Keys stay in your login Keychain. SkyDive hands a key only to the brain it starts on this Mac, "
         + "as that process's environment: never over the network, never to files or logs. Saving a key restarts that brain."
@@ -219,6 +230,9 @@ struct KeyField: View {
                         .inRow()
                         .onSubmit(save)
                     Button("Save", action: save).disabled(!draft.canSave).inRow()
+                    if draft.replacing && state.keyIsSaved(account) {
+                        Button("Cancel") { draft.cancelReplacement() }.inRow()
+                    }
                     if let url = Self.keyURL(hint) {
                         Link("Get a Key…", destination: url).font(T.secondary).foregroundStyle(P.accentText)
                     }

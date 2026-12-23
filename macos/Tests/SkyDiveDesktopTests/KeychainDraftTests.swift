@@ -31,3 +31,15 @@ import Testing
         return true
     })
 }
+
+@Test func cancellingAReplacementGoesBackToTheSavedKey() {
+    var draft = KeychainDraft()
+    draft.beginReplacement()
+    draft.value = "half-typed"
+    _ = draft.save { _ in false }
+    #expect(draft.saveFailed)
+    draft.cancelReplacement()
+    #expect(!draft.replacing)
+    #expect(!draft.saveFailed)
+    #expect(draft.value.isEmpty)
+}
