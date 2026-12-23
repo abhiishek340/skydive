@@ -255,7 +255,11 @@ struct PrivacySettings: View {
                 okLabel("Allowed")
                     .axText("\(name): allowed")
             } else {
+                // Three buttons with one title: each names its permission, as in onboarding.
+                let ask = button == "Allow…"
                 Button(button, action: action).inRow()
+                    .axControl(ask ? "Allow \(name)" : "Open System Settings for \(name)",
+                               hint: ask ? "macOS asks you once" : "Opens Privacy & Security > \(name). Turn on SkyDive there.")
             }
         }
     }

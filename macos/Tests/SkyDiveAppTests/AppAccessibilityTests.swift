@@ -156,6 +156,17 @@ private func labels(_ entries: [AccessibilityLog.Entry]) -> [String] { entries.m
         #expect(labels(entries).contains("Share Whole Screen"))
     }
 
+    @Test func eachPermissionInSettingsSaysItsStateOrNamesItsButton() async {
+        let s = a11yState("ai.skydive.tests.a11y.privacy")
+        // Rows built as the pane builds them, whatever this Mac allows.
+        let entries = await spokenEntries(PermissionRowsProbe(privacy: PrivacySettings(state: s)))
+        #expect(labels(entries).contains("Accessibility: allowed"))
+        #expect(entries.first { $0.label == "Open System Settings for Screen Recording" }?.hint?
+            .contains("Privacy & Security > Screen Recording") == true)
+        #expect(entries.first { $0.label == "Allow Microphone" }?.hint == "macOS asks you once")
+        #expect(!labels(entries).contains("Open Settings…") && !labels(entries).contains("Allow…"))
+    }
+
     @Test func agentRowsAreARadioGroupForVoiceOverAndTheArrowKeys() async {
         let s = a11yState("ai.skydive.tests.a11y.agent")
         let entries = await spokenEntries(SettingsView(state: s, tab: .agent))
@@ -170,6 +181,21 @@ private func labels(_ entries: [AccessibilityLog.Entry]) -> [String] { entries.m
         #expect(AgentSettings.row(after: "OpenAI", .up, enabled: { $0 != ChatGPTPlan.providerName }) == nil)
         #expect(AgentSettings.row(after: "Demo", .down, enabled: all) == nil)
         #expect(AgentSettings.row(after: "OpenAI", .left, enabled: all) == nil)
+    }
+}
+
+/// Settings > Privacy's three permission rows in fixed states (the pane
+/// itself shows this Mac's real ones). Built in `body`, while recording.
+private struct PermissionRowsProbe: View {
+    let privacy: PrivacySettings
+    var body: some View {
+        Form {
+            privacy.permissionRow("Accessibility", true) {}
+            privacy.permissionRow("Screen Recording", false) {}
+            privacy.permissionRow("Microphone", false, button: "Allow…") {}
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
     }
 }
 
