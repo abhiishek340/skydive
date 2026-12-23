@@ -142,6 +142,17 @@ into on its own).
   no single match is `open_not_found`, a link outside http, https and mailto
   `open_scheme_refused` or `open_invalid_url`. A Windows drive path
   (`C:\Users`) is a folder name, not a one-letter scheme.
+- `secure_rects` (capability `secure_rects`): the client reads the password
+  fields for every frame it sends and lists them in `media.frame.meta`
+  `secure_rects` (frames only, never values). With the user's
+  `receipt_pictures` setting on, the brain then keeps the screen before a
+  task's first action and after its last as small pictures on its own
+  machine, and skips any frame a report names a field in (on that frame or
+  one after it). A client without the capability gets no pictures kept. The
+  pictures never go to a client: `task.receipt` leaves them out. The macOS
+  client declares it when it captures and Accessibility is on; it reads the
+  shared app, else the frontmost app, so a password field in another visible
+  window is not reported. The Windows and Linux clients do not declare it.
 - A client without UI denies every `confirm.request`.
 - While a task runs, a client sends a frame at least every second or two (an
   unchanged screen too). With no new frame for 10 s the brain stops the task

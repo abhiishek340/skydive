@@ -85,6 +85,7 @@ from skydive.policy.gate import DeciderRequired, Verdict, decider_sees_screen
 from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
 from skydive.policy.never_touch import check_session
 from skydive.policy.redaction import redact
+from skydive.storage import pictures
 from skydive.storage.app_notes import AppNotes
 from skydive.storage.queue import QueueStore, SavedRequest
 from skydive.storage.routines import Recording, Routine
@@ -156,6 +157,9 @@ MAX_QUEUED = 5  # requests waiting behind the running task (T11.1)
 # session.create capability: the client shows paused waiting requests and can
 # start them, so the brain gives it the queue saved before a restart (P-30).
 QUEUE_RESTORE = "queue_restore"
+# The client reports the password fields of each frame (media.frame.meta
+# secure_rects): only then can a frame be cleared for a receipt picture (P-25).
+SECURE_RECTS = "secure_rects"
 # Longest request text (typed, spoken, replayed): longer is never a request,
 # and it would reach the model, the task list and History whole.
 MAX_REQUEST_CHARS = 10000
@@ -828,6 +832,9 @@ class Session:
                 # When the pixels were captured (client clock).
                 if _valid_capture(cap := d.get("captured"), f.meta.get("client_ts")):
                     f.meta["captured"] = float(cap)
+                # The client has said what this frame shows, its password
+                # fields included: it may become a receipt picture (P-25).
+                f.meta["meta_received"] = True
                 # A waiter may match this frame only now that its meta is in (_settle).
                 self.ring.notify()
 
@@ -1152,6 +1159,20 @@ class Session:
             draw_visible="draw.visible" in self.capabilities and app,
             # A Windows or Linux client with a launcher says so (capability `open`).
             client_opens=OPEN_CAPABILITY in self.capabilities and app,
+            **self._pictures_config(app),
+        )
+
+    def _pictures_config(self, app: bool) -> dict[str, Any]:
+        """Receipt pictures (P-25): kept only when the user turned them on
+        and the frames come from a client that reports their password
+        fields; frames without such reports could show one."""
+        cfg = self.cfg
+        if not (getattr(cfg, "receipt_pictures", False) and app and SECURE_RECTS in self.capabilities):
+            return {}
+        return dict(
+            pictures_dir=str(pictures.folder(cfg.data_dir)),
+            pictures_keep_days=cfg.receipt_pictures_keep_days,
+            pictures_keep_mb=cfg.receipt_pictures_keep_mb,
         )
 
     def _add_hints(self, b: SessionBrain, planning: bool, guide: bool) -> None:
@@ -1461,8 +1482,10 @@ class Session:
             # The run's receipt (T8.2) for the app's History (T10.2), already
             # scrubbed (typed text masked). Sent after the task.updated that
             # ends the task, as the spec says: History attaches it to a
-            # record that already shows how the task ended.
-            await self.emit("task.receipt", task_id=t.id, receipt=receipt)
+            # record that already shows how the task ended. The receipt
+            # pictures stay on this machine, with the brain (P-25).
+            sent = {k: v for k, v in receipt.items() if k != "pictures"}
+            await self.emit("task.receipt", task_id=t.id, receipt=sent)
         await self.label("Listening")
         self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
         self.after_task(t)

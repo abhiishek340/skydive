@@ -10,6 +10,7 @@ newest frame, held modifiers and confirmed commands.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from skydive.agent.config import (  # noqa: F401  (re-exported)
     DEICTIC,
@@ -33,7 +34,9 @@ from skydive.agent.recovery import Recovery
 from skydive.agent.verifier import Verifier
 from skydive.models.costs import metering
 from skydive.models.providers.base import failure_text
+from skydive.storage import pictures
 from skydive.system.clock import ActionTiming  # noqa: F401  (re-exported)
+from skydive.system.types import Frame
 
 
 class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
@@ -58,8 +61,10 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
         try:
             # Decider calls made during the run are charged to this task (P-06).
             with metering(self.cost_meter, self.cost_task):
-                return self._seal(await self._run(task))
+                result = await self._run(task)
+                return self._seal(result, await self._keep_pictures(result))
         except BaseException:
+            self._drop_before_picture()
             for w in self._watchers:
                 w.cancel()
             self._watchers = []
@@ -83,7 +88,59 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
             return "dry-run"
         return "background" if self.cfg.background else "drive"
 
-    def _seal(self, result: RunResult) -> RunResult:
+    def _drop_before_picture(self) -> None:
+        if (judging := self._before_picture) is not None:
+            judging.cancel()
+        self._before_picture = None
+
+    async def _keep_pictures(self, result: RunResult) -> dict[str, Any] | None:
+        """The receipt's before and after pictures (P-25), or None when they
+        are off. The after picture is the newest frame once the run ended,
+        judged when its password-field report has had time to come; the
+        before picture was taken by the first acting line (Dispatcher).
+        Never raises for a picture: one that cannot be kept is named in
+        `not_kept` with the reason. A run that hit its time limit or was
+        stopped waits for nothing: a frame not yet cleared is not kept."""
+        directory = self.cfg.pictures_dir
+        if not directory:
+            self._drop_before_picture()
+            return None
+        judging, self._before_picture = self._before_picture, None
+        out: dict[str, Any] = {"before": None, "after": None}
+        if judging is None:
+            return out  # nothing acted: nothing to show before or after
+        hurry = result.status in ("timeout", "stopped") or self.killswitch.stopped
+        newest = self.ring.newest()
+        verdicts: dict[str, tuple[Frame | None, str | None]] = {}
+        if hurry and not judging.done():
+            judging.cancel()
+            verdicts["before"] = (None, pictures.UNCHECKED)
+        else:
+            verdicts["before"] = await judging
+        if newest is not None:
+            verdicts["after"] = await self._judge_picture(newest, self._focus_may_be_secure(), wait=not hurry)
+        frames: dict[str, bytes] = {}
+        not_kept: dict[str, str] = {}
+        for which, (frame, why) in verdicts.items():
+            if why or frame is None:
+                not_kept[which] = why or pictures.UNCHECKED
+            else:
+                frames[which] = frame.jpeg
+        if frames:
+            kept, failed = await asyncio.to_thread(
+                pictures.keep,
+                directory,
+                frames,
+                keep_days=self.cfg.pictures_keep_days,
+                keep_mb=self.cfg.pictures_keep_mb,
+            )
+            out.update(kept)
+            not_kept.update(failed)
+        if not_kept:
+            out["not_kept"] = {k: not_kept[k] for k in pictures.WHICH if k in not_kept}
+        return out
+
+    def _seal(self, result: RunResult, pictures_: dict[str, Any] | None = None) -> RunResult:
         """The run's ending in words and its receipt (T8.2), kept in the run log."""
         result.reason = ending_reason(result, dry_run=self.cfg.dry_run, guide=self.cfg.guide)
         lines = sorted([*result.timings, *self.not_run], key=lambda t: (t.turn, t.index))
@@ -95,12 +152,14 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
             planner=getattr(self.provider, "name", ""),
             done_threshold=self.cfg.done_threshold if self.cfg.verify_done else None,
             evidence=self.receipt_evidence,
+            pictures=pictures_,
         )
         self._log("receipt", **result.receipt)
         return result
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self._drop_before_picture()  # each run takes its own (P-25)
         # Ask when unsure (T8.4) is about this request's "this" or "that": an
         # earlier task's uncertain target never carries over.
         self.unsure_target = None

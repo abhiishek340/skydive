@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from skydive.agent.config import RunResult
@@ -216,8 +217,12 @@ def build_receipt(
     planner: str,
     done_threshold: float | None,
     evidence: Sequence[str] = (),
+    pictures: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The run's receipt as plain JSON values, scrubbed."""
+    """The run's receipt as plain JSON values, scrubbed. `pictures`: the
+    ids of the before and after pictures (P-25, storage/pictures.py) and
+    why any was not kept, when they are on. They stay on this machine:
+    the client's copy (task.receipt) leaves them out."""
     lines = receipt_lines(result.timings)
     asked = [entry for entry in lines if entry.get("asked")]
     done_check = None
@@ -241,12 +246,16 @@ def build_receipt(
         "done_check": done_check,
         "evidence": [e[:MAX_REASON] for e in evidence],
     }
+    if pictures is not None:
+        receipt["pictures"] = pictures
     scrubbed: dict[str, Any] = scrub(receipt)
     return scrubbed
 
 
-def receipt_text(receipt: dict[str, Any]) -> str:
-    """A few lines for a terminal: the ending, then each line and its result."""
+def receipt_text(receipt: dict[str, Any], pictures_dir: str | Path | None = None) -> str:
+    """A few lines for a terminal: the ending, then each line and its result.
+    With `pictures_dir`, each picture says whether its file is there: a
+    missing or damaged one is named, never an error."""
     out = [f"receipt: {receipt['status']}: {receipt['reason']}"]
     for entry in receipt["lines"]:
         asked = ""
@@ -259,4 +268,21 @@ def receipt_text(receipt: dict[str, Any]) -> str:
         out.append(f"  done check: p={dc['p']} (threshold {dc['threshold']})")
     for e in receipt["evidence"]:
         out.append(f"  evidence: {e}")
+    if isinstance(shots := receipt.get("pictures"), dict):
+        out.append(
+            "  pictures: " + ", ".join(_picture_line(shots, which, pictures_dir) for which in ("before", "after"))
+        )
     return "\n".join(out)
+
+
+def _picture_line(shots: dict[str, Any], which: str, directory: str | Path | None) -> str:
+    from skydive.storage import pictures
+
+    picture_id = shots.get(which)
+    if not isinstance(picture_id, str) or not picture_id:
+        why = shots.get("not_kept", {}).get(which) if isinstance(shots.get("not_kept"), dict) else None
+        return f"{which}: not kept" + (f" ({why})" if isinstance(why, str) and why else "")
+    if directory is None:
+        return f"{which}: {picture_id}"
+    state = pictures.status(directory, picture_id)
+    return f"{which}: {Path(directory) / picture_id}" if state == "ok" else f"{which}: {state}"

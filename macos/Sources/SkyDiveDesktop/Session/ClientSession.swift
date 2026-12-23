@@ -270,6 +270,10 @@ public final class ClientSession {
         // (media.frame.request), since a still screen sends only heartbeats
         // that repeat the last one (ScreenCapturer.quietTick).
         if config.captureEnabled { c.append("frame.request") }
+        // secure_rects: each frame's meta lists the password fields read for
+        // it (Accessibility), so the brain may keep a frame that shows none
+        // as a receipt picture, on this Mac only (P-25).
+        if config.captureEnabled && readsSecureFields() { c.append("secure_rects") }
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -751,6 +755,10 @@ public final class ClientSession {
         guard let pid, AXPermission.trusted else { return [] }
         return SecureFields.rects(pid: pid)
     }
+    /// Whether password fields can be read at all (Accessibility is on):
+    /// only then does the client say it reports them (capability
+    /// `secure_rects`). Tests replace it.
+    public var readsSecureFields: () -> Bool = { AXPermission.trusted }
 
     /// After a frame that changed, read the password fields again: off the
     /// main thread, one read at a time, at most one per `secureReadGap`

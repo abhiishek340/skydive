@@ -121,4 +121,21 @@ import Testing
         try await Task.sleep(nanoseconds: 50_000_000)
         #expect(box.lookups == 0 && box.metas.count == 1 && box.metas[0].secure_rects == nil)
     }
+
+    /// The brain keeps a receipt picture only from a client that reports
+    /// password fields for every frame (P-25): one that captures and can
+    /// read them through Accessibility says so, others never do.
+    @Test func theClientSaysItReportsPasswordFieldsOnlyWhenItCan() {
+        var cfg = SessionConfig()
+        cfg.captureEnabled = true
+        let s = ClientSession(config: cfg)
+        s.readsSecureFields = { true }
+        #expect(s.capabilities.contains("secure_rects"))
+        s.readsSecureFields = { false }  // no Accessibility: no field can be read
+        #expect(!s.capabilities.contains("secure_rects"))
+        cfg.captureEnabled = false
+        let quiet = ClientSession(config: cfg)
+        quiet.readsSecureFields = { true }
+        #expect(!quiet.capabilities.contains("secure_rects"))  // no frames, nothing to report
+    }
 }

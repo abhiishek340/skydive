@@ -93,6 +93,11 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "audit_log",
         "audit_keep_days",
         "audit_keep_mb",
+        # Receipt pictures keep screen content on disk (P-25): a cloned repo
+        # must not turn them on, or keep them longer.
+        "receipt_pictures",
+        "receipt_pictures_keep_days",
+        "receipt_pictures_keep_mb",
         # A preset or a fallback names where frames and keys go (M6).
         "presets",
         "fallback",
@@ -259,6 +264,17 @@ class Config:
     # log; the new log records what went. 0 turns a limit off.
     audit_keep_days: int = 365
     audit_keep_mb: int = 100
+    # Receipt pictures (P-25, storage/pictures.py): the screen before a
+    # task's first action and after its last, downscaled, owner-only, in
+    # data_dir/receipt-pictures, never sent anywhere. Off by default: run
+    # logs and history keep no screen content otherwise. Kept only from a
+    # client that reports password fields (capability `secure_rects`); a
+    # frame that could show one is skipped. Each brain start removes
+    # pictures older than receipt_pictures_keep_days, then the oldest until
+    # the folder fits receipt_pictures_keep_mb MiB (0 turns a limit off).
+    receipt_pictures: bool = False
+    receipt_pictures_keep_days: int = 30
+    receipt_pictures_keep_mb: int = 100
     # OpenAI-compatible gateways declared in the config (models/providers/presets.py):
     # [presets.<name>] base_url, key_env, coordinate_space, headers, payload.
     presets: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -808,7 +824,7 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
             "act_min_confidence must be between 0 (off) and 1 "
             "(check --act-min-confidence, SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"
         )
-    for key in ("audit_keep_days", "audit_keep_mb"):
+    for key in ("audit_keep_days", "audit_keep_mb", "receipt_pictures_keep_days", "receipt_pictures_keep_mb"):
         if getattr(cfg, key) < 0:
             raise ConfigError(f"{key} must be 0 (no limit) or more (check SKYDIVE_{key.upper()} or the config file)")
     if cfg.daily_budget_usd < 0 or not math.isfinite(cfg.daily_budget_usd):

@@ -140,6 +140,8 @@ def prune(
     keep_mb: int = 0,
     keep: Path | None = None,
     now: float | None = None,
+    suffix: str = ".jsonl",
+    what: str = "audit log",
 ) -> list[Path]:
     """Remove whole `.jsonl` logs from `directory`: those last written more
     than `keep_days` ago, then the oldest until the folder's logs total at
@@ -147,6 +149,9 @@ def prune(
     is never removed, nor one written in the last day (another brain running
     at the same time owns it), nor anything but a plain file: links and
     folders stay.
+    `suffix` and `what` let another folder of whole files use the same rule
+    (receipt pictures, storage/pictures.py): only names ending in `suffix`
+    count, and `what` names them in an error.
     Returns what was removed, oldest first. Never raises: a file that cannot
     be removed is reported on stderr and counted as kept."""
     now = time.time() if now is None else now
@@ -158,7 +163,7 @@ def prune(
         return []
     for entry in entries:
         try:
-            if not entry.name.endswith(".jsonl") or not entry.is_file(follow_symlinks=False):
+            if not entry.name.endswith(suffix) or not entry.is_file(follow_symlinks=False):
                 continue
             st = entry.stat(follow_symlinks=False)
         except OSError:
@@ -184,7 +189,7 @@ def prune(
         except OSError as exc:
             import sys
 
-            print(f"audit log prune failed for {path.name}: {exc.strerror}", file=sys.stderr, flush=True)
+            print(f"{what} prune failed for {path.name}: {exc.strerror}", file=sys.stderr, flush=True)
             continue
         total -= size
         removed.append(path)

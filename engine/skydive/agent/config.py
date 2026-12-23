@@ -98,6 +98,15 @@ class BrainConfig:
     # (None: the adapter's, else unknown) and the share that triggers it.
     context_tokens: int | None = None
     compact_at: float = 0.7
+    # Receipt pictures (P-25, storage/pictures.py): the folder they go to,
+    # "" = none kept. The front end sets it only when the user turned them
+    # on and the frames come with password-field reports.
+    pictures_dir: str = ""
+    pictures_keep_days: int = 0
+    pictures_keep_mb: int = 0
+    # How long after a frame the brain waits for its password-field report
+    # before judging it (pictures.SETTLE_S; tests shorten it).
+    pictures_settle_s: float = 1.0
 
     @classmethod
     def for_mode(cls, cfg: Config, mode: str, **extra: Any) -> BrainConfig:

@@ -35,6 +35,7 @@ from skydive.gateway.session import log as brain_log
 from skydive.models.costs import CostMeter
 from skydive.policy.audit import AuditLog
 from skydive.policy.never_touch import NeverTouchRefused
+from skydive.storage import pictures
 from skydive.storage.queue import QueueStore
 from skydive.system.config import Config
 
@@ -297,6 +298,8 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     one). It goes to ~/.skydive/session-<port>.token for clients the user runs.
     `require_auth`: refuse clients without a valid proof (server/auth.py)."""
     token = token or new_token()
+    # Receipt pictures past their limits go, whether pictures are on or not (P-25).
+    pictures.expire(cfg)
     audit = (
         AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
         if cfg.audit_log

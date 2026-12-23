@@ -2679,3 +2679,47 @@ before and after the change):
 | clippy `-D warnings`: host, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`; `cargo fmt --check`; `make check-windows`; `make check-linux` | clean |
 | Python, Swift | **not run**: no Python or Swift file changed |
 | Not run | the per-display readers on a real Windows or X11 desktop, with one monitor or several (only type-checked); the composer's speed with full-resolution 4K monitors (it box-averages every source pixel on the session thread) |
+
+### 2026-12-23 — Backlog P-25: before and after pictures on a receipt (brain side)
+
+**Done:**
+- New setting `receipt_pictures`, **off by default**. The README promises that run logs and history keep no screen
+  content, so storing screen pictures has to be the user's choice. A working-folder `skydive.toml` cannot turn it on
+  or keep pictures longer (it is in `CWD_CONFIG_UNTRUSTED`).
+- With the setting on, a task keeps two pictures in `data_dir/receipt-pictures` (`storage/pictures.py`): the newest
+  frame when the first acting line goes out, and the newest frame when the run ends. Each one is the client's own frame
+  (never-touch black-outs kept), at most 640 px wide, saved again as a JPEG with no metadata. Files are 0600 and the
+  folder 0700 (an existing folder is tightened). Each file is written to a temporary file, flushed to disk and renamed,
+  so a failed write leaves nothing behind.
+- The receipt gains `pictures: {before, after, not_kept?}`, with ids (file names) and the reason any picture was not
+  kept. The run log keeps the receipt. The client's `task.receipt` leaves `pictures` out, so the spec's `Receipt` is
+  unchanged and the ids never leave the brain. No prompt is built from a receipt.
+- Password fields: a frame that could show one is **skipped, not blacked out**. The client reports password fields
+  late (it reads them at most every 0.5 s), may send the list again for the same frame, and reads only the shared or
+  frontmost app. The reported boxes also leave out what sits beside a field, such as a "show password" toggle or an
+  autofill list. The brain waits until a frame is 1 s old before judging it. It skips the frame if that frame, or any
+  later one, lists a password field. It also skips the frame if keyboard focus is, or was last reported, in a
+  password field, or if the frame's `media.frame.meta` never arrived. A stopped or timed-out run waits for nothing
+  and keeps no frame that was not yet cleared.
+- Only clients that report password fields get pictures: new session capability `secure_rects` (spec, additive). The
+  macOS client declares it when it captures and Accessibility is on. Windows, Linux, `skydive run` and local sessions
+  get no pictures.
+- Retention: run logs are never pruned, so there was no run-log retention to reuse. Pictures get their own limits,
+  `receipt_pictures_keep_days` (30) and `receipt_pictures_keep_mb` (100), applied with the audit log's rule
+  (`policy/audit.prune`, which now takes a `suffix`). The limits apply each time pictures are saved and at every brain
+  start, whether pictures are on or off.
+- Reading: `pictures.load`, `path_of` and `status` accept only ids this module writes. They never follow links and
+  report a missing or damaged file as such. `receipt_text` shows "missing" or "damaged" and does not fail.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/agent/test_receipt_pictures.py` (new) | **33 passed**: saved, sized, owner-only and atomic; password fields on the frame, on a later frame, sent again during the wait, focus, meta never received; stopped run; retention by age and size, on save and at brain start; setting off, untrusted, validated, capability-gated; nothing reaches the planner or decider, including on a second task; `task.receipt` has no pictures; missing, damaged and path-escaping ids; a folder that cannot be made; a real session over the socket with and without a reported password field |
+| Targeted mutation checks | each of 10 removed guards (wire strip, later-frame report, focus check, chmod, meta check, prune on save, meta marker, hub expire, temporary-file cleanup, capability gate) fails a test |
+| Python full suite | **6,431 passed, 27 skipped, 2 xfailed, 0 failed** |
+| ruff check and format, mypy gate (`tools/ci/gate.py types`), `wire_types.py --check` | clean (the generated types are unchanged: `Receipt` did not change) |
+| Swift: full `macos/scripts/test.sh` (new `SecureRectsTests` case: the client declares `secure_rects` only when it captures and can read password fields), `make ci-swift-lint` | **917 passed** (311 + 362 + 244), lint clean |
+| Rust: `skydive-client-core` (reads the spec), `--test-threads=1` | **245 passed**, 2 ignored; no Rust file changed, so the other crates were not run |
+
+**Not done (backlog P-25):** the macOS app does not show the pictures yet and has no switch for the setting.

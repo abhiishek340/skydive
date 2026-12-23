@@ -61,6 +61,10 @@ WINDOWS_KNOWN_FAILURES: dict[str, str] = {
     "engine/tests/control/test_instant.py::test_spoken_click_lands_at_the_pointer_from_push_to_talk": LOOPBACK,
     # engine/tests/policy/test_safety_tasks_capture.py
     "engine/tests/policy/test_safety_tasks_capture.py::test_run_logs_are_owner_only": POSIX_MODES,
+    # engine/tests/agent/test_receipt_pictures.py
+    "engine/tests/agent/test_receipt_pictures.py::test_before_and_after_are_kept_small_owner_only_and_atomically": POSIX_MODES,
+    "engine/tests/agent/test_receipt_pictures.py::test_an_existing_folder_others_can_read_is_made_owner_only": POSIX_MODES,
+    "engine/tests/agent/test_receipt_pictures.py::test_a_picture_id_never_leaves_the_pictures_folder": "creating a symbolic link needs a privilege Windows runners lack",
     # engine/tests/gateway/test_windows_control.py
     "engine/tests/gateway/test_windows_control.py::test_windows_serve_and_bridge_end_to_end": "known gap: times out on the hosted Windows runner; needs a real Windows machine",
 }

@@ -129,6 +129,9 @@ class BrainState:
         # Lines a stop or takeover caught before they ran: not timed, but on the receipt (T8.2).
         self.not_run: list[ActionTiming] = []
         self.receipt_evidence: list[str] = []  # what the target checks saw (T8.3)
+        # The screen before the run's first acting line, being judged for
+        # password fields (receipt pictures, P-25): (frame, why not kept).
+        self._before_picture: asyncio.Future[tuple[Frame, str | None]] | None = None
         self.sent_to: str | None = None  # the recipient a checked send went to: the done check looks for it
         self.unsure_target: Any = None  # observer.UnsureTarget: a deictic target the decider was unsure of (T8.4)
         self.journal: UndoJournal | None = None  # the session's undo journal (agent/undo.py, T8.5)
@@ -217,6 +220,12 @@ class BrainState:
         def _note_focus_moved(self) -> None: ...
 
         def _focused(self) -> list[dict]: ...
+
+        async def _judge_picture(
+            self, frame: Frame, secure_focus: bool, wait: bool = True
+        ) -> tuple[Frame, str | None]: ...
+
+        def _focus_may_be_secure(self) -> bool: ...
 
         def _plan(self, cmd: Command, frame: Frame | None = None) -> dict: ...
 

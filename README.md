@@ -128,6 +128,9 @@ then `skydive mcp --http 127.0.0.1:8766`. MCP clients use your configured model 
 - Every safety decision goes into a tamper-evident audit log (`skydive audit verify`).
 - Keys and tokens are scrubbed from logs and errors. Run logs (`~/.skydive/runs`) and history keep timings and
   command shapes, never typed text or screen content.
+- Receipt pictures are off by default. With `receipt_pictures` on, a task from the Mac app keeps two small pictures
+  in `~/.skydive/receipt-pictures`: the screen before its first action and after its last. They are owner-only,
+  never sent anywhere, and removed after `receipt_pictures_keep_days`. A screen with a password field is not kept.
 - Save Diagnostics (menu-bar icon, right-click; or `skydive doctor --bundle`): versions, doctor report,
   permissions, last 200 brain-log lines, last run's timings. Keys redacted, typed text masked.
 
@@ -201,6 +204,9 @@ deny = ["all"]
 | `audit_log` | `true` | Hash-chained log of every safety decision | no |
 | `audit_keep_days` | `365` | Remove earlier logs older than this; 0 = keep | no |
 | `audit_keep_mb` | `100` | Then remove the oldest until the folder fits; 0 = no limit | no |
+| `receipt_pictures` | `false` | Keep the screen before and after each task, on this machine (Mac app sessions) | no |
+| `receipt_pictures_keep_days` | `30` | Remove receipt pictures older than this; 0 = keep | no |
+| `receipt_pictures_keep_mb` | `100` | Then remove the oldest until the folder fits; 0 = no limit | no |
 | `dry_run` | `true` | Plan without posting input | |
 | **Run limits** | | | |
 | `max_turns` | `0` | 0 = 10 in Drive and live terminal runs, 6 otherwise | lower only |

@@ -23,6 +23,7 @@ from skydive.control.grammar import (
     parse_line,
 )
 from skydive.control.links import SCHEME
+from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.gate import (
     AX_FOCUS_FAILED,
     HOLDS_WITH_CONFIRMATIONS_OFF,
@@ -32,6 +33,7 @@ from skydive.policy.gate import (
     Verdict,
 )
 from skydive.policy.recipient import task_recipient
+from skydive.storage import pictures
 from skydive.system.clock import ActionTiming
 from skydive.system.platforms import resolve_platform
 from skydive.system.telemetry import mask_inputs
@@ -404,6 +406,7 @@ class Dispatcher(BrainState):
         flags = {"ax_only": True} if verdict.fast else {}
         if secure_ok(cmd, verdict):
             flags["secure_ok"] = True
+        self._note_before_picture(cmd)
         res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, frame)
         if verdict.fast and res.error and res.error.startswith(AX_FOCUS_FAILED):
             # The fast path assumed AX focus. The field refused it, and the
@@ -490,6 +493,35 @@ class Dispatcher(BrainState):
             self.feedback.append(f"{cmd.as_written} failed: {res.error}")
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
+
+    def _note_before_picture(self, cmd: Command) -> None:
+        """Receipt pictures (P-25): the run's first line that acts on an app
+        is about to go out, so the newest frame is the screen before it. It
+        is judged for password fields once their report has had time to
+        come (`_judge_picture`), while the run goes on."""
+        if not self.cfg.pictures_dir or self._before_picture is not None:
+            return
+        if KINDS.get(cmd.verb, NON_INPUT) == NON_INPUT or (frame := self.ring.newest()) is None:
+            return
+        self._before_picture = asyncio.ensure_future(self._judge_picture(frame, self._focus_may_be_secure()))
+
+    def _focus_may_be_secure(self) -> bool:
+        """Keyboard focus is, or was last reported, in a password field: the
+        planned focus or the client's report, even an older one."""
+        return pictures.focus_is_secure([self.input.focus, self.client_focus()])
+
+    async def _judge_picture(self, frame: Frame, secure_focus: bool, wait: bool = True) -> tuple[Frame, str | None]:
+        """`frame` and why it may not be kept (None: it may), once it is
+        `pictures_settle_s` old: the client reports a password field with
+        the frame's meta, again for the same frame, or with a later frame.
+        `wait` False (the run hit its time limit or was stopped): a frame
+        not that old yet is not kept."""
+        if (left := self.cfg.pictures_settle_s - (self.clock.now() - frame.t)) > 0:
+            if not wait:
+                return frame, pictures.UNCHECKED
+            await asyncio.sleep(left)
+        later = [f for f in self.ring.latest(1 << 16) if f.seq > frame.seq]
+        return frame, pictures.withheld(frame, later, secure_focus)
 
     async def _recheck_secure(self, cmd: Command, frame: Frame) -> Verdict:
         """The gate's verdict for a type, press or hold line the client
