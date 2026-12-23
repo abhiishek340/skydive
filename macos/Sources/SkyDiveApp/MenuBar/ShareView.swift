@@ -14,6 +14,7 @@ struct ShareConsent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text(state.disclosureText)
+                .axText(state.disclosureText)
                 .font(T.body).foregroundStyle(P.text)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -29,7 +30,8 @@ struct ShareConsent: View {
                     ForEach(apps, id: \.self) { Text($0).tag($0) }
                 }
                 .fixedSize()
-                .accessibilityLabel("App to share")
+                .axControl("App to share", hint: "Only this app's windows are sent. The rest is blacked out.",
+                           value: state.privateApp.isEmpty ? "None" : state.privateApp)
                 Text(state.sendingText + ".").font(T.secondary).foregroundStyle(P.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -40,6 +42,8 @@ struct ShareConsent: View {
                     state.captureMode = state.captureMode == .screen ? .app : .screen
                 }
                 .buttonStyle(LinkButton(color: P.accentText))
+                .axControl(state.captureMode == .screen ? "Use One App Instead" : "Share Whole Screen",
+                           hint: state.captureMode == .screen ? "Sends only one app's windows" : "Sends the whole screen")
                 Spacer()
                 Button("Continue") {
                     state.acceptDisclosure()
@@ -49,7 +53,7 @@ struct ShareConsent: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(state.captureMode == .app && state.sharedApp == nil)
-                .accessibilityHint("Agrees to what is sent and to whom. Nothing is sent before this.")
+                .axControl("Continue", hint: "Agrees to what is sent and to whom. Nothing is sent before this.")
             }
             .padding(.top, Theme.Space.xs)
         }

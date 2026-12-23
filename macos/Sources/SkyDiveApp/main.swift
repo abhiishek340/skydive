@@ -39,19 +39,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// (Cmd+V, Cmd+C, Cmd+A, Cmd+Z) through the main menu's key equivalents. Without one,
     /// nothing sends them to the focused field, so a key could not be pasted.
     func installMenu() {
+        updateItem.target = updates
+        updateItem.action = #selector(UpdateController.menuAction)
+        NSApp.mainMenu = Self.mainMenu(target: self, updateItem: updateItem)
+    }
+
+    /// The hidden main menu: its key equivalents work in the popover and every
+    /// SkyDive window (⌘, Settings, ⌘Y History, ⌘W close, ⌘M minimize, editing).
+    static func mainMenu(target: AppDelegate?, updateItem: NSMenuItem) -> NSMenu {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        let about = NSMenuItem(title: "About SkyDive", action: #selector(showAbout), keyEquivalent: "")
-        about.target = self
-        appMenu.addItem(about)
+        func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            i.target = target
+            return i
+        }
+        appMenu.addItem(item("About SkyDive", #selector(showAbout), ""))
         appMenu.addItem(.separator())
-        // ⌘, opens Settings while the popover or any SkyDive window is key.
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
-        settings.target = self
-        appMenu.addItem(settings)
-        updateItem.target = updates
-        updateItem.action = #selector(UpdateController.menuAction)
+        appMenu.addItem(item("Settings…", #selector(openSettingsWindow), ","))
+        appMenu.addItem(item("History…", #selector(openHistoryWindow), "y"))
         appMenu.addItem(updateItem)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit SkyDive", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -68,7 +75,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(editItem)
-        NSApp.mainMenu = main
+        // Close and Minimize go to the key window through the responder chain.
+        let windowItem = NSMenuItem()
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowItem.submenu = window
+        main.addItem(windowItem)
+        return main
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -159,6 +173,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         showCommandPanel()
     }
 
+    /// The cursor goes to the ask field each time the command box shows.
+    func popoverDidShow(_ notification: Notification) {
+        NotificationCenter.default.post(name: PopoverView.shown, object: nil)
+    }
+
     /// macOS acts on this shortcut itself: an input-source shortcut
     /// (symbolic hotkeys 60 and 61) with more than one keyboard input source.
     func systemHolds(_ s: Shortcut) -> Bool {
@@ -178,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
         if let p = commandPanel {
             p.makeKeyAndOrderFront(nil)
+            NotificationCenter.default.post(name: PopoverView.shown, object: nil)
             return
         }
         let host = NSHostingController(rootView: commandBox().background(P.windowBackground))
@@ -313,6 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
+        let history = NSMenuItem(title: "History…", action: #selector(openHistoryWindow), keyEquivalent: "y")
+        history.target = self
+        m.addItem(history)
         let diagnostics = NSMenuItem(title: "Save Diagnostics…", action: #selector(saveDiagnostics), keyEquivalent: "")
         diagnostics.target = self
         m.addItem(diagnostics)
@@ -321,6 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc func openSettingsWindow() { show("settings") }
+
+    @objc func openHistoryWindow() { showHistory(selecting: nil) }
 
     /// The standard About panel (name, version, copyright from Info.plist).
     @objc func showAbout() {

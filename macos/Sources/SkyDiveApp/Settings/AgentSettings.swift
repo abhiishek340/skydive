@@ -9,6 +9,8 @@ struct AgentSettings: View {
     @ObservedObject var state: AppState
     @ViewState var advanced: Bool
     @ViewState private var showKeys = false
+    /// The row with keyboard focus: ↑ and ↓ move it, Space picks it (like a radio group).
+    @FocusState private var focusedRow: String?
     @Environment(\.uiSnapshot) private var snapshot
 
     init(state: AppState, advanced: Bool = false) {
@@ -27,6 +29,8 @@ struct AgentSettings: View {
                              selected: state.provider == name, enabled: enabled(name)) {
                         state.chooseModel(name)
                     }
+                    .focused($focusedRow, equals: name)
+                    .onMoveCommand { focusedRow = Self.row(after: name, $0, enabled: enabled) ?? name }
                     if state.provider == name, let account = BrainLaunch.provider(named: name).keyAccount {
                         KeyField(state: state, account: account, hint: BrainLaunch.provider(named: name).keyHint)
                             .padding(.leading, AgentRadioRow.indent)
@@ -63,6 +67,24 @@ struct AgentSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if !snapshot { state.checkChatGPTPlan() }  // back from Terminal after codex login
         }
+    }
+
+    /// The next row ↑ or ↓ lands on, skipping rows that cannot be picked;
+    /// nil at either end. Moving does not pick: choosing restarts the brain.
+    static func row(after name: String, _ direction: MoveCommandDirection, enabled: (String) -> Bool) -> String? {
+        guard let i = order.firstIndex(of: name) else { return nil }
+        let step: Int
+        switch direction {
+        case .down: step = 1
+        case .up: step = -1
+        default: return nil
+        }
+        var j = i + step
+        while order.indices.contains(j) {
+            if enabled(order[j]) { return order[j] }
+            j += step
+        }
+        return nil
     }
 
     static func title(_ name: String) -> String {
@@ -133,6 +155,7 @@ struct AgentRadioRow: View {
                     .font(.system(size: 14))
                     .foregroundStyle(selected ? AnyShapeStyle(P.actionFill) : AnyShapeStyle(P.tertiaryText))
                     .frame(width: Self.indent - Theme.Space.s)
+                    .accessibilityHidden(true)  // the value says it
                 Text(title).foregroundStyle(enabled ? P.text : P.tertiaryText)
                 if let subtitle {
                     Text(subtitle).font(T.secondary).foregroundStyle(P.secondaryText).lineLimit(1).truncationMode(.tail)
@@ -147,7 +170,9 @@ struct AgentRadioRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .axControl(title, hint: [subtitle, badge].compactMap { $0 }.joined(separator: ". "),
+                   value: selected ? "Selected" : "Not selected")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
     }
 }

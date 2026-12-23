@@ -26,6 +26,8 @@ struct HistoryView: View {
     @ViewState var timingOpen: Bool
     /// The routine Delete is about to remove (asks first).
     @ViewState var deleteRoutine: String?
+    /// ⌘F puts the cursor in the sidebar's search field (macOS 15 and later).
+    @ViewState var searchFocused = false
 
     init(state: AppState, selection: String? = nil, tab: Tab = .tasks, timingOpen: Bool = false, routine: RoutineSelection? = nil) {
         _state = ObservedObject(wrappedValue: state)
@@ -119,12 +121,21 @@ struct HistoryView: View {
             }
         }
         .searchable(text: $query, placement: .sidebar, prompt: "Search")
+        .modifier(SearchFocus(focused: $searchFocused))
+        .background {
+            // ⌘F: find, like every Mac list. Hidden: the search field is the visible control.
+            Button("Find") { searchFocused = true }
+                .keyboardShortcut("f")
+                .frame(width: 0, height: 0).opacity(0)
+                .accessibilityHidden(true)
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             Picker("Show", selection: $tab) {
                 ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .axControl("Show", hint: "Tasks or Routines", value: tab.rawValue)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Self.sidebarInset)
             .padding(.bottom, Theme.Space.s)
@@ -133,15 +144,19 @@ struct HistoryView: View {
 
     func row(_ t: TaskRecord) -> some View {
         HStack(spacing: Theme.Space.s) {
-            StepGlyph(status: t.state == "active" ? .active : t.landed ? .done : .failed)
+            StepGlyph(status: Self.rowStatus(t))
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(T.body).lineLimit(1)
                 Text(Self.rowCaption(t)).font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
             }
         }
         .frame(minHeight: 32)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        // The glyph's tick or cross is said in words: colour and shape alone say nothing to VoiceOver.
+        .axText(t.title, value: "\(Self.rowStatus(t).words), \(Self.rowCaption(t))")
     }
+
+    static func rowStatus(_ t: TaskRecord) -> Step.Status { t.state == "active" ? .active : t.landed ? .done : .failed }
 
     @ViewBuilder var tasksDetail: some View {
         if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
@@ -181,11 +196,13 @@ struct HistoryView: View {
         HStack(alignment: .top, spacing: Theme.Space.m) {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 Text(t.title).font(T.title).lineLimit(2).textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
                 Text(Self.meta(t)).font(T.caption).foregroundStyle(P.secondaryText)
             }
             Spacer(minLength: Theme.Space.m)
             HStack(spacing: Theme.Space.xs) {
-                IconButton("arrow.counterclockwise", help: "Replay as Dry Run") {
+                IconButton("arrow.counterclockwise", help: "Replay as Dry Run",
+                           hint: "Asks for this task again in Dry Run: it plans and clicks nothing") {
                     state.mode = .dryRun
                     state.ask(t.title, replay: true)  // never remembered: the title may be model text
                 }
@@ -213,7 +230,7 @@ struct HistoryView: View {
         .fixedSize()
         .frame(width: Theme.Metric.iconHit, height: Theme.Metric.iconHit)
         .help("Share")
-        .accessibilityLabel("Share")
+        .axControl("Share", hint: "Show, copy or save the receipt, or copy the log")
     }
 
     /// The steps as text for the clipboard, masked like history.json
@@ -467,6 +484,24 @@ struct Hatch: View {
                 ctx.stroke(p, with: .color(P.hold), lineWidth: 1.6)
                 x += 4
             }
+        }
+    }
+}
+
+/// ⌘F focuses the search field where SwiftUI can (`searchFocused`, macOS 15).
+private struct SearchFocus: ViewModifier {
+    @Binding var focused: Bool
+    @FocusState private var field: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content
+                .searchFocused($field)
+                .onChange(of: focused) { _, on in
+                    if on { field = true; focused = false }
+                }
+        } else {
+            content
         }
     }
 }

@@ -261,6 +261,7 @@ struct ReceiptView: View {
                     .buttonStyle(.secondaryAction)
                     .fixedSize()
                     .help("Typed text masked, keys redacted, no screenshots")
+                    .axControl("Export", hint: "Copy the receipt, or save it as text or JSON. Typed text masked, keys redacted.")
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(.primaryAction).keyboardShortcut(.defaultAction)
             }
@@ -268,11 +269,13 @@ struct ReceiptView: View {
         }
         .frame(width: 560, height: 460)
         .background(P.windowBackground)
+        .escapeCloses { dismiss() }
     }
 
     func header(_ r: ReceiptExport) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(r.title).font(T.title).foregroundStyle(P.text).lineLimit(2).textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
             if let e = r.ending, e.status != "done" {
                 NoticeRow(Self.tone(e.status), e.reason.isEmpty ? "\(e.headline)." : "\(e.headline): \(e.reason)")
             } else if let e = r.ending {
@@ -282,7 +285,7 @@ struct ReceiptView: View {
                 Text("Ended (\(r.state)).").font(T.secondary).foregroundStyle(P.secondaryText)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     static func tone(_ status: String) -> NoticeTone {
@@ -311,7 +314,14 @@ struct ReceiptView: View {
         }
         .padding(.vertical, Theme.Space.xs)
         .frame(minHeight: Theme.Metric.row)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .axText("Step \(s.n), \(s.words.isEmpty ? s.line : s.words)", value: Self.spokenOutcome(s))
+    }
+
+    /// "done, 1.2 seconds": the tick or cross in words.
+    static func spokenOutcome(_ s: ReceiptExport.StepLine) -> String {
+        let outcome = s.outcome == "ok" ? "done" : s.outcome == "failed" ? "failed" : (Step.Status(rawValue: s.outcome)?.words ?? s.outcome)
+        return outcome + String(format: ", %.1f seconds", s.seconds)
     }
 
     func policyRow(_ l: ReceiptExport.PolicyLine) -> some View {
@@ -324,7 +334,8 @@ struct ReceiptView: View {
                 .foregroundStyle(l.result == "ok" ? P.secondaryText : P.dangerText).lineLimit(1)
         }
         .frame(minHeight: Theme.Metric.row)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .axText("Turn \(l.turn), \(l.line)", value: "\(l.policy), \(ReceiptExport.resultWords(l))")
     }
 
     /// "3 turns, 3 commands · 0 asked, 0 approved · done check 8%".

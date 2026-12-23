@@ -135,13 +135,15 @@ struct RoutinesList: View {
         HStack(spacing: Theme.Space.s) {
             Image(systemName: symbol).font(.system(size: Theme.Metric.icon)).foregroundStyle(P.secondaryText)
                 .frame(width: 16)
+                .accessibilityHidden(true)  // the section (Saved, Suggested) and the caption say it
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(T.body).lineLimit(1)
                 Text(caption).font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
             }
         }
         .frame(minHeight: 32)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .axText(title, value: caption)
     }
 }
 
@@ -180,10 +182,13 @@ struct RoutineDetail: View {
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(routine.name).font(T.title).lineLimit(2).textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
                     Text(Routines.meta(routine.plan)).font(T.caption).foregroundStyle(P.secondaryText)
                 }
                 Spacer(minLength: Theme.Space.m)
-                IconButton("play.fill", help: model.runBlocked ?? "Run Now") { model.run(name: routine.name) }
+                // The tooltip says why it is blocked; VoiceOver hears "Run Now", dimmed, and why.
+                IconButton("play.fill", help: model.runBlocked ?? "Run Now", label: "Run Now",
+                           hint: model.runBlocked ?? "Runs \(routine.name) in the current mode") { model.run(name: routine.name) }
                     .disabled(model.runBlocked != nil)
             }
             DetailSection("Schedule") {
@@ -194,11 +199,13 @@ struct RoutineDetail: View {
                 ForEach(schedules) { s in
                     HStack(spacing: Theme.Space.s) {
                         Image(systemName: "clock").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.secondaryText)
+                            .accessibilityHidden(true)
                         Text(s.summary()).font(T.body)
                         Spacer()
-                        IconButton("xmark", help: "Remove Schedule") { model.removeSchedule(id: s.id) }
+                        IconButton("xmark", help: "Remove Schedule", hint: s.summary()) { model.removeSchedule(id: s.id) }
                     }
                     .frame(minHeight: Theme.Metric.row)
+                    .accessibilityElement(children: .contain)
                 }
                 Button("Schedule…") {
                     problem = nil
@@ -243,6 +250,7 @@ struct RoutineDetail: View {
         }
         .padding(Theme.Space.l)
         .frame(width: 280)
+        .announcing(problem)
     }
 }
 
@@ -264,16 +272,18 @@ struct SuggestedRoutineDetail: View {
             HStack(alignment: .top, spacing: Theme.Space.m) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(candidate.title).font(T.title).lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
                     Text("Suggested · " + Routines.meta(candidate.plan)).font(T.caption).foregroundStyle(P.secondaryText)
                 }
                 Spacer(minLength: Theme.Space.m)
-                IconButton("xmark", help: "Dismiss") { model.dismiss(candidate) }
+                IconButton("xmark", help: "Dismiss Suggestion") { model.dismiss(candidate) }
             }
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 HStack(spacing: Theme.Space.s) {
                     TextField("Name", text: $name, prompt: Text("Up to 80 characters"))
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(save)
+                        .axControl("Routine name", hint: "Up to 80 characters. Return saves it.")
                     Button("Save", action: save).buttonStyle(.primaryAction)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
@@ -282,6 +292,7 @@ struct SuggestedRoutineDetail: View {
             StepsPreview(plan: candidate.plan)
             Text(Routines.footer).font(T.caption).foregroundStyle(P.secondaryText)
         }
+        .announcing(problem)
     }
 
     func save() { problem = model.save(candidate, name: name) }
@@ -309,6 +320,15 @@ struct StepsPreview: View {
                 .accessibilityElement(children: .combine)
                 if i < plan.steps.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
             }
+        }
+    }
+}
+
+extension View {
+    /// Reads a problem out as it appears: red text under a control is easy to miss without sight.
+    func announcing(_ problem: String?) -> some View {
+        onChange(of: problem) { _, why in
+            if let why, !why.isEmpty { AccessibilityNotification.Announcement(why).post() }
         }
     }
 }

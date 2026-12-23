@@ -46,7 +46,20 @@ struct PopoverView: View {
             if state.modelOffer != nil && state.chatgptSignIn == .unchecked { state.checkChatGPTPlan() }
             DispatchQueue.main.async { askFocused = true }
         }
+        // The popover keeps its view between showings, so onAppear runs once:
+        // every showing puts the cursor back in the ask field.
+        .onReceive(NotificationCenter.default.publisher(for: Self.shown)) { _ in
+            DispatchQueue.main.async { askFocused = true }
+        }
+        // A new answer is read out when SkyDive is in front (the popover is open).
+        .onChange(of: state.answer) { _, answer in
+            guard !snapshot, NSApp.isActive, let answer, !answer.isEmpty else { return }
+            AccessibilityNotification.Announcement(answer).post()
+        }
     }
+
+    /// Posted each time the popover or the floating command box is shown.
+    static let shown = Notification.Name("ai.skydive.commandBoxShown")
 
     // MARK: - Ask
 
@@ -61,7 +74,8 @@ struct PopoverView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(state.listening ? L("Stop listening") : L("Talk"))
+            .axControl(state.listening ? L("Stop listening") : L("Talk"),
+                       hint: "Or hold \(state.companion.talk.words) from any app")
             .help(state.listening ? L("Stop listening") : L("Talk"))
             TextField(L("Ask SkyDive…"), text: $state.draft)
                 .textFieldStyle(.plain)
@@ -69,10 +83,11 @@ struct PopoverView: View {
                 .focused($askFocused)
                 .onSubmit { state.ask(state.draft) }
                 .help("Instant, no model needed: " + SkyDive.instantExamples.joined(separator: ", "))
+                .axControl(L("Ask SkyDive"), hint: "Type a request and press Return")
             if state.draft.isEmpty {
                 Keycap(text: state.companion.talk.display)
                     .help(L("Hold to talk from any app"))
-                    .accessibilityLabel("Talk shortcut: hold \(state.companion.talk.words), from any app")
+                    .axText("Talk shortcut: hold \(state.companion.talk.words), from any app")
             }
         }
         .padding(.leading, Theme.Space.s - 2)
@@ -178,14 +193,16 @@ struct PopoverView: View {
                     Text(t.title).font(T.headline).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: Theme.Space.s)
                     Text(elapsed(t.duration)).font(T.body.monospacedDigit()).foregroundStyle(P.secondaryText)
-                        .accessibilityLabel("Running for \(Int(t.duration)) seconds")
+                        .axText("Running for \(Self.spokenDuration(t.duration))")
                     Button(role: .destructive) { state.stop() } label: {
                         Label(L("Stop"), systemImage: "stop.fill")
                     }
                     .buttonStyle(.destructiveAction).controlSize(.small)
                     .help("Stop (Esc Esc)")
-                    .accessibilityLabel(L("Stop task"))
+                    .axControl(L("Stop task"), hint: "Esc twice also stops it, from any app")
                 }
+                .accessibilityElement(children: .contain)
+                ConfirmControls(model: state.overlay.model, time: ctx.date)
                 ZStack(alignment: .topLeading) {
                     Rectangle().fill(P.separator).frame(width: 1).padding(.leading, 7.5).padding(.vertical, Theme.Space.s)
                     VStack(alignment: .leading, spacing: 0) {
@@ -207,14 +224,15 @@ struct PopoverView: View {
             Text(s.text).font(current ? T.headline : T.body)
                 .foregroundStyle(s.status == .todo ? P.tertiaryText : P.text).lineLimit(1)
             Spacer(minLength: 0)
-            if s.status == .waiting {
+            // While Allow and Cancel show above, they carry the live countdown.
+            if s.status == .waiting && state.overlay.model.confirm == nil {
                 Text("\(state.countdown) s").font(T.body.monospacedDigit()).foregroundStyle(P.hold)
                     .help("Asks before going on")
             }
         }
         .frame(height: Theme.Space.xl)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(s.status == .waiting ? "waiting, \(state.countdown) seconds to decide" : s.status.rawValue)
+        .accessibilityElement(children: .ignore)
+        .axText(s.text, value: s.status.words)
     }
 
     /// The latest answer in words: copy it, or type it into the field you were in.
@@ -224,13 +242,15 @@ struct PopoverView: View {
                 Text(text).font(T.body).lineLimit(6).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                IconButton("xmark", help: L("Dismiss")) { state.answer = nil }
+                IconButton("xmark", help: L("Dismiss Answer")) { state.answer = nil }
                     .padding(.top, -Theme.Space.xs).padding(.trailing, -Theme.Space.xs)
             }
             HStack(spacing: Theme.Space.s) {
                 Button(L("Copy")) { state.copyAnswer() }.buttonStyle(.secondaryAction).controlSize(.small)
+                    .axControl(L("Copy Answer"))
                 Button(L("Insert")) { state.insertAnswer() }.buttonStyle(.secondaryAction).controlSize(.small)
                     .help(L("Type into the field you were in"))
+                    .axControl(L("Insert Answer"), hint: L("Type into the field you were in"))
                 Spacer(minLength: 0)
                 if let note = state.answerNote {
                     Text(note).font(T.caption).foregroundStyle(P.secondaryText).lineLimit(1)
@@ -239,6 +259,8 @@ struct PopoverView: View {
         }
         .padding(Theme.Space.m)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.fill))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("Answer"))
     }
 
     /// Requests waiting behind the running task (T11.1), in order.
@@ -249,7 +271,7 @@ struct PopoverView: View {
                 HStack(spacing: Theme.Space.s) {
                     Text(t.title).font(T.body).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    IconButton("xmark", help: L("Remove")) { state.dropWaiting(t) }.padding(.trailing, -6)
+                    IconButton("xmark", help: "Remove “\(t.title)” from Up Next") { state.dropWaiting(t) }.padding(.trailing, -6)
                 }
                 .frame(height: Theme.Space.xl)
                 .accessibilityElement(children: .contain)
@@ -267,7 +289,7 @@ struct PopoverView: View {
                         .frame(width: 16).accessibilityHidden(true)
                     Text(w.condition).font(T.body).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    IconButton("xmark", help: L("Stop watching")) { state.session?.cancelWatch(w.watch_id) }
+                    IconButton("xmark", help: "Stop watching for “\(w.condition)”") { state.session?.cancelWatch(w.watch_id) }
                         .padding(.trailing, -6)
                 }
                 .frame(height: Theme.Space.xl)
@@ -282,7 +304,8 @@ struct PopoverView: View {
     var recent: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(text: L("Recent"), trailing: AnyView(
-                Button(L("Show All")) { openHistory(nil) }.buttonStyle(LinkButton()).font(T.caption)))
+                Button(L("Show All")) { openHistory(nil) }.buttonStyle(LinkButton()).font(T.caption)
+                    .axControl(L("Show All in History")).help("History (⌘Y)")))
                 .padding(.bottom, Theme.Space.xs)
             ForEach(state.recent) { t in
                 Button { openHistory(t.id) } label: {
@@ -297,8 +320,10 @@ struct PopoverView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Show in History")
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Shows this task in History")
+                .accessibilityElement(children: .ignore)
+                .axControl(t.title, hint: "Shows this task in History",
+                           value: "\(t.landed ? "done" : "did not finish"), \(Self.spokenAgo(t.started))")
+                .accessibilityAddTraits(.isButton)
             }
         }
     }
@@ -349,7 +374,7 @@ struct PopoverView: View {
             }
             .buttonStyle(.borderless)
             .help(stop)
-            .accessibilityLabel(stop)
+            .axControl(stop)
         }
         .padding(.leading, Theme.Space.s)
         .padding(.trailing, Theme.Space.xs - 2)
@@ -373,7 +398,7 @@ struct PopoverView: View {
                 }
             }
             Divider()
-            Button(L("History…")) { openHistory(nil) }
+            Button(L("History…")) { openHistory(nil) }.keyboardShortcut("y")
             Button(L("Settings…"), action: openSettings).keyboardShortcut(",")
             Divider()
             Button(L("Quit SkyDive")) { NSApp.terminate(nil) }.keyboardShortcut("q")
@@ -385,12 +410,27 @@ struct PopoverView: View {
         .fixedSize()
         .frame(width: Theme.Metric.iconHit + Theme.Space.xs, height: Theme.Metric.iconHit)
         .help(L("More"))
-        .accessibilityLabel(L("More"))
+        .axControl(L("More"), hint: "Live, Hands-Free, History, Settings and Quit")
     }
 
     // MARK: - Formatting
 
     func elapsed(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+
+    /// "1 minute 5 seconds", for VoiceOver (the screen shows 1:05).
+    static func spokenDuration(_ s: Double) -> String {
+        let m = Int(s) / 60, sec = Int(s) % 60
+        let secs = "\(sec) second\(sec == 1 ? "" : "s")"
+        return m == 0 ? secs : "\(m) minute\(m == 1 ? "" : "s") \(secs)"
+    }
+
+    /// "10 minutes ago", for VoiceOver (the screen shows "10 m").
+    static func spokenAgo(_ d: Date, now: Date = Date()) -> String {
+        let s = now.timeIntervalSince(d)
+        if s < 3600 { let m = max(1, Int(s / 60)); return "\(m) minute\(m == 1 ? "" : "s") ago" }
+        if s < 86400 { let h = Int(s / 3600); return "\(h) hour\(h == 1 ? "" : "s") ago" }
+        return d.formatted(.dateTime.weekday(.wide))
+    }
 
     func ago(_ d: Date) -> String {
         let s = Date().timeIntervalSince(d)
@@ -399,5 +439,41 @@ struct PopoverView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: d)
+    }
+}
+
+
+/// Allow and Cancel for a pending confirmation, under the running task. The
+/// pill on screen asks too, but it never takes the keyboard from the app you
+/// are in (Return there must never approve anything), so this is where the
+/// keyboard and VoiceOver reach it. No Return or Esc shortcut: the ask field
+/// owns Return and Esc closes the popover. Not answering in time is a no.
+struct ConfirmControls: View {
+    @ObservedObject var model: BuddyModel
+    let time: Date
+
+    var body: some View {
+        if let c = model.confirm {
+            let secs = Int(c.remaining(at: BuddyModel.now).rounded(.up))
+            HStack(spacing: Theme.Space.s) {
+                Image(systemName: "hand.raised.fill").font(.system(size: Theme.Metric.icon)).foregroundStyle(P.hold)
+                    .accessibilityHidden(true)
+                Text(c.summary).font(T.body).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: Theme.Space.xs)
+                Text("\(secs) s").font(T.caption.monospacedDigit()).foregroundStyle(P.secondaryText)
+                    .accessibilityHidden(true)
+                Button(L("Cancel")) { model.answerConfirm(false) }
+                    .buttonStyle(.secondaryAction).controlSize(.small)
+                    .axControl(L("Cancel"), hint: "SkyDive does not \(c.summary.lowercased())")
+                Button(L("Allow")) { model.answerConfirm(true) }
+                    .buttonStyle(.primaryAction).controlSize(.small)
+                    .axControl(L("Allow"), hint: "SkyDive goes on and does it")
+            }
+            .padding(.horizontal, Theme.Space.s)
+            .padding(.vertical, Theme.Space.xs)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.hold.opacity(0.10)))
+            .accessibilityElement(children: .contain)
+            .axText("SkyDive asks to \(c.summary.lowercased())", value: "\(secs) seconds to decide")
+        }
     }
 }

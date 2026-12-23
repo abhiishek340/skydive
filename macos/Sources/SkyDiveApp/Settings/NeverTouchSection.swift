@@ -27,8 +27,9 @@ struct NeverTouchSection: View {
                     TextField("App", text: $draft, prompt: Text("App name or bundle ID"))
                         .labelsHidden()
                         .focused($fieldFocused)
+                        .axControl("App to never touch", hint: "App name or bundle ID. Return adds it, Escape cancels.")
                         .onSubmit { add(draft) }
-                    Button("Cancel") { typing = false; draft = "" }
+                    Button("Cancel") { typing = false; draft = "" }.keyboardShortcut(.cancelAction)
                     Button("Add") { add(draft) }
                         .disabled(BrainTuning.cleanApp(draft) == nil || listed(draft) || full)
                 }

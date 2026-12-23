@@ -165,6 +165,9 @@ final class SnapshotHarness {
                 s.takeoverNote = "Moving the mouse will not stop Background tasks: allow Input Monitoring."
                 s.lastProblem = "The brain stopped answering."
             }),
+            ("popover-confirm", { s in  // a pending confirmation: Allow and Cancel under the running task
+                s.overlay.model.requestConfirm(id: "shot", summary: "Press Search", countdown: 8)
+            }),
             ("popover-queue", { s in  // a queued request, a watch and Live listening
                 s.tasks.insert(TaskRecord(id: "10", run: "shots/10", title: "Book the hotel in Lisbon", state: "queued",
                                           started: Date(), mode: "background"), at: 0)

@@ -71,12 +71,19 @@ struct LinkButton: PrimitiveButtonStyle {
 struct IconButton: View {
     let symbol: String
     let help: String
+    /// VoiceOver's label when it should differ from the tooltip (a disabled button's tooltip says why).
+    var label: String?
+    /// VoiceOver's hint: what pressing it does, when the label alone does not say.
+    var hint: String?
     var tint: Color = P.secondaryText
     let action: () -> Void
 
-    init(_ symbol: String, help: String, tint: Color = P.secondaryText, action: @escaping () -> Void) {
+    init(_ symbol: String, help: String, label: String? = nil, hint: String? = nil, tint: Color = P.secondaryText,
+         action: @escaping () -> Void) {
         self.symbol = symbol
         self.help = help
+        self.label = label
+        self.hint = hint
         self.tint = tint
         self.action = action
     }
@@ -91,7 +98,7 @@ struct IconButton: View {
         }
         .buttonStyle(.borderless)
         .help(help)
-        .accessibilityLabel(help)
+        .axControl(label ?? help, hint: hint)
     }
 }
 
@@ -113,6 +120,16 @@ enum NoticeTone: Sendable {
         case .critical: return "exclamationmark.triangle.fill"
         case .warning: return "exclamationmark.circle.fill"
         case .info, .progress: return "info.circle.fill"
+        }
+    }
+
+    /// Said before the notice by VoiceOver: the symbol and colour say it on screen.
+    var words: String {
+        switch self {
+        case .critical: return "Problem"
+        case .warning: return "Warning"
+        case .info: return "Note"
+        case .progress: return "In progress"
         }
     }
 
@@ -165,18 +182,24 @@ struct NoticeRow: View {
     let text: String
     var actions: [NoticeAction] = []
     var busy = false
+    /// What the symbol means ("Warning"), read by VoiceOver before the text.
+    var kind: String?
 
-    init(icon: String, tint: Color, text: String, actions: [NoticeAction] = []) {
+    init(icon: String, tint: Color, text: String, actions: [NoticeAction] = [], kind: String? = nil) {
         self.icon = icon
         self.tint = tint
         self.text = text
         self.actions = actions
+        self.kind = kind
     }
 
     init(_ tone: NoticeTone, _ text: String, actions: [NoticeAction] = []) {
-        self.init(icon: tone.symbol, tint: tone.tint, text: text, actions: actions)
+        self.init(icon: tone.symbol, tint: tone.tint, text: text, actions: actions, kind: tone.words)
         busy = tone == .progress
     }
+
+    /// The notice as VoiceOver reads it: "Warning: …".
+    var spoken: String { kind.map { "\($0): \(text)" } ?? text }
 
     private var textActions: [NoticeAction] { actions.filter { if case .text = $0.look { return true } else { return false } } }
     private var iconActions: [NoticeAction] { actions.filter { if case .icon = $0.look { return true } else { return false } } }
@@ -221,6 +244,7 @@ struct NoticeRow: View {
         Text(text).font(T.secondary).foregroundStyle(P.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(text)
+            .axText(spoken)
     }
 
     private func buttons(_ list: [NoticeAction]) -> some View {
@@ -229,6 +253,7 @@ struct NoticeRow: View {
             case .text(let title):
                 Button(title, action: a.perform).buttonStyle(.borderless).font(T.secondary).foregroundStyle(P.accentText)
                     .fixedSize()
+                    .axControl(title.replacingOccurrences(of: "…", with: ""))
             case .icon(let symbol, let help):
                 IconButton(symbol, help: help, action: a.perform).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
@@ -265,7 +290,7 @@ struct NoticeSlot: View {
                     Button("+\(sorted.count - 1)") { offset += 1 }
                         .buttonStyle(.borderless).font(T.caption).foregroundStyle(P.secondaryText)
                         .help("Show the next notice")
-                        .accessibilityLabel("\(sorted.count - 1) more notices")
+                        .axControl("\(sorted.count - 1) more notice\(sorted.count == 2 ? "" : "s")", hint: "Shows the next notice")
                 }
             }
             .id(shown.id)
@@ -408,8 +433,7 @@ struct ModeMenu: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help("Mode: \(current.subtitle)")
-        .accessibilityLabel("Mode")
-        .accessibilityValue(current.title)
+        .axControl("Mode", hint: current.subtitle, value: current.title)
     }
 
     private func choose(_ m: InputMode) {
@@ -418,6 +442,17 @@ struct ModeMenu: View {
 }
 
 extension View {
+    /// Esc runs `action` (a sheet's Done), as in every Mac sheet. The button is
+    /// invisible: the sheet's own Done is the control people see.
+    func escapeCloses(_ action: @escaping () -> Void) -> some View {
+        background {
+            Button("Close", action: action)
+                .keyboardShortcut(.cancelAction)
+                .frame(width: 0, height: 0).opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// Asks before SkyDive may use the real mouse and keyboard (Drive mode).
     func driveConsentDialog(isPresented: Binding<Bool>, onAllow: @escaping () -> Void) -> some View {
         confirmationDialog("Let SkyDive use your mouse and keyboard?", isPresented: isPresented, titleVisibility: .visible) {
@@ -456,6 +491,64 @@ struct StepGlyph: View {
         }
         .frame(width: 16, height: 16)
         .accessibilityHidden(true)
+    }
+}
+
+extension Step.Status {
+    /// The status in words, for VoiceOver: the glyph's shape and colour say it on screen.
+    var words: String {
+        switch self {
+        case .done: return "done"
+        case .active: return "in progress"
+        case .waiting: return "waiting for you"
+        case .todo: return "not started"
+        case .failed: return "failed"
+        }
+    }
+}
+
+// MARK: - VoiceOver
+
+/// What the app's views gave VoiceOver while rendering. SwiftUI builds its
+/// AppKit accessibility tree only for a connected client, so tests turn this
+/// on, render a screen and check the labels (AppAccessibilityTests). The
+/// onboarding views keep their own log (`OBAccessibilityLog`).
+@MainActor
+enum AccessibilityLog {
+    struct Entry: Equatable { let label: String; let hint: String?; let value: String?; let control: Bool }
+    static var recording = false
+    static var entries: [Entry] = []
+}
+
+extension View {
+    /// A control's VoiceOver label (and hint and value), recorded for tests.
+    @MainActor
+    func axControl(_ label: String, hint: String? = nil, value: String? = nil) -> some View {
+        if AccessibilityLog.recording { AccessibilityLog.entries.append(.init(label: label, hint: hint, value: value, control: true)) }
+        return accessibilityLabel(label)
+            .modifier(OptionalHint(hint: hint))
+            .modifier(OptionalValue(value: value))
+    }
+
+    /// What VoiceOver reads for something that is not a control (a row, a status), recorded for tests.
+    @MainActor
+    func axText(_ label: String, value: String? = nil) -> some View {
+        if AccessibilityLog.recording { AccessibilityLog.entries.append(.init(label: label, hint: nil, value: value, control: false)) }
+        return accessibilityLabel(label).modifier(OptionalValue(value: value))
+    }
+}
+
+private struct OptionalHint: ViewModifier {
+    let hint: String?
+    func body(content: Content) -> some View {
+        if let hint { content.accessibilityHint(hint) } else { content }
+    }
+}
+
+private struct OptionalValue: ViewModifier {
+    let value: String?
+    func body(content: Content) -> some View {
+        if let value { content.accessibilityValue(value) } else { content }
     }
 }
 

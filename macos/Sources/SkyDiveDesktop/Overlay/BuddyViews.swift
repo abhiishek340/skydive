@@ -95,7 +95,7 @@ public struct BuddyView: View {
             // Two stacked fills so state colour crossfades instead of interpolating gradients.
             MarkShape().fill(Theme.Gradient.body(for: .idle)).opacity(state.usesCanopy ? 1 : 0)
             MarkShape().fill(Theme.Gradient.body(for: state)).opacity(state.usesCanopy ? 0 : 1)
-            if state == .thinking {
+            if state == .thinking && !reduce {
                 ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(MarkShape())
             }
             Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
@@ -152,7 +152,8 @@ public struct LabelPill: View {
     public var body: some View {
         HStack(spacing: 8) {
             Circle().fill(state.dot).frame(width: 6, height: 6)
-                .opacity(state == .listening ? 0.55 + 0.45 * cos(2 * .pi * time / 1.2) : 1)
+                .opacity(state == .listening && !Theme.Motion.reduce ? 0.55 + 0.45 * cos(2 * .pi * time / 1.2) : 1)
+                .accessibilityHidden(true)  // the word says the state
             CappedWidth(max: PillMetrics.textMax) { labelText }
             Button(action: onStop) {
                 ZStack {
@@ -171,7 +172,8 @@ public struct LabelPill: View {
         .frame(height: 26)
         .floatingSurface(Capsule(), material: .ultraThinMaterial)
         .fixedSize()
-        .accessibilityElement(children: .combine)
+        // Contain, not combine: Stop stays its own button for VoiceOver.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("SkyDive, \(text)")
     }
 
@@ -237,6 +239,7 @@ public struct ConfirmPill: View {
                 Text("\(secs)").font(PillMetrics.ring).foregroundStyle(Theme.Palette.ink)
             }
             .frame(width: 22, height: 22)
+            .accessibilityHidden(true)  // the pill's label says the seconds
             CappedWidth(max: PillMetrics.textMax) {
                 Text(summary).font(PillMetrics.text).foregroundStyle(Theme.Palette.ink).lineLimit(1)
             }
@@ -327,14 +330,16 @@ public struct SpeechBubble: View {
     }
 
     public var body: some View {
-        let shown = String(bubble.text.prefix(bubble.visible(at: time)))
+        let reduce = Theme.Motion.reduce
+        // Reduce Motion: the whole line at once, no typing, no blinking caret, no drift.
+        let shown = reduce ? bubble.text : String(bubble.text.prefix(bubble.visible(at: time)))
         HStack(spacing: 1) {
             Text(shown)
                 .font(Theme.Typography.bubble)
                 .foregroundStyle(bubble.style == .transcript ? Theme.Palette.ink2 : Theme.Palette.ink)
             if bubble.style == .transcript {
                 Rectangle().fill(Theme.Palette.accent).frame(width: 1.5, height: 15)
-                    .opacity(time.truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : 0)
+                    .opacity(reduce || time.truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : 0)
             }
         }
         .lineLimit(4)
@@ -345,7 +350,7 @@ public struct SpeechBubble: View {
         .padding(.trailing, 12 + (tailOnLeft ? 0 : 8))
         .floatingSurface(BubbleShape(tailOnLeft: tailOnLeft), material: .regularMaterial)
         .opacity(bubble.opacity(at: time))
-        .offset(y: -4 * (1 - bubble.opacity(at: time)))
+        .offset(y: reduce ? 0 : -4 * (1 - bubble.opacity(at: time)))
         .accessibilityHidden(true)
     }
 }

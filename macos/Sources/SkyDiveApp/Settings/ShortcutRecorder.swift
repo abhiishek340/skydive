@@ -39,8 +39,9 @@ struct ShortcutRecorder: View {
                         .frame(minWidth: 88)
                 }
                 .help(recording ? "Press the new keys, or Esc to cancel." : "Click, then press the new keys.")
-                .accessibilityLabel(recording ? "Recording shortcut" : "Shortcut \(current?.display ?? "none")")
-                .accessibilityHint("Press to record a new shortcut")
+                .axControl(recording ? "Recording shortcut" : "Shortcut",
+                           hint: recording ? "Press the new keys, or Escape to cancel" : "Press to record a new shortcut",
+                           value: current?.words ?? "None")
                 // The slot is kept when empty, so every recorder lines up.
                 if clearable, current != nil, !recording {
                     IconButton("xmark.circle.fill", help: "Remove Shortcut") {

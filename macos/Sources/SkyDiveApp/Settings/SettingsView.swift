@@ -209,8 +209,11 @@ struct PrivacySettings: View {
     func permissionRow(_ name: String, _ ok: Bool, button: String = "Open…", action: @escaping () -> Void) -> some View {
         LabeledContent(name) {
             if ok {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(P.success)
-                    .accessibilityLabel("Allowed")
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(P.success)
+                    .help("Allowed")
+                    .axText("\(name): allowed")
             } else {
                 Button(button, action: action)
             }
@@ -294,6 +297,7 @@ func sheetButtons<Leading: View>(@ViewBuilder _ leading: () -> Leading, done: @e
         Spacer()
         Button("Done", action: done).keyboardShortcut(.defaultAction).buttonStyle(.primaryAction)
     }
+    .escapeCloses(done)
     .padding(.horizontal, SettingsView.inset)  // lines up with the grouped boxes
     .padding(.top, Theme.Space.s)
     .padding(.bottom, SettingsView.inset)
