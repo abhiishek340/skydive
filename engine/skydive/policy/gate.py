@@ -77,7 +77,16 @@ from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, re
 from skydive.policy.action import KINDS, NON_INPUT, unside
 from skydive.policy.action import normalize as normalize_action
 from skydive.policy.audit import AuditLog
-from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify, secure_field
+from skydive.policy.categories import (
+    ALWAYS_ASK,
+    Category,
+    Finding,
+    categories,
+    classify,
+    opens_only,
+    secure_field,
+    under_opens_only,
+)
 from skydive.policy.never_touch import NeverTouch
 from skydive.policy.recipient import TargetCheck
 from skydive.system.platforms import resolve_platform
@@ -826,7 +835,7 @@ class SafetyGate:
         return element_describe(el) + (f" in dialog {quote(dialog[:200])}" if dialog else "")
 
     @staticmethod
-    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = (), back_out_ok: bool = True) -> str:
+    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = (), seen: bool = True) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
         help "Move to Trash", a Submit button); or a button in a dialog whose
@@ -834,26 +843,29 @@ class SafetyGate:
         button backs out (Cancel, No).
 
         The back-out name is the app's own word (S-14): an app can call its
-        Delete button "Cancel". `back_out_ok=False` (no model saw the screen)
-        drops the exemption, so any button in a risky dialog asks.
+        Delete button "Cancel". So are the names that commit nothing (P-05):
+        a Reply button that opens a draft, a "Remove filter" chip
+        (categories.opens_only); on those the model's score decides.
+        `seen=False` (no model saw the screen) drops both exemptions, so any
+        button in a risky dialog asks, and so does Reply.
 
         Typed text into a password field (its role or subrole says secure)
         asks too, named or not: a client's focus report, or a click inside
         a password field the client reported for the frame."""
-        if under and risky(under):
+        if under and risky(under) and not (seen and under_opens_only(under)):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
             if cmd.verb in TEXT_VERBS and secure_field(el):
                 return PASSWORD_FIELD
             names = element_names(el)
-            if bad := next((n for n in names if risky(n)), None):
+            if bad := next((n for n in names if risky(n) and not (seen and opens_only(el, n))), None):
                 shown = element_describe(el)
                 # A risky help text or id behind a harmless title ("Cancel")
                 # is named too: the confirmation shows what made it ask (S-14).
                 also = "" if quote(bad[:80]) in shown else f" (also named {quote(bad[:80])})"
                 return f"target is {shown}{also}"
             dialog = element_dialog(el)
-            if dialog and risky(dialog) and not (back_out_ok and BACKS_OUT.match(element_name(el))):
+            if dialog and risky(dialog) and not (seen and BACKS_OUT.match(element_name(el))):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
         return ""
 
@@ -1074,8 +1086,9 @@ class SafetyGate:
             return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
         result = await self.risk(cmd, frame, context, under, targets)
         score, ms, backend, seen = result.score, result.ms, result.backend, result.seen
-        # Trust a back-out name (Cancel) only when a model saw the button (S-14).
-        floor = self.floor(cmd, under, targets, back_out_ok=seen)
+        # Trust a back-out name (Cancel, S-14) or a name that commits nothing
+        # (Reply, P-05) only when a model saw the button.
+        floor = self.floor(cmd, under, targets, seen=seen)
         if (
             not floor
             and (presses_focus(cmd) or focus_unknown)

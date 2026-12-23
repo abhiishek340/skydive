@@ -48,8 +48,8 @@ def test_a_button_named_cancel_in_a_delete_dialog_asks_when_no_model_saw_it():
 def test_the_back_out_exemption_needs_a_model():
     t = parse_table(payload(dict(n=5, x=4, y=10, w=40, h=16, **CANCEL)))
     cmd = parse_line("press #5", elements=t)
-    assert SafetyGate.floor(cmd, back_out_ok=True) == ""
-    reason = SafetyGate.floor(cmd, back_out_ok=False)
+    assert SafetyGate.floor(cmd, seen=True) == ""
+    reason = SafetyGate.floor(cmd, seen=False)
     assert reason.startswith('target is button "Cancel" in dialog "Delete all 312 photos?')
 
 

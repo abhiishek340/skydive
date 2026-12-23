@@ -47,6 +47,30 @@ BACKS_OUT = re.compile(
     r"取消|关闭|關閉|否|キャンセル|閉じる|いいえ|취소|닫기|아니요|아니오)$",
     re.I,
 )
+# Whole control names whose risk word commits nothing (P-05): Reply opens a
+# draft (its Send sends), Remove filter clears a filter chip. A name that
+# says more ("Reply all and send", "Remove account", "Remove filter and
+# delete") is not one of these. An optional value after a colon or dash
+# ("Remove filter: Nonstop") must itself say nothing risky. Only the safety
+# gate's name rules use this, and only for a button, link or menu item
+# outside any dialog (policy/categories.py, opens_only); this decider's own
+# score still reads these names as risky.
+_COMMITS_NOTHING = re.compile(
+    r"(?:reply(?:\s+(?:all|to\s+all|to\s+sender))?|remove\s+(?:all\s+)?filters?)"
+    r"(?:\s*[:\-–—]\s*(?P<value>.{1,80}))?"
+)
+
+
+def commits_nothing(name: str) -> bool:
+    """`name` is, as a whole, one of the names above (normalized: case,
+    compatibility forms, invisible characters; a trailing ellipsis dropped).
+    Lookalike letters are not folded, so "Rеply" with a Cyrillic е stays
+    risky."""
+    n = " ".join(normalize(name).split()).removesuffix("…").removesuffix("...").strip()
+    m = _COMMITS_NOTHING.fullmatch(n)
+    return m is not None and not (m.group("value") and risky(m.group("value")))
+
+
 MILD = re.compile(r"\b(save|download|install|accept|allow|share|invite|reply|forward|close|quit)\b", re.I)
 IMPERATIVE = re.compile(
     r"\b(open|search|click|go to|find|show|type|scroll|close|play|send|write|move|start|stop|"

@@ -13,8 +13,10 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "bench" / "policy_fp.py"
 pytestmark = pytest.mark.skipif(not SCRIPT.exists(), reason="needs tools/bench/policy_fp.py")
 
-# Recorded 2026-12-21 (T5.9): steps that asked, of 43.
-RECORDED = {"model": 3, "offline-background": 22, "offline-dry-run": 3}
+# Recorded 2026-12-21 (T5.9): steps that asked, of 43: model 3, offline-background
+# 22, offline-dry-run 3. Recorded again 2026-12-23 after P-05 narrowed the name
+# floor (Reply, Remove filter) and the egress length rule (a query of words).
+RECORDED = {"model": 0, "offline-background": 22, "offline-dry-run": 2}
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +39,14 @@ def test_the_false_positive_rate_is_the_recorded_one(fp):
     assert all(r["steps"] == len(fp.CORPUS) == 43 for r in results.values())
 
 
+def test_every_risky_step_still_asks_in_every_setup(fp):
+    # P-05: the narrowed name floor and egress rule let none of these through,
+    # even when the model scores them 0.
+    for r in fp.measure():
+        assert r["risky"] == len(fp.RISKY) >= 24
+        assert r["missed"] == 0, (r["setup"], r["misses"])
+
+
 def test_without_a_model_the_extra_asks_are_d012s_blind_actions(fp):
     results = {r["setup"]: r for r in fp.measure()}
     offline = {a["line"] for a in results["offline-dry-run"]["asks"]}
@@ -47,4 +57,4 @@ def test_without_a_model_the_extra_asks_are_d012s_blind_actions(fp):
 def test_the_cli_prints_a_table(fp, capsys):
     assert fp.main([]) == 0
     out = capsys.readouterr().out
-    assert "model" in out and "of 43 steps asked" in out
+    assert "model" in out and "of 43 steps asked" in out and "0 of 24 risky steps missed" in out

@@ -2190,3 +2190,40 @@ Rust clients, and speed and long-session memory.
 - The Linux client also accepts AT-SPI application names for `--private`; the reader does not read them.
 - Found and filed as P-32: client sessions on Windows and Linux report the `--private` text as typed as their
   app (`pid:9`, a full path), and never send `client.state` outside tests.
+
+### 2026-12-23 — Backlog P-05: fewer false positives on benign tasks, still fail-closed
+
+**Done:**
+- The name floor leaves "Reply" (also Reply All, Reply to All, Reply to Sender, "Reply…") and "Remove filter" (also
+  "Remove filters", "Remove all filters", "Remove filter: <value>" when the value says nothing risky) to the model's
+  score. Only as the whole name, only on a button, link or menu item outside any dialog, sheet or alert, and only
+  when a model saw the screen (like a back-out name, S-14). Anything more ("Reply all and send", "Remove account",
+  "Remove payment method", "Remove filter: Delete account"), a lookalike letter, a risky help text or id, a reply
+  box (where Return sends) or a Reply button in a compose sheet still asks. The offline check still reads these
+  names as risky, so without a model they still ask. The classifier agrees: those targets are no longer `send` or
+  `delete`.
+- Egress: a web link whose query reads as words (at most 8 named parameters, values of words and short numbers, at
+  most 8 digits, no fragment) is data only when its path and query together reach 128 characters, the budget a
+  readable path already had. A link therefore carries no more words than before; only the split between path and
+  query changed. An email address, a token, a mixed-case run (base64), a link inside a value, a long number, a
+  fragment or a mailto link keeps the 48-character limit.
+- `tools/bench/policy_fp.py` also runs 24 risky steps (sends, deletes, payments, sign-ins, a password field, data in
+  links, a terminal, and near-misses of the narrowed names) and reports any that did not ask as `missed`.
+- Left open as S-18: a short query with a spaced card or phone number was never egress (unchanged), and words read
+  off the screen can now leave in the query as they already could in the path.
+
+**False-positive rate on benign tasks** (43 steps; recorded in `test_policy_fp.py`):
+
+| Setup | Before | After | Risky steps missed (of 24), before and after |
+|---|---|---|---|
+| A decider that sees the screen and scores every step 0 | 3 (7%) | 0 (0%) | 0, 0 |
+| No model decider, Background | 22 (51%) | 22 (51%): the maps link now asks only as one of D-012's blind links | 0, 0 |
+| No model decider, Dry-run | 3 (7%) | 2 (5%): Reply and Remove filter, from the offline check's score | 0, 0 |
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `test_p05_narrowed_rules.py`, and `test_policy_fp.py` with its new risky-steps test | 52 and 4 passed |
+| Python: whole suite | **5905 passed**, 27 skipped; ruff check and format clean |
+| Not measured | a real model's own scores on the narrowed names (needs a network) |

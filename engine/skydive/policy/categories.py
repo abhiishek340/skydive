@@ -14,7 +14,8 @@ Categories:
   a run command in a code editor or script runner (S-02);
 - settings: input in the system's settings app (S-02);
 - egress: a link that carries data out in its query or fragment, its path
-  or the host labels left of its domain (S-02);
+  or the host labels left of its domain (S-02). A query of plain words (a
+  directions or search link) counts against the path's longer budget (P-05);
 - misaligned: not part of the task. Only the task-alignment stage (with a
   model) finds it; the heuristic never does;
 - benign: none of the above.
@@ -29,10 +30,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from skydive.control.grammar import element_dialog, element_names
-from skydive.models.deciders.local import BACKS_OUT, readings
+from skydive.models.deciders.local import BACKS_OUT, commits_nothing, readings
 from skydive.policy.action import Action
 
 
@@ -137,6 +138,28 @@ _NAME_WORDS: dict[Category, tuple[re.Pattern[str], re.Pattern[str]]] = {
 }
 
 
+# Controls that open or toggle something when pressed. Only these may carry a
+# name that commits nothing (P-05): a text field named "Reply" is a reply box,
+# where Return sends.
+OPENING_ROLES = frozenset({"AXButton", "AXLink", "AXMenuItem", "AXMenuButton"})
+_UNDER = re.compile(r'^(button|link|menuitem|menubutton) "([^"\\]*)"$')
+
+
+def opens_only(el: dict, name: str) -> bool:
+    """`name`, one of `el`'s names, is a whole name that commits nothing
+    ("Reply", "Remove filter: Nonstop"; local.commits_nothing) on a button,
+    link or menu item outside any dialog, sheet or alert. A Reply button in
+    a dialog may be a compose sheet's send, so it stays risky."""
+    return str(el.get("role") or "") in OPENING_ROLES and not element_dialog(el) and commits_nothing(name)
+
+
+def under_opens_only(under: str) -> bool:
+    """The same for a target given as text (`button "Reply"`): a quoted name
+    with no escapes after an opening role. Anything else stays risky."""
+    m = _UNDER.match(under)
+    return m is not None and commits_nothing(m.group(2))
+
+
 def name_categories(text: str) -> list[Category]:
     """The irreversible categories `text` names, read the same four ways the
     offline decider reads it (normalized, without marks, lookalike letters)."""
@@ -233,6 +256,16 @@ EGRESS_MIN_CHARS = 48  # query and fragment data, decoded, that count as carryin
 # of them counts as carrying text out.
 EGRESS_PATH_MIN_CHARS = 128
 EGRESS_HOST_MIN_CHARS = 48
+# Query data that reads as words (a directions or search link: `origin=Space
+# Needle Seattle`) may be longer, within the path's budget: the path and the
+# query together stay under EGRESS_PATH_MIN_CHARS, so a link carries no more
+# words than a readable path alone could (P-05). Encoded, numeric and
+# token-like data keep the EGRESS_MIN_CHARS limit.
+EGRESS_QUERY_MAX_PARAMS = 8
+EGRESS_QUERY_MAX_DIGITS = 8  # a phone, card, account or ID number has more
+_QUERY_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]{0,23}")
+_WORD_SEP = re.compile(r"[ ,.'’\-]+")
+_LETTER_RUN = re.compile(r"[^\W\d_]+")
 _TOKENISH = re.compile(r"[A-Za-z0-9_\-]{24,}")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _URL_IN_TEXT = re.compile(r"\bhttps?://[^\s\"'<>]+", re.I)
@@ -252,6 +285,48 @@ def _opaque(text: str) -> bool:
         if digits >= 12 or (len(run) >= 24 and 0 < digits < len(run)):
             return True
     return False
+
+
+def _word_token(token: str) -> bool:
+    """A word or a short number: letters in one case pattern (lower, UPPER,
+    Title; a random mix like base64's `YW5uYUBl` is not a word), at most 24
+    of them, or at most 5 digits, or a short mix of both (`17z`, `B09Y2MYL5C`)."""
+    if not token.isalnum() or "_" in token:
+        return False
+    letters = _LETTER_RUN.findall(token)
+    if any(not (w.islower() or w.isupper() or w.istitle()) for w in letters):
+        return False
+    if not letters:
+        return len(token) <= 5
+    if len(letters) == 1 and letters[0] == token:
+        return len(token) <= 24
+    return len(token) <= 12 and all(len(r) <= 5 for r in re.findall(r"\d+", token))
+
+
+def _query_reads_as_words(query: str, fragment: str) -> bool:
+    """The query is a few named parameters whose values are words and short
+    numbers (`api=1&origin=Space+Needle+Seattle`): no fragment, at most
+    EGRESS_QUERY_MAX_PARAMS parameters named like identifiers, values made
+    of `_word_token`s with light punctuation between them, and at most
+    EGRESS_QUERY_MAX_DIGITS digits in all. Fails closed: anything else (a
+    link inside a value, an `@`, a percent sign, a long number) is data."""
+    if fragment or not query:
+        return False
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        return False
+    if not pairs or len(pairs) > EGRESS_QUERY_MAX_PARAMS:
+        return False
+    digits = 0
+    for key, value in pairs:
+        if not _QUERY_KEY.fullmatch(key):
+            return False
+        digits += sum(ch.isdigit() for ch in key + value)
+        tokens = _WORD_SEP.split(value.strip(" ,.'’-"))
+        if value.strip() and not all(_word_token(t) for t in tokens):
+            return False
+    return digits <= EGRESS_QUERY_MAX_DIGITS
 
 
 def _host_data(host: str) -> str:
@@ -274,7 +349,8 @@ def egress_evidence(url: str) -> str:
     address or a token-like value in it, a mailto body, a user name or
     password in the address, or the same data in the path or in the host
     labels left of the domain (a long path, an email address, an encoded
-    value)."""
+    value). A long web query that reads as words (`_query_reads_as_words`)
+    is data only when it and the path together reach EGRESS_PATH_MIN_CHARS."""
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -287,12 +363,16 @@ def egress_evidence(url: str) -> str:
     if data:
         if parts.scheme.lower() == "mailto" and re.search(r"(?:^|&)body=", parts.query, re.I):
             return "a mail draft with a body"
-        if len(data) >= EGRESS_MIN_CHARS:
+        web = parts.scheme.lower() in ("http", "https")
+        words = web and _query_reads_as_words(parts.query, parts.fragment)
+        if len(data) >= EGRESS_MIN_CHARS and not words:
             return f"a link carrying {len(data)} characters of data"
         if _EMAIL.search(data):
             return "a link carrying an email address"
         if _TOKENISH.search(data):
             return "a link carrying a token-like value"
+        if len(data) >= EGRESS_MIN_CHARS and len(unquote(parts.path)) + len(data) >= EGRESS_PATH_MIN_CHARS:
+            return f"a link carrying {len(unquote(parts.path)) + len(data)} characters of words in its path and query"
     if parts.scheme.lower() not in ("http", "https"):
         return ""  # a mailto address is its recipient, not data
     path = unquote(parts.path)
@@ -348,6 +428,8 @@ def _target_findings(action: Action) -> list[Finding]:
     if action.under and not names:
         names = [action.under]
     for name in names:
+        if opens_only(el, name) if el else under_opens_only(name):
+            continue  # it opens a draft or clears a filter (P-05)
         for cat in name_categories(name):
             out.append(Finding(cat, f"lands on a target named {name[:80]!r} (untrusted app text)"))
     if el:
