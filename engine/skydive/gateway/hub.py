@@ -38,6 +38,7 @@ from skydive.policy.never_touch import NeverTouchRefused
 from skydive.storage import pictures
 from skydive.storage.queue import QueueStore
 from skydive.system.config import Config
+from skydive.system.telemetry import prune_run_logs
 
 # The longest control request line (MCP and friends): an act of many long
 # `type` lines, or a request of MAX_REQUEST_CHARS emoji, is far past
@@ -300,6 +301,8 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     token = token or new_token()
     # Receipt pictures past their limits go, whether pictures are on or not (P-25).
     pictures.expire(cfg)
+    # Run log retention, at every brain start (also when this brain writes no run logs).
+    prune_run_logs(cfg)
     audit = (
         AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
         if cfg.audit_log

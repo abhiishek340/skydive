@@ -122,6 +122,10 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "data_dir",
         "runs_dir",
         "log_sessions",
+        # Run log retention: a cloned repo must not delete the user's run logs
+        # (nor keep them forever).
+        "run_log_keep_days",
+        "run_log_keep_mb",
         # Which display is captured, and the frame guard's allowed box.
         "display",
         "pointer_guard_box",
@@ -382,6 +386,12 @@ class Config:
     # a log could end up committed to someone's repository).
     runs_dir: str = RUNS_IN_DATA_DIR
     log_sessions: bool = False  # serve: write one JSONL timing log per app session to runs_dir
+    # Run log retention: at every brain start and after each run is written,
+    # run logs last written more than run_log_keep_days ago are removed, then
+    # the oldest until the runs folder's logs fit run_log_keep_mb MiB. Whole
+    # files only, never the log of a run still going. 0 turns a limit off.
+    run_log_keep_days: int = 30
+    run_log_keep_mb: int = 100
     data_dir: str = str(Path.home() / ".skydive")
     # Per-app notes (data_dir/app-notes.json, `skydive notes`): sent to the
     # model only for the app they are written for. False: never sent. A
@@ -824,7 +834,14 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
             "act_min_confidence must be between 0 (off) and 1 "
             "(check --act-min-confidence, SKYDIVE_ACT_MIN_CONFIDENCE or the config file)"
         )
-    for key in ("audit_keep_days", "audit_keep_mb", "receipt_pictures_keep_days", "receipt_pictures_keep_mb"):
+    for key in (
+        "audit_keep_days",
+        "audit_keep_mb",
+        "receipt_pictures_keep_days",
+        "receipt_pictures_keep_mb",
+        "run_log_keep_days",
+        "run_log_keep_mb",
+    ):
         if getattr(cfg, key) < 0:
             raise ConfigError(f"{key} must be 0 (no limit) or more (check SKYDIVE_{key.upper()} or the config file)")
     if cfg.daily_budget_usd < 0 or not math.isfinite(cfg.daily_budget_usd):

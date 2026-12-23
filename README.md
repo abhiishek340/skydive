@@ -256,6 +256,8 @@ deny = ["all"]
 | `data_dir` | `~/.skydive` | Tasks, session token, notes, audit and cost logs | no |
 | `runs_dir` | `data_dir/runs` | Run timing logs | no |
 | `log_sessions` | `false` | `serve`: one timing log per app session | no |
+| `run_log_keep_days` | `30` | At each brain start and after each run, remove run logs older than this; 0 = keep | no |
+| `run_log_keep_mb` | `100` | Then remove the oldest until the runs folder's logs fit; 0 = no limit | no |
 | `app_notes` | `true` | Send per-app notes to the model, for their app only | no |
 
 Any setting also works as `SKYDIVE_<KEY>` (lists comma-separated; tables not supported), e.g. `SKYDIVE_MAX_TURNS=6`.
@@ -289,7 +291,7 @@ Template: `.env.example`. Another variable name: `--key-env anthropic=MY_KEY`.
 
 | Path | Holds |
 |---|---|
-| `~/.skydive` | Tasks, session token, per-app notes, run logs, audit and cost logs |
+| `~/.skydive` | Tasks, session token, per-app notes, run logs (`runs/`, kept 30 days or 100 MB), audit and cost logs |
 | `~/Library/Application Support/SkyDive/models` | On-device speech models (`~/.skydive/models` off macOS) |
 | `~/Library/Logs/SkyDive/brain.log` | The app's engine log |
 

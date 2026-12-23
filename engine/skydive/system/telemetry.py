@@ -17,17 +17,22 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import uuid
 from codecs import BOM_UTF8
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from skydive.control.grammar import VERB_ALIASES, Command, Rejected, parse_line
 from skydive.policy.redaction import redact, secrets_in_use
 from skydive.system.clock import SessionClock
+from skydive.system.retention import prune_files
+
+if TYPE_CHECKING:
+    from skydive.system.config import Config
 
 TYPED_PLACEHOLDER = '"[typed text]"'
 # Every spelling the grammar turns into a `type` command: `type` and its
@@ -228,6 +233,22 @@ def scrub(value: Any, secrets: Sequence[str] | None = None) -> Any:
     return value
 
 
+# A run log's name, as Telemetry writes it: a serve session's id (`s_` and 32
+# hex digits) or a CLI run's (date, time and 6 hex digits). Retention removes
+# only files named so: nothing else in the runs folder is SkyDive's to delete.
+RUN_LOG_NAME = re.compile(r"(?:s_[0-9a-f]{32}|\d{8}-\d{6}-[0-9a-f]{6})\.jsonl")
+# The run logs this process has open (names): a task still running keeps its
+# log, however long ago it was last written. Read from a prune thread too.
+_OPEN_LOGS: dict[str, int] = {}
+_OPEN_LOCK = threading.Lock()
+
+
+def open_run_logs() -> frozenset[str]:
+    """Names of the run logs this process is writing."""
+    with _OPEN_LOCK:
+        return frozenset(_OPEN_LOGS)
+
+
 class Telemetry:
     def __init__(self, runs_dir: str | Path, clock: SessionClock, session_id: str | None = None, enabled: bool = True):
         self.clock = clock
@@ -236,6 +257,7 @@ class Telemetry:
         self.path: Path | None = None
         self._fh = None
         self.failed: str | None = None  # why writing stopped (event), if it did
+        self._registered = False  # in _OPEN_LOGS until close(), even after a write failed
         if enabled:
             d = Path(runs_dir)
             # The runs dir and every log are owner-only: even scrubbed, a run log
@@ -244,6 +266,9 @@ class Telemetry:
             self.path = d / f"{self.session_id}.jsonl"
             fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
             self._fh = os.fdopen(fd, "a", encoding="utf-8")
+            with _OPEN_LOCK:
+                _OPEN_LOGS[self.path.name] = _OPEN_LOGS.get(self.path.name, 0) + 1
+            self._registered = True
 
     def event(self, type_: str, **fields: Any) -> None:
         """Append one event. A write that fails (the disk is full, the folder
@@ -267,6 +292,45 @@ class Telemetry:
             fh, self._fh = self._fh, None
             with suppress(OSError):  # flushing the last lines can fail on a full disk too
                 fh.close()
+        if self._registered and self.path is not None:
+            self._registered = False
+            with _OPEN_LOCK:
+                left = _OPEN_LOGS.pop(self.path.name, 1) - 1
+                if left > 0:
+                    _OPEN_LOGS[self.path.name] = left
+
+
+def prune_runs(
+    directory: str | Path,
+    *,
+    keep_days: int,
+    keep_mb: int,
+    keep: Iterable[Path] = (),
+    now: float | None = None,
+) -> list[Path]:
+    """Remove whole run logs from the runs folder `directory`: those last
+    written more than `keep_days` ago, then the oldest until the run logs
+    total at most `keep_mb` MiB (0 turns a limit off). Only plain files named
+    like a run log (RUN_LOG_NAME); never a log this process still writes,
+    one in `keep`, or one written in the last day (another brain's).
+    Returns what was removed, oldest first. Never raises."""
+    names = open_run_logs() | {Path(p).name for p in keep}
+    return prune_files(
+        directory,
+        matches=RUN_LOG_NAME.fullmatch,
+        keep_days=keep_days,
+        keep_mb=keep_mb,
+        keep_names=names,
+        now=now,
+        what="run log",
+    )
+
+
+def prune_run_logs(cfg: Config, *, now: float | None = None) -> list[Path]:
+    """Apply `run_log_keep_days` and `run_log_keep_mb` to the runs folder
+    (`cfg.runs_path`): at every brain start and after each run is written.
+    A missing folder is left missing."""
+    return prune_runs(cfg.runs_path, keep_days=cfg.run_log_keep_days, keep_mb=cfg.run_log_keep_mb, now=now)
 
 
 class RunRecordError(ValueError):

@@ -61,11 +61,21 @@ def log_tail(path: Path, lines: int = LOG_LINES) -> str:
 
 
 def newest_run(runs_dir: Path) -> Path | None:
+    """The newest run log, or None. Retention (here or in another brain) may
+    remove a log between the listing and its stat: that one is skipped."""
+    newest: tuple[float, str, Path] | None = None
     try:
         logs = [p for p in runs_dir.glob("*.jsonl") if p.is_file()]
     except OSError:
         return None
-    return max(logs, key=lambda p: p.stat().st_mtime, default=None)
+    for p in logs:
+        try:
+            key = (p.stat().st_mtime, p.name, p)
+        except OSError:
+            continue
+        if newest is None or key > newest:
+            newest = key
+    return newest[2] if newest else None
 
 
 def run_timings(path: Path | None) -> str:

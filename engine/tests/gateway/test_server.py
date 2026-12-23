@@ -380,7 +380,7 @@ def test_region_freshness():
     s.tasks.close()
 
 
-def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
+def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch, tmp_path):
     from pathlib import Path
 
     from websockets.asyncio.client import connect
@@ -401,8 +401,8 @@ def test_brain_rejects_browser_origins_and_bad_handshakes(monkeypatch):
         monkeypatch.setattr(server, "listen", capture_port)
         monkeypatch.setattr(server, "socket_path", lambda port: Path(directory) / "test.sock")
         task = asyncio.create_task(
-            server.serve("127.0.0.1", 0, Config(audit_log=False))
-        )  # no audit file in the real home
+            server.serve("127.0.0.1", 0, Config(audit_log=False, data_dir=str(tmp_path)))
+        )  # no audit file in the real home, and no prune of its run logs
         try:
             uri = f"ws://127.0.0.1:{await asyncio.wait_for(ready, 5)}/v1/session"
             with pytest.raises(InvalidStatus) as error:
@@ -635,7 +635,7 @@ def test_inspect_overlay_and_say():
     asyncio.run(run())
 
 
-def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
+def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch, tmp_path):
     """The app checks the port with a bare connect-and-close; plain HTTP
     clients send Connection: close. Neither is worth a traceback in
     brain.log. Since websockets 17 no failed handshake logs an error, a
@@ -670,8 +670,8 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
         monkeypatch.setattr(server, "listen", capture_port)
         monkeypatch.setattr(server, "socket_path", lambda port: Path(directory) / "test.sock")
         task = asyncio.create_task(
-            server.serve("127.0.0.1", 0, Config(audit_log=False))
-        )  # no audit file in the real home
+            server.serve("127.0.0.1", 0, Config(audit_log=False, data_dir=str(tmp_path)))
+        )  # no audit file in the real home, and no prune of its run logs
         try:
             port = await asyncio.wait_for(ready, 5)
 

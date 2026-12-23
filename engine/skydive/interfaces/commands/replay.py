@@ -35,11 +35,19 @@ def cmd_replay(args: argparse.Namespace) -> int:
     else:
         path = Path(args.run)
     if path.is_dir():
-        latest = max(
-            (entry for entry in path.glob("*.jsonl") if entry.is_file()),
-            key=lambda entry: (entry.stat().st_mtime_ns, entry.name),
-            default=None,
-        )
+        # Retention (run_log_keep_days, run_log_keep_mb) may remove a log
+        # between the listing and its stat: that one is skipped.
+        latest: Path | None = None
+        newest: tuple[int, str] | None = None
+        for entry in path.glob("*.jsonl"):
+            try:
+                if not entry.is_file():
+                    continue
+                key = (entry.stat().st_mtime_ns, entry.name)
+            except OSError:
+                continue
+            if newest is None or key > newest:
+                newest, latest = key, entry
         if latest is None:
             emit(f"no runs in {path}")
             return 1

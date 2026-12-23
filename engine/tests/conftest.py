@@ -9,6 +9,7 @@ fix the cause, then delete the line.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -137,3 +138,31 @@ def _no_text_recognition_by_default(monkeypatch: pytest.MonkeyPatch):
     Vision exists only on a Mac runner, and a test must not pass there and
     differ elsewhere. OCR tests install their own reader."""
     monkeypatch.setattr("skydive.agent.planner.shared_reader", lambda setting="auto": None)
+
+
+# The user's own data folder, as it is before any test changes HOME.
+_REAL_DATA_DIR = (Path.home() / ".skydive").resolve()
+
+
+@pytest.fixture(autouse=True)
+def _never_prune_the_users_run_logs(monkeypatch: pytest.MonkeyPatch):
+    """Run log retention runs at every brain start and after each run: a test
+    whose Config keeps the default data_dir would prune the run logs of the
+    person running the tests. Such a prune removes nothing and fails the test:
+    give the Config a data_dir (or runs_dir) under tmp_path."""
+    from skydive.system import telemetry
+
+    real = telemetry.prune_files
+    problems: list[str] = []
+
+    def guarded(directory, **kw):
+        folder = Path(directory).expanduser().resolve()
+        if folder == _REAL_DATA_DIR or _REAL_DATA_DIR in folder.parents:
+            problems.append(str(folder))
+            return []
+        return real(directory, **kw)
+
+    monkeypatch.setattr(telemetry, "prune_files", guarded)
+    yield
+    if problems:
+        pytest.fail("this test pruned the real data folder's run logs: " + ", ".join(sorted(set(problems))))

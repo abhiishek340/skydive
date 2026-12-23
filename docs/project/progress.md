@@ -2764,3 +2764,39 @@ before and after the change):
 | Swift: whole suite | **917 passed** (311 + 362 + 244), 9 skipped (repo-brain tests: no `.venv` in this worktree); `make ci-swift-lint` clean |
 | Rust: whole suite against this brain (`SKYDIVE_PYTHON`, `--test-threads=1`) | **376 passed**, 0 failed, 4 ignored; `brain_e2e.rs` 12 passed. No Rust file changed (fmt and clippy not rerun) |
 | Not run | a real Mac with several displays (fake clients only). Left open: the first all-displays frame of a session (or after one display) is not held, so a broken first frame with a late meta can be seen for those milliseconds before it is dropped |
+
+### 2026-12-23 — Run logs are pruned: `run_log_keep_days` and `run_log_keep_mb`
+
+**Done:**
+- Run logs (`runs/*.jsonl` in the data folder, or `runs_dir`) were never removed and grew without end. New settings
+  `run_log_keep_days` (default 30) and `run_log_keep_mb` (default 100): run logs last written more than that many
+  days ago are removed, then the oldest until the runs folder's logs fit. 0 turns a limit off; a negative value is
+  refused at load. Like the audit log's limits, a working-directory `skydive.toml` may not set them (a cloned repo
+  must not delete the user's run logs, nor keep them forever).
+- When: at every brain start (`serve`, also with `log_sessions` off; `skydive run` once its own log is open), after
+  each served task ends in a session that writes a run log (off the event loop), and when `skydive run` finishes.
+- What is never removed: a log this process still writes (every open `Telemetry` registers its file until
+  `close()`, also after a write failed, so an idle session's weeks-old log stays), a log written in the last day
+  (another brain's, the audit log's rule), and anything that is not a plain file named like a run log
+  (`s_` + 32 hex digits, or `YYYYMMDD-HHMMSS-` + 6 hex digits): links (never followed), folders, hand-made names,
+  `costs.jsonl`. Only the runs folder is scanned. A file that cannot be removed is reported on stderr, never raised.
+- The rule lives in `system/retention.py` (`prune_files`), with the run-log name and open-log registry in
+  `system/telemetry.py` (`prune_runs`, `prune_run_logs`). `policy/audit.py` `prune` is untouched (another change
+  adds a `suffix` parameter there); it can move onto `prune_files` later.
+- Readers of run logs: nothing depends on old logs. Receipts are built in memory and sent with `task.receipt`;
+  History replay re-sends the request; the routine runner keeps routines in the session. The two readers that list
+  the folder, `skydive replay` (latest run) and the diagnostics bundle's `last-run.txt`, crashed when a log was
+  pruned between the listing and its `stat` (`FileNotFoundError`): both now skip it and take the next newest.
+  Replaying a pruned path says `cannot replay ...: No such file or directory`; an emptied folder says `no runs in`.
+- Tests guard the user's data: an autouse fixture (`engine/tests/conftest.py`) fails any test that would prune the
+  real `~/.skydive`, and removes nothing. It caught two serve tests in `test_server.py` (now given a `tmp_path`
+  data folder) and four CLI tests that stub `_run_async` (the end-of-run prune now lives inside it).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests: `engine/tests/system/test_run_log_retention.py` (26): names, age, size (oldest first), zero limits, a log written in the last day, the running task's log (also after a failed write), links, folders and other names untouched, a missing folder (not created), an unlink failure, defaults, user config, negative values, working-directory config, brain start, a served task (an idle session's old open log stays), a CLI run, readers (diagnostics and replay with a log pruned mid-listing, a pruned path, an emptied folder) | all passed; the wiring and both reader races failed before the fix |
+| Python: whole suite (base `36c5e39` plus this change) | **6424 passed**, 27 skipped, 2 xfailed |
+| ruff check, ruff format --check | clean |
+| Swift, Rust | **not run**: no Swift or Rust file changed |

@@ -70,6 +70,16 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
+    try:
+        return await _run_task(args, cfg)
+    finally:
+        from skydive.system.telemetry import prune_run_logs
+
+        # The run is written: run log retention (this run's log is recent, so it stays).
+        prune_run_logs(cfg)
+
+
+async def _run_task(args: argparse.Namespace, cfg: Config) -> int:
     from skydive.agent import Brain, BrainConfig, Printer, timing_table
     from skydive.agent.external_tools import ExternalTools
     from skydive.agent.receipt import receipt_text
@@ -91,12 +101,13 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
     from skydive.policy.gate import decider_sees_screen
     from skydive.storage.tasks import TaskStore
     from skydive.system.clock import SessionClock
-    from skydive.system.telemetry import Telemetry
+    from skydive.system.telemetry import Telemetry, prune_run_logs
 
     live = bool(args.live)
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_path, clock)
+    prune_run_logs(cfg)  # run log retention at the brain's start; this run's open log stays
     mode = "LIVE" if live else "dry-run (nothing is injected)"
     out(f"skydive {__version__} | mode={mode} | session {tele.session_id}")
 

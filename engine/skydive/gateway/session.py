@@ -94,7 +94,7 @@ from skydive.system.clock import SessionClock
 from skydive.system.config import Config, split_spec
 from skydive.system.keys import key_vendor
 from skydive.system.platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
-from skydive.system.telemetry import mask_inputs, scrub
+from skydive.system.telemetry import mask_inputs, prune_run_logs, scrub
 from skydive.system.types import Frame
 from skydive.voice.dictation import tidy
 from skydive.voice.stt import voice_stays_local
@@ -1331,6 +1331,10 @@ class Session:
 
     def after_task(self, t: Task) -> None:
         """A task ended: a failure pauses the queue, otherwise the next request starts."""
+        if self.telemetry is not None:
+            # Its run is written: run log retention, off the event loop. This
+            # session's log (and every other open one) stays (prune_runs).
+            self._in_background(asyncio.to_thread(prune_run_logs, self.cfg))
         ending = self.task_service.endings.get(t.id, {})
         if ending.get("status") not in (None, "done", "asked") and self.queue:
             self.queue_paused = True  # start them from the task list once you have looked

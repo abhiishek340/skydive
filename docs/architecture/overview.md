@@ -74,7 +74,7 @@ flowchart LR
 | `live` | Realtime agent and its backends |
 | `pointer` | Optional pointer-model lane |
 | `storage` | SQLite task store, saved routines, per-app notes |
-| `system` | Configuration, platform rules, clocks, telemetry, shared types, signed updates, which key a model spec needs (`keys.py`) |
+| `system` | Configuration, platform rules, clocks, telemetry (run logs) and log retention (`retention.py`), shared types, signed updates, which key a model spec needs (`keys.py`) |
 | `interfaces` | CLI: the parser in `cli.py`, one module per command in `commands/` (`run`, `doctor`, `serve`, `notes`, `replay`, `bench`); MCP server (`mcp_server.py`), Live benchmark |
 
 Imports are absolute (`from skydive.policy.gate import SafetyGate`), and packages never import "up" into
