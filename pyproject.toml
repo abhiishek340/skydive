@@ -25,29 +25,34 @@ classifiers = [
 # Exact pins on purpose: this tool injects input into your computer, so the
 # dependency set is fixed and reviewed. Bump deliberately.
 dependencies = [
-  # MCP SDK and its additional runtime dependencies. 1.30.0 fixes the
-  # advisories on 1.26.0 (GHSA-jpw9-pfvf-9f58, GHSA-hvrp-rf83-w775,
-  # GHSA-vj7q-gjh5-988w and others); no new dependencies.
-  "mcp==1.30.0",
+  # MCP SDK and its additional runtime dependencies. mcp 2 moved the wire
+  # types into mcp-types and HTTP onto httpx2 (with httpcore2 and truststore),
+  # added opentelemetry-api, and no longer needs httpx-sse, pydantic-settings
+  # or python-dotenv. Held at 2.3.0: 2.4 drops the generated "title" keys from
+  # the published tool schemas and compacts tool JSON text, so moving to it
+  # changes what MCP clients see. No advisory affects 2.3.0.
+  "mcp==2.3.0",
+  "mcp-types==2.3.0",
   "annotated-types==0.8.0",
   "attrs==26.1.0",
   "cffi==2.1.1",
   "pycparser==3.12",
   "click==8.5.1",
   "cryptography==51.0.1",
-  "httpx-sse==0.4.3",
+  "httpcore2==2.18.1",
+  "httpx2==2.18.1",
   "jsonschema==4.26.0",
   "jsonschema-specifications==2025.9.1",
   "pydantic==2.14.4",
   "pydantic-core==2.50.5",
-  "pydantic-settings==2.16.4",
   "pyjwt==2.15.1",
-  "python-dotenv==1.2.4",
+  "opentelemetry-api==1.46.2",
   "python-multipart==0.0.34",
   "referencing==0.37.0",
   "rpds-py==2026.9.1",
   "sse-starlette==3.8.0",
   "starlette==1.10.0",
+  "truststore==0.10.5",
   "typing-inspection==0.4.5",
   "uvicorn==0.57.0",
 

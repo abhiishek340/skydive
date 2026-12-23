@@ -74,26 +74,31 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 
 | Package | Version | Licence |
 |---|---|---|
-| mcp | 1.30.0 | MIT License |
+| mcp | 2.3.0 | MIT License |
+| mcp-types | 2.3.0 | MIT License |
 | annotated-types | 0.8.0 | MIT |
 | attrs | 26.1.0 | MIT |
 | cffi | 2.1.1 | MIT-0 |
 | pycparser | 3.12 | BSD-3-Clause |
 | click | 8.5.1 | BSD-3-Clause |
 | cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
-| httpx-sse | 0.4.3 | MIT |
+| httpx-sse | 0.4.3 (releases before the mcp 2 update only) | MIT |
+| httpcore2 | 2.18.1 | BSD-3-Clause |
+| httpx2 | 2.18.1 | BSD-3-Clause |
 | jsonschema | 4.26.0 | MIT |
 | jsonschema-specifications | 2025.9.1 | MIT |
 | pydantic | 2.14.4 | MIT |
 | pydantic-core | 2.50.5 | MIT |
-| pydantic-settings | 2.16.4 | MIT |
+| pydantic-settings | 2.16.4 (releases before the mcp 2 update only) | MIT |
 | pyjwt | 2.15.1 | MIT |
-| python-dotenv | 1.2.4 | BSD-3-Clause |
+| python-dotenv | 1.2.4 (releases before the mcp 2 update only) | BSD-3-Clause |
+| opentelemetry-api | 1.46.2 | Apache-2.0 |
 | python-multipart | 0.0.34 | Apache-2.0 |
 | referencing | 0.37.0 | MIT |
 | rpds-py | 2026.9.1 | MIT |
 | sse-starlette | 3.8.0 | BSD-3-Clause |
 | starlette | 1.10.0 | BSD-3-Clause |
+| truststore | 0.10.5 | MIT |
 | typing-inspection | 0.4.5 | MIT |
 | uvicorn | 0.57.0 | BSD-3-Clause |
 | httpx | 0.29.0 | BSD-3-Clause |

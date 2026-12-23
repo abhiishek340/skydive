@@ -177,7 +177,7 @@ class ExternalTools:
                 for t in listed:
                     if t.name in spec.allow:
                         desc = " ".join((t.description or "").split())[:MAX_DESCRIPTION]
-                        tool = Tool(spec.name, t.name, desc, dict(t.inputSchema or {}))
+                        tool = Tool(spec.name, t.name, desc, dict(t.input_schema or {}))
                         self.tools[tool.qualified] = tool
 
     def offered(self) -> list[Tool]:
@@ -217,8 +217,8 @@ class ExternalTools:
             self.failed[tool.server] = type(exc).__name__
             raise RuntimeError(f"{qualified} failed: {type(exc).__name__}") from exc
         parts = [getattr(c, "text", "") for c in result.content if getattr(c, "type", "") == "text"]
-        text = "\n".join(p for p in parts if p) or ("(no text result)" if not result.isError else "(the tool failed)")
-        if result.isError:
+        text = "\n".join(p for p in parts if p) or ("(no text result)" if not result.is_error else "(the tool failed)")
+        if result.is_error:
             text = "error: " + text
         return text[:MAX_RESULT]
 
