@@ -43,6 +43,8 @@ public enum EventType {
     public static let commands = "computer.commands"
     /// The brain stopped the run: a `wait` it names that is running ends now.
     public static let commandsCancel = "computer.commands.cancel"
+    /// Take a new picture now and send it as a frame (capability `frame.request`).
+    public static let frameRequest = "media.frame.request"
     public static let safetyStarted = "computer.safety.started"
     public static let safetyFinished = "computer.safety.finished"
     public static let confirmRequest = "confirm.request"
@@ -663,6 +665,16 @@ public struct CommandsCancel: Codable, Equatable, Sendable {
     public var cmd_ids: [String]
     public init(cmdIDs: [String]) {
         self.cmd_ids = cmdIDs
+    }
+}
+
+/// The newest picture is too old to plan on (a still screen sends only
+/// heartbeats that repeat it): capture a new one now and send it as a frame,
+/// even when nothing changed. Only to clients with `frame.request`.
+public struct FrameRequest: Codable, Equatable, Sendable {
+    public var request_id: String
+    public init(requestID: String) {
+        self.request_id = requestID
     }
 }
 

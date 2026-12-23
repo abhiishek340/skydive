@@ -358,6 +358,18 @@ extension Wire {
         }
     }
 
+    public struct FrameRequest: Codable, Equatable, Sendable {
+        public var requestId: String
+
+        public init(requestId: String) {
+            self.requestId = requestId
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case requestId = "request_id"
+        }
+    }
+
     public struct HandsFreeState: Codable, Equatable, Sendable {
         public var on: Bool
         public var wakeWord: Bool?
@@ -949,6 +961,7 @@ extension Wire {
         case confirmClosed(ConfirmClosed)
         case confirmRequest(ConfirmRequest)
         case errorEvent(ErrorEvent)
+        case frameRequest(FrameRequest)
         case handsFreeState(HandsFreeState)
         case inkDraw(InkDraw)
         case labelUpdated(LabelUpdated)
@@ -982,6 +995,7 @@ extension Wire {
         "live.activity": "LiveActivity",
         "live.state": "LiveState",
         "live.transcript": "LiveTranscript",
+        "media.frame.request": "FrameRequest",
         "say": "SayEvent",
         "session.created": "SessionCreated",
         "task.receipt": "TaskReceipt",
@@ -1002,6 +1016,7 @@ extension Wire {
         case "confirm.closed": return .confirmClosed(try d.decode(ConfirmClosed.self, from: data))
         case "confirm.request": return .confirmRequest(try d.decode(ConfirmRequest.self, from: data))
         case "error": return .errorEvent(try d.decode(ErrorEvent.self, from: data))
+        case "media.frame.request": return .frameRequest(try d.decode(FrameRequest.self, from: data))
         case "handsfree.state": return .handsFreeState(try d.decode(HandsFreeState.self, from: data))
         case "ink.draw": return .inkDraw(try d.decode(InkDraw.self, from: data))
         case "computer.label.updated": return .labelUpdated(try d.decode(LabelUpdated.self, from: data))

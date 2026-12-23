@@ -266,6 +266,10 @@ public final class ClientSession {
         // offers the brain's routine candidates for the user to save.
         var c = SkyDive.capabilities + ["never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers", "routines"]
         if config.restoresQueue { c.append("queue_restore") }
+        // frame.request: this client takes a new picture when the brain asks
+        // (media.frame.request), since a still screen sends only heartbeats
+        // that repeat the last one (ScreenCapturer.quietTick).
+        if config.captureEnabled { c.append("frame.request") }
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -463,6 +467,18 @@ public final class ClientSession {
     }
 
     static let captureRetryDelay = 1.0
+
+    /// The brain wants a new picture before it plans (media.frame.request).
+    /// Without a running capture nothing is sent: the brain then stops the
+    /// task as for a stalled feed, instead of planning on the old picture.
+    func freshFrame(_ r: FrameRequest) {
+        guard capturing, let capturer, !capturer.stopped else {
+            events.log("frame request \(r.request_id.prefix(32)): not capturing")
+            return
+        }
+        events.log("frame request \(r.request_id.prefix(32)): taking a new picture")
+        capturer.captureFresh()
+    }
 
     /// False when target-app capture refused (app not on screen yet), the
     /// bound process exited, or the stream ended on its own.
@@ -953,6 +969,8 @@ public final class ClientSession {
             }
         case EventType.commandsCancel:
             if let c = try? env.payload(CommandsCancel.self) { cancelWait(c.cmd_ids) }
+        case EventType.frameRequest:
+            if let r = try? env.payload(FrameRequest.self) { freshFrame(r) }
         case EventType.safetyStarted, EventType.safetyFinished:
             if let s = try? env.payload(SafetyEvent.self) {
                 if env.type == EventType.safetyStarted { preview(s) }

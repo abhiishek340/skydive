@@ -2289,3 +2289,48 @@ Rust clients, and speed and long-session memory.
   apply to it; the Windows client's `--private` still takes no `pid:N`.
 - In Private mode the client's own `open` check now lists the app's name instead of the text typed (plus the
   process names it already read), so it can only refuse more.
+
+### 2026-12-23 — A still screen no longer reads as a stopped capture
+
+**Found by the FixtureApp e2e tester (HIGH):** in a Private session, a request after the shared app sat unchanged for
+over about 10 s often ended "The screen stopped updating for 14 s: check Screen Recording for SkyDive". The macOS
+client sent its 1 s heartbeat only when ScreenCaptureKit delivered a frame, and ScreenCaptureKit delivers none (often
+not even idle frames) for a window that does not change; the brain's feed check (`FEED_STALL_S` 10 s plus a 2 s
+grace) then took a healthy capture for a dead one. Frame gaps of up to 14 s were seen, and the opt-in `idle` scenario
+failed 2 of 3 runs. The same applied to a still whole screen, and in the all-displays frame a still display dropped
+out after 3 s.
+
+**Done:**
+- macOS client: while the stream runs, a timer (`ScreenCapturer.quietTick`) repeats the last frame once the
+  heartbeat passes without one: the same JPEG, `changed_rect` [] and the old picture's own `captured`, never a later
+  one. It stops with the stream (`stop`, `stream(_:didStopWithError:)`), and sends nothing while ScreenCaptureKit
+  reports no picture (blank, suspended, stopped), after a change whose frame never went out, or in Private mode
+  while the bound app is gone or shows no window. A capture that really stops (Screen Recording revoked, the
+  display asleep) still goes quiet, so the brain's stall message still fires.
+- ScreenCaptureKit's silence was not taken to mean "unchanged": the brain no longer plans on an old picture. New
+  brain-to-client event `media.frame.request` {request_id} (additive in v1; spec, generated Swift and Rust types),
+  sent only to clients with the new `frame.request` capability. Before each model turn, when the newest picture is
+  older than `PICTURE_FRESH_S` (2 s, counted from its `captured`), the brain asks for a new one and waits up to
+  `FRAME_REQUEST_WAIT_S` (3 s) for a frame captured just before it was sent; a heartbeat repeating the old picture
+  does not count. None in time: the task stops with the usual "The screen stopped updating" words and acts on
+  nothing. The macOS client declares the capability when it captures and answers with `SCScreenshotManager` (the
+  stream's own filter and configuration, through the usual change gate and mask), `captured` set to when it was
+  asked for; with all displays, each display takes its own picture and the composer sends it at once.
+- The Rust clients do not declare the capability: they grab the screen afresh for every frame, heartbeats included
+  (`protocol.rs` says so). Older clients are never sent the event and keep the old behaviour.
+- The FixtureApp `idle` scenario lives on the m4 line (commit `5ab0d8b`), not in this branch's base, so its update
+  is a separate patch, not run here: it waits for the picture to stand still for 11 s (counting the heartbeats that
+  came meanwhile, at least 8), then runs an instant request and, after another 11 s, a planned one, which must ask
+  for a new picture first; it joins the default set.
+- Filed as B-M11: Live act, MCP act and Insert run on the newest picture without asking for a new one.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New `test_quiet_feed.py` (heartbeats are not a stall; the turn asks for one new picture; a repeated old picture or no answer stops the task; a real stall is still reported, before any request; old clients are never asked; a recent picture needs no request) | 7 passed |
+| New `QuietStreamTests.swift` (a quiet stream heartbeats with the old picture and its own capture time; a stream that stopped on its own, a stopped capture, a no-picture status and a missed change send none; a new picture on request goes out unchanged with its own time; all displays compose it at once; the capability) | 10 passed |
+| Python: whole suite | **5932 passed**, 27 skipped; ruff check and format clean |
+| Swift: whole suite | 284 + 356 + 241 tests passed; `make ci-swift-lint` clean |
+| Rust: whole workspace, fmt, clippy `-D warnings` (host and Windows), `make check-windows`, `make check-linux` | 298 passed, 4 ignored; all clean |
+| Not run | the FixtureApp `idle` scenario (left to the designated FixtureApp tester); `SCScreenshotManager` against a real stream (the tests drive the capturer without one) |

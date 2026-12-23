@@ -68,6 +68,11 @@ pub mod ev {
     pub const TASK_RECEIPT: &str = "task.receipt";
     /// A watch started or ended (T11.4): only to clients with `watchers`.
     pub const WATCH_UPDATED: &str = "watch.updated";
+    /// Take a new picture now: only to clients with `frame.request`,
+    /// never to this one. It needs none: `Client::capture_once` grabs the
+    /// screen afresh for every frame, heartbeats included, so its newest
+    /// frame is never an old picture repeated.
+    pub const FRAME_REQUEST: &str = "media.frame.request";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 22] = [
@@ -94,7 +99,7 @@ pub const CLIENT_TO_BRAIN: [&str; 22] = [
     ev::HANDSFREE_STOP,
     ev::WATCH_CANCEL,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 22] = [
+pub const BRAIN_TO_CLIENT: [&str; 23] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -117,6 +122,7 @@ pub const BRAIN_TO_CLIENT: [&str; 22] = [
     ev::VOICE_TRANSCRIPT,
     ev::TASK_RECEIPT,
     ev::WATCH_UPDATED,
+    ev::FRAME_REQUEST,
 ];
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.

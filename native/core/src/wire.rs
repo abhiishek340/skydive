@@ -368,6 +368,12 @@ pub struct ErrorEvent {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct FrameRequest {
+    pub request_id: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct HandsFreeState {
     pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -684,6 +690,7 @@ pub enum BrainData {
     ConfirmClosed(ConfirmClosed),
     ConfirmRequest(ConfirmRequest),
     ErrorEvent(ErrorEvent),
+    FrameRequest(FrameRequest),
     HandsFreeState(HandsFreeState),
     InkDraw(InkDraw),
     LabelUpdated(LabelUpdated),
@@ -701,7 +708,7 @@ pub enum BrainData {
 }
 
 /// Event name and payload type name, for every brain-to-client event.
-pub const BRAIN_EVENTS: [(&str, &str); 22] = [
+pub const BRAIN_EVENTS: [(&str, &str); 23] = [
     ("ax.query", "AXQuery"),
     ("clock.report", "ClockReport"),
     ("computer.commands", "CommandsEvent"),
@@ -717,6 +724,7 @@ pub const BRAIN_EVENTS: [(&str, &str); 22] = [
     ("live.activity", "LiveActivity"),
     ("live.state", "LiveState"),
     ("live.transcript", "LiveTranscript"),
+    ("media.frame.request", "FrameRequest"),
     ("say", "SayEvent"),
     ("session.created", "SessionCreated"),
     ("task.receipt", "TaskReceipt"),
@@ -739,6 +747,7 @@ pub fn decode(event: &str, data: &Value) -> Result<Option<BrainData>, String> {
         "confirm.closed" => BrainData::ConfirmClosed(de(event, data)?),
         "confirm.request" => BrainData::ConfirmRequest(de(event, data)?),
         "error" => BrainData::ErrorEvent(de(event, data)?),
+        "media.frame.request" => BrainData::FrameRequest(de(event, data)?),
         "handsfree.state" => BrainData::HandsFreeState(de(event, data)?),
         "ink.draw" => BrainData::InkDraw(de(event, data)?),
         "computer.label.updated" => BrainData::LabelUpdated(de(event, data)?),

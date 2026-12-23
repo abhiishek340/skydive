@@ -68,6 +68,10 @@ struct FrameDeliveryGate {
 
     mutating func reset() { self = FrameDeliveryGate() }
 
+    /// A change whose frame never went out: the last frame sent is older
+    /// than what is on screen, so the quiet heartbeat does not repeat it.
+    var hasMissedChange: Bool { pending != .none }
+
     mutating func complete(_ grid: [UInt8], width: Int, height: Int, heartbeatDue: Bool,
                            emit: ([Int]) -> Bool) {
         let change = samples.feed(grid, width: width, height: height)

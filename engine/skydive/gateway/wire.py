@@ -70,12 +70,23 @@ NO_ANSWER = "no answer in time"  # added to a confirmation's reason when nobody 
 CANCELLABLE = frozenset({"wait"})
 
 
-# Clients send a frame at least about once a second while a task runs (the
-# macOS app's heartbeat, the Rust clients' capture loop). No new frame for
-# this long means capture stopped (Screen Recording revoked, the display
+# Clients send a frame at least about once a second while capture runs (the
+# macOS app's heartbeat timer, the Rust clients' capture loop). No new frame
+# for this long means capture stopped (Screen Recording revoked, the display
 # asleep): the brain stops instead of acting on an old picture.
 FEED_STALL_S = 10.0
 FEED_GRACE_S = 2.0  # how long a stalled feed gets to send one more frame
+
+# A still screen sends no new pictures, only heartbeats that repeat the last
+# one with its own capture time (the macOS app: ScreenCaptureKit sends nothing
+# for a window that does not change). A client with this capability takes a
+# new picture on media.frame.request; a turn asks for one when the newest
+# picture is older than PICTURE_FRESH_S, so the model never plans on a screen
+# that may have changed since. A client without it (the Rust clients grab
+# every frame afresh; older apps) is never asked.
+FRAME_REQUEST = "frame.request"
+PICTURE_FRESH_S = 2.0
+FRAME_REQUEST_WAIT_S = 3.0  # how long the client gets to send the new picture
 
 
 class ScreenFeedStopped(ValueError):
@@ -104,6 +115,52 @@ async def feed_stalled(s: Session) -> float | None:
     if await s.ring.wait_for(lambda f: f.t > newest.t, FEED_GRACE_S) is not None:
         return None
     return age + FEED_GRACE_S
+
+
+def picture_lag(f: Frame) -> float | None:
+    """How long the frame's pixels had been captured when the client sent
+    it (client clock: its `ts` minus `captured`), or None when it did not
+    say when they were captured."""
+    cap, ts = f.meta.get("captured"), f.meta.get("client_ts")
+    if not isinstance(cap, float) or not isinstance(ts, (int, float)):
+        return None
+    return max(0.0, ts - cap)
+
+
+def picture_age(s: Session) -> float | None:
+    """Seconds since the newest frame's pixels were captured (brain clock),
+    or None without a remote client or a frame. A frame that does not say
+    when it was captured counts as infinitely old."""
+    age = feed_age(s)
+    newest = s.ring.newest()
+    if age is None or newest is None:
+        return None
+    lag = picture_lag(newest)
+    return math.inf if lag is None else age + lag
+
+
+async def stale_picture(s: Session) -> float | None:
+    """Ask a client with FRAME_REQUEST for a new picture when the newest is
+    older than PICTURE_FRESH_S. Returns the old picture's age when no new one
+    came in time (capture stopped without saying so), else None."""
+    if FRAME_REQUEST not in s.capabilities:
+        return None
+    age = picture_age(s)
+    if age is None or age <= PICTURE_FRESH_S:
+        return None
+    asked = s.clock.now()
+    await s.emit("media.frame.request", request_id="fr_" + uuid.uuid4().hex[:12])
+
+    def fresh(f: Frame) -> bool:
+        # A heartbeat sent after the request still repeats the old picture:
+        # only pixels captured just before they were sent count.
+        lag = picture_lag(f)
+        return f.t > asked and lag is not None and lag <= PICTURE_FRESH_S
+
+    if await s.ring.wait_for(fresh, FRAME_REQUEST_WAIT_S) is not None:
+        return None
+    late = picture_age(s)
+    return late if late is not None and math.isfinite(late) else s.clock.now() - asked
 
 
 def decider_trouble(v: Verdict) -> str:
@@ -866,7 +923,8 @@ class SessionBrain(Brain):
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
-        if (age := await feed_stalled(self.executor.s)) is not None:
+        s = self.executor.s
+        if (age := await feed_stalled(s)) is not None or (age := await stale_picture(s)) is not None:
             self.killswitch.trigger(str(ScreenFeedStopped(age)))  # "The screen stopped updating ..."
             return 0, True
         result = await super()._turn(turn)

@@ -121,6 +121,7 @@ fn every_brain_example_round_trips_through_the_generated_types() {
             wire::BrainData::ConfirmClosed(v) => serde_json::to_value(v),
             wire::BrainData::ConfirmRequest(v) => serde_json::to_value(v),
             wire::BrainData::ErrorEvent(v) => serde_json::to_value(v),
+            wire::BrainData::FrameRequest(v) => serde_json::to_value(v),
             wire::BrainData::HandsFreeState(v) => serde_json::to_value(v),
             wire::BrainData::InkDraw(v) => serde_json::to_value(v),
             wire::BrainData::LabelUpdated(v) => serde_json::to_value(v),
