@@ -451,15 +451,22 @@ pub fn run_with_output(
     cfg.session_token =
         crate::auth::session_token(&a.brain, a.session_token.as_deref()).map_err(|e| cli::no_token(e, client_name))?;
     if (hooks.interrupted)() {
-        report.line(stopped_line(StopBy::Interrupt).into());
-        return Ok(Outcome::Stopped(StopBy::Interrupt));
+        return user_stopped(&mut report);
     }
-    let t = WsTransport::connect(&a.brain, CONNECT_TIMEOUT).map_err(|e| cli::connect_failed(e, client_name))?;
+    // Connecting blocks for up to CONNECT_TIMEOUT. A Ctrl-C meanwhile is the
+    // user's stop, whatever the connection did: not a connection failure.
+    let t = match WsTransport::connect(&a.brain, CONNECT_TIMEOUT) {
+        Ok(t) => t,
+        Err(_) if (hooks.interrupted)() => return user_stopped(&mut report),
+        Err(e) => return Err(cli::connect_failed(e, client_name)),
+    };
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
-    let created = c
-        .start(CONNECT_TIMEOUT)
-        .map_err(|e| cli::session_refused(e, client_name))?;
+    let created = match c.start(CONNECT_TIMEOUT) {
+        Ok(created) => created,
+        Err(_) if (hooks.interrupted)() => return user_stopped(&mut report),
+        Err(e) => return Err(cli::session_refused(e, client_name)),
+    };
     report.line(cli::connected_line(&created, a.mode, a.private.as_deref()));
     let outcome = first_frame_and_task(&mut c, a, &mut report, hooks.interrupted);
     if matches!(outcome, Ok(Outcome::Stopped(StopBy::Interrupt)))
@@ -483,6 +490,12 @@ pub fn run_with_output(
         _ => {}
     }
     outcome
+}
+
+/// Ctrl-C before the session started: nothing was submitted, nothing is held.
+fn user_stopped<F: FnMut(String)>(report: &mut Report<F>) -> Result<Outcome, Failure> {
+    report.line(stopped_line(StopBy::Interrupt).into());
+    Ok(Outcome::Stopped(StopBy::Interrupt))
 }
 
 fn first_frame_and_task<T: Transport, F: FnMut(String)>(

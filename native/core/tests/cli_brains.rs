@@ -376,6 +376,39 @@ fn ctrl_c_before_the_request_goes_out_submits_nothing() {
 }
 
 #[test]
+fn ctrl_c_while_the_brain_hangs_is_a_stop_not_a_connection_failure() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    interrupt::reset();
+    // A brain that takes session.create and never answers; the user gives
+    // up with Ctrl-C while the client waits.
+    let b = brain(Box::new(|_, _| {
+        interrupt::note();
+        std::thread::sleep(Duration::from_secs(6));
+    }));
+    let (code, out, err) = main_on(&b.url.clone(), &REQUEST);
+    interrupt::reset();
+    assert_eq!(code, 130, "{out:?} {err:?}");
+    assert_eq!(out.last().unwrap(), "stopped: you pressed Ctrl-C");
+    assert!(err.is_empty(), "{err:?}");
+    assert_eq!(kinds(&b.events()), ["session.create"]);
+
+    // Something that accepts the connection and never finishes the
+    // WebSocket handshake.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://127.0.0.1:{}/v1/session", listener.local_addr().unwrap().port());
+    let hang = std::thread::spawn(move || {
+        let (_conn, _) = listener.accept().unwrap();
+        interrupt::note();
+        std::thread::sleep(Duration::from_secs(6));
+    });
+    let (code, out, err) = main_on(&url, &REQUEST);
+    interrupt::reset();
+    assert_eq!(code, 130, "{out:?} {err:?}");
+    assert_eq!(out.last().unwrap(), "stopped: you pressed Ctrl-C");
+    let _ = hang.join();
+}
+
+#[test]
 fn bad_flags_exit_2_before_any_brain_is_contacted() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     interrupt::reset();
