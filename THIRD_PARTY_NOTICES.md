@@ -54,13 +54,21 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 **Obligations when redistributing builds:**
 - **MIT, BSD, ISC, PSF and Apache-2.0** dependencies need their licence texts to ship with binary distributions.
   - In the DMG, the bundled Python packages keep their `LICENSE` files in their `*.dist-info` folders.
-  - For MSI and AppImage builds, include the Rust crate licences, for example generated with `cargo about`.
-- **Apache-2.0 components that carry a `NOTICE` file** need that notice reproduced as well.
+  - The AppImage and the MSI ship the licence, copyright and notice files of every Rust crate compiled into
+    their client in `THIRD_PARTY_LICENSES-rust.txt`, next to `LICENSE` and this file (AppImage:
+    `usr/share/doc/skydive/`; MSI: the install folder). `native/linux/packaging/build-appimage.sh` and
+    `native/windows/packaging/build-msi.ps1` write it with `tools/release/rust_licenses.py bundle`, which fails
+    the build when a crate other than an MIT one ships no licence file.
+  - The AppImage and the MSI also keep `setuptools` and the standalone CPython's `pip`, each with its licence files
+    in its `*.dist-info` folder (setuptools' vendored packages in theirs, under `setuptools/_vendor`). The DMG
+    removes both.
+- **Apache-2.0 components that carry a `NOTICE` file** need that notice reproduced as well. No Rust crate compiled
+  into a SkyDive client ships a `NOTICE` file; `rust_licenses.py bundle` copies any it finds.
 - **IJG (jpeg-encoder, Linux client):** binary distributions must state: "this software is based in part on the work
   of the Independent JPEG Group."
-- **The DMG's embedded Python runtime** (python-build-standalone) is under the Python Software Foundation License,
-  plus the licences of the libraries it bundles (OpenSSL, SQLite, libffi, zlib, among others). Ship them with the
-  DMG.
+- **The embedded Python runtime** of the DMG, the AppImage and the MSI (python-build-standalone) is under the
+  Python Software Foundation License, plus the licences of the libraries it bundles (OpenSSL, SQLite, libffi, zlib,
+  among others). Ship them with each of the three.
 
 **Python, runtime**
 
@@ -131,6 +139,13 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | humanfriendly | 10.1 (python_version >= '3.12' and python_version < '3.14') | MIT License |
 | packaging | 26.4 (python_version >= '3.12' and python_version < '3.14') | Apache-2.0 OR BSD-2-Clause |
 
+**Python, build backend** (`[build-system]` in `pyproject.toml`; in `tools/release/brain-lock.txt`, installed in the
+AppImage and MSI brain, removed from the DMG)
+
+| Package | Version | Licence |
+|---|---|---|
+| setuptools | 84.2.1 | MIT |
+
 **Python, extra `dev`**
 
 | Package | Version | Licence |
@@ -142,10 +157,29 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | pygments | 2.21.0 | BSD-2-Clause |
 | coverage | 7.18.0 | Apache-2.0 |
 
-**Rust (native/Cargo.lock), 128 crates**
+The Rust table lists every crate in `native/Cargo.lock`, with the licence expression its own `Cargo.toml` declares
+(verbatim; `Apache-2.0/MIT` is the older spelling of `Apache-2.0 OR MIT`). The lockfile holds every feature, the
+Linux client's `pipewire` feature included (the AppImage is built with it), and every target, so the table also
+lists crates that no SkyDive binary contains: build-time tools that only run during the build (bindgen, clang-sys,
+libloading, cc, pkg-config, system-deps, cfg-expr, target-lexicon, regex, nom 7, and the like generate the PipeWire
+bindings; autocfg serves build scripts), crates that only optional features of other crates would use, and crates
+for other platforms. `tools/release/rust_licenses.py check`, run by the release tests, fails when the table and the
+lockfile differ or a licence differs from the crate's `Cargo.toml`; `cargo-deny` checks every feature. Compiled into
+the clients (normal dependencies, proc macros included; `rust_licenses.py list`):
+
+- Windows client (`skydive-windows`, x86_64-pc-windows-msvc), in the MSI: 50 crates.
+- Linux client (`skydive-linux --features pipewire`, x86_64-unknown-linux-gnu), in the AppImage: 103 crates. The
+  `pipewire` feature adds pipewire, pipewire-sys, libspa, libspa-sys, nom 8.0.0 and cookie-factory (all MIT). The
+  client uses the system's libpipewire-0.3 at run time; the AppImage does not bundle it.
+- The macOS DMG contains no Rust.
+
+**Rust (native/Cargo.lock), 165 crates**
 
 | Crate | Version | Licence |
 |---|---|---|
+| aho-corasick | 1.1.5 | Unlicense OR MIT |
+| annotate-snippets | 0.11.5 | MIT OR Apache-2.0 |
+| anstyle | 1.0.14 | MIT OR Apache-2.0 |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
 | async-channel | 2.5.0 | Apache-2.0 OR MIT |
 | async-executor | 1.14.1 | Apache-2.0 OR MIT |
@@ -158,22 +192,29 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | async-trait | 0.1.92 | MIT OR Apache-2.0 |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT |
+| bindgen | 0.72.1 | BSD-3-Clause |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
 | block-buffer | 0.12.2 | MIT OR Apache-2.0 |
 | blocking | 1.7.0 | Apache-2.0 OR MIT |
 | bumpalo | 3.20.4 | MIT OR Apache-2.0 |
 | bytes | 1.12.2 | MIT |
+| cc | 1.12.0 | MIT OR Apache-2.0 |
+| cexpr | 0.6.0 | Apache-2.0/MIT |
+| cfg-expr | 0.20.11 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
+| clang-sys | 1.9.1 | Apache-2.0 |
 | cmov | 0.5.4 | Apache-2.0 OR MIT |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| cookie-factory | 0.3.3 | MIT |
 | cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctutils | 0.4.4 | Apache-2.0 OR MIT |
 | data-encoding | 2.11.1 | MIT |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
+| either | 1.19.0 | MIT OR Apache-2.0 |
 | endi | 1.1.1 | MIT |
 | enumflags2 | 0.7.12 | MIT OR Apache-2.0 |
 | enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
@@ -182,6 +223,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | event-listener | 5.4.2 | Apache-2.0 OR MIT |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
+| find-msvc-tools | 0.1.16 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-io | 0.3.34 | MIT OR Apache-2.0 |
 | futures-lite | 2.6.1 | Apache-2.0 OR MIT |
@@ -189,7 +231,9 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | gethostname | 1.1.0 | Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
+| glob | 0.3.4 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| heck | 0.5.0 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | MIT OR Apache-2.0 |
@@ -197,19 +241,29 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.16 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| itertools | 0.13.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jpeg-encoder | 0.6.1 | (MIT OR Apache-2.0) AND IJG |
 | js-sys | 0.3.107 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
+| libloading | 0.8.9 | ISC |
+| libspa | 0.10.1 | MIT |
+| libspa-sys | 0.10.1 | MIT |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
 | memoffset | 0.9.1 | MIT |
+| minimal-lexical | 0.2.1 | MIT/Apache-2.0 |
+| nom | 7.1.3 | MIT |
+| nom | 8.0.0 | MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
 | parking | 2.2.1 | Apache-2.0 OR MIT |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | piper | 0.2.5 | MIT OR Apache-2.0 |
+| pipewire | 0.10.1 | MIT |
+| pipewire-sys | 0.10.1 | MIT |
+| pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | polling | 3.11.0 | Apache-2.0 OR MIT |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
@@ -217,6 +271,10 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | rand | 0.10.5 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| regex | 1.13.2 | MIT OR Apache-2.0 |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
+| rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
@@ -224,18 +282,26 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 |
+| serde_spanned | 1.1.3 | MIT OR Apache-2.0 |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
+| shlex | 1.3.0 | MIT OR Apache-2.0 |
+| shlex | 2.0.1 | MIT OR Apache-2.0 |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
+| system-deps | 7.0.8 | MIT OR Apache-2.0 |
+| target-lexicon | 0.13.5 | Apache-2.0 WITH LLVM-exception |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_edit | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | tracing | 0.1.44 | MIT |
 | tracing-attributes | 0.1.31 | MIT |
 | tracing-core | 0.1.36 | MIT |
@@ -243,7 +309,9 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | uds_windows | 1.2.1 | MIT |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 |
 | uuid | 1.26.1 | Apache-2.0 OR MIT |
+| version-compare | 0.2.1 | MIT |
 | wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 |
 | wasm-bindgen-macro | 0.2.130 | MIT OR Apache-2.0 |
 | wasm-bindgen-macro-support | 0.2.130 | MIT OR Apache-2.0 |

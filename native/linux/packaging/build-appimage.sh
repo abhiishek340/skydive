@@ -66,6 +66,14 @@ install -m 0644 "$ROOT/native/linux/packaging/skydive.svg" "$APPDIR/skydive.svg"
 
 echo "3/6 standalone CPython"
 tar -xzf "$(fetch "$PYTHON")" -C "$APPDIR"   # extracts python/
+# Licences next to the client: SkyDive's, the notices, and the licence files of
+# every crate compiled into it (THIRD_PARTY_NOTICES.md: obligations).
+DOC="$APPDIR/usr/share/doc/skydive"
+mkdir -p "$DOC"
+install -m 0644 "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$DOC/"
+# shellcheck disable=SC2086
+"$APPDIR/python/bin/python3" -I -B "$ROOT/tools/release/rust_licenses.py" bundle --package skydive-linux \
+  --target x86_64-unknown-linux-gnu $FEATURES --out "$DOC/THIRD_PARTY_LICENSES-rust.txt"
 
 echo "4/6 brain: hash-locked dependency wheels from PyPI, then the brain itself offline"
 # The same hash lock as the DMG (tools/release/brain-lock.txt), filtered to

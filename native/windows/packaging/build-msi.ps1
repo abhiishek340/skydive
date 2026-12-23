@@ -106,6 +106,12 @@ if ($LASTEXITCODE -ne 0) { throw "compileall failed" }
 if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 Copy-Item -LiteralPath (Join-Path $Here "skydive-brain.cmd") -Destination $Stage
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination (Join-Path $Stage "LICENSE.txt")
+# The notices and the licence files of every crate compiled into the client
+# (THIRD_PARTY_NOTICES.md: obligations).
+Copy-Item -LiteralPath (Join-Path $Root "THIRD_PARTY_NOTICES.md") -Destination $Stage
+& $Python -I -B (Join-Path $Root "tools\release\rust_licenses.py") bundle --package skydive-windows `
+  --target x86_64-pc-windows-msvc --out (Join-Path $Stage "THIRD_PARTY_LICENSES-rust.txt")
+if ($LASTEXITCODE -ne 0) { throw "cannot write the Rust crate licences" }
 
 # Nothing in the package may name the checkout or the stage folder: fail the
 # build if any file does. The cargo home (the build user's profile) is checked

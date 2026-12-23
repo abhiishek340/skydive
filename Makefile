@@ -247,7 +247,8 @@ ci-secrets: tools
 
 # Known vulnerabilities: every exact Python pin (pyproject.toml, all platforms
 # and extras), the DMG's hashed brain lock, the CI tools' lock; then RustSec
-# advisories, licenses and sources (crates.io only) with cargo-deny.
+# advisories, licenses and sources (crates.io only) with cargo-deny (every feature);
+# THIRD_PARTY_NOTICES.md's Rust table against Cargo.lock and each crate's declared licence.
 # AUDIT_IGNORE: advisories accepted on purpose, each by its own id, each with
 # a decision (docs/project/decisions.md) and a backlog item to remove it.
 # CVE-2026-137940 (pillow ImageMath divide crash, no fixed release yet): D-019.
@@ -259,6 +260,7 @@ ci-deps: tools
 		$(TPY)/pip-audit --strict --progress-spinner off $(AUDIT_IGNORE) --require-hashes --disable-pip -r tools/release/brain-lock.txt; fi
 	$(TPY)/pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r tools/ci/requirements-tools.txt
 	PATH="$(TOOLCHAIN_BIN):$$PATH" $(TOOLS_BIN)/cargo-deny --manifest-path $(CLIENTS) --locked check
+	$(TPY)/python tools/release/rust_licenses.py check --strict
 
 # Workflows: actionlint, zizmor, and our policy (no pull_request_target,
 # actions pinned by commit, read-only token by default, a timeout on every
