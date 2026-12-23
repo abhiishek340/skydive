@@ -835,8 +835,9 @@ final class AppState: ObservableObject {
             settingsWaitForTask = true
             return
         }
-        // Saved with the next history write; the brain never finishes them now.
+        // Saved now: the closed session never sends their end.
         TaskBook.stop(session: brainSession, reason: Self.stoppedForChange, in: &tasks)
+        history.now(tasks, session: brainSession)
         connect()
         stoppedForSettings = true
     }

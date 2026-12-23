@@ -858,6 +858,23 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         s.session = nil
     }
 
+    /// The task a safer change stopped is saved at once: the closed session
+    /// never sends its end, so nothing else would write it.
+    @Test func aTaskStoppedForAChangeIsSaved() async {
+        let rig = Rig("settings-stopped-saved")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        let w = HistorySaveCostTests.Writes()
+        s.history = HistorySaveCostTests.saver(w, delay: 60)  // only an immediate write lands in time
+        s.shareScope = .oneApp  // shares less: the task stops
+        #expect(s.stoppedForSettings)
+        let deadline = Date().addingTimeInterval(5)
+        while w.list.isEmpty && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(w.list.last?.first?.state == "stopped")
+        #expect(w.list.last?.first?.ending?.reason == AppState.stoppedForChange)
+        s.session = nil
+    }
+
     @Test func theStoppedNoteGoesWithTheNextTaskOrDismiss() {
         let rig = Rig("settings-stopped-note")
         defer { rig.tearDown() }
