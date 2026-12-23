@@ -963,7 +963,10 @@ class Session:
 
     async def _on_task(self, d: Event, kind: str) -> None:
         """task.activate, task.dismiss or task.finish from the task list."""
-        key = int(d["task_id"])
+        raw = d["task_id"]
+        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+            raise ValueError("invalid task_id")  # int() would take 1.9 or true as task 1
+        key = int(raw)
         if not (task := self.tasks.get(key)):
             raise ValueError("unknown task")
         ts = self.task_service

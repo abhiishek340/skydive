@@ -1278,6 +1278,24 @@ def test_control_stop_ends_a_running_task_and_run_task_while_busy_is_refused(tmp
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("task_id", [1.0, 1.9, True])
+@pytest.mark.parametrize("kind", ["task.activate", "task.dismiss", "task.finish"])
+def test_a_task_id_that_is_not_an_integer_or_a_string_never_acts_on_a_task(tmp_path, kind, task_id):
+    async def run():
+        with planner('done "ok"\n'):
+            async with gateway(cfg(tmp_path)) as connect:
+                c = await connect()
+                await c.send("input.text.append", text="check the report")
+                await c.ended()
+                c.events.clear()
+                await c.send(kind, task_id=task_id)
+                errors = await barrier(c)
+                assert [e["code"] for e in errors] == ["bad_event"], errors
+                assert not c.of("task.updated"), "task 1 was changed by a non-integer id"
+
+    asyncio.run(run())
+
+
 def test_two_clients_run_tasks_at_once_and_each_hears_only_its_own(tmp_path):
     async def run():
         with planner(['say "a"\nclick 10 10\nwait 200\ndone "ok"\n']):
