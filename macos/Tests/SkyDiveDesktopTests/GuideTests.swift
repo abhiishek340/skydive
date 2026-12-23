@@ -225,13 +225,19 @@ final class FakeSink: PCMSink {
     // MARK: Cloud voice, streamed
 
     /// A fetch that yields `chunks` one by one, waiting `gap` between them.
-    static func slowFetch(_ chunks: [Data], gap: UInt64 = 40_000_000, requests: Box<[URLRequest]>) -> OpenAISpeech.Fetch {
+    /// `held`: after the first chunk the stream waits while it is true, so a
+    /// test sees playback start before the rest arrive on any runner.
+    static func slowFetch(_ chunks: [Data], gap: UInt64 = 40_000_000, held: Box<Bool>? = nil,
+                          requests: Box<[URLRequest]>) -> OpenAISpeech.Fetch {
         { req in
             requests.value.append(req)
             return AsyncThrowingStream { c in
                 let t = Task {
-                    for ch in chunks {
+                    for (i, ch) in chunks.enumerated() {
                         try? await Task.sleep(nanoseconds: gap)
+                        while i > 0, held?.value == true, !Task.isCancelled {
+                            try? await Task.sleep(nanoseconds: 5_000_000)
+                        }
                         if Task.isCancelled { break }
                         c.yield(ch)
                     }
@@ -265,12 +271,14 @@ final class FakeSink: PCMSink {
         let sink = FakeSink()
         let reqs = Box<[URLRequest]>([])
         let chunk = Data(repeating: 1, count: 4_800)
+        let held = Box(true)
         let tts = OpenAISpeech(key: "sk-test-123", voice: "nova", rate: 0.5, sink: sink,
-                               fetch: Self.slowFetch([chunk, chunk, chunk, Data([1, 2, 3])], requests: reqs))
+                               fetch: Self.slowFetch([chunk, chunk, chunk, Data([1, 2, 3])], held: held, requests: reqs))
         tts.speak("Search is at the top.")
         await waitUntil { !sink.chunks.isEmpty }
-        // Playing before the stream is done: only the first chunk so far.
-        #expect(sink.chunks.count < 4)
+        // Playing before the stream is done: the rest is held back until now.
+        #expect(sink.chunks.count == 1)
+        held.value = false
         await waitUntil { sink.chunks.count == 4 }
         #expect(sink.chunks.map(\.count) == [4_800, 4_800, 4_800, 2])  // the odd tail byte is dropped
         let req = try #require(reqs.value.first)
