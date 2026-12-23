@@ -214,7 +214,9 @@ def test_a_client_that_disconnects_mid_task_leaves_nothing_running(monkeypatch, 
                 s = c.session
                 await c.close()
                 async with asyncio.timeout(3):
-                    while c.hub.sessions or not s.closed or (s.job is not None and not s.job.done()):
+                    # Until close() has finished too: it is still winding the stop down
+                    # (turn_busy) for a moment after the job is done.
+                    while c.hub.sessions or not s.closed or s.turn_busy():
                         await asyncio.sleep(0.02)
             assert Blocking.cancelled == 1, "the model stream was not closed"
             assert not s.pending and not s.turn_busy()
