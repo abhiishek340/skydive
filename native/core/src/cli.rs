@@ -28,7 +28,8 @@ pub enum Exit {
     /// This machine cannot do it: capture, accessibility, input or the stop
     /// monitor could not be set up (permissions, no desktop session, wrong OS).
     Setup,
-    /// You stopped it: Esc twice (or the Wayland stop shortcut) or Ctrl-C.
+    /// Stopped: Esc twice (or the Wayland stop shortcut), Ctrl-C, SIGTERM or
+    /// the terminal closing. The last line says which (runner::stopped_line).
     Stopped,
 }
 
@@ -64,7 +65,7 @@ impl Exit {
             Exit::CannotConnect => "no brain: not running, no session token, no answer, or gone mid-run",
             Exit::Refused => "the brain refused the session (wrong token, never-touch app, old version)",
             Exit::Setup => "this machine cannot do it: capture, accessibility or input setup failed",
-            Exit::Stopped => "you stopped it: Esc twice (Wayland: the stop shortcut) or Ctrl-C",
+            Exit::Stopped => "stopped: Esc twice (Wayland: stop shortcut), Ctrl-C, SIGTERM or SIGHUP",
         }
     }
 }

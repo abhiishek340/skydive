@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use skydive_client_core::auth;
 use skydive_client_core::cli::Failure;
-use skydive_client_core::interrupt;
+use skydive_client_core::interrupt::{self, Signal};
 use skydive_client_core::runner::{Args, Outcome, cli_main};
 use tungstenite::protocol::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
@@ -393,6 +393,67 @@ fn ctrl_c_before_the_request_goes_out_submits_nothing() {
     interrupt::reset();
     assert_eq!(code, 130);
     assert_eq!(out.last().unwrap(), "stopped: you pressed Ctrl-C");
+}
+
+#[test]
+fn sigterm_and_the_terminal_closing_say_so_not_ctrl_c() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    for (by, line) in [
+        (Signal::Terminate, "stopped: asked to stop"),
+        (Signal::Hangup, "stopped: the terminal closed"),
+    ] {
+        // Mid-task: everything stops as for Ctrl-C, and the last line says why.
+        interrupt::reset();
+        let b = brain(Box::new(move |ws, nonce| {
+            created(ws, nonce);
+            request(ws);
+            task(ws, "active", None);
+            send(
+                ws,
+                "computer.commands",
+                json!({"cmds": [{"cmd_id": "c_1", "line": "wait 5000"}]}),
+            );
+            std::thread::sleep(Duration::from_millis(300));
+            interrupt::note_signal(by);
+        }));
+        let (code, out, err) = main_on(&b.url.clone(), &["--text", "type hello", "--seconds", "10"]);
+        interrupt::reset();
+        assert_eq!(code, 130, "{out:?} {err:?}");
+        assert_eq!(out.last().unwrap(), line, "{out:?}");
+        assert!(b.events().iter().any(|e| e["type"] == "computer.input.nack"));
+
+        // Before connecting: nothing is contacted at all.
+        interrupt::note_signal(by);
+        let (code, out, _) = main_on("ws://127.0.0.1:1/v1/session", &REQUEST);
+        interrupt::reset();
+        assert_eq!(code, 130);
+        assert_eq!(out.last().unwrap(), line);
+    }
+    // A Ctrl-C after a SIGTERM: the first one says why.
+    interrupt::note_signal(Signal::Terminate);
+    interrupt::note_signal(Signal::CtrlC);
+    let (_, out, _) = main_on("ws://127.0.0.1:1/v1/session", &REQUEST);
+    interrupt::reset();
+    assert_eq!(out.last().unwrap(), "stopped: asked to stop");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_real_sighup_and_sigterm_are_told_apart() {
+    unsafe extern "C" {
+        fn raise(sig: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    interrupt::install();
+    for (sig, by) in [(1, Signal::Hangup), (15, Signal::Terminate), (2, Signal::CtrlC)] {
+        interrupt::reset();
+        // SAFETY: the handler installed above only notes the request (the
+        // first one: no exit).
+        assert_eq!(unsafe { raise(sig) }, 0);
+        assert!(interrupt::requested(), "{sig}");
+        assert_eq!(interrupt::signal(), Some(by), "{sig}");
+    }
+    interrupt::reset();
 }
 
 #[test]

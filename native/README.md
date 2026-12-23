@@ -91,12 +91,15 @@ Exit codes (`cli::Exit`):
 | 3 | no brain: not running, no session token, no answer, or gone mid-run |
 | 4 | the brain refused the session (wrong token, never-touch app, old version) |
 | 5 | this machine cannot do it: capture, accessibility or input setup failed |
-| 130 | you stopped it: Esc twice (Wayland: the stop shortcut) or Ctrl-C |
+| 130 | stopped: Esc twice (Wayland: stop shortcut), Ctrl-C, SIGTERM or SIGHUP |
 
 Stopping: Esc twice (Wayland: the bound stop shortcut), Ctrl-C, SIGTERM or
 closing the terminal stop everything: queued commands never run, held keys
 and buttons are released, and the brain is told (`computer.input.nack`,
-scope `escape`). A second Ctrl-C exits at once. When `--seconds` runs out the
+scope `escape`). The last line says which: `stopped: you pressed Esc twice`,
+`stopped: you pressed Ctrl-C`, `stopped: the terminal closed` (SIGHUP, the
+Windows console closing) or `stopped: asked to stop` (SIGTERM, Windows logoff
+or shutdown). A second Ctrl-C exits at once. When `--seconds` runs out the
 brain is told the same way.
 
 The brain restarting mid-run ends the run with exit 3 after held input is

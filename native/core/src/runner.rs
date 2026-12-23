@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use crate::backend::Backends;
 use crate::cli::{self, Exit, Failure};
 use crate::fakes;
-use crate::interrupt;
+use crate::interrupt::{self, Signal};
 use crate::privacy::{CaptureScope, TargetBinding, WindowInfo, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
 use crate::session::{Client, ClientConfig, UserMonitor};
@@ -190,8 +190,16 @@ pub enum Outcome {
 pub enum StopBy {
     /// Esc twice (or the Wayland stop shortcut) from the input monitor.
     Escape,
-    /// Ctrl-C, SIGTERM or the terminal closing.
-    Interrupt,
+    /// Ctrl-C, SIGTERM or the terminal closing: the first one that came.
+    Interrupt(Signal),
+}
+
+impl StopBy {
+    /// A stop request (crate::interrupt): what asked first, Ctrl-C when
+    /// nothing was noted (an injected `interrupted` hook).
+    fn interrupt() -> Self {
+        StopBy::Interrupt(interrupt::signal().unwrap_or(Signal::CtrlC))
+    }
 }
 
 impl Outcome {
@@ -204,10 +212,10 @@ impl Outcome {
 }
 
 /// The line a user stop ends with.
-pub fn stopped_line(by: StopBy) -> &'static str {
+pub fn stopped_line(by: StopBy) -> String {
     match by {
-        StopBy::Escape => "stopped: you pressed Esc twice",
-        StopBy::Interrupt => "stopped: you pressed Ctrl-C",
+        StopBy::Escape => "stopped: you pressed Esc twice".into(),
+        StopBy::Interrupt(signal) => format!("stopped: {}", signal.reason()),
     }
 }
 
@@ -469,7 +477,7 @@ pub fn run_with_output(
     };
     report.line(cli::connected_line(&created, a.mode, a.private.as_deref()));
     let outcome = first_frame_and_task(&mut c, a, &mut report, hooks.interrupted);
-    if matches!(outcome, Ok(Outcome::Stopped(StopBy::Interrupt)))
+    if matches!(outcome, Ok(Outcome::Stopped(StopBy::Interrupt(_))))
         || matches!(&outcome, Err(f) if f.exit == Exit::TaskFailed)
     {
         // Ctrl-C or out of time: the brain stops the task too, nothing queued
@@ -486,7 +494,7 @@ pub fn run_with_output(
     }
     match outcome {
         Ok(Outcome::Checked) => report.line("ready: the brain is reachable; give it a request with --text".into()),
-        Ok(Outcome::Stopped(by)) => report.line(stopped_line(by).into()),
+        Ok(Outcome::Stopped(by)) => report.line(stopped_line(by)),
         _ => {}
     }
     outcome
@@ -494,8 +502,9 @@ pub fn run_with_output(
 
 /// Ctrl-C before the session started: nothing was submitted, nothing is held.
 fn user_stopped<F: FnMut(String)>(report: &mut Report<F>) -> Result<Outcome, Failure> {
-    report.line(stopped_line(StopBy::Interrupt).into());
-    Ok(Outcome::Stopped(StopBy::Interrupt))
+    let by = StopBy::interrupt();
+    report.line(stopped_line(by));
+    Ok(Outcome::Stopped(by))
 }
 
 fn first_frame_and_task<T: Transport, F: FnMut(String)>(
@@ -511,7 +520,7 @@ fn first_frame_and_task<T: Transport, F: FnMut(String)>(
     // Ctrl-C while connecting: the request never goes out, so the brain
     // never starts a task the user already stopped.
     if interrupted() {
-        return Ok(Outcome::Stopped(StopBy::Interrupt));
+        return Ok(Outcome::Stopped(StopBy::interrupt()));
     }
     c.send_text(text).map_err(|e| report.run_failed(e))?;
     let start = Instant::now();
@@ -543,7 +552,7 @@ fn wait_for_task<T: Transport, F: FnMut(String)>(
             break;
         }
         if interrupted() {
-            return Ok(Outcome::Stopped(StopBy::Interrupt));
+            return Ok(Outcome::Stopped(StopBy::interrupt()));
         }
         // Wake for the next frame on time instead of up to a poll late.
         let next_frame = (last_frame + FRAME_INTERVAL).saturating_sub(now);
@@ -853,7 +862,7 @@ mod tests {
         let mut report = Report::new(|_| {}, false, "test");
         let start = Instant::now();
         let outcome = wait_for_task(&mut c, Duration::from_secs(5), || start.elapsed(), &mut report, pressed);
-        assert_eq!(outcome, Ok(Outcome::Stopped(StopBy::Interrupt)));
+        assert_eq!(outcome, Ok(Outcome::Stopped(StopBy::Interrupt(Signal::CtrlC))));
         assert_eq!(outcome.unwrap().exit(), Exit::Stopped);
         c.stop_everything().unwrap();
         assert!(c.stopped());
