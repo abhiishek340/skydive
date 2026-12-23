@@ -2855,3 +2855,27 @@ before and after the change):
   was run over a real socket with a fake client, the app side with files written by the tests.
 - Still open in P-25: whole-screen pictures (owner's decision), a non-default `data_dir` or a remote brain, Windows
   and Linux.
+
+### 2026-12-23 — Review follow-ups: queue, Private Drive, cards, one password question
+
+An independent review of the day's merges (`fdda36b..a31863a`) fixed four seams the same day (a before picture
+kept when its line was refused at a password field; a held key named in a shortcut's reason; a right-hand
+modifier dropping the password-field focus; a paste under a held Cmd asked about as one character). Its unproven
+suspicions were then checked one by one:
+
+- **P-30:** a guard trip no longer deletes the saved queue (only a user's Stop does); a second `queue_restore`
+  session that opens while the first still owns the file waits its turn and takes the file, paused, once the first
+  lets go; Start on a paused request while a task runs unpauses it and runs it next (it pauses again if the
+  running task fails).
+- **P-08/P-32:** in a Private session whose client cannot list windows (in practice Wayland) and with a
+  never-touch list set, Drive input is refused while the client does not report the target app in front: it
+  would go to whichever app is. Releases, moves, `open` and tools still run.
+- **S-18:** a card whose grouping makes part of it read as a date (`4111 2012 12 12 1117`) is read whole as a
+  card; dates beside other numbers still do not ask (benchmark unchanged: 0 of 83 benign asks with a model, 0 of
+  37 risky missed).
+- **S-16:** for a password field the brain already knows, an ask for another reason (unsure which element, no risk
+  score) now names the password field first in the same question, so one yes sends the line with `secure_ok`. A
+  field only the client finds still asks twice: the brain cannot know of it before the first question.
+
+**Results:** full Python suite 6549 passed, 27 skipped, 2 xfailed; ruff clean. Not run on real Windows, X11 or
+Wayland desktops.
