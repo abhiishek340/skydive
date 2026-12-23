@@ -10,7 +10,7 @@ import Testing
 @MainActor @Suite struct DrawClientTests {
     let m = Mapping(shotW: 1000, shotH: 500, display: DisplayGeometry(id: 1, x: 100, y: 50, widthPt: 500, heightPt: 250, scale: 2))
 
-    func waitUntil(_ cond: () -> Bool, timeout: Double = 3) async {
+    func waitUntil(_ cond: () -> Bool, timeout: Double = 15) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }

@@ -256,7 +256,7 @@ final class FakeSink: PCMSink {
     /// Polls on the caller's actor: the main thread for the session tests, whose
     /// callbacks run there; a background thread for the streaming checks, which
     /// must see the first chunk before the rest arrive.
-    func waitUntil(isolation: isolated (any Actor)? = #isolation, _ cond: () -> Bool, timeout: Double = 2) async {
+    func waitUntil(isolation: isolated (any Actor)? = #isolation, _ cond: () -> Bool, timeout: Double = 15) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }

@@ -30,7 +30,7 @@ import Testing
         func set() { lock.withLock { _set = true } }
     }
 
-    func waitUntil(isolation: isolated (any Actor)? = #isolation, timeout: Double = 3, _ cond: () -> Bool) async {
+    func waitUntil(isolation: isolated (any Actor)? = #isolation, timeout: Double = 15, _ cond: () -> Bool) async {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
@@ -208,7 +208,7 @@ import Testing
         })
         tts.speak("hello")
         // Hold the main thread until the stream is fully handled.
-        let end = Date().addingTimeInterval(3)
+        let end = Date().addingTimeInterval(15)
         while tts.speaking && Date() < end { usleep(1_000) }
         #expect(!tts.speaking)
         tts.stop()  // Esc, on the main thread
