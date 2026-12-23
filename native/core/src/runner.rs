@@ -494,6 +494,11 @@ fn first_frame_and_task<T: Transport, F: FnMut(String)>(
     let Some(text) = &a.text else {
         return Ok(Outcome::Checked);
     };
+    // Ctrl-C while connecting: the request never goes out, so the brain
+    // never starts a task the user already stopped.
+    if interrupted() {
+        return Ok(Outcome::Stopped(StopBy::Interrupt));
+    }
     c.send_text(text).map_err(|e| report.run_failed(e))?;
     let start = Instant::now();
     wait_for_task(
