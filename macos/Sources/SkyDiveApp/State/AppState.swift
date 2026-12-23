@@ -943,6 +943,12 @@ final class AppState: ObservableObject {
     func connect() {
         let attempt = UUID()
         connectionAttempt = attempt
+        // The first-run dry run's request went to the session closed here, so
+        // the next one never sees it end: it ends now, with its forced dry run
+        // (finishing setup mid-run left every later request a dry run).
+        if demo == .running, session != nil, pendingText.isEmpty {
+            failPending("The dry run ended when SkyDive reconnected.")
+        }
         settingsWaitForTask = false  // the new session reads every setting
         session?.close()
         session = nil
@@ -1192,6 +1198,15 @@ final class AppState: ObservableObject {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         stoppedForSettings = false  // a new task: the note was about the last one
+        // The user's own request is never part of the first-run dry run: it
+        // ends it and goes to a session in the mode the user picked.
+        if demo == .running {
+            failPending("The dry run ended for your request.")
+            pendingText.append(PendingText(text: t, replay: replay))
+            draft = ""
+            connect()
+            return
+        }
         if let session, status == .connected, disclosureAccepted {
             session.sendText(t, replay: replay)  // also resumes input after a stop
         } else {
