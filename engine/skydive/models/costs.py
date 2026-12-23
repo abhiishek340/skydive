@@ -32,6 +32,7 @@ starts, not stopped when it crosses it.
 
 from __future__ import annotations
 
+import importlib
 import json
 import math
 import os
@@ -42,6 +43,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -50,6 +52,52 @@ if TYPE_CHECKING:
 
 class BudgetExceeded(ValueError):
     """A new task would exceed (or cannot be checked against) the daily cap."""
+
+
+def _windows_locks() -> ModuleType | None:
+    try:  # Windows only: a lock for appends from two brains at once
+        return importlib.import_module("msvcrt")
+    except ImportError:
+        return None
+
+
+_msvcrt = _windows_locks()
+_BINARY = getattr(os, "O_BINARY", 0)  # Windows: no \r\n translation
+LEDGER_LOCK_WAIT_S = 10.0
+
+
+def _append_line(path: Path, data: bytes) -> None:
+    """Append one whole line, even with two brains writing at once. One
+    O_APPEND write keeps lines whole on macOS and Linux; Windows does not
+    append atomically across processes, so there the write holds a lock on
+    a lock file next to the ledger (as app-notes.json does)."""
+    fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY | _BINARY, 0o600)
+    try:
+        if _msvcrt is None:
+            os.write(fd, data)
+            return
+        lock = os.open(path.with_name(path.name + ".lock"), os.O_CREAT | os.O_RDWR | _BINARY, 0o600)
+        try:
+            deadline = time.monotonic() + LEDGER_LOCK_WAIT_S
+            while True:
+                os.lseek(lock, 0, os.SEEK_SET)
+                try:
+                    _msvcrt.locking(lock, _msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.01)
+            try:
+                os.lseek(fd, 0, os.SEEK_END)
+                os.write(fd, data)
+            finally:
+                os.lseek(lock, 0, os.SEEK_SET)
+                _msvcrt.locking(lock, _msvcrt.LK_UNLCK, 1)
+        finally:
+            os.close(lock)
+    finally:
+        os.close(fd)
 
 
 @dataclass(frozen=True)
@@ -254,9 +302,7 @@ class CostMeter:
             "price_source": None if rate is None else rate.source,
         }
         with self._lock:
-            fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(row) + "\n")
+            _append_line(Path(self.path), (json.dumps(row) + "\n").encode("utf-8"))
 
     def _rows(self) -> list[dict[str, Any]]:
         """The ledger's lines, each with `usd` a finite number of at least 0 or

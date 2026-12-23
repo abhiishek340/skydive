@@ -61,7 +61,9 @@ def _open(path: str) -> sqlite3.Connection:
     code uses has its columns. sqlite3.DatabaseError when it is damaged or
     of another shape (OperationalError, such as a locked or read-only
     database, is not that: it is raised as it is)."""
-    db = sqlite3.connect(path)
+    # IMMEDIATE: a write takes its lock before it starts, so two writers wait
+    # their turn (up to 30 s) instead of failing on a lock upgrade ("database is locked").
+    db = sqlite3.connect(path, timeout=30, isolation_level="IMMEDIATE")
     try:
         db.executescript(SCHEMA)
         if path != ":memory:":
