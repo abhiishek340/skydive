@@ -84,3 +84,79 @@ def test_only_sockets_are_removed(home):
     assert hub.socket_identity(f) is None
     hub.remove_socket(f, None)
     assert f.exists()
+
+
+async def _wait_for_socket(path):
+    for _ in range(300):
+        if path.is_socket():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"no control socket at {path}")
+
+
+def test_a_second_brain_on_the_same_port_leaves_the_first_ones_token_and_socket(home, tmp_path):
+    """The second brain fails (port in use) and must not take the running
+    brain's token file with it: clients the user runs read that file."""
+    import errno
+
+    port = free_port()
+    cfg = Config(data_dir=str(tmp_path / "data"), audit_log=False, cost_log=False)
+    d = home / ".skydive"
+
+    async def run():
+        first = asyncio.create_task(hub.serve("127.0.0.1", port, cfg))
+        try:
+            await _wait_for_socket(d / f"control-{port}.sock")
+            token = (d / f"session-{port}.token").read_text()
+            socket_id = hub.socket_identity(d / f"control-{port}.sock")
+            with pytest.raises(OSError) as error:
+                await asyncio.wait_for(hub.serve("127.0.0.1", port, cfg), 10)
+            assert error.value.errno == errno.EADDRINUSE
+            assert (d / f"session-{port}.token").read_text() == token
+            assert hub.socket_identity(d / f"control-{port}.sock") == socket_id
+        finally:
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+
+    asyncio.run(run())
+    assert not list(d.glob(f"*{port}*"))
+
+
+def test_a_brain_on_another_loopback_address_of_the_port_is_refused(home, tmp_path):
+    """::1 and 127.0.0.1 can both listen on one port, but the control socket
+    and token file are per port: a second brain must not replace them."""
+    import errno
+
+    port = free_port()
+    cfg = Config(data_dir=str(tmp_path / "data"), audit_log=False, cost_log=False)
+    d = home / ".skydive"
+
+    async def run():
+        first = asyncio.create_task(hub.serve("127.0.0.1", port, cfg))
+        try:
+            await _wait_for_socket(d / f"control-{port}.sock")
+            token = (d / f"session-{port}.token").read_text()
+            assert await hub.brain_answers(d / f"control-{port}.sock")
+            with pytest.raises(OSError) as error:
+                await asyncio.wait_for(hub.serve("::1", port, cfg), 10)
+            assert error.value.errno == errno.EADDRINUSE
+            assert (d / f"session-{port}.token").read_text() == token
+        finally:
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+def test_a_stale_socket_answers_nothing(home):
+    d = home / ".skydive"
+    d.mkdir(mode=0o700, exist_ok=True)
+    path = d / "control-3.sock"
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(str(path))  # bound, never listening: what a dead brain leaves
+    s.close()
+    try:
+        assert not asyncio.run(hub.brain_answers(path))
+        assert not asyncio.run(hub.brain_answers(d / "control-4.sock"))
+    finally:
+        path.unlink()

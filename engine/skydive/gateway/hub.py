@@ -9,6 +9,7 @@ user profile's ACLs, and every request must carry that token.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hmac
 import json
 import logging
@@ -219,6 +220,22 @@ def remove_socket(path: Path, owned: tuple[int, int] | None) -> None:
             path.unlink()
 
 
+async def brain_answers(path: Path) -> bool:
+    """Whether a running brain serves the control channel at `path` (the
+    socket, or on Windows the endpoint file's loopback port). A stale file
+    left by a brain that died answers nothing."""
+    try:
+        if sys.platform == "win32":
+            port = int(json.loads(Path(path).read_text(encoding="utf-8"))["port"])
+            _, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 2)
+        else:
+            _, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), 2)
+    except (OSError, ValueError, KeyError, TypeError, TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
 def _remove_token_on_sigterm(port: int, token: str, cleanup: Callable[[], None] | None = None) -> None:
     """The app stops its brain with SIGTERM (and exit-with-app sends one), which
     skips `finally`: remove this run's token file (and `cleanup`: its control
@@ -254,10 +271,18 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     hub = Hub(cfg, Authenticator(token, required=require_auth), audit, meter, tools)
     path = socket_path(port)
     owned: list[tuple[int, int] | None] = [None]  # the control socket this run created
-    write_token(port, token)
-    _remove_token_on_sigterm(port, token, lambda: remove_socket(path, owned[0]))
+    wrote_token = False
     try:
+        # A second brain on the same port must fail before it touches the
+        # running brain's token file or control socket: the port in use
+        # (listen), or a brain on another loopback address of this port
+        # still answering on the control channel.
+        if await brain_answers(path):
+            raise OSError(errno.EADDRINUSE, f"a brain on port {port} already answers at {path}")
         async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
+            write_token(port, token)
+            wrote_token = True
+            _remove_token_on_sigterm(port, token, lambda: remove_socket(path, owned[0]))
             if sys.platform == "win32":
                 control = await _start_windows_control(hub, path)
             else:
@@ -270,6 +295,7 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
             with suppress(Exception):
                 await tools.close()
         remove_socket(path, owned[0])
-        remove_token(port, token)
+        if wrote_token:
+            remove_token(port, token)
         if audit is not None:
             audit.close()
