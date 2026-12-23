@@ -50,6 +50,29 @@ OPEN = [
     ("open App Store", 'open "App Store"'),
     ("open 1Password", 'open "1Password"'),
     ("open google.com", 'open "https://google.com"'),
+    # "now", "again" and a leading "up" are not part of the name.
+    ("open Safari now", 'open "Safari"'),
+    ("Open Safari now.", 'open "Safari"'),
+    ("open Safari right now", 'open "Safari"'),
+    ("open up Safari", 'open "Safari"'),
+    ("open up Safari now", 'open "Safari"'),
+    ("open safari again", 'open "safari"'),
+    ("open Safari again, please", 'open "Safari"'),
+    ("can you open up Safari?", 'open "Safari"'),
+    ("open up the Downloads folder", 'open "Downloads"'),
+    ("open google.com now", 'open "https://google.com"'),
+    ("Open google.com.", 'open "https://google.com"'),
+    ("open GeForce NOW", 'open "GeForce NOW"'),  # in capitals it is the app's name
+    ('open "Safari now"', 'open "Safari now"'),  # quoted: the name as written
+    # "switch to" an app is an open: it brings a running app forward.
+    ("switch to Finder.", 'open "Finder"'),
+    ("switch to Finder", 'open "Finder"'),
+    ("Switch to Safari, please", 'open "Safari"'),
+    ("Can you switch to Safari?", 'open "Safari"'),
+    ("switch back to Safari", 'open "Safari"'),
+    ("switch to Safari now", 'open "Safari"'),
+    ("switch to the Chrome app", 'open "Chrome"'),
+    ("switch to Visual Studio Code", 'open "Visual Studio Code"'),
     # To the model: questions without a request, tasks, and loose names.
     ("Open Chrome?", None),  # no "can you": maybe a question about the app
     ("Can you open Chrome??", None),
@@ -66,6 +89,32 @@ OPEN = [
     ("open 'my folder'", None),  # quoted, but "my folder" reads like a task
     ("launch Safari", None),
     ("abre Safari", None),
+    ("open now", None),
+    ("open again", None),
+    ("open up", None),
+    ("open it again", None),
+    ("open up the app", None),
+    ("open 'up'", None),
+    # "switch to" a folder, tab, window, mode or site is not switching apps.
+    ("switch to Downloads", None),  # the client would open the folder
+    ("switch to the Downloads folder", None),
+    ("switch to Desktop", None),  # maybe a Space, not the folder
+    ("switch to home", None),
+    ("switch to the Home app", None),  # the client resolves the home folder first
+    ("switch to music", None),  # and the Music folder before the Music app
+    ("switch to the Music app", None),
+    ("switch to ~/Projects", None),
+    ("switch to tab 3", None),
+    ("switch to the other window", None),
+    ("switch to dark mode", None),
+    ("switch to full screen", None),
+    ("switch to my profile", None),
+    ("switch to google.com", None),
+    ("switch to it", None),
+    ("switch to", None),
+    ("switch Safari", None),
+    ("switch to Safari and open a new tab", None),
+    ("switch to Safari?", None),
 ]
 SCROLL = [
     ("scroll down", "scroll 10 10 0 360"),
@@ -114,8 +163,27 @@ KEYS = [
     ("refresh the page", "press cmd+r"),
     ("¡recarga!", "press cmd+r"),
     ("nueva pestaña", "press cmd+t"),
+    ("select all", "press cmd+a"),
+    ("Select All.", "press cmd+a"),
+    ("select everything", "press cmd+a"),
+    ("Can you select all?", "press cmd+a"),
+    ("select all, please", "press cmd+a"),
+    ("seleccionar todo", "press cmd+a"),
+    ("selecciona todo", "press cmd+a"),
     ("last tab", None),
     ("close this tab", None),
+    # Cmd+W / Ctrl+W closes a tab in a browser, not its window: no one chord.
+    ("close this window", None),
+    ("Close this window.", None),
+    ("close the window", None),
+    # Cmd+Shift+3 writes a file to the Desktop: the model decides.
+    ("Take a screenshot.", None),
+    ("take a screenshot", None),
+    ("screenshot", None),
+    ("select all?", None),
+    ("select all text", None),
+    ("select all and delete", None),
+    ("select all 'undo'", None),
     ("next tab?", None),
     ("zoom in a bit", None),
     ("press the space bar", None),
@@ -169,6 +237,27 @@ def test_each_phrasing_runs_its_one_line_or_goes_to_the_model(text, line):
     lines = instant.plan(intent, 1280, 800, (10, 10))
     assert lines == [line]
     assert isinstance(parse_line(lines[0], width=1280, height=800), Command)
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux"])
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        ("select all", "press control+a"),
+        ("seleccionar todo", "press control+a"),
+        ("switch to Finder", 'open "Finder"'),
+        ("open Safari now", 'open "Safari"'),
+        ("close this window", None),
+        ("take a screenshot", None),
+    ],
+)
+def test_select_all_switch_and_close_off_macos(text, line, platform):
+    intent = instant.match(text, platform=platform)
+    if line is None:
+        assert intent is None, intent
+        return
+    assert intent is not None, text
+    assert instant.plan(intent, 1280, 800, (10, 10)) == [line]
 
 
 @pytest.mark.parametrize(

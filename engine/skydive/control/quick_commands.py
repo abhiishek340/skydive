@@ -1,15 +1,18 @@
 """Instant commands: a small English grammar matched before any model call.
 
-    open <app or folder>       -> open "<name>"
+    open <app or folder>       -> open "<name>"  ("open up Safari", "open Safari now/again")
+    switch [back] to <app>     -> open "<app>"   (open brings a running app forward; never a
+                                  folder, a tab, a window or a mode: those go to the model)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
     scroll down a [full] page | page down | scroll up 2 pages | half a page
                                -> scroll X Y 0 DY   (a page is 85% of the frame height)
     next tab | previous tab    -> press control+tab | press control+shift+tab
     zoom in | zoom out         -> press cmd+= | press cmd+-   (ctrl on Windows and Linux)
-    find | open the find bar | go back | go forward | reload | new tab
-    (and Spanish: buscar en esta página, atrás, adelante, recargar, nueva pestaña)
-                               -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t
-                                  (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t off macOS)
+    find | open the find bar | go back | go forward | reload | new tab | select all
+    (and Spanish: buscar en esta página, atrás, adelante, recargar, nueva pestaña,
+    seleccionar todo)
+                               -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t | cmd+a
+                                  (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t, ctrl+a off macOS)
     undo | undo that | take that back (deshacer)
                                -> the session's undo journal (agent/undo.py): cmd+z (ctrl+z off
                                   macOS) in the app SkyDive last typed in, or a refusal after a
@@ -30,6 +33,10 @@ else, including a phrase that only looks like one of
 these ("open the settings and turn on dark mode", "type a reply to Anna"),
 returns None and goes to the model as before. No model, network or key is
 needed for a match.
+
+Left to the model on purpose: "close this window" (Cmd+W / Ctrl+W closes a
+tab in every browser, and no one chord closes a window in every app) and
+"take a screenshot" (Cmd+Shift+3 writes a file to the Desktop).
 """
 
 from __future__ import annotations
@@ -97,6 +104,8 @@ _SHORTCUT_PHRASES = {
         r"|(?:recarga|recargar|actualiza|actualizar)(?:\s+(?:la|esta)\s+p[aá]gina)?"
     ),
     "new_tab": r"(?:open\s+)?(?:a\s+)?new\s+tab|(?:abr[ea]\s+)?(?:una\s+)?nueva\s+pesta[nñ]a",
+    # Selects only: nothing is typed, sent or deleted (Cmd+A, Ctrl+A off macOS).
+    "select_all": r"select\s+(?:all|everything)|selecciona(?:r)?\s+todo",
     "undo": (
         r"undo(?:\s+(?:that|it|this|the\s+last\s+(?:step|thing)))?|take\s+(?:that|it)\s+back"
         r"|deshac(?:er|e)(?:\s+eso)?"
@@ -111,8 +120,56 @@ def _shortcut_keys(name: str, platform: str | None) -> tuple[str, ...]:
         return ("cmd", "[") if mac else ("alt", "left")
     if name == "forward":
         return ("cmd", "]") if mac else ("alt", "right")
-    key = {"find": "f", "reload": "r", "new_tab": "t", "undo": "z"}[name]
+    key = {"find": "f", "reload": "r", "new_tab": "t", "select_all": "a", "undo": "z"}[name]
     return ("cmd" if mac else "control", key)
+
+
+# "open Safari now", "open safari again": the last word is when, not the name.
+# Not in capitals: "open GeForce NOW" names the app.
+_OPEN_WHEN = re.compile(r"(?:,?\s+(?:[Rr]ight\s+)?(?:[Nn]ow|[Aa]gain|[Pp]lease))+$")
+_NOT_A_NAME = {"tab", "window", "it", "this", "that", "up", "now", "again", "a new tab", "new tab", "app"}
+_NOT_A_NAME |= {"application", "folder"}
+# "switch to X" opens X only when X is an app. The client resolves these
+# spoken folder names before app names (OpenTarget.folders: "music" is the
+# Music folder), and these words name a tab, window, mode or the like.
+_SWITCH_FOLDERS = {"home", "desktop", "documents", "downloads", "pictures", "music", "movies", "videos", "public"}
+_SWITCH_FOLDERS |= {"applications"}
+_SWITCH_NOT_APP = re.compile(
+    r"\b(?:folder|tabs?|windows?|modes?|views?|screens?|spaces?|desktops?|users?|accounts?|profiles?"
+    r"|languages?|keyboards?|layouts?|themes?|pages?)\b|[/~]",
+    re.I,
+)
+_SWITCH = re.compile(r"switch\s+(?:back\s+)?to\s+(.+)", re.I)
+
+
+def _app_name(rest: str) -> str | None:
+    """The app or folder name in "open <rest>", or None when it reads like a task."""
+    q = _quoted(rest)
+    if q is None:
+        name = _OPEN_WHEN.sub("", rest).strip()
+        name = re.sub(r"^up\s+", "", name, flags=re.I)  # "open up Safari"
+    else:
+        name = q.strip()  # open "Visual Studio Code"
+    name = re.sub(r"^(the|my)\s+", "", name, flags=re.I).strip()
+    name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
+    name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
+    if (
+        not name
+        or len(name) > MAX_OPEN_CHARS
+        or len(name.split()) > 4
+        or not _OPEN_NAME.match(name)
+        or _ARTICLE.match(name)
+        or _TASKY.search(name)
+        or name.lower() in _NOT_A_NAME
+    ):
+        return None
+    return name
+
+
+def _open_intent(name: str) -> Intent:
+    if not any(c.isspace() for c in name) and (link := instant_link(name)):
+        return Intent("open", text=link)  # "open google.com now"
+    return Intent("open", text=name)
 
 
 _REPEAT = re.compile(
@@ -218,21 +275,13 @@ def match(
         return Intent("type", text=body)
 
     if verb == "open" and rest:
-        name = rest if (q := _quoted(rest)) is None else q.strip()  # open "Visual Studio Code"
-        name = re.sub(r"^(the|my)\s+", "", name, flags=re.I).strip()
-        name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
-        name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
-        if (
-            not name
-            or len(name) > MAX_OPEN_CHARS
-            or len(name.split()) > 4
-            or not _OPEN_NAME.match(name)
-            or _ARTICLE.match(name)
-            or _TASKY.search(name)
-            or name.lower()
-            in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab", "app", "application", "folder"}
-        ):
-            return None
+        name = _app_name(rest)
+        return None if name is None else _open_intent(name)
+
+    if (m := _SWITCH.fullmatch(s)) and not _TAB.match(low):
+        name = _app_name(m[1])
+        if name is None or _SWITCH_NOT_APP.search(m[1]) or name.lower() in _SWITCH_FOLDERS or instant_link(name):
+            return None  # a folder, a tab, a mode or a web address: not switching apps
         return Intent("open", text=name)
 
     m = _SCROLL.match(low)
