@@ -103,7 +103,66 @@ enum Connect {
                 }
             }
         }
-        s.events.task = { t in log("task \(t.task_id) \(t.state) \"\(t.title)\"") }
+        var offered: RoutinePlan?  // the last routine the brain offered (task.updated `routine`)
+        var saved: [NamedRoutine] = []
+        s.events.task = { t in
+            var line = "task \(t.task_id) \(t.state) \"\(t.title)\""
+            if let e = t.ending { line += " ending=\(e.status): \(e.reason)" }
+            if let r = t.routine {
+                offered = r
+                let steps = (try? JSONEncoder().encode(r.steps)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
+                line += " routine offered (\(r.steps.count) steps) \(steps)"
+            }
+            log(line)
+        }
+        s.events.receipt = { r in
+            // Already scrubbed by the brain (typed text masked): logged as sent.
+            let json = (try? JSONEncoder().encode(r.receipt)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
+            log("receipt \(r.task_id) \(json)")
+        }
+        // --requests FILE: each line appended to FILE is a request, as typed in the
+        // app (input.text.append). "@replay TEXT" sends it as a History replay,
+        // "@save-routine NAME" saves the routine the brain last offered under NAME
+        // (routines.set), "@routine NAME" runs a saved routine by name.
+        if let path = args.options["requests"] {
+            var offset: UInt64 = 0
+            var pending = ""
+            func handle(_ raw: String) {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                guard !line.isEmpty else { return }
+                if line.hasPrefix("@replay ") {
+                    let text = String(line.dropFirst(8))
+                    log("input.text.append replay \"\(text)\"")
+                    s.sendText(text, replay: true)
+                } else if line.hasPrefix("@save-routine ") {
+                    let name = String(line.dropFirst(14))
+                    guard let plan = offered else { log("save-routine \(name): no routine offered"); return }
+                    saved.append(NamedRoutine(name: name, plan: plan))
+                    log("routines.set \(saved.map(\.name))")
+                    s.setRoutines(saved)
+                } else if line.hasPrefix("@routine ") {
+                    let name = String(line.dropFirst(9))
+                    log("routine run \"\(name)\"")
+                    s.runRoutine(name)
+                } else {
+                    log("input.text.append \"\(line)\"")
+                    s.sendText(line)
+                }
+            }
+            Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+                guard let h = FileHandle(forReadingAtPath: path) else { return }
+                defer { try? h.close() }
+                try? h.seek(toOffset: offset)
+                let data = h.readDataToEndOfFile()
+                guard !data.isEmpty else { return }
+                offset += UInt64(data.count)
+                pending += String(decoding: data, as: UTF8.self)
+                while let nl = pending.firstIndex(of: "\n") {
+                    handle(String(pending[..<nl]))
+                    pending = String(pending[pending.index(after: nl)...])
+                }
+            }
+        }
         s.events.error = { e in log("error \(e.code): \(e.message)") }
         s.events.clock = { c in
             log("clock \(c.cmd_id) obs=\(fmt(c.obs)) net=\(fmt(c.net)) inf=\(fmt(c.inf)) disp=\(fmt(c.disp)) app=\(fmt(c.app)) fb=\(fmt(c.fb))")

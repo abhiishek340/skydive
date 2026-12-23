@@ -24,6 +24,23 @@
 #   stop         a stop mid-task ends it promptly and lets go of held input
 #   quit         FixtureApp quits during a wait: the task ends at once, nothing
 #                lands elsewhere
+#   phrases      Dry run: the user's "open", "switch to", "can you open ...?"
+#                and "open the ... app, please" are instant opens with `front`;
+#                "launch" goes to the model; a misspelled name is refused with
+#                open_not_found; every ending says nothing was done
+#   queue        a second request while a task runs waits, then runs after
+#                it; a stop ends the running task and every waiting one
+#   routine      a finished task offers a routine; saved, `run NAME` replays it
+#                without the model (typed, and as the Run button sends it)
+#   replay       a History replay runs as a dry run in a Background session,
+#                and the session acts again afterwards
+#   receipts     a planned task's receipt comes after its ending, typed text
+#                masked, and the text is in no log or data file
+#   idle         (not in the default set: fails today) FixtureApp unchanged for
+#                over 10 s, then a request: it must run. ScreenCaptureKit sends
+#                no idle frames for a still window, so the client's 1 s
+#                heartbeat does not go out and the brain ends the request
+#                "The screen stopped updating ... check Screen Recording"
 #
 # Input goes only to the FixtureApp this script opened, by pid (Background
 # mode): the real pointer never moves and FixtureApp is never activated
@@ -351,7 +368,310 @@ scenario_quit() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-batch speed open stop quit
+# Requests typed as in the app, through skydive-agent connect --requests.
+request() { printf '%s\n' "$1" >>"$REQ"; }
+start_requests_client() {
+  REQ="$LOG/requests.txt"
+  : >"$REQ"
+  start_client --requests "$REQ" "$@"
+}
+# Task endings in the client log so far, and waiting for the Nth.
+endings() { grep -cE 'task [0-9]+ (done|stopped) ' "$LOG/client.log" || true; }
+wait_endings() {
+  tries=$(( ${2:-10} * 10 ))
+  for _ in $(seq "$tries"); do
+    [ "$(endings)" -ge "$1" ] && return 0
+    sleep 0.1
+  done
+  echo "   (timed out waiting for task ending $1)"
+  return 1
+}
+# How the task titled TITLE ended: "STATUS: REASON" (the last one by that title).
+ending_of() { grep -F "\"$1\" ending=" "$LOG/client.log" | tail -1 | sed 's/.* ending=//; s/ routine offered.*//'; }
+# The command lines the task titled TITLE ran (its lines sit between its
+# `active` and its ending in the client log); the last such task.
+lines_of() {
+  awk -v t="\"$1\"" 'index($0, " active " t) { on = 1; buf = ""; next }
+    on && index($0, t " ending=") { on = 0; last = buf; next }
+    on && / cmd c_[0-9]+ (ok|FAIL) / { sub(/^.* cmd c_[0-9]+ /, ""); buf = buf $0 "\n" }
+    END { printf "%s", (on ? buf : last) }' "$LOG/client.log"
+}
+DRY_OPEN='done: Dry Run, nothing was done (planned: open "FixtureApp"). Choose Background or Drive to act.'
+
+scenario_phrases() {
+  e2e_log phrases
+  echo "== phrases: the ways to ask for an app, in Dry run"
+  start_fixture
+  front="$(frontmost)"
+  before="$(fixture_events)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n---\n%s\n' 'open "FixtureApp"' 'done "Opened FixtureApp"' >"$SCRIPT"
+  start_brain --decider fake
+  start_requests_client --mode dry-run --once 60
+  n=0
+  for phrase in "open FixtureApp" "switch to FixtureApp" "can you open FixtureApp?" \
+    "Could you open the FixtureApp app, please" "open up fixtureapp now"; do
+    n=$((n + 1))
+    request "$phrase"
+    wait_endings "$n" || true
+    expect_match "\"$phrase\": instant open with front" "$(lines_of "$phrase")" \
+      '^ok open "[Ff]ixture[Aa]pp" +via=dry-run open=app front$'
+    expect "\"$phrase\": ending" "$(ending_of "$phrase")" "$(printf '%s' "$DRY_OPEN" | sed "s/FixtureApp/$(lines_of "$phrase" | sed 's/^ok open "\([^"]*\)".*/\1/')/")"
+  done
+  # Not an instant command: the model plans it, and its open stays behind.
+  request "launch FixtureApp"
+  wait_endings $((n += 1)) || true
+  expect "\"launch FixtureApp\": the model's lines" "$(lines_of "launch FixtureApp" | tr '\n' '|')" \
+    'ok open "FixtureApp"  via=dry-run open=app|ok done "Opened FixtureApp"  via=noop |'
+  expect "\"launch FixtureApp\": ending" "$(ending_of "launch FixtureApp")" \
+    "done: Dry Run, nothing was done (planned: Opened FixtureApp). Choose Background or Drive to act."
+  expect "\"launch FixtureApp\": no instant line" "$(grep -c 'task_start.*instant' "$LOG/brain.log" || true)" "0"
+  # A misspelled name: the client finds no app, and says so with the code the
+  # brain hands to a real model (session._hand_to_model). The scripted model
+  # never takes it, so the request ends saying why.
+  request "can you open Fixtrueapp"
+  wait_endings $((n += 1)) || true
+  expect "misspelled: the client's answer" "$(lines_of "can you open Fixtrueapp")" \
+    'FAIL open "Fixtrueapp"  via=none error=open_not_found  front'
+  expect "misspelled: ending" "$(ending_of "can you open Fixtrueapp")" \
+    "error: “can you open Fixtrueapp” did not run: no app or folder by that name"
+  expect "receipts (only the planned task has one)" "$(grep -c '^\[ *[0-9.]*\] receipt ' "$LOG/client.log" || true)" "1"
+  expect "nothing posted" "$(grep -cE 'via=(pid-events|hid-events|ax-|workspace)' "$LOG/client.log" || true)" "0"
+  expect "input events FixtureApp received" "$(fixture_events)" "$before"
+  expect "FixtureApp opened nothing" "$(value opened-label)" "Nothing opened"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_queue() {
+  e2e_log queue
+  echo "== queue: a request while a task runs waits for it; a stop ends both"
+  start_fixture
+  front="$(frontmost)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n---\n%s\n' 'wait 2500' 'done "waited"' >"$SCRIPT"
+  start_brain --decider fake
+  start_requests_client --mode background --confirm yes --once 90
+  request "wait a moment"
+  wait_for "$LOG/client.log" 'task 1 active "wait a moment"' 5 || true
+  # The waiting request's model reads the script when it starts, after the first.
+  printf '%s\n---\n%s\n' "click $(at search-button)" 'done "searched"' >"$SCRIPT"
+  sleep 0.5
+  request "press search"
+  wait_for "$LOG/client.log" 'task 2 queued "press search"' 5 || true
+  expect "the second request waits" "$(grep -c 'task 2 queued "press search"' "$LOG/client.log" || true)" "1"
+  expect "nothing of it ran yet" "$(value result-label)" "No search yet"
+  wait_endings 2 15 || true
+  first_end="$(log_ms 'task 1 done "wait a moment"')"
+  second_start="$(log_ms 'task 2 active "press search"')"
+  expect "the first ended" "$(ending_of "wait a moment")" "done: Waited"
+  expect "the second started after the first ended" "$([ -n "$second_start" ] && [ "$second_start" -ge "$first_end" ] && echo yes || echo no)" "yes"
+  expect "the second ended" "$(ending_of "press search")" "done: Searched"
+  expect "and acted (an empty search)" "$(value result-label)" "Type something first"
+  # Two more while a task runs, then a stop: the running task and both
+  # waiting ones end, and none of them acts later.
+  printf '%s\n---\n%s\n' 'wait 5000' 'done "should not get here"' >"$SCRIPT"
+  request "wait again"
+  wait_for "$LOG/client.log" 'task 3 active "wait again"' 5 || true
+  printf '%s\n' "click $(at keys-button)" 'done "clicked"' >"$SCRIPT"
+  request "press check keys"
+  request "scroll down"
+  wait_for "$LOG/client.log" 'task 5 queued "scroll down"' 5 || true
+  sleep 0.3
+  ctl stop >"$LOG/stop.json" 2>&1 || true
+  wait_endings 5 5 || true
+  sleep 3
+  expect "the running task stopped" "$(ending_of "wait again")" "stopped: Stopped by you"
+  expect "a waiting one: not started" "$(ending_of "press check keys")" "stopped: Not started: you stopped"
+  expect "the other waiting one: not started" "$(ending_of "scroll down")" "stopped: Not started: you stopped"
+  expect "lines after the stop" "$(awk '/task 3 stopped/ { on = 1 } on && / cmd c_[0-9]+ ok /' "$LOG/client.log" | wc -l | tr -d ' ')" "0"
+  expect "keys untouched" "$(value keys-state)" "Not clicked"
+  expect "scroll untouched" "$(value scroll-state)" "Top row: 0"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_routine() {
+  e2e_log routine
+  echo "== routine: save the routine a task offers, then run it without the model"
+  start_fixture
+  front="$(frontmost)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' "click $(at search-button)" 'done "searched"' >"$SCRIPT"
+  start_brain --decider fake --runs-dir "$LOG/data/runs"
+  start_requests_client --mode background --confirm yes --once 90
+  # The client sends its first element table just after its first frame. A
+  # click planned before it (the first turn does not wait for a first table)
+  # records a "plan" step instead of a press on the button.
+  sleep 1
+  request "press the search button"
+  wait_endings 1 || true
+  expect_match "the task offered a routine" "$(grep -F '"press the search button" ending=' "$LOG/client.log")" \
+    'ending=done: Searched routine offered \(1 steps\) \[\{[^]]*\}\]$'
+  expect "its step: a press on the Search button" \
+    "$(grep -F '"press the search button" ending=' "$LOG/client.log" | sed 's/.* steps) //' | "$PY" -c 'import json, sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))')" \
+    '[{"action": "press", "label": "Search", "role": "AXButton"}]'
+  request "@save-routine search now"
+  wait_for "$LOG/client.log" 'routines.set \["search now"\]' 5 || true
+  sleep 0.3
+  # A different search term, typed by the harness: the replay must press the
+  # button again, on this screen.
+  "$CLIENT" act --mode background --app FixtureApp "click $("$CLIENT" locate --app FixtureApp --id search-field)" \
+    'type "Ada"' >"$LOG/type.txt"
+  expect "harness typed" "$(value search-field)" "Ada"
+  printf '%s\n' 'done "the planner ran"' >"$SCRIPT"
+  request "Run search now"
+  wait_endings 2 || true
+  expect_match "typed \"run NAME\": a press on the saved element" "$(lines_of "Run search now")" \
+    '^ok press #[0-9]+ +via=ax-press id=search-button label=Search role=AXButton$'
+  expect "and acted" "$(value result-label)" "Results for Ada"
+  expect "ending" "$(ending_of "Run search now")" "done: Routine finished"
+  "$CLIENT" act --mode background --app FixtureApp "click $("$CLIENT" locate --app FixtureApp --id search-field)" \
+    "press cmd+a" 'type "Lin"' >"$LOG/type2.txt"
+  request "@routine search now"
+  wait_endings 3 || true
+  expect_match "the Run button: a press on the saved element" "$(lines_of "run search now")" \
+    '^ok press #[0-9]+ +via=ax-press id=search-button'
+  expect "and acted" "$(value result-label)" "Results for Lin"
+  expect "the model never ran for a replay" "$(grep -c 'the planner ran' "$LOG/client.log" || true)" "0"
+  expect "planner turns in the run log (the first task only)" \
+    "$(cat "$LOG"/data/runs/*.jsonl | grep -c '"type": "turn"' || true)" "1"
+  # The Run button with a name that is not saved: refused, nothing runs
+  # (the brain's words for it are the generic ones).
+  request "@routine no such routine"
+  sleep 1
+  expect "an unknown routine is refused" "$(grep 'error ' "$LOG/client.log" | tail -1 | sed 's/^\[[ 0-9.]*\] //')" \
+    "error bad_event: SkyDive could not handle that request"
+  expect "no task for it" "$(grep -c 'task [0-9]* active "run no such routine"' "$LOG/client.log" || true)" "0"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_replay() {
+  e2e_log replay
+  echo "== replay: a History replay is a dry run, in a Background session"
+  start_fixture
+  front="$(frontmost)"
+  SCRIPT="$LOG/script.txt"
+  button="$(at search-button)"
+  printf '%s\n---\n%s\n' "click $button" 'done "searched"' >"$SCRIPT"
+  start_brain --decider fake
+  start_requests_client --mode background --confirm yes --once 60
+  before="$(fixture_events)"
+  request "@replay press the search button"
+  wait_endings 1 || true
+  request "@replay type hello there"
+  wait_endings 2 || true
+  request "@replay run search now"
+  wait_endings 3 || true
+  expect "a planned replay: dry run" "$(lines_of "press the search button" | tr '\n' '|')" \
+    "ok click $button  via=dry-run |ok done \"searched\"  via=noop |"
+  expect "its ending" "$(ending_of "press the search button")" \
+    "done: Dry Run, nothing was done (planned: searched). Choose Background or Drive to act."
+  expect_match "its receipt says dry-run" "$(grep 'receipt 1 ' "$LOG/client.log")" '"mode":"dry-run"'
+  expect "an instant replay: dry run" "$(lines_of "type hello there")" 'ok type "[typed text]"  via=dry-run '
+  expect "its ending (typed text masked)" "$(ending_of "type hello there")" \
+    'done: Dry Run, nothing was done (planned: type "[typed text]"). Choose Background or Drive to act.'
+  expect_match "a replayed \"run NAME\" is planned, dry" "$(lines_of "run search now" | head -1)" ' via=dry-run $'
+  expect "input events FixtureApp received" "$(fixture_events)" "$before"
+  expect "search field" "$(value search-field)" ""
+  expect "result label" "$(value result-label)" "No search yet"
+  # The session's own mode is back: the same request typed now acts.
+  request "press the search button"
+  wait_endings 4 || true
+  expect_match "typed after the replays: acts in Background" "$(lines_of "press the search button" | head -1)" \
+    'via=ax-press id=search-button'
+  expect "and the app changed (an empty search)" "$(value result-label)" "Type something first"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
+scenario_receipts() {
+  e2e_log receipts
+  echo "== receipts: sent after the ending, typed text masked, nowhere at rest"
+  start_fixture
+  SCRIPT="$LOG/script.txt"
+  secret="zq-secret-77"
+  field="$(at search-field)"
+  printf '%s\n' "click $field" "type \"$secret\"" 'press return' 'done "typed it"' >"$SCRIPT"
+  start_brain --decider fake --runs-dir "$LOG/data/runs"
+  start_requests_client --mode background --confirm yes --once 60
+  request "fill in the search"
+  wait_endings 1 || true
+  sleep 0.5
+  expect "typed" "$(value search-field)" "$secret"
+  expect "searched" "$(value result-label)" "Results for $secret"
+  receipt="$(grep 'receipt 1 ' "$LOG/client.log" | sed 's/^.* receipt 1 //')"
+  expect "the receipt came after the ending" \
+    "$([ "$(log_ms 'receipt 1 ')" -ge "$(log_ms 'task 1 done ')" ] && echo yes || echo no)" "yes"
+  check_receipt() {
+    "$PY" -c '
+import json, sys
+r = json.loads(sys.argv[1])
+lines = [l["line"] for l in r["lines"]]
+print(r["request"], "|", r["mode"], "|", r["status"], "|", r["reason"], "|", " / ".join(lines))
+' "$1"
+  }
+  expect "the receipt" "$(check_receipt "$receipt")" \
+    "fill in the search | background | done | Typed it | click $field / type \"[typed text]\" / press return / done \"typed it\""
+  kept="$("$PY" -c '
+import json, sys, glob
+for p in glob.glob(sys.argv[1] + "/*.jsonl"):
+    for row in open(p):
+        e = json.loads(row)
+        if e.get("type") == "receipt":
+            print(json.dumps({k: e[k] for k in ("request", "mode", "status", "reason", "turns", "commands", "lines")}, sort_keys=True))
+' "$LOG/data/runs")"
+  sent="$("$PY" -c '
+import json, sys
+r = json.loads(sys.argv[1])
+print(json.dumps({k: r[k] for k in ("request", "mode", "status", "reason", "turns", "commands", "lines")}, sort_keys=True))
+' "$receipt")"
+  expect "the run log keeps the same receipt" "$kept" "$sent"
+  expect "the typed text in no log or data file" \
+    "$(grep -rl "$secret" "$LOG/client.log" "$LOG/brain.log" "$LOG/fixture.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+  e2e_cleanup
+}
+
+# The newest frame's seq the brain holds (control channel `observe`).
+newest_seq() {
+  SKYDIVE_PORT="$PORT" "$PY" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import brain_ctl
+print(brain_ctl.call("observe")["value"]["seq"])
+' "$MAC/scripts"
+}
+
+scenario_idle() {
+  e2e_log idle
+  echo "== idle: a request after FixtureApp sat unchanged for over 10 s"
+  start_fixture
+  start_brain --decider fake
+  start_requests_client --mode dry-run --once 90
+  # Wait (up to 60 s) for 11 s without a new frame.
+  last="$(newest_seq)"
+  since=$(now_ms)
+  quiet=no
+  for _ in $(seq 120); do
+    sleep 0.5
+    seq="$(newest_seq)"
+    if [ "$seq" != "$last" ]; then
+      last=$seq
+      since=$(now_ms)
+    elif [ $(( $(now_ms) - since )) -ge 11000 ]; then
+      quiet=yes
+      break
+    fi
+  done
+  echo "   (a quiet feed for 11 s: $quiet, newest frame seq $last)"
+  request "open FixtureApp"
+  wait_endings 1 15 || true
+  expect "the request ran" "$(ending_of "open FixtureApp")" "$DRY_OPEN"
+  e2e_cleanup
+}
+
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-batch speed open stop quit phrases queue routine replay receipts
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
@@ -363,6 +683,12 @@ for s in "$@"; do
     open) scenario_open ;;
     stop) scenario_stop ;;
     quit) scenario_quit ;;
+    phrases) scenario_phrases ;;
+    queue) scenario_queue ;;
+    routine) scenario_routine ;;
+    replay) scenario_replay ;;
+    receipts) scenario_receipts ;;
+    idle) scenario_idle ;;
     *) echo "unknown scenario '$s'" >&2; exit 2 ;;
   esac
 done

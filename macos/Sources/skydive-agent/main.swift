@@ -5,7 +5,7 @@ import SkyDiveCore
 // skydive-client: headless SkyDive client. Same stack as the app, no menu-bar UI.
 //
 //   skydive-agent connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME] [--capture screen|app]
-//               [--confirmations on|off] [--fps 4] [--text "task"] [--overlay] [--drive-consent] [--once SECONDS]
+//               [--confirmations on|off] [--fps 4] [--text "task"] [--requests FILE] [--overlay] [--drive-consent] [--once SECONDS]
 //               [--tts system|openai|off]
 //               [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
 //   skydive-agent act [--mode ...] [--target-app NAME] LINE...      run lines locally (no brain)
@@ -47,7 +47,7 @@ let commandUsage: [String: String] = [
     "connect": """
     usage: skydive-agent connect [--brain URL] [--mode background|dry-run|drive|guide] [--target-app NAME]
                    [--capture screen|app] [--confirmations on|off] [--confirm yes|no] [--fps 4] [--text "task"]
-                   [--overlay] [--drive-consent] [--once SECONDS] [--tts system|openai|off]
+                   [--requests FILE] [--overlay] [--drive-consent] [--once SECONDS] [--tts system|openai|off]
                    [--live [--live-provider gemini-live:gemini-4-live] [--speak]]
       Without --brain it connects to the app's brain (ws://127.0.0.1:8765).
     """,
