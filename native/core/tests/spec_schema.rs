@@ -320,10 +320,15 @@ fn every_refusal_uses_an_error_code_the_brain_reads() {
     // it means (engine/tests/gateway/test_client_error_codes.py reads the
     // sources of all three clients for them).
     let s = spec();
-    let errors = s["x-client-errors"].as_object().expect("x-client-errors maps each code to its meaning");
+    let errors = s["x-client-errors"]
+        .as_object()
+        .expect("x-client-errors maps each code to its meaning");
     for (code, words) in errors {
         let words = words.as_str().unwrap_or_default();
-        assert!(!words.is_empty() && !words.contains('\n'), "{code}: one line of what it means");
+        assert!(
+            !words.is_empty() && !words.contains('\n'),
+            "{code}: one line of what it means"
+        );
     }
     let known: BTreeSet<String> = errors.keys().cloned().collect();
     let vias: BTreeSet<String> = s["x-observed-via"]
