@@ -431,7 +431,7 @@ enum AppWindows {
             style.insert(.fullSizeContentView)
         case "disclosure":
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
-            title = "What SkyDive sends"
+            title = "SkyDive"  // the page's own heading says what it is
         default:
             view = AnyView(PopoverView(state: state).background(P.windowBackground))
         }

@@ -69,6 +69,12 @@ struct SettingsView: View {
     static let width: CGFloat = 500
     /// The grouped form's side inset: content outside a box lines up with the boxes.
     static let inset: CGFloat = 20
+    /// The height an in-row control takes (a small button, an icon button):
+    /// a line of text, so a row with one is as tall as a row of text. The
+    /// control draws at its own size; only the space it takes shrinks.
+    static let rowControl: CGFloat = 17
+    /// Snapshots render every tab at its full height, so nothing is cut off.
+    static var uncapped = false
 
     var body: some View {
         Group {
@@ -89,6 +95,7 @@ struct SettingsView: View {
     /// The tallest a tab gets before its form scrolls: short of a small
     /// screen's height, so the window always fits.
     static var maxHeight: CGFloat {
+        if uncapped { return 4000 }
         let screen = NSScreen.main?.visibleFrame.height ?? 900
         return max(360, min(760, screen - 140))
     }

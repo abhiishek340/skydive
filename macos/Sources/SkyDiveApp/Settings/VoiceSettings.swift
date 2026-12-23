@@ -17,7 +17,7 @@ struct VoiceSettings: View {
 
     var body: some View {
         Form {
-            Section("Listening") {
+            Section {
                 Picker("Microphone", selection: Binding(get: { state.companion.microphoneUID ?? "" },
                                                         set: { state.companion.microphoneUID = $0.isEmpty ? nil : $0 })) {
                     Text("System Default").tag("")
@@ -33,13 +33,19 @@ struct VoiceSettings: View {
                     ForEach(BrainLaunch.Voice.languages, id: \.code) { Text($0.name).tag($0.code) }
                 }
                 .help("The language you speak, for speech to text and for reading your request.")
-            }
-            Section {
-                SpeechModelList(state: state, models: models)
+                SpeechModelPicker(state: state, models: models)
             } header: {
-                Text("Speech to Text")
+                Text("Listening")
             } footer: {
-                footerLine(state.voiceKeptLocal ? "Your voice stays on this Mac." : "Your voice goes to the cloud.")
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    footerLine(state.voiceKeptLocal ? "Your voice stays on this Mac." : "Your voice goes to the cloud.")
+                    if !models.available || models.needsRuntime {
+                        footerLine("On-device speech needs the SkyDive app build.")
+                            .help(models.needsRuntime
+                                  ? "This brain has no on-device speech. SkyDive.dmg includes it; from source (Python 3.12 or 3.13), run make app in the SkyDive folder."
+                                  : "Needs Python 3.12 or 3.13: install Python 3.13, delete the .venv folder in the SkyDive folder, then run make app.")
+                    }
+                }
             }
             Section {
                 Toggle("Only after “SkyDive”", isOn: $state.handsFreeWakeWord)
@@ -69,6 +75,7 @@ struct VoiceSettings: View {
                             .fixedSize()
                             IconButton("speaker.wave.2", help: "Play sample") { state.playTestReply() }
                         }
+                        .frame(height: SettingsView.rowControl)  // as tall as the form's own picker rows
                     }
                     LabeledContent("Rate") {
                         Slider(value: $state.voiceRate, in: 0...1)

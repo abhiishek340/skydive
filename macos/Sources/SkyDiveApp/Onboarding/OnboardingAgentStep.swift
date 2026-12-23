@@ -30,10 +30,11 @@ struct AgentRow: Identifiable, Equatable {
 /// login Keychain) or run on this Mac, then the Demo model. Choosing a row
 /// that needs a key opens its key field in place.
 extension OnboardingView {
-    static let manualProviders: [(value: String, title: String)] = [
-        ("OpenAI", "OpenAI"), ("Anthropic", "Anthropic"), ("Gemini", "Gemini"),
-        ("OpenRouter", "OpenRouter"), ("Local", "Ollama"),
-    ]
+    /// The providers after the signed-in accounts: Settings' list and order,
+    /// without the ChatGPT plan (an account) and the Demo model (always last).
+    static let manualProviders: [(value: String, title: String)] = AgentSettings.order
+        .filter { $0 != ChatGPTPlan.providerName && $0 != "Demo" }
+        .map { ($0, AgentSettings.title($0)) }
 
     static let accountsHelp = "SkyDive only asks each tool whether it is signed in. It never opens their sign-in files."
 
@@ -99,8 +100,8 @@ extension OnboardingView {
     static func accountDetail(_ cli: AgentCLI) -> String {
         switch cli {
         case .codex: return "No API key needed"
-        case .claude: return "Uses an Anthropic API key"
-        case .antigravity: return "Uses a Gemini API key"
+        case .claude: return "Needs an Anthropic API key"
+        case .antigravity: return "Needs a Gemini API key"
         }
     }
 
@@ -151,7 +152,7 @@ extension OnboardingView {
             }
             let rows = agentRows
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                if i > 0 { RowDivider(inset: 40) }
+                if i > 0 { RowDivider(inset: Self.rowTextInset) }
                 agentRowView(row)
             }
         }
@@ -169,46 +170,25 @@ extension OnboardingView {
         let selected = row.provider == state.provider
         let sub = subtitle(row, selected: selected)
         return VStack(alignment: .leading, spacing: 0) {
-            Button { choose(row) } label: {
-                HStack(spacing: Theme.Space.m) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 16))
-                        .foregroundStyle(selected ? P.accent : P.tertiaryText)
-                        .frame(width: 16)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: Theme.Space.s) {
-                            Text(row.title).font(T.body.weight(selected ? .semibold : .regular))
-                                .foregroundStyle(row.enabled ? P.text : P.secondaryText)
-                            if let badge = row.badge {
-                                Text(badge).font(.caption).foregroundStyle(P.successText)
-                            }
-                        }
-                        if let sub {
-                            Text(sub).font(T.secondary).foregroundStyle(P.secondaryText).lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
-                .frame(minHeight: 40)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!row.enabled)
-            .help(row.help)
-            .accessibilityElement(children: .ignore)
-            .obControl(row.title, hint: ([row.badge, sub, row.help].compactMap { $0 }).joined(separator: ". "),
-                       value: selected ? "Selected" : "Not selected")
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            AgentRadioRow(title: row.title, subtitle: sub, badge: row.badge, selected: selected, enabled: row.enabled,
+                          insets: EdgeInsets(top: Theme.Space.s, leading: Theme.Space.m, bottom: Theme.Space.s, trailing: Theme.Space.m),
+                          minHeight: 40) { choose(row) }
+                .help(row.help)
+                .accessibilityElement(children: .ignore)
+                .obControl(row.title, hint: ([row.badge, sub, row.help].compactMap { $0 }).joined(separator: ". "),
+                           value: selected ? "Selected" : "Not selected")
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             if selected && keyOpen && chosen.keyAccount != nil {
                 keyRow
-                    .padding(.leading, Theme.Space.m + 16 + Theme.Space.m)
+                    .padding(.leading, Self.rowTextInset)
                     .padding(.trailing, Theme.Space.m)
                     .padding(.bottom, Theme.Space.m)
             }
         }
     }
+
+    /// Where a row's text starts: the key field and the dividers line up with it.
+    static let rowTextInset = Theme.Space.m + AgentRadioRow.indent
 
     // MARK: Key
 
@@ -233,8 +213,7 @@ extension OnboardingView {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if hasKey && !keyDraft.replacing {
                     HStack(spacing: Theme.Space.s) {
-                        Label(keyCheck == .done(.notVerified) ? "Saved (not verified)" : "Key saved", systemImage: "checkmark.circle.fill")
-                            .font(T.secondary).foregroundStyle(P.successText)
+                        okLabel(keyCheck == .done(.notVerified) ? "Saved (not verified)" : "Key saved")
                             .obLabel(keyCheck == .done(.notVerified) ? "Key saved, not verified" : "Key saved")
                         Button("Replace") { keyDraft.beginReplacement(); keyCheck = .idle }
                             .buttonStyle(LinkButton(color: P.accentText))
@@ -253,7 +232,7 @@ extension OnboardingView {
                             .obControl("Save key", hint: "Asks \(chosen.name) whether the key works (a free request, no screenshot), then saves it to the login Keychain")
                     }
                     if let url = keyURL {
-                        Link("Get a key", destination: url)
+                        Link("Get a Key…", destination: url)
                             .font(T.secondary)
                             .foregroundStyle(P.accentText)
                             .help("Stored in your Keychain as \(account)")

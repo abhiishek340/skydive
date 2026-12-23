@@ -159,12 +159,11 @@ public enum Disclosure {
         return plannerName(provider: provider, model: model)
     }
 
-    /// Per-app notes (Settings > Privacy), in "What leaves your Mac" and the notes section.
+    /// Per-app notes (Settings > Privacy), in "What leaves your Mac" and the
+    /// notes section. "In use": the app SkyDive works in, or the one in front.
     public static func appNotesLine(recipient: String?) -> String {
-        guard let recipient else {
-            return "Notes for one app stay on this Mac: the model you picked runs here."
-        }
-        return "Notes for one app go to \(recipient) with requests while that app is the one SkyDive works in or the one in front."
+        guard let recipient else { return "Notes stay on this Mac." }
+        return "An app's notes go to \(recipient) only while that app is in use."
     }
 
     /// Memory (Settings > Privacy), when the model is remote.

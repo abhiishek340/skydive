@@ -113,70 +113,95 @@ final class SpeechModels: ObservableObject {
     }
 }
 
-/// Settings > Voice > Speech to Text: Cloud, then each on-device model, as
-/// rows (embed them in a `Form` section or a stack). Each row's trailing
-/// control: In use, Use, Download, or progress with Cancel. Remove is in a
-/// downloaded model's context menu. Onboarding can use the same list.
-struct SpeechModelList: View {
+/// Settings > Voice > Speech to text: one picker row, Cloud then each
+/// on-device model. Picking a model that is not downloaded downloads it
+/// (one at a time) and uses it once ready; progress and Cancel show in the
+/// row meanwhile. Remove Download is in the row's context menu. Embed it in
+/// a `Form` section.
+struct SpeechModelPicker: View {
     @ObservedObject var state: AppState
     @ObservedObject var models: SpeechModels
 
+    /// On-device models can run with this brain.
+    var local: Bool { models.available && !models.needsRuntime }
+
     var body: some View {
-        row(name: "Cloud", detail: nil, inUse: state.speechModel.isEmpty) {
-            Button("Use") { state.speechModel = "" }
-        }
-        if models.available && !models.needsRuntime {
-            ForEach(LocalSpeechModel.all) { m in modelRow(m) }
-        } else {
-            Text("On-device speech needs the SkyDive app build.")
-                .font(T.secondary).foregroundStyle(P.secondaryText)
-                .help(models.needsRuntime
-                      ? "This brain has no on-device speech. SkyDive.dmg includes it; from source (Python 3.12 or 3.13), run make app in the SkyDive folder."
-                      : "Needs Python 3.12 or 3.13: install Python 3.13, delete the .venv folder in the SkyDive folder, then run make app.")
-        }
-    }
-
-    func row<Trailing: View>(name: String, detail: String?, inUse: Bool, @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(spacing: Theme.Space.s) {
-            Text(name)
-            if let detail { Text(detail).font(T.secondary).foregroundStyle(P.secondaryText) }
-            Spacer(minLength: Theme.Space.s)
-            if inUse {
-                Label("In Use", systemImage: "checkmark").font(T.secondary).foregroundStyle(P.successText)
-            } else {
-                trailing()
+        LabeledContent("Speech to text") {
+            HStack(spacing: Theme.Space.s) {
+                if let d = downloading {
+                    ProgressView(value: d.progress).controlSize(.small).frame(width: 60)
+                        .accessibilityLabel("Downloading \(d.model.name)")
+                    Text("\(Int(d.progress * 100))%").font(T.mono.monospacedDigit()).foregroundStyle(P.secondaryText)
+                    Button("Cancel") { models.cancel() }.inRow()
+                }
+                Picker("Speech to text", selection: selection) {
+                    Text("Cloud").tag("")
+                    if local {
+                        Section("On This Mac") {
+                            ForEach(LocalSpeechModel.all) { m in
+                                Text(title(m)).tag(m.id).disabled(!choosable(m))
+                            }
+                        }
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
             }
+            .frame(height: SettingsView.rowControl)  // as tall as the form's own picker rows
         }
-    }
-
-    @ViewBuilder func modelRow(_ m: LocalSpeechModel) -> some View {
-        let s = models.state(m.id)
-        row(name: m.name, detail: m.size, inUse: s == .ready && state.speechModel == m.id) {
-            switch s {
-            case .checking, .unavailable:
-                ProgressView().controlSize(.small)
-            case .missing, .failed:
-                Button("Download") { models.install(m.id) { state.speechModel = m.id } }
-                    .disabled(models.working != nil)
-            case .downloading(let p):
-                ProgressView(value: p).frame(width: 80).accessibilityLabel("Downloading \(m.name)")
-                Text("\(Int(p * 100))%").font(T.mono.monospacedDigit()).foregroundStyle(P.secondaryText)
-                Button("Cancel") { models.cancel() }
-            case .ready:
-                Button("Use") { state.speechModel = m.id }
-            }
-        }
-        .help(m.note)
+        .help(LocalSpeechModel.named(selection.wrappedValue)?.note ?? "")
         .contextMenu {
-            if s == .ready {
-                Button("Remove Download") {
+            ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready }) { m in
+                Button("Remove \(m.name) Download") {
                     if state.speechModel == m.id { state.speechModel = "" }
                     models.remove(m.id)
                 }
                 .disabled(models.working != nil)
             }
         }
-        if case .failed(let why) = s { errorLine(why) }
-        if let why = models.removalErrors[m.id] { errorLine(why) }
+        ForEach(LocalSpeechModel.all) { m in
+            if case .failed(let why) = models.state(m.id) { errorLine("\(m.name): \(why)") }
+            if let why = models.removalErrors[m.id] { errorLine("\(m.name): \(why)") }
+        }
+    }
+
+    /// The model being downloaded and how far along it is.
+    var downloading: (model: LocalSpeechModel, progress: Double)? {
+        for m in LocalSpeechModel.all { if case .downloading(let p) = models.state(m.id) { return (m, p) } }
+        return nil
+    }
+
+    /// The menu item: the name, then what picking it does when it is not ready.
+    func title(_ m: LocalSpeechModel) -> String {
+        switch models.state(m.id) {
+        case .ready: return m.name
+        case .missing, .failed: return "\(m.name) (Download \(m.size))"
+        case .downloading: return "\(m.name) (Downloading…)"
+        case .checking, .unavailable: return "\(m.name) (Checking…)"
+        }
+    }
+
+    /// Ready, or downloadable while no other download or removal runs.
+    func choosable(_ m: LocalSpeechModel) -> Bool {
+        switch models.state(m.id) {
+        case .ready: return true
+        case .missing, .failed: return models.working == nil
+        default: return false
+        }
+    }
+
+    /// The model in use ("" is Cloud). Picking one that is not downloaded
+    /// starts its download; the choice changes once it is ready.
+    var selection: Binding<String> {
+        Binding(get: {
+            local && LocalSpeechModel.named(state.speechModel) != nil ? state.speechModel : ""
+        }, set: { id in
+            guard let m = LocalSpeechModel.named(id) else { state.speechModel = ""; return }
+            switch models.state(m.id) {
+            case .ready: state.speechModel = m.id
+            case .missing, .failed: models.install(m.id) { state.speechModel = m.id }
+            default: break
+            }
+        })
     }
 }

@@ -20,6 +20,7 @@ struct NeverTouchSection: View {
                     Text(app).font(app.contains(".") && !app.contains(" ") ? .body.monospaced() : T.body)
                     Spacer()
                     IconButton("minus.circle", help: "Remove \(app)") { remove(app) }
+                        .inRow()  // the hit area stays 24 pt
                 }
             }
             if typing {
@@ -33,6 +34,7 @@ struct NeverTouchSection: View {
                     Button("Add") { add(draft) }
                         .disabled(BrainTuning.cleanApp(draft) == nil || listed(draft) || full)
                 }
+                .inRow()
             }
             if full { errorLine("Up to \(BrainTuning.maxApps) apps.") }
             Menu {
@@ -48,6 +50,7 @@ struct NeverTouchSection: View {
                 Label("Add App", systemImage: "plus")
             }
             .menuStyle(.borderlessButton)
+            .tint(P.accentText)  // text, not a fill: readable on the dark grouped row
             .fixedSize()
             .disabled(full)
         } header: {

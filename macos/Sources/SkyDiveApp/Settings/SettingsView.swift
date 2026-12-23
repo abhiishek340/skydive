@@ -103,6 +103,20 @@ func footerLine(_ text: String) -> some View {
     Text(text).font(T.secondary).foregroundStyle(P.secondaryText).fixedSize(horizontal: false, vertical: true)
 }
 
+/// A state that is fine ("Allowed", "Key saved"): the same check and green
+/// on every screen.
+func okLabel(_ text: String) -> some View {
+    Label(text, systemImage: "checkmark.circle.fill")
+        .labelStyle(.titleAndIcon)
+        .font(T.secondary).foregroundStyle(P.successText)
+}
+
+extension View {
+    /// A control inside a form row (a button, an icon button): small, and
+    /// taking no more height than the row's text, so every row is as tall.
+    func inRow() -> some View { controlSize(.small).frame(height: SettingsView.rowControl) }
+}
+
 /// An inline error, right under the control that caused it.
 func errorLine(_ text: String) -> some View {
     Text(text).font(T.secondary).foregroundStyle(P.dangerText).fixedSize(horizontal: false, vertical: true)
@@ -164,12 +178,12 @@ struct PrivacySettings: View {
             Section {
                 LabeledContent("Remember recent tasks") {
                     HStack(spacing: Theme.Space.m) {
-                        Button("Show…") { showMemory = true }
+                        Button("Show…") { showMemory = true }.inRow()
                         Toggle("Remember recent tasks", isOn: $state.companion.memoryEnabled).labelsHidden()
                     }
                 }
                 LabeledContent("Notes for apps") {
-                    Button("Edit…") { showNotes = true }
+                    Button("Edit…") { showNotes = true }.inRow()
                 }
             } header: {
                 Text("Memory")
@@ -178,14 +192,14 @@ struct PrivacySettings: View {
                     footerLine(state.shownRecipients.isEmpty ? "Memory stays on this Mac."
                                : "Memory stays on this Mac. A short summary goes with each request.")
                     if appNotes.answer.enabled, !appNotes.answer.apps.isEmpty {
-                        footerLine(notesLine(state))
+                        footerLine(notesLine(state)).help(notesHelp)
                     }
                 }
             }
             Section("Permissions") {
                 permissionRow("Screen Recording", permissions.screen) { PermissionsModel.open("Privacy_ScreenCapture") }
                 permissionRow("Accessibility", permissions.accessibility) { PermissionsModel.open("Privacy_Accessibility") }
-                permissionRow("Microphone", mic.status == .authorized, button: mic.status == .notDetermined ? "Allow…" : "Open…") {
+                permissionRow("Microphone", mic.status == .authorized, button: mic.status == .notDetermined ? "Allow…" : "Open Settings…") {
                     Task { await mic.resolve { PermissionsModel.open("Privacy_Microphone") } }
                 }
                 .disabled(mic.requesting)
@@ -206,20 +220,20 @@ struct PrivacySettings: View {
         }
     }
 
-    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open…", action: @escaping () -> Void) -> some View {
+    func permissionRow(_ name: String, _ ok: Bool, button: String = "Open Settings…", action: @escaping () -> Void) -> some View {
         LabeledContent(name) {
             if ok {
-                Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(P.success)
-                    .help("Allowed")
+                okLabel("Allowed")
                     .axText("\(name): allowed")
             } else {
-                Button(button, action: action)
+                Button(button, action: action).inRow()
             }
         }
     }
 }
+
+/// When an app's notes are sent, in full (the footer line says "in use").
+let notesHelp = "An app's notes are sent with requests while it is the app SkyDive works in or the app in front."
 
 /// Who gets per-app notes, for the App Notes footer: the planner and any
 /// fallback planner, or nobody when the model runs on this Mac.
@@ -348,7 +362,7 @@ struct AppNotesSheet: View {
                 } header: {
                     Text("Add a Note")
                 } footer: {
-                    footerLine(notes.answer.enabled ? notesLine(state) : "Notes are off in the brain config.")
+                    footerLine(notes.answer.enabled ? notesLine(state) : "Notes are off in the brain config.").help(notesHelp)
                 }
             }
             .formStyle(.grouped)

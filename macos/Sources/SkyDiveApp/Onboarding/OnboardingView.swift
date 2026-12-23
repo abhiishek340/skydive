@@ -402,9 +402,7 @@ struct OnboardingView: View {
             .obLabel(done ? "\(p.name): allowed" : "\(p.name): not allowed yet. \(p.why)" + (isMic ? micNote.map { " " + $0 } ?? "" : ""))
             Spacer(minLength: Theme.Space.s)
             if done {
-                Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .font(T.secondary).foregroundStyle(P.successText)
-                    .labelStyle(.titleAndIcon)
+                okLabel("Allowed")
                     .accessibilityHidden(true)
             } else {
                 let button = Button(title) {
@@ -448,8 +446,9 @@ struct OnboardingView: View {
                     .disabled(guide.running)
                     .obControl(guide == .done ? "Again" : "Show Me",
                                hint: "SkyDive searches a practice directory in the picture above. Nothing on your Mac is touched.")
-                    // While it runs, the picture says what it is doing.
-                    Text(guide.running ? " " : guide.caption).font(T.body).foregroundStyle(P.secondaryText)
+                    // The page's subtitle already says what Show Me does, and while it
+                    // runs the picture says what it is doing: only the result shows here.
+                    Text(guide == .done ? guide.caption : " ").font(T.body).foregroundStyle(P.secondaryText)
                         .obLabel("Practice: \(guide.caption)")
                 }
                 HStack(spacing: Theme.Space.s) {

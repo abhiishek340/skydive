@@ -143,7 +143,7 @@ final class SnapshotHarness {
             ("popover-not-connected", { s in
                 s.status = .unreachable("refused")
                 s.label = .idle
-                s.brainNote = "The brain did not start: port 8787 is in use by another app."
+                s.brainNote = BrainLaunch.explain(logTail: "OSError: [Errno 48] Address already in use", port: 8787)
                 s.tasks.removeAll { $0.state == "active" }
             }),
             ("popover-demo-model", { s in
@@ -189,6 +189,8 @@ final class SnapshotHarness {
     /// tab; `-open` shots expand the collapsed groups and turn on spoken
     /// replies; the sheets render on their own.
     func settings(_ dark: Bool) {
+        SettingsView.uncapped = true  // every row in the shot, not just what fits a small screen
+        defer { SettingsView.uncapped = false }
         var speech = SpeechInstall()  // one model downloaded, one downloading, the rest not
         for m in LocalSpeechModel.all { speech.status(line: "\(m.id) \(m.id == "whisper:small" ? "ready" : "missing")") }
         if speech.begin(LocalSpeechModel.defaultID) { speech.install(line: "progress 0.42") }
@@ -208,7 +210,7 @@ final class SnapshotHarness {
         render(APIKeysSheet(state: keys), "settings-sheet-keys", dark)
         render(MemorySheet(state: state()), "settings-sheet-memory", dark)
         render(AppNotesSheet(state: state(), notes: AppNotesModel()), "settings-sheet-notes", dark)
-        render(DisclosureView(state: state { s in s.consent = Disclosure.Consent() }), "disclosure", dark, .window(title: "What SkyDive sends", fullSize: false))
+        render(DisclosureView(state: state { s in s.consent = Disclosure.Consent() }), "disclosure", dark, .window(title: "SkyDive", fullSize: false))
     }
 
     func history(_ dark: Bool) {

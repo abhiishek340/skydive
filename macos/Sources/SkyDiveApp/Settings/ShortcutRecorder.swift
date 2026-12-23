@@ -49,9 +49,10 @@ struct ShortcutRecorder: View {
                         onSet(nil)
                     }
                 } else {
-                    Color.clear.frame(width: Theme.Metric.iconHit, height: Theme.Metric.iconHit).accessibilityHidden(true)
+                    Color.clear.frame(width: Theme.Metric.iconHit, height: SettingsView.rowControl).accessibilityHidden(true)
                 }
             }
+            .inRow()
             if let c = conflict, c.blocking {
                 Text(c.message).font(T.secondary).foregroundStyle(P.dangerText)
                     .multilineTextAlignment(.trailing).frame(maxWidth: 280, alignment: .trailing)

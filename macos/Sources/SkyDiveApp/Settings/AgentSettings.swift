@@ -49,8 +49,8 @@ struct AgentSettings: View {
                     .help("Press Return to apply. Changing the provider resets it.")
                     LabeledContent("If busy, try") { fallbackMenu }
                         .help("Tried in order, before any output. Each sends to its own company.")
-                    LabeledContent("API keys") {
-                        Button("Manage…") { showKeys = true }
+                    LabeledContent("API Keys") {
+                        Button("Manage…") { showKeys = true }.inRow()
                     }
                     LabeledContent("Brain address") {
                         TextField("Brain address", text: $state.brainURL)
@@ -99,7 +99,7 @@ struct AgentSettings: View {
 
     func subtitle(_ name: String) -> String? {
         switch name {
-        case ChatGPTPlan.providerName: return chatgptReady ? "No API key" : state.chatgptSignIn.summary
+        case ChatGPTPlan.providerName: return chatgptReady ? "No API key needed" : state.chatgptSignIn.summary
         case "Local": return "On this Mac"
         case "Demo": return "Shows a plan, never acts"
         default: return nil
@@ -135,14 +135,18 @@ struct AgentSettings: View {
     }
 }
 
-/// One provider in the Agent list: a radio mark, the name, a short subtitle
-/// and an optional badge. The whole row is the button.
+/// One provider in the Agent list, in Settings and in onboarding: a radio
+/// mark, the name with a short subtitle under it, and an optional badge at
+/// the trailing edge. The whole row is the button.
 struct AgentRadioRow: View {
     let title: String
     var subtitle: String?
     var badge: String?
     let selected: Bool
     var enabled = true
+    /// Padding inside the button (onboarding's rows), so all of it is clickable.
+    var insets = EdgeInsets()
+    var minHeight: CGFloat?
     let action: () -> Void
 
     /// Where the row's text starts (the key field lines up with it).
@@ -150,22 +154,26 @@ struct AgentRadioRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Theme.Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 14))
                     .foregroundStyle(selected ? AnyShapeStyle(P.actionFill) : AnyShapeStyle(P.tertiaryText))
                     .frame(width: Self.indent - Theme.Space.s)
                     .accessibilityHidden(true)  // the value says it
-                Text(title).foregroundStyle(enabled ? P.text : P.tertiaryText)
-                if let subtitle {
-                    Text(subtitle).font(T.secondary).foregroundStyle(P.secondaryText).lineLimit(1).truncationMode(.tail)
-                        .help(subtitle)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).foregroundStyle(enabled ? P.text : P.tertiaryText)
+                    if let subtitle {
+                        Text(subtitle).font(T.secondary).foregroundStyle(P.secondaryText)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: Theme.Space.s)
                 if let badge {
                     Text(badge).font(T.caption).foregroundStyle(P.successText)
                 }
             }
+            .padding(insets)
+            .frame(minHeight: minHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -195,19 +203,23 @@ struct KeyField: View {
             if state.keyIsSaved(account) && !draft.replacing {
                 HStack(spacing: Theme.Space.s) {
                     if trailing { Spacer() }
-                    Label("Key saved", systemImage: "checkmark.circle.fill")
-                        .font(T.secondary).foregroundStyle(P.successText)
+                    okLabel("Key saved")
                     if !trailing { Spacer() }
-                    Button("Replace") { draft.beginReplacement() }
+                    Button("Replace") { draft.beginReplacement() }.inRow()
                 }
             } else {
                 HStack(spacing: Theme.Space.s) {
+                    if trailing { Spacer(minLength: 0) }
                     SecureField("API key", text: $draft.value, prompt: Text("API key"))
                         .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(width: trailing ? 160 : nil)
+                        .inRow()
                         .onSubmit(save)
-                    Button("Save", action: save).disabled(!draft.canSave)
+                    Button("Save", action: save).disabled(!draft.canSave).inRow()
                     if let url = Self.keyURL(hint) {
-                        Link("Get a Key", destination: url).font(T.secondary)
+                        Link("Get a Key…", destination: url).font(T.secondary).foregroundStyle(P.accentText)
                     }
                 }
                 if draft.saveFailed { errorLine("Couldn't save to Keychain.") }
@@ -239,7 +251,7 @@ struct APIKeysSheet: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    ForEach(BrainLaunch.providers.filter { $0.keyAccount != nil }, id: \.name) { p in
+                    ForEach(Self.providers, id: \.name) { p in
                         LabeledContent(AgentSettings.title(p.name)) {
                             KeyField(state: state, account: p.keyAccount ?? "", trailing: true).frame(maxWidth: 260)
                         }
@@ -254,6 +266,12 @@ struct APIKeysSheet: View {
             sheetButtons { EmptyView() } done: { dismiss() }
         }
         .sheetFrame(width: 480)
+    }
+
+    /// The providers that take a key, in the Agent list's order.
+    static var providers: [BrainLaunch.Provider] {
+        func rank(_ p: BrainLaunch.Provider) -> Int { AgentSettings.order.firstIndex(of: p.name) ?? .max }
+        return BrainLaunch.providers.filter { $0.keyAccount != nil }.sorted { rank($0) < rank($1) }
     }
 }
 

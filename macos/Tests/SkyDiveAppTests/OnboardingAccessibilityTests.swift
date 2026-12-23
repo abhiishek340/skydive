@@ -134,16 +134,17 @@ let removedLabels: [OnboardingStep: [String]] = [
 
 @Test func anAccountRowPicksTheProviderItLeadsTo() {
     let rows = OnboardingView.agentRows(accounts: [.codex, .claude, .antigravity], provider: "OpenAI", chatgpt: .chatgpt)
-    #expect(rows.map(\.title) == ["ChatGPT", "Claude", "Antigravity", "OpenAI", "OpenRouter", "Ollama", "Just looking (Demo)"])
+    #expect(rows.map(\.title) == ["ChatGPT", "Claude", "Antigravity", "OpenAI", "OpenRouter", "DeepSeek", "Ollama", "Just looking (Demo)"])
     #expect(rows.first { $0.title == "ChatGPT" }?.provider == ChatGPTPlan.providerName)
     #expect(rows.first { $0.title == "Claude" }?.provider == "Anthropic")  // never a Claude plan
     #expect(rows.first { $0.title == "Antigravity" }?.provider == "Gemini")
     // No provider is offered twice, and the Demo model is always last.
     #expect(Set(rows.map(\.provider)).count == rows.count)
     #expect(rows.last?.provider == "Demo")
-    // Nothing signed in: every provider, and a provider chosen in Settings is kept in the list.
+    // Nothing signed in: every provider, in Settings' order (one list in both places).
     let plain = OnboardingView.agentRows(accounts: [], provider: "DeepSeek", chatgpt: .missing)
-    #expect(plain.map(\.provider) == ["OpenAI", "Anthropic", "Gemini", "OpenRouter", "Local", "DeepSeek", "Demo"])
+    #expect(plain.map(\.provider) == ["OpenAI", "Anthropic", "Gemini", "OpenRouter", "DeepSeek", "Local", "Demo"])
+    #expect(plain.map(\.provider) == AgentSettings.order.filter { $0 != ChatGPTPlan.providerName })
     // Codex found but signed out: shown, and not choosable.
     let out = OnboardingView.agentRows(accounts: [], provider: "OpenAI", chatgpt: .signedOut)
     #expect(out.first?.provider == ChatGPTPlan.providerName && out.first?.enabled == false)
