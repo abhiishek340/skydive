@@ -624,7 +624,8 @@ def test_inspect_overlay_and_say():
 def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
     """The app checks the port with a bare connect-and-close; plain HTTP
     clients send Connection: close. Neither is worth a traceback in
-    brain.log. A malformed request still is."""
+    brain.log. Since websockets 17 no failed handshake logs an error, a
+    malformed request included; its traceback is still there at debug level."""
     import logging
     from pathlib import Path
 
@@ -640,6 +641,7 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
 
     handler = Keep()
     log = server.ws_logger()
+    level = log.level
     log.addHandler(handler)
 
     async def run():
@@ -673,12 +675,17 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
             await asyncio.sleep(0.2)
             assert [r.getMessage() for r in records] == []
             await send(b"NOT HTTP\r\n\r\n")  # a broken client, not a probe
+            await asyncio.sleep(0.2)
+            assert [r.getMessage() for r in records] == []
+            log.setLevel(logging.DEBUG)  # websockets reads the level per connection
+            await send(b"NOT HTTP\r\n\r\n")
+            broken: list[logging.LogRecord] = []
             for _ in range(50):
-                if records:
+                broken = [r for r in records if r.getMessage() == "! no valid HTTP request"]
+                if broken:
                     break
                 await asyncio.sleep(0.02)
-            assert [r.getMessage() for r in records] == ["opening handshake failed"]
-            assert records[0].exc_info is not None
+            assert broken and broken[0].exc_info is not None
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -688,6 +695,7 @@ def test_port_probes_do_not_log_handshake_tracebacks(monkeypatch):
             asyncio.run(run())
     finally:
         log.removeHandler(handler)
+        log.setLevel(level)
 
 
 @pytest.mark.parametrize(

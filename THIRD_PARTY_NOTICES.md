@@ -95,7 +95,7 @@ Exact versions are pinned in `pyproject.toml`, `tools/release/brain-lock.txt` (h
 | httpcore | 1.0.9 | BSD-3-Clause |
 | idna | 3.21 | BSD-3-Clause |
 | typing-extensions | 4.16.0 | PSF-2.0 |
-| websockets | 15.0.1 | BSD License |
+| websockets | 17.4 | BSD License |
 | python-socks | 3.2.2 | Apache-2.0 |
 | msgpack | 1.2.4 | Apache-2.0 |
 | pillow | 13.0.0 | MIT-CMU |

@@ -179,7 +179,9 @@ class _ProbeFilter(logging.Filter):
     """Drop websockets' "opening handshake failed" traceback when the peer was
     only checking the port: the macOS app connects and closes to see whether a
     brain is listening, and plain HTTP clients send `Connection: close`. Any
-    other handshake failure keeps its traceback."""
+    other handshake failure keeps its traceback. websockets 17 and later log
+    rejected handshakes at debug level only and keep this error for unexpected
+    failures, so the filter is a guard against that changing back."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.getMessage() != "opening handshake failed" or not record.exc_info:
