@@ -36,4 +36,15 @@ import Testing
         #expect(a.positional == ["click 1 2"])
         #expect(AgentArgs(["--target-app", "Notes"]).app == "Notes")
     }
+
+    /// `connect --queue-restore` (P-30) is a flag: it must not take the next
+    /// argument as its value (`--queue-restore --brain URL` would otherwise
+    /// drop the brain URL and connect to the app's brain).
+    @Test func queueRestoreIsAFlag() {
+        let a = AgentArgs(["--queue-restore", "--brain", "ws://127.0.0.1:8851", "--mode", "background"])
+        #expect(a.flags.contains("queue-restore"))
+        #expect(a.options["brain"] == "ws://127.0.0.1:8851")
+        #expect(a.options["queue-restore"] == nil)
+        #expect(!AgentArgs(["--brain", "ws://127.0.0.1:8851"]).flags.contains("queue-restore"))
+    }
 }

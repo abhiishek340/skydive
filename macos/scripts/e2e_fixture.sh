@@ -39,6 +39,11 @@
 #                and the session acts again afterwards
 #   receipts     a planned task's receipt comes after its ending, typed text
 #                masked, and the text is in no log or data file
+#   queue-restore requests waiting behind a task survive a brain restart
+#                (P-30): they come back paused to a client that declares
+#                queue_restore, nothing runs on its own, task.activate starts
+#                only the one, a stop clears the file, and a request holding
+#                typed text never reaches the file
 #   idle         FixtureApp unchanged for over 10 s, then requests: they run.
 #                ScreenCaptureKit sends no frame for a still window, so the
 #                client's heartbeat repeats the last picture from a timer, and
@@ -677,6 +682,80 @@ print(json.dumps({k: r[k] for k in ("request", "mode", "status", "reason", "turn
   e2e_cleanup
 }
 
+# The brain's saved queue (P-30): its requests' words, one per line.
+saved_queue() {
+  [ -f "$LOG/data/queue-$PORT.json" ] || { echo "(no file)"; return; }
+  "$PY" -c '
+import json, sys
+for r in json.load(open(sys.argv[1]))["requests"]:
+    print(r["text"], "|", r["mode"])
+' "$LOG/data/queue-$PORT.json"
+}
+# The id of the newest listed task titled TITLE.
+task_id_of() { grep -F " \"$1\"" "$LOG/client.log" | grep -E 'task [0-9]+ ' | tail -1 | sed 's/.* task \([0-9]*\) .*/\1/'; }
+
+scenario_queue_restore() {
+  e2e_log queue-restore
+  echo "== queue-restore: waiting requests over a brain restart come back paused"
+  start_fixture
+  front="$(frontmost)"
+  button="$(at search-button)"
+  SCRIPT="$LOG/script.txt"
+  printf '%s\n' 'wait 5000' 'wait 5000' 'wait 5000' 'wait 5000' 'done "should not get here"' >"$SCRIPT"
+  start_brain --decider fake
+  start_requests_client --mode background --confirm yes --once 60 --queue-restore
+  request "wait a long time"
+  wait_for "$LOG/client.log" 'task 1 active "wait a long time"' 5 || true
+  request "press the search button"
+  request "scroll down"
+  request 'type "zq-typed-55"'
+  wait_for "$LOG/client.log" 'task 4 queued ' 5 || true
+  sleep 0.5
+  expect "three wait" "$(grep -cE 'task [234] queued ' "$LOG/client.log" || true)" "3"
+  expect "the file: the two without typed text" "$(saved_queue | tr '\n' ';')" \
+    "press the search button | None;scroll down | None;"
+  # Restart the brain: this run's own brain, by its pid.
+  kill "$BRAINPID"
+  for _ in $(seq 50); do
+    kill -0 "$BRAINPID" 2>/dev/null || break
+    sleep 0.1
+  done
+  BRAINPID=""
+  wait_for "$LOG/client.log" 'disconnected' 5 || true
+  stop_client
+  mv "$LOG/client.log" "$LOG/client-before.log"
+  mv "$LOG/brain.log" "$LOG/brain-before.log"
+  expect "the file kept them over the restart" "$(saved_queue | tr '\n' ';')" \
+    "press the search button | None;scroll down | None;"
+  expect "owner-only" "$(stat -f %Lp "$LOG/data/queue-$PORT.json" 2>/dev/null)" "600"
+  printf '%s\n---\n%s\n' "click $button" 'done "searched"' >"$SCRIPT"
+  start_brain --decider fake
+  start_requests_client --mode background --confirm yes --once 60 --queue-restore
+  wait_for "$LOG/client.log" 'queued "scroll down" paused' 5 || true
+  expect "both back, paused" "$(grep -E 'task [0-9]+ queued ' "$LOG/client.log" | sed 's/^.* task [0-9]* //' | sort -u | tr '\n' ';')" \
+    'queued "press the search button" paused;queued "scroll down" paused;'
+  expect "the typed request is not back" "$(grep -c 'zq-typed-55' "$LOG/client.log" || true)" "0"
+  sleep 5
+  expect "nothing ran on its own for 5 s" "$(grep -cE ' active |cmd c_' "$LOG/client.log" || true)" "0"
+  request "@activate $(task_id_of "press the search button")"
+  wait_endings 1 10 || true
+  sleep 0.5
+  expect "the started one ran" "$(ending_of "press the search button")" "done: Searched"
+  expect "and acted" "$(value result-label)" "Type something first"
+  expect "the other still waits, paused" "$(grep -F '"scroll down"' "$LOG/client.log" | tail -1 | sed 's/^.* task [0-9]* //')" \
+    'queued "scroll down" paused'
+  expect "nothing scrolled" "$(value scroll-state)" "Top row: 0"
+  expect "the file: the one left" "$(saved_queue | tr '\n' ';')" "scroll down | None;"
+  ctl stop >"$LOG/stop.json" 2>&1 || true
+  wait_endings 2 5 || true
+  expect "a stop ends it" "$(ending_of "scroll down")" "stopped: Not started: you stopped"
+  expect "and clears the file" "$(saved_queue)" "(no file)"
+  expect "the typed text in no log or data file" \
+    "$(grep -rl zq-typed-55 "$LOG/brain-before.log" "$LOG/brain.log" "$LOG/fixture.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+  expect "frontmost unchanged" "$(frontmost)" "$front"
+  e2e_cleanup
+}
+
 # The newest frame the brain holds (control channel `observe`): its seq and
 # a hash of its JPEG.
 newest_frame() {
@@ -733,7 +812,7 @@ scenario_idle() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-batch speed open stop quit phrases queue routine replay receipts idle
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-batch speed open stop quit phrases queue routine replay receipts queue-restore idle
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
@@ -751,6 +830,7 @@ for s in "$@"; do
     routine) scenario_routine ;;
     replay) scenario_replay ;;
     receipts) scenario_receipts ;;
+    queue-restore) scenario_queue_restore ;;
     idle) scenario_idle ;;
     *) echo "unknown scenario '$s'" >&2; exit 2 ;;
   esac

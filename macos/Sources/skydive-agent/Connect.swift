@@ -38,6 +38,9 @@ enum Connect {
         cfg.captureEnabled = !args.flags.contains("no-capture")
         if let c = args.options["confirm"] { cfg.autoConfirm = (c == "yes") }
         cfg.flyToTargets = args.flags.contains("overlay")
+        // --queue-restore: declare queue_restore (P-30), so the brain hands this
+        // client the requests that waited before it restarted, paused.
+        cfg.restoresQueue = args.flags.contains("queue-restore")
         if let i = args.options["interrupt-on-input"] { cfg.interruptOnUserInput = (i == "yes") }
         if let t = args.options["pointer-tolerance"] {
             guard let tol = PointerTolerance(rawValue: t) else { fail("--pointer-tolerance takes sensitive, standard or assistive") }
@@ -107,6 +110,7 @@ enum Connect {
         var saved: [NamedRoutine] = []
         s.events.task = { t in
             var line = "task \(t.task_id) \(t.state) \"\(t.title)\""
+            if t.paused == true { line += " paused" }
             if let e = t.ending { line += " ending=\(e.status): \(e.reason)" }
             if let r = t.routine {
                 offered = r
@@ -123,7 +127,8 @@ enum Connect {
         // --requests FILE: each line appended to FILE is a request, as typed in the
         // app (input.text.append). "@replay TEXT" sends it as a History replay,
         // "@save-routine NAME" saves the routine the brain last offered under NAME
-        // (routines.set), "@routine NAME" runs a saved routine by name.
+        // (routines.set), "@routine NAME" runs a saved routine by name, and
+        // "@activate ID" / "@dismiss ID" start or remove a listed task.
         if let path = args.options["requests"] {
             var offset: UInt64 = 0
             var pending = ""
@@ -140,6 +145,11 @@ enum Connect {
                     saved.append(NamedRoutine(name: name, plan: plan))
                     log("routines.set \(saved.map(\.name))")
                     s.setRoutines(saved)
+                } else if line.hasPrefix("@activate ") || line.hasPrefix("@dismiss ") {
+                    let activate = line.hasPrefix("@activate ")
+                    let id = String(line.dropFirst(activate ? 10 : 9))
+                    log("\(activate ? "task.activate" : "task.dismiss") \(id)")
+                    s.taskAction(activate ? EventType.taskActivate : EventType.taskDismiss, id: id)
                 } else if line.hasPrefix("@routine ") {
                     let name = String(line.dropFirst(9))
                     log("routine run \"\(name)\"")

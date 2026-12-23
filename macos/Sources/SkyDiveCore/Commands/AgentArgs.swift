@@ -10,7 +10,7 @@ public struct AgentArgs: Sendable {
     /// Options that never take a value.
     public static let flagNames: Set<String> = [
         "overlay", "drive-consent", "json", "no-capture", "help", "no-ax", "sheet", "in-app-frame", "full-display",
-        "live", "speak", "rect",
+        "live", "speak", "rect", "queue-restore",
     ]
 
     public init(_ argv: [String]) {
