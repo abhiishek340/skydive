@@ -2155,3 +2155,38 @@ Rust clients, and speed and long-session memory.
 | Python: whole suite | **5853 passed**, 27 skipped |
 | Swift: whole suite | **869 passed** (274 + 356 + 239), 3 skipped; the live repo-brain test `neverTouchAppsReachTheBrainButNotItsArguments` ran |
 | Rust: workspace tests against this brain | **295 passed**, 4 ignored |
+
+### 2026-12-23 — Backlog P-04 (Windows and Linux): the app in front for `skydive run`
+
+**Done:**
+- `skydive run` on Windows and on Linux with X11 now gives the safety gate the app in front, read on every
+  decision, so `[app_policy]` rules apply there as on macOS (`policy/front_app.py`). Apps are named as those
+  clients name them for `--private`, which is the name a client session reports as its app: on Windows the file
+  stem of the foreground window's process image (a Store app's frame counts as the app's own process, as in
+  `winlist.rs`); on X11 the active window's process name, executable file name and WM_CLASS. One app answers to
+  several names there, so the gate gets the policy entry (or never-touch entry) that names it, as written.
+- On Wayland the app in front is unknown (no Wayland protocol or portal reports it): `skydive run` warns at start
+  that `app_policy` does not apply. Likewise with no graphical session.
+- The Python and Rust naming rules are pinned by one file, `spec/app-name-vectors.json`, read by the Python tests
+  and by `winlist.rs`, `proc.rs` and `target.rs` tests.
+- The X11 reader uses libxcb through ctypes, not Xlib: Xlib reports a vanished window through a process-wide
+  error handler (which `mss` also sets) and by default exits.
+- **Bug fixed (found here):** the Windows client's `--private` matching stripped only `.exe` or `.EXE`, so
+  `--private Notepad.Exe`, or an image named `KeePass.Exe`, did not match. It now ignores the extension's case.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `engine/tests/policy/test_front_app.py` (new): naming vectors, Windows and X11 readers with stand-in OS calls, gate, `skydive run` on Windows and Wayland | **51 passed** |
+| `engine/tests/policy/test_front_app_xcb.py` (new): the libxcb reader against a fake X server on loopback (InternAtom, GetProperty, BadWindow) | **4 passed** (macOS, Homebrew libxcb) |
+| Rust: vector tests in `winlist.rs`, `proc.rs`, `target.rs` | **3 passed**; the Windows one failed on the old matcher (`Notepad.Exe`) |
+| `make check-windows`, `make check-linux`, clippy (host and `x86_64-pc-windows-msvc`), `cargo fmt --check` | clean |
+
+**Not done or not measured:**
+- Neither reader has run on a real Windows or Linux desktop: the Windows one is tested only with stand-in user32
+  and kernel32 answers (its ctypes declarations never ran), and the X11 one only against a fake X server, not a
+  real one with a window manager. P-04 stays open for that.
+- The Linux client also accepts AT-SPI application names for `--private`; the reader does not read them.
+- Found and filed as P-32: client sessions on Windows and Linux report the `--private` text as typed as their
+  app (`pid:9`, a full path), and never send `client.state` outside tests.
