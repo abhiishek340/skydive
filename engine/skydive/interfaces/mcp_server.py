@@ -80,7 +80,7 @@ class LocalHTTP(MCPServer):
         await super().run_streamable_http_async(**kwargs)
 
     def streamable_http_app(self, **kwargs: Any) -> Starlette:
-        expected = ("Bearer " + http_token()).encode()
+        expected = http_token().encode()
         kwargs.update(stateless_http=True, host=self.host)
         app = super().streamable_http_app(**kwargs)
 
@@ -88,7 +88,9 @@ class LocalHTTP(MCPServer):
             async def handle(scope: Scope, receive: Receive, send: Send) -> None:
                 if scope["type"] == "http":
                     values = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
-                    if len(values) != 1 or not hmac.compare_digest(values[0], expected):
+                    # The scheme is case-insensitive (RFC 9110 11.1): "bearer" is fine too.
+                    scheme, _, presented = values[0].partition(b" ") if len(values) == 1 else (b"", b"", b"")
+                    if scheme.lower() != b"bearer" or not hmac.compare_digest(presented, expected):
                         return await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(
                             scope, receive, send
                         )

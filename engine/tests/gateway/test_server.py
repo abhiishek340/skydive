@@ -440,8 +440,22 @@ def test_http_auth(monkeypatch):
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8766") as c,
         ):
             auth = ("Authorization", "Bearer " + token)
-            for headers in ([], [("Authorization", "Bearer wrong")], [auth, auth]):
+            for headers in (
+                [],
+                [("Authorization", "Bearer wrong")],
+                [auth, auth],
+                [("Authorization", "Basic " + token)],
+                [("Authorization", token)],
+                [("Authorization", "Bearer  " + token)],
+                [("Authorization", "Bearer " + token + "x")],
+            ):
                 assert (await c.post("/mcp", headers=headers)).status_code == 401
+            listed = await c.post(  # the scheme in any case (RFC 9110), as some clients send it
+                "/mcp",
+                headers=[("authorization", "bearer " + token), ("Accept", "application/json, text/event-stream")],
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            )
+            assert listed.status_code == 200
             response = await c.post(
                 "/mcp",
                 headers=[auth, ("Accept", "application/json, text/event-stream")],
