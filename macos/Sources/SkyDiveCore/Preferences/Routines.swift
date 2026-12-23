@@ -95,12 +95,21 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey { case routines, schedules }
 
-    /// A schedule that cannot be read is dropped on its own: the routines
-    /// and the other schedules still load.
+    /// A routine or schedule that cannot be read is dropped on its own: the
+    /// others still load. So is a routine the brain would refuse (a bad or
+    /// repeated name, one past the 32nd): routines.set is all or nothing, so
+    /// one hand-edited name would otherwise make every routine unusable. A
+    /// file without schedules (an older or hand-written one) loads with none.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        routines = try c.decode([NamedRoutine].self, forKey: .routines)
-        schedules = try c.decode([Lenient<RoutineSchedule>].self, forKey: .schedules).compactMap(\.value)
+        var kept = RoutineLibrary()
+        for r in try c.decode([Lenient<NamedRoutine>].self, forKey: .routines).compactMap(\.value) {
+            let name = r.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard name == r.name, kept.nameProblem(name) == nil, kept.routines.count < Self.maxRoutines else { continue }
+            kept.routines.append(r)
+        }
+        routines = kept.routines
+        schedules = (try c.decodeIfPresent([Lenient<RoutineSchedule>].self, forKey: .schedules) ?? []).compactMap(\.value)
     }
 
     /// The brain's lookup key: words joined by one space, case folded
@@ -202,11 +211,24 @@ public struct RoutineLibrary: Codable, Equatable, Sendable {
             .appendingPathComponent("SkyDive").appendingPathComponent("routines.json")
     }
 
-    public static func load(from url: URL) -> RoutineLibrary {
-        guard let d = try? Data(contentsOf: url), let lib = try? JSONDecoder().decode(RoutineLibrary.self, from: d) else {
-            return RoutineLibrary()
+    public static func load(from url: URL) -> RoutineLibrary { loadReporting(from: url).library }
+
+    /// The library, and where an unreadable file was kept. A file that
+    /// exists but cannot be read at all (damaged, cut off, not JSON) loads as
+    /// an empty library, but is first copied beside itself as
+    /// routines.json.bad (owner-only): the next save replaces routines.json,
+    /// and the user's routines must not be lost with it.
+    public static func loadReporting(from url: URL) -> (library: RoutineLibrary, keptAside: URL?) {
+        guard let d = try? Data(contentsOf: url) else { return (RoutineLibrary(), nil) }
+        if let lib = try? JSONDecoder().decode(RoutineLibrary.self, from: d) { return (lib, nil) }
+        let bad = url.appendingPathExtension("bad")
+        do {
+            try d.write(to: bad, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: bad.path)
+            return (RoutineLibrary(), bad)
+        } catch {
+            return (RoutineLibrary(), nil)
         }
-        return lib
     }
 
     public func save(to url: URL) throws {

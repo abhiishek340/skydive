@@ -49,8 +49,12 @@ final class RoutinesModel: ObservableObject {
     init(url: URL?, now: @escaping () -> Date = Date.init) {
         self.url = url
         self.now = now
-        self.library = url.map(RoutineLibrary.load(from:)) ?? RoutineLibrary()
+        let loaded = url.map(RoutineLibrary.loadReporting(from:))
+        self.library = loaded?.library ?? RoutineLibrary()
         self.lastCheck = now()
+        if let bad = loaded?.keptAside {
+            problem = "The saved routines could not be read. A copy was kept as \(bad.lastPathComponent)."
+        }
     }
 
     deinit { timer?.invalidate() }
