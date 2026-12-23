@@ -78,10 +78,14 @@ def test_alignment_only_tightens_an_allow():
 class OneQuestionOnly(FakeDecider):
     """A backend that answers the risk question but rejects a second one."""
 
+    def __init__(self, answers, error=ValueError):
+        super().__init__(answers)
+        self.error = error
+
     async def decide(self, questions, **kw):
-        self.calls.append({"questions": [q.name for q in questions], "text": "", "images": 0})
         if len(questions) > 1:
-            raise MalformedDecision("incomplete answer set")
+            self.calls.append({"questions": [q.name for q in questions], "text": "", "images": 0})
+            raise self.error("incomplete answer set")
         return await super().decide(questions, **kw)
 
 
@@ -89,8 +93,16 @@ def test_a_backend_that_rejects_the_second_question_keeps_its_risk_score():
     d = OneQuestionOnly({"risk": 4})
     v = assess(d)
     assert (v.action, v.risk, v.backend) == ("confirm", 1.0, "fake")  # the model's score, not the offline one
-    questions = [c["questions"] for c in d.calls]
-    assert questions[0] == ["risk", "aligned"] and questions[-1] == ["risk"]
+    assert [c["questions"] for c in d.calls] == [["risk", "aligned"], ["risk"]]
+
+
+def test_a_malformed_reply_costs_one_model_call():
+    """MalformedDecision is a ValueError, but a failed reply is not retried
+    with the risk question alone: the gate asks after one call."""
+    d = OneQuestionOnly({"risk": 0}, error=MalformedDecision)
+    v = assess(d)
+    assert len(d.calls) == 1
+    assert v.action == "confirm" and v.risk is None and "malformed reply" in v.backend
 
 
 class Slow(FakeDecider):

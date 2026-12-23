@@ -902,10 +902,14 @@ class SafetyGate:
             try:
                 try:
                     answers = await ask(questions)
+                except MalformedDecision:
+                    # A failed reply (MalformedDecision is a ValueError) is
+                    # not retried: the gate asks, after one model call.
+                    raise
                 except ValueError:
-                    # A backend that cannot take the alignment question (it
-                    # answered, but not both) must not cost the risk score:
-                    # ask the risk question alone. Never after a timeout.
+                    # A backend that cannot take the alignment question must
+                    # not cost the risk score: ask the risk question alone.
+                    # Never after a timeout or a malformed reply.
                     if len(questions) == 1:
                         raise
                     ask_alignment = False
