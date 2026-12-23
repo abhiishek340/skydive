@@ -20,9 +20,11 @@ Names and hashes are kept, nothing else.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from skydive.storage.routines import Routine
@@ -50,7 +52,8 @@ class ScheduledRuns:
             return {}
         if not isinstance(data, dict):
             return {}
-        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, int) and v >= 0}
+        # bool is an int in Python: a hand-edited `true` is not a count.
+        return {k: v for k, v in data.items() if isinstance(k, str) and type(v) is int and v >= 0}
 
     def count(self, routine: str) -> int:
         return self.counts().get(routine, 0)
@@ -61,11 +64,17 @@ class ScheduledRuns:
         before = counts.get(routine, 0)
         counts[routine] = before + 1
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(counts, fh, sort_keys=True)
-        os.replace(tmp, self.path)
+        # A temp file of its own (mkstemp: 0600), so two brains writing at
+        # once never share one, and none is left behind when the write fails.
+        fd, tmp = tempfile.mkstemp(prefix=".scheduled-runs.", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(counts, fh, sort_keys=True)
+            os.replace(tmp, self.path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
         return before
 
 
