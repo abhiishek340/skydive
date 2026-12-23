@@ -1259,6 +1259,7 @@ class Session:
         pointer: dict[str, float] | None = None,
         instant_ok: bool = True,
         scheduled: bool = False,
+        front: bool = False,
     ) -> dict:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
@@ -1266,6 +1267,11 @@ class Session:
 
         scheduled: a scheduled routine run. Nobody asked just now, so an
         instant open in it never brings the app forward in Background.
+
+        front: a user's instant open no app matched, handed to the model
+        ("can you open chorme"): the model's `open` lines in this task only
+        bring the app forward, in Background too. Every other planned open
+        stays behind the user's window.
 
         A user's new request while a task runs waits in the queue (T11.1);
         `queued` is its task id when the queue starts it.
@@ -1310,7 +1316,7 @@ class Session:
             raise DryRunOnly()
         self.task_mode, self._mode_job = mode, None  # the brain is built in the task's mode
         try:
-            b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None)
+            b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None, front=front)
         except Exception:
             self.task_mode = None
             raise
@@ -1553,7 +1559,7 @@ class Session:
         if handoff and retry and (job := asyncio.current_task()) is not None:
             # Once this task has ended, so the model's task owns the turn.
             stops = self.stops
-            job.add_done_callback(lambda _job: self._start_hand_over(retry, decider, pointer, t.id, stops))
+            job.add_done_callback(lambda _job: self._start_hand_over(retry, decider, pointer, t.id, stops, front))
         else:
             self.after_task(t)
 
@@ -1575,8 +1581,11 @@ class Session:
         pointer: dict[str, float] | None,
         task_id: int,
         stops: int,
+        front: bool = False,
     ) -> None:
-        handoff = asyncio.get_running_loop().create_task(self._hand_over(retry, decider, pointer, task_id, stops))
+        handoff = asyncio.get_running_loop().create_task(
+            self._hand_over(retry, decider, pointer, task_id, stops, front)
+        )
         self._handoffs.add(handoff)  # held until it ends: the loop keeps only a weak reference
         handoff.add_done_callback(self._handoffs.discard)
 
@@ -1587,7 +1596,11 @@ class Session:
         pointer: dict[str, float] | None,
         task_id: int,
         stops: int,
+        front: bool = False,
     ) -> None:
+        """`front`: the instant open was the user's own "open X" (not a replay,
+        an MCP request or a scheduled run), so the model's `open` lines for it
+        bring the app forward, as the instant open would have."""
         text, mode, user = retry
         if self.stops != stops:
             # Esc between the failed open and the model's turn: the user
@@ -1596,7 +1609,7 @@ class Session:
             await self.publish_tasks()
             return
         try:
-            await self.start(text, mode, decider=decider, user=user, pointer=pointer, instant_ok=False)
+            await self.start(text, mode, decider=decider, user=user, pointer=pointer, instant_ok=False, front=front)
         except Exception as exc:
             message = f"“{text[:80]}” did not run: {redact(str(exc))}"[:300]
             log(f"instant handoff: {message}")

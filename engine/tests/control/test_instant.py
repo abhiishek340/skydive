@@ -596,3 +596,47 @@ def test_an_open_the_model_plans_never_comes_forward(monkeypatch):
             await asyncio.wait_for(s.job, 5)
 
     asyncio.run(run())
+
+
+def test_a_handed_off_user_open_comes_forward(monkeypatch):
+    """Before: "can you open chorme" in Background found no app, went to the
+    model, and the model's `open "Google Chrome"` opened Chrome behind the
+    user's window. The request was the user's own "open X", so the model's
+    open lines in that task carry `front`; an ordinary task's do not."""
+    turns = iter(['open "Google Chrome"\n', 'done "ok"\n', 'open "Safari"\n', 'done "ok"\n'])
+
+    class Planner:
+        name = "fake:test"
+        timing = None
+
+        async def stream(self, *a, **kw):
+            yield next(turns)
+
+    monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *a, **kw: Planner())
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # a real model is set up: the handoff may run
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "chorme"' and c["front"] is True
+            await ack(ws, c, ok=False, error="open_not_found")
+            await until(ws, "computer.label.updated", label="Thinking")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Google Chrome"' and c["mode"] == "background" and c["front"] is True
+            await ack(ws, c)
+            done = (await until(ws, "computer.commands"))["cmds"][0]
+            assert done["line"].startswith("done") and "front" not in done
+            await ack(ws, done)
+            await until(ws, "task.updated", title="can you open chorme", state="done")
+            await asyncio.wait_for(s.job, 5)
+
+            # An ordinary typed request whose plan opens an app: no focus.
+            await send(ws, "input.text.append", text="check the weather in Safari")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Safari"' and "front" not in c
+            await ack(ws, c)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await asyncio.wait_for(s.job, 5)
+
+    asyncio.run(run())
