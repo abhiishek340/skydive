@@ -82,8 +82,18 @@ private func offerState(_ suite: String) -> AppState {
 }
 
 @Test func theAskFieldSaysDryRunPlansOnly() {
-    #expect(DryRunOffer.placeholder(effective: .dryRun).contains("Dry Run"))
-    #expect(DryRunOffer.placeholder(effective: .background) == "Ask SkyDive…")
+    #expect(DryRunOffer.placeholder(effective: .dryRun, language: "en").contains("Dry Run"))
+    #expect(DryRunOffer.placeholder(effective: .background, language: "en") == "Ask SkyDive…")
+}
+
+@Test func theAskFieldSpeaksTheUsersLanguage() {
+    // The popover's labels were translated, but the field's prompt stayed English.
+    #expect(DryRunOffer.placeholder(effective: .background, language: "es") == "Pide algo a SkyDive…")
+    #expect(DryRunOffer.placeholder(effective: .background, language: "fr") == "Demandez à SkyDive…")
+    for lang in Strings.languages {
+        let dry = DryRunOffer.placeholder(effective: .dryRun, language: lang)
+        #expect(dry != "Ask SkyDive (Dry Run)…" && dry.contains("Dry Run"))  // the mode keeps the menu's name
+    }
 }
 
 @Test func taskBookKeepsTheOrigin() {

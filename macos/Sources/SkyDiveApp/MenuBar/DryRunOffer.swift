@@ -45,9 +45,10 @@ struct DryRunOffer: Equatable {
         return !c.isGuideSafe
     }
 
-    /// The ask field's placeholder: in Dry Run it says nothing will be done.
-    static func placeholder(effective: InputMode) -> String {
-        effective == .dryRun ? "Ask SkyDive (Dry Run)…" : "Ask SkyDive…"
+    /// The ask field's placeholder, in the user's language: in Dry Run it
+    /// says nothing will be done (the mode keeps the name the mode menu shows).
+    static func placeholder(effective: InputMode, language: String = Strings.current) -> String {
+        Strings.text(effective == .dryRun ? "Ask SkyDive (Dry Run)…" : "Ask SkyDive…", language: language)
     }
 }
 

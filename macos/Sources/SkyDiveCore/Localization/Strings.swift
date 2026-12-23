@@ -15,7 +15,8 @@ public enum Strings {
 
     /// Every English string the covered views use: each shipped language must have all of them.
     public static let keys: [String] = [
-        "Allow", "Answer", "Ask SkyDive", "Ask SkyDive…", "Cancel", "Change…", "Copy Answer", "Dismiss Answer",
+        "Allow", "Answer", "Ask SkyDive", "Ask SkyDive…", "Ask SkyDive (Dry Run)…", "Cancel", "Change…", "Copy Answer",
+        "Dismiss Answer",
         "Insert Answer", "Show All in History", "Connecting…", "Copy", "Dismiss", "Download…", "Hands-Free", "Hands-free",
         "History…", "Hold to talk from any app", "Insert", "Later", "Listening", "Live", "More", "OK",
         "Open Settings…", "Other…", "Quit SkyDive", "Recent", "Remove", "Retry", "Settings…", "Show All", "Stop",
@@ -29,7 +30,8 @@ public enum Strings {
             "Allow": "Permitir", "Answer": "Respuesta", "Ask SkyDive": "Pide algo a SkyDive", "Cancel": "Cancelar",
             "Copy Answer": "Copiar la respuesta", "Dismiss Answer": "Descartar la respuesta",
             "Insert Answer": "Insertar la respuesta", "Show All in History": "Mostrar todo en el historial",
-            "Ask SkyDive…": "Pide algo a SkyDive…", "Change…": "Cambiar…", "Connecting…": "Conectando…",
+            "Ask SkyDive…": "Pide algo a SkyDive…",
+            "Ask SkyDive (Dry Run)…": "Pide algo a SkyDive (Dry Run)…", "Change…": "Cambiar…", "Connecting…": "Conectando…",
             "Copy": "Copiar", "Dismiss": "Descartar", "Download…": "Descargar…", "Hands-Free": "Manos libres",
             "Hands-free": "Manos libres", "History…": "Historial…",
             "Hold to talk from any app": "Mantén pulsado para hablar desde cualquier app", "Insert": "Insertar",
@@ -48,7 +50,8 @@ public enum Strings {
             "Allow": "Autoriser", "Answer": "Réponse", "Ask SkyDive": "Demandez à SkyDive", "Cancel": "Annuler",
             "Copy Answer": "Copier la réponse", "Dismiss Answer": "Ignorer la réponse",
             "Insert Answer": "Insérer la réponse", "Show All in History": "Tout afficher dans l’historique",
-            "Ask SkyDive…": "Demandez à SkyDive…", "Change…": "Modifier…", "Connecting…": "Connexion…",
+            "Ask SkyDive…": "Demandez à SkyDive…",
+            "Ask SkyDive (Dry Run)…": "Demandez à SkyDive (Dry Run)…", "Change…": "Modifier…", "Connecting…": "Connexion…",
             "Copy": "Copier", "Dismiss": "Ignorer", "Download…": "Télécharger…", "Hands-Free": "Mains libres",
             "Hands-free": "Mains libres", "History…": "Historique…",
             "Hold to talk from any app": "Maintenez pour parler depuis n’importe quelle app", "Insert": "Insérer",
