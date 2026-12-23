@@ -442,6 +442,14 @@ def number_evidence(text: str, *, plus: bool = False) -> str:
     across two parameters is not (S-18 leaves that to the model decider)."""
     text = _decoded(text, plus=plus)
     readings = [_plain_digits(text, ""), _plain_digits(text, " ")]
+    # A run of groups holding a date is also read whole, as a card only: a
+    # card grouped so that part of it reads as a date (4111 2012 12 12 1117)
+    # is still one. Not every span of it: a date beside other numbers would
+    # join into a card one time in ten.
+    for r in readings:
+        for run in _NUMBER_RUN.finditer(r):
+            if _DATE.search(run.group()) and _card(re.sub(r"\D", "", run.group())):
+                return "a card number"
     text = "|".join(dict.fromkeys(re.sub(r"\)(?=\d)", ") ", _DATE.sub("|", r)) for r in readings))
     phone = False
     for run in _NUMBER_RUN.finditer(text):

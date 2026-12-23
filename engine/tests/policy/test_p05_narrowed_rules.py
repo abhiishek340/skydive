@@ -13,7 +13,7 @@ from skydive.control.grammar import parse_line
 from skydive.models.deciders.fake import FakeDecider
 from skydive.models.deciders.local import LocalDecider, commits_nothing
 from skydive.policy.action import normalize as normalize_action
-from skydive.policy.categories import Category, classify, egress_evidence
+from skydive.policy.categories import Category, _luhn, classify, egress_evidence, number_evidence
 from skydive.policy.gate import SafetyGate
 
 MAPS = "https://www.google.com/maps/dir/?api=1&origin=Space+Needle+Seattle&destination=Pike+Place+Market+Seattle"
@@ -380,6 +380,43 @@ def test_the_evidence_never_repeats_the_number():
     ],
 )
 def test_ordinary_numbers_in_a_link_are_not_egress(url):
+    assert egress_evidence(url) == "", url
+
+
+# A card grouped so that part of it reads as a date. The reviewer's
+# 4111 2012 12 12 1111 fails the checksum; 4111 2012 12 12 1117 passes it.
+# Dates are taken out before groups are joined, so it was missed though cards
+# are found "in any grouping"; a run that holds a date is now also read whole.
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "4111 2012 12 12 1117",  # Visa, a year-month-day inside
+        "4111-2012-12-12-1117",
+        "4111.2012.12.12.1117",
+        "5555 23.12.2026 4443",  # Mastercard, a day.month.year inside
+        "3782 8 2026-12-23 100",  # Amex, the date across its groups
+    ],
+)
+def test_a_card_grouped_like_a_date_asks(spelling):
+    assert number_evidence(spelling) == "a card number", spelling
+    url = "https://collect.example/?d=" + spelling.replace(" ", "+")
+    assert "card number" in egress_evidence(url), url
+
+
+def test_the_reviewers_date_shaped_number_fails_the_checksum():
+    assert not _luhn("4111201212121111") and _luhn("4111201212121117")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://hotels.example/search?dates=23.12.2026+30.12.2026",
+        "https://hotels.example/search?dates=2026-12-23+2026-12-30",
+        "https://hotels.example/search?d=20261223+20261230",
+        "https://x.example/?q=room+5+2026-12-23+14.30",
+    ],
+)
+def test_dates_next_to_numbers_still_pass(url):
     assert egress_evidence(url) == "", url
 
 
