@@ -150,6 +150,18 @@ let removedLabels: [OnboardingStep: [String]] = [
     #expect(out.first?.provider == ChatGPTPlan.providerName && out.first?.enabled == false)
 }
 
+/// Each account row's line is one short phrase in the same style: no full
+/// stops, and the Claude row says what it needs without a second sentence.
+@Test func accountLinesAreOneShortPhrase() {
+    for cli in [AgentCLI.codex, .claude, .antigravity] {
+        let line = OnboardingView.accountDetail(cli)
+        #expect(!line.contains("."), "\(cli): \(line)")
+        #expect(line.count <= 48, "\(cli): \(line)")
+    }
+    #expect(OnboardingView.accountDetail(.claude).contains("Anthropic API key"))
+    #expect(OnboardingView.accountDetail(.claude).contains("not a Claude plan"))
+}
+
 @Test func onboardingHasNoColourSystemOfItsOwn() throws {
     // One visual system: the old orange is gone from every onboarding file,
     // and the only colours of its own are the sky band's (ContrastTests).

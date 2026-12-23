@@ -104,7 +104,7 @@ extension OnboardingView {
         switch cli {
         case .codex: return "No API key needed"
         // Anthropic's terms let only its own apps use a Claude plan.
-        case .claude: return "Needs an Anthropic API key. Claude plans work only in Anthropic's apps."
+        case .claude: return "Needs an Anthropic API key, not a Claude plan"
         case .antigravity: return "Needs a Gemini API key"
         }
     }
