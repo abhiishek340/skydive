@@ -14,6 +14,9 @@
 #   never-touch  FixtureApp on the brain's never-touch list: refused
 #   secure       typing into the password field asks first; a denied ask
 #                types nothing, an approved one types
+#   secure-unknown the focus moves to the password field just before the brain
+#                types: the client's AX check refuses (secure_field), the
+#                brain asks and types only after a yes
 #   secure-batch `click` into the password field and `type` in one batch:
 #                the typing asks, showing the count only, never the text
 #   speed        a click the app confirms through AX starts the next turn
@@ -210,6 +213,47 @@ scenario_secure_batch() {
     else
       expect "password typed" "$(value password-state)" "Password: 7 characters"
     fi
+    expect "the password in no log or data file" \
+      "$(grep -rl hunter2 "$LOG/client.log" "$LOG/brain.log" "$LOG/fixture.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
+    e2e_cleanup
+  done
+}
+
+scenario_secure_unknown() {
+  for answer in no yes; do
+    e2e_log "secure-unknown-$answer"
+    echo "== secure-unknown: the focus moves to the password field behind the brain's back, the ask answered $answer"
+    # The brain clicks the search field, so it knows that focus. The harness
+    # then clicks the password field itself and the brain types at once,
+    # before the client's focus report: the brain sends the typing without
+    # secure_ok, the client's own AX check finds the password field focused
+    # and refuses (secure_field, nothing typed), and the brain asks, then
+    # resends with secure_ok after a yes (S-16 (a)).
+    start_brain --decider fake --runs-dir "$LOG/data/runs"
+    start_fixture
+    start_client --mode background --confirm "$answer" --once 60
+    sleep 1
+    ctl act "click $(at search-field)" >"$LOG/act1.json" 2>&1 || true
+    sleep 1.5
+    pw="$("$CLIENT" locate --app FixtureApp --id password-field)"
+    "$CLIENT" act --mode background --app FixtureApp "click $pw" >"$LOG/focus.txt"
+    ctl act 'type "hunter2"' >"$LOG/act2.json" 2>&1 || true
+    sleep 0.5
+    grep -E "safety|cmd |confirmation" "$LOG/client.log" || true
+    expect_match "the client refused the typing: a password field has focus" \
+      "$(grep 'cmd c_' "$LOG/client.log" | sed -n 2p)" 'FAIL type "\[typed text\]" +via=none error=secure_field'
+    expect "then the gate asked, the count only" \
+      "$(grep -o 'by --confirm policy: .*' "$LOG/client.log" | head -1)" "by --confirm policy: type 7 characters (into a password field)"
+    expect "asks" "$(grep -c 'safety c_[0-9]* confirm: ' "$LOG/client.log" || true)" "1"
+    expect "the run log notes the refusal" "$(cat "$LOG"/data/runs/*.jsonl | grep -c '"secure_field_refused"' || true)" "1"
+    if [ "$answer" = no ]; then
+      expect "password typed" "$(value password-state)" "Password: 0 characters"
+      expect "typing lines that ran" "$(grep -c 'cmd c_[0-9]* ok type' "$LOG/client.log" || true)" "0"
+    else
+      expect "password typed" "$(value password-state)" "Password: 7 characters"
+      expect_match "resent with secure_ok, typed" "$(grep 'cmd c_' "$LOG/client.log" | sed -n 3p)" 'ok type "\[typed text\]" '
+    fi
+    expect "the search field untouched" "$(value search-field)" ""
     expect "the password in no log or data file" \
       "$(grep -rl hunter2 "$LOG/client.log" "$LOG/brain.log" "$LOG/fixture.log" "$LOG/data" 2>/dev/null | wc -l | tr -d ' ')" "0"
     e2e_cleanup
@@ -689,13 +733,14 @@ scenario_idle() {
   e2e_cleanup
 }
 
-[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-batch speed open stop quit phrases queue routine replay receipts idle
+[ $# -gt 0 ] || set -- verbs dry-run never-touch secure secure-unknown secure-batch speed open stop quit phrases queue routine replay receipts idle
 for s in "$@"; do
   case "$s" in
     verbs) scenario_verbs ;;
     dry-run) scenario_dry_run ;;
     never-touch) scenario_never_touch ;;
     secure) scenario_secure ;;
+    secure-unknown) scenario_secure_unknown ;;
     secure-batch) scenario_secure_batch ;;
     speed) scenario_speed ;;
     open) scenario_open ;;
