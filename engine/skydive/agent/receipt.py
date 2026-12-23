@@ -19,6 +19,7 @@ from typing import Any
 
 from skydive.agent.config import RunResult
 from skydive.control.grammar import Command
+from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.redaction import redact
 from skydive.system.clock import ActionTiming
 from skydive.system.telemetry import mask_inputs, scrub
@@ -31,13 +32,25 @@ MAX_LINES = 200  # receipt lines kept; a longer run says how many were left out
 MAX_LINE = 200
 
 
-def ending_reason(result: RunResult) -> str:
+def planned_action(timings: Sequence[ActionTiming]) -> bool:
+    """Did the run plan a line that acts on an app (input, open, copy, a tool),
+    not only answers, speech, drawings and waits?"""
+    return any(KINDS.get(t.command.split(" ", 1)[0], NON_INPUT) != NON_INPUT for t in timings)
+
+
+def ending_reason(result: RunResult, dry_run: bool = False) -> str:
     """The run's ending in plain words, with the error when there is one
-    (secrets redacted), at most 300 characters."""
+    (secrets redacted), at most 300 characters.
+
+    A dry run that planned actions says so: the model's summary ("Opened
+    Google Chrome") is what it would have done, and nothing was."""
     reason = redact(result.error or "").strip()
     summary = redact(result.summary or "").strip()
     status = result.status
-    if status == "done":
+    if status == "done" and dry_run and planned_action(result.timings):
+        planned = f" (planned: {summary.rstrip('.')})" if summary and summary != "done" else ""
+        text = f"Dry Run, nothing was done{planned}. Choose Background or Drive to act."
+    elif status == "done":
         text = "Done" + (f": {summary}" if summary and summary != "done" else "")
     elif status == "asked":
         text = "Waiting for your answer" + (f": {summary}" if summary else "")

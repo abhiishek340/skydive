@@ -85,7 +85,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
 
     def _seal(self, result: RunResult) -> RunResult:
         """The run's ending in words and its receipt (T8.2), kept in the run log."""
-        result.reason = ending_reason(result)
+        result.reason = ending_reason(result, dry_run=self.cfg.dry_run)
         lines = sorted([*result.timings, *self.not_run], key=lambda t: (t.turn, t.index))
         sealed = RunResult(**{**result.__dict__, "timings": lines})
         result.receipt = build_receipt(

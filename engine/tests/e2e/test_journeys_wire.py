@@ -81,7 +81,11 @@ def test_typed_request_ends_done_and_history_gets_a_receipt(tmp_path, script):
                 return c, t, got
 
     c, t, got = asyncio.run(run())
-    assert t["state"] == "done" and t["ending"] == {"status": "done", "reason": "Done: typed the note"}
+    # A dry run says nothing was done, and what it planned.
+    assert t["state"] == "done" and t["ending"] == {
+        "status": "done",
+        "reason": "Dry Run, nothing was done (planned: typed the note). Choose Background or Drive to act.",
+    }
     assert [a["line"] for a in c.acked if not a["line"].startswith("done ")] == [
         "click 640 400",
         'type "my private note"',
