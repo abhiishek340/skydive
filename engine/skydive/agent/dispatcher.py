@@ -406,7 +406,7 @@ class Dispatcher(BrainState):
         flags = {"ax_only": True} if verdict.fast else {}
         if secure_ok(cmd, verdict):
             flags["secure_ok"] = True
-        self._note_before_picture(cmd)
+        before = self._note_before_picture(cmd)
         res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, frame)
         if verdict.fast and res.error and res.error.startswith(AX_FOCUS_FAILED):
             # The fast path assumed AX focus. The field refused it, and the
@@ -437,6 +437,8 @@ class Dispatcher(BrainState):
             # password-field rectangles came): nothing was typed. Plan focus
             # as a password field, ask the same question, and send the line
             # again with `secure_ok` after a yes (S-16).
+            if before is not None:
+                self._withhold_before_picture(before)
             if self._stopping():
                 self._skip_interrupted(cmd, timing, mouse)
                 return
@@ -494,16 +496,31 @@ class Dispatcher(BrainState):
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
 
-    def _note_before_picture(self, cmd: Command) -> None:
+    def _note_before_picture(self, cmd: Command) -> Frame | None:
         """Receipt pictures (P-25): the run's first line that acts on an app
         is about to go out, so the newest frame is the screen before it. It
         is judged for password fields once their report has had time to
-        come (`_judge_picture`), while the run goes on."""
+        come (`_judge_picture`), while the run goes on. Returns that frame
+        when this line took it, else None."""
         if not self.cfg.pictures_dir or self._before_picture is not None:
-            return
+            return None
         if KINDS.get(cmd.verb, NON_INPUT) == NON_INPUT or (frame := self.ring.newest()) is None:
-            return
+            return None
         self._before_picture = asyncio.ensure_future(self._judge_picture(frame, self._focus_may_be_secure()))
+        return frame
+
+    def _withhold_before_picture(self, frame: Frame) -> None:
+        """The line that took the before picture was refused: the client
+        found keyboard focus in a password field (S-16). Nothing ran between
+        that picture and the refusal, so focus was there when it was taken:
+        it is not kept, as for focus the brain knew of."""
+        if (judging := self._before_picture) is not None:
+            judging.cancel()
+
+        async def withheld() -> tuple[Frame, str | None]:
+            return frame, pictures.PASSWORD
+
+        self._before_picture = asyncio.ensure_future(withheld())
 
     def _focus_may_be_secure(self) -> bool:
         """Keyboard focus is, or was last reported, in a password field: the

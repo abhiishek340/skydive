@@ -719,3 +719,33 @@ def test_a_session_over_the_socket_keeps_pictures_and_names_them(tmp_path, monke
         assert shots["not_kept"] == {"before": pictures.WHOLE_SCREEN, "after": pictures.WHOLE_SCREEN}
     elif not secure:
         assert shots["before"] and shots["after"] and "not_kept" not in shots
+
+
+def test_a_first_line_the_client_refuses_for_a_password_field_keeps_no_before_picture(tmp_path):
+    """The run's first acting line is refused by the client (S-16
+    `secure_field`): keyboard focus was in a password field when the before
+    picture was taken, though the brain learned it only from the refusal.
+    That picture is not kept, as for focus the brain knew of."""
+    from skydive.control.executor import ExecResult
+
+    brain, _, folder, _ = brain_with_pictures(tmp_path, ['type "hunter2"\n', 'done "signed in"\n'])
+    execute = brain.executor.execute
+    sent = []
+
+    async def refuse_unflagged(cmd, frame=None):
+        if cmd.verb == "type":
+            sent.append(dict(cmd.args))
+        if cmd.verb == "type" and not cmd.args.get("secure_ok"):
+            return ExecResult(cmd, error="secure_field: the focused field is a password field; nothing was typed")
+        return await execute(cmd, frame)
+
+    async def yes(cmd, verdict):
+        return True
+
+    brain.executor.execute = refuse_unflagged
+    brain.gate.confirm, brain.gate.live = yes, True
+    p = run(brain).receipt["pictures"]
+    assert [a.get("secure_ok") for a in sent] == [None, True]  # refused, asked, sent again
+    assert p["before"] is None and "password" in p["not_kept"]["before"]
+    assert p["after"] is None  # focus is planned in the password field now
+    assert not folder.exists() or list(folder.iterdir()) == []
