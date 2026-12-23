@@ -22,7 +22,7 @@ import Testing
         #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"], voiceLocal: true)
             == "Sending your screen and app text to OpenAI; your voice stays on this Mac")
         #expect(Disclosure.indicator(capture: .app, targetApp: "Safari", recipients: ["OpenAI"], active: false, voiceLocal: true)
-            == "Private: Safari only, shared with OpenAI when you ask; your voice stays on this Mac")
+            == "Shared with OpenAI when you ask: Safari only; your voice stays on this Mac")
         #expect(!Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"], voiceLocal: true).contains("voice and"))
     }
 
@@ -254,7 +254,7 @@ import Testing
         #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: ["OpenAI"])
             == "Sending your screen, voice and app text to OpenAI")
         #expect(Disclosure.indicator(capture: .app, targetApp: "Safari", recipients: ["OpenAI", "Google"])
-            == "Private: sending only Safari to OpenAI and Google")
+            == "Sending only Safari to OpenAI and Google")
         #expect(Disclosure.indicator(capture: .app, targetApp: nil, recipients: ["OpenAI"]).contains("pick an app"))
         #expect(Disclosure.indicator(capture: .screen, targetApp: nil, recipients: []) == "Your screen, voice and app text stay on this Mac")
         #expect(Disclosure.menuBarTitle(capture: .screen, targetApp: nil, recipients: ["OpenAI", "Google"]) == "Screen → OpenAI, Google")

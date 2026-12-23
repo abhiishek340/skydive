@@ -259,8 +259,8 @@ public enum Disclosure {
         case .app:
             guard let app = targetApp, !app.isEmpty else { return "Private mode: pick an app to share in Settings" }
             if recipients.isEmpty { return "Private: only \(app), and it stays on this Mac" }
-            return active ? "Private: sending only \(app) to \(list(recipients))\(stays)"
-                : "Private: \(app) only, shared with \(list(recipients)) when you ask\(stays)"
+            return active ? "Sending only \(app) to \(list(recipients))\(stays)"
+                : "Shared with \(list(recipients)) when you ask: \(app) only\(stays)"
         }
     }
 }
