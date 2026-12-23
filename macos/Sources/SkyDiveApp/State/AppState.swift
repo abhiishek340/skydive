@@ -1828,11 +1828,20 @@ struct SessionSettings: Equatable {
 
     /// These share less or ask more than `start` in at least one way: a
     /// narrower share or another shared app, "Ask before…" on, SkyDive or
-    /// the drawings hidden from the model.
+    /// the drawings hidden from the model, or a stricter Pointer (a smaller
+    /// move stops a task: Sensitive < Standard < Assistive device).
     func tighter(than start: SessionSettings) -> Bool {
         shareRank < start.shareRank || (captureMode == .app && start.captureMode == .app && privateApp != start.privateApp)
             || (confirmRisky && !start.confirmRisky) || (!seeSkyDive && start.seeSkyDive)
-            || (!drawingsVisible && start.drawingsVisible)
+            || (!drawingsVisible && start.drawingsVisible) || pointerRank < start.pointerRank
+    }
+
+    private var pointerRank: Int {
+        switch pointerTolerance {
+        case .sensitive: return 0
+        case .standard: return 1
+        case .assistive: return 2
+        }
     }
 }
 

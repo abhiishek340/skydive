@@ -60,9 +60,10 @@ One App (Private mode).
   `/…`) only ever opens a folder. Loose app names work ("chrome", "vs code"). A name that matches no app or folder,
   or more than one app, goes to the model (when a model with a key is set up). An open you ask for comes to the
   front, in Background too; in Background, other apps the model opens during a task stay behind your window.
-- **Settings during a task:** a Privacy change that shares less or asks more (narrowing Share, turning on "Ask
-  before sending, deleting or paying") applies at once and stops the task ("Stopped to apply your change."). One
-  that shares more or asks less, and Pointer changes, wait for the task to end ("Applies after this task.").
+- **Settings during a task:** a change that shares less or asks more (narrowing Share, turning on "Ask before
+  sending, deleting or paying", a stricter Pointer) applies at once and stops the task ("Stopped to apply your
+  change."). One that shares more or asks less, or a looser Pointer, waits for the task to end ("Applies after this
+  task."). Undoing a waiting change leaves the task running.
 
 **Terminal:**
 

@@ -804,6 +804,8 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             ("All displays off", { $0.shareAllDisplays = true }, { $0.shareAllDisplays = false }),
             ("SkyDive hidden", { $0.letModelSeeSkyDive = true }, { $0.letModelSeeSkyDive = false }),
             ("Drawings hidden", { $0.drawingsVisible = true }, { $0.drawingsVisible = false }),
+            ("Pointer stricter", { $0.pointerTolerance = .standard }, { $0.pointerTolerance = .sensitive }),
+            ("Pointer stricter than assistive", { $0.pointerTolerance = .assistive }, { $0.pointerTolerance = .standard }),
         ]
         for (what, before, change) in changes {
             let rig = Rig("settings-safer")
@@ -827,7 +829,8 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
             ("All displays on", { $0.shareAllDisplays = false }, { $0.shareAllDisplays = true }),
             ("SkyDive shown", { $0.letModelSeeSkyDive = false }, { $0.letModelSeeSkyDive = true }),
             ("Drawings shown", { $0.drawingsVisible = false }, { $0.drawingsVisible = true }),
-            ("Pointer", { $0.pointerTolerance = .standard }, { $0.pointerTolerance = .sensitive }),
+            ("Pointer looser", { $0.pointerTolerance = .standard }, { $0.pointerTolerance = .assistive }),
+            ("Pointer looser than sensitive", { $0.pointerTolerance = .sensitive }, { $0.pointerTolerance = .standard }),
         ]
         for (what, before, change) in changes {
             let rig = Rig("settings-looser")
