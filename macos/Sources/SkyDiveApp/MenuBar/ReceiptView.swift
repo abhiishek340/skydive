@@ -66,7 +66,7 @@ struct ReceiptExport: Codable, Equatable {
         seconds = t.ended.map { Self.rounded($0.timeIntervalSince(t.started)) }
         mode = t.mode
         state = t.state
-        ending = t.ending.map { Ending(status: $0.status, headline: $0.headline, reason: clean($0.reason)) }
+        ending = t.ending.map { Ending(status: $0.status, headline: $0.headline, reason: clean($0.shownReason)) }
         steps = t.steps.enumerated().map { i, s in
             let outcome = s.status == .done || s.status == .failed ? (s.ok && s.status != .failed ? "ok" : "failed") : s.status.rawValue
             return StepLine(n: i + 1, line: clean(s.line), words: clean(s.text), outcome: outcome, seconds: Self.rounded(s.totalMs / 1000))
@@ -95,7 +95,7 @@ struct ReceiptExport: Codable, Equatable {
         if let e = ended { out.append("Ended: \(e)" + (seconds.map { String(format: " (%.1f s)", $0) } ?? "")) }
         out.append("Mode: \(mode)")
         if let e = ending {
-            out.append("Ending: \(e.headline) (\(e.status)). \(e.reason)")
+            out.append("Ending: \(e.headline) (\(e.status))." + (e.reason.isEmpty ? "" : " \(e.reason)"))
         } else {
             out.append("Ending: \(state), no reason recorded")
         }

@@ -35,7 +35,7 @@ def test_a_model_that_cannot_be_set_up_says_which_and_why(tmp_path, monkeypatch,
 
     c, err, done = asyncio.run(run())
     assert err["code"] == "task", err
-    assert err["message"].startswith(f"Cannot use the model {provider}: "), err
+    assert err["message"].startswith(f"Cannot use {provider}: "), err
     assert why in err["message"], err
     assert not any(t["title"] == "reply to the last email" for t in c.seen("task.updated"))
     assert done["ending"]["status"] == "done"

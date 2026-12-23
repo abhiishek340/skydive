@@ -44,6 +44,13 @@ import Testing
     #expect(HistoryView.endingNotice(t)?.text == "Stuck. No Attach button.")
     t.ending = TaskEnding(status: "timeout", reason: "  ")
     #expect(HistoryView.endingNotice(t)?.text == "Timed out.")
+    // The brain's reason is the sentence itself: never "Stopped: Stopped".
+    t.ending = TaskEnding(status: "stopped", reason: "You declined press cmd+delete")
+    #expect(HistoryView.endingNotice(t)?.text == "Stopped. You declined press cmd+delete")
+    t.ending = TaskEnding(status: "stopped", reason: "Stopped")
+    #expect(HistoryView.endingNotice(t)?.text == "Stopped.")
+    t.ending = TaskEnding(status: "error", reason: "Failed")
+    #expect(HistoryView.endingNotice(t)?.text == "Failed.")
     t.state = "done"
     t.ending = TaskEnding(status: "done", reason: "Sent.")
     #expect(HistoryView.endingNotice(t) == nil)

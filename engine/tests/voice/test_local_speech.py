@@ -73,7 +73,7 @@ def test_overlapping_speech_installs_keep_each_download_intact(files):
 
 
 def test_a_wrong_or_failed_download_never_looks_installed(files):
-    with pytest.raises(local_speech.LocalSpeechError, match="not the expected"):
+    with pytest.raises(local_speech.LocalSpeechError, match="did not match"):
         local_speech.install(SPEC, http=web({**files, "a.onnx": b"x" * 5000}))
     with pytest.raises(local_speech.LocalSpeechError, match="Download failed"):
         local_speech.install(SPEC, http=web({"a.onnx": files["a.onnx"]}))
@@ -132,7 +132,7 @@ def test_without_the_extra_install_says_so_and_installs_nothing(files, no_extra,
     monkeypatch.setattr(local_speech, "install", lambda *a: pytest.fail("downloaded a model that cannot run"))
     assert main(["speech-model", "install", SPEC]) == 1
     out = capsys.readouterr().out
-    assert out.startswith("error On-device speech is not part of this brain") and "make app" in out
+    assert out.startswith("error On-device speech is not installed") and "make app" in out
 
 
 def test_nothing_installs_python_packages_at_runtime():
@@ -179,7 +179,7 @@ def test_no_brain_code_runs_an_installer():
 
 
 def test_a_missing_extra_is_explained(files, no_extra, capsys):
-    with pytest.raises(local_speech.LocalSpeechError, match="not part of this brain .the local-stt extra."):
+    with pytest.raises(local_speech.LocalSpeechError, match="not installed .the local-stt extra."):
         local_speech._run(SPEC, b"")
     assert main(["run", "--voice-file", "x.wav", "--stt", SPEC, "--provider", "fake:demo"]) == 2
 

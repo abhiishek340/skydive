@@ -845,6 +845,16 @@ public struct TaskEnding: Codable, Equatable, Sendable {
         default: return "Ended"
         }
     }
+
+    /// The reason to show after `headline`, or "" when it only repeats it:
+    /// the brain's bare fallbacks ("Done", "Stopped", "Failed", "Waiting
+    /// for your answer") would otherwise read "Done: Done".
+    public var shownReason: String {
+        let r = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bare = r.hasSuffix(".") ? String(r.dropLast()) : r
+        let repeats = [headline, status].contains { bare.caseInsensitiveCompare($0) == .orderedSame }
+        return repeats ? "" : r
+    }
 }
 
 public struct TaskUpdated: Codable, Equatable, Sendable {

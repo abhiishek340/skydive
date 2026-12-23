@@ -220,7 +220,7 @@ fn a_typed_request_is_planned_acted_and_done() {
     let done = r.task("say hello in the message box", "done");
     let (status, reason) = ending(&done);
     assert_eq!(status, "done", "{reason}");
-    assert!(reason.contains("typed the greeting"), "{reason}");
+    assert!(reason.contains("Typed the greeting"), "{reason}");
     assert_eq!(r.actions(), ["click 640 360", "type \"hello there\""]);
     assert!(r.c.results.len() >= 2, "{:?}", r.c.results);
     assert!(
@@ -420,7 +420,7 @@ fn a_never_touch_app_is_never_opened() {
         r.errors(),
         [(
             "stopped".into(),
-            "Task stopped: the safety check blocked open \"1Password\" ('1Password' is on the never-touch list: SkyDive never acts in it)".into()
+            "The safety check blocked open \"1Password\" ('1Password' is on your never-touch list)".into()
         )]
     );
 }
@@ -451,7 +451,7 @@ fn private_mode_stays_on_the_target_app() {
     };
     let (status, reason) = ending(&t);
     assert_eq!(status, "error");
-    assert!(reason.contains("this session only acts in its target app"), "{reason}");
+    assert!(reason.contains("it is outside the shared app"), "{reason}");
     assert_eq!(
         r.errors().first().map(|e| e.0.as_str()),
         Some("instant"),
@@ -576,7 +576,7 @@ fn an_unreadable_model_script_is_reported() {
     let err = r.until("the error", |e| matches!(e, BrainEvent::Error(_)));
     let BrainEvent::Error(err) = err else { unreachable!() };
     assert_eq!(err.code, "task", "{err:?}");
-    assert!(err.message.starts_with("Cannot use the model fake:scripted"), "{err:?}");
+    assert!(err.message.starts_with("Cannot use fake:scripted"), "{err:?}");
     assert!(err.message.contains("cannot read"), "{err:?}");
     assert!(!err.message.contains("Traceback"), "{err:?}");
     assert!(r.tasks().is_empty(), "no task was left running: {:?}", r.tasks());

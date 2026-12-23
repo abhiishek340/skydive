@@ -227,7 +227,7 @@ def test_without_a_stop_or_takeover_the_checks_decide_as_before():
     assert asyncio.run(brain.run("t")).status == "done"
     brain, _, _, _ = done_check(None, [None])
     result = asyncio.run(brain.run("t"))
-    assert result.status == "unverified" and "no verdict" in result.error
+    assert result.status == "unverified" and "gave no answer" in result.error
 
 
 # ------------------------------------------------------- first key after

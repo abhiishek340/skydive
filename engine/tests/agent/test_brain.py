@@ -158,7 +158,7 @@ def test_done_with_low_step_done_is_unverified_in_dry_run():
     brain, provider, backend, _ = make(['done "searched"\n'], decider=FakeDecider({"risk": 0, "step_done": 0.0}))
     result = asyncio.run(brain.run("t"))
     assert result.status == "unverified" and result.verified_p == 0.0
-    assert "step_done p=0.00" in result.error and "dry-run" in result.error
+    assert "the screen does not show it" in result.error and "dry-run" in result.error
     assert len(provider.calls) == 1
 
 
@@ -254,7 +254,7 @@ def test_step_done_timeout_does_not_report_success_or_repeat_an_action():
     _screen_moves_after_each_action(brain)  # the click selected the row
     result = asyncio.run(brain.run("select the row"))
     assert result.status == "unverified" and result.verified_p is None
-    assert result.summary == "selected" and "step_done" in result.error
+    assert result.summary == "selected" and "screen check" in result.error
     assert len(provider.calls) == 1 and len(clicks(backend)) == 1
 
 

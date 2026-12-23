@@ -81,7 +81,7 @@ def _perm_checks_macos() -> list[tuple[str, str, str]]:
         rows.append(("Quartz", f"ERROR {exc}", ""))
     from skydive.control.ax import is_trusted
 
-    rows.append(("Accessibility", "ok" if is_trusted() else "MISSING", "AX inspect, --live injection"))
+    rows.append(("Accessibility", "ok" if is_trusted() else "MISSING", "reading controls, --live input"))
     try:
         import AVFoundation as AV
 
@@ -228,7 +228,7 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
             f"Selected model: {cfg.provider}. Its key {env} is available here (from ${src})."
             if src
             else f"Selected model: {cfg.provider}. FAIL: its key {env} is NOT set in this terminal, so every "
-            "request to a brain started here fails."
+            "request to SkyDive started here fails."
         )
     if app_provider:
         account = KEY_ENV_FOR.get(APP_PROVIDERS.get(app_provider.lower(), ""))
@@ -237,7 +237,7 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
         elif app_key_saved:
             lines.append(
                 f"SkyDive.app uses {app_provider}. Its key {account} is saved in the Keychain and goes "
-                "only to the brain the app starts. A brain you start here reads this terminal instead."
+                "only to the SkyDive the app starts. SkyDive started here reads this terminal instead."
             )
         elif app_key_saved is False:
             lines.append(
@@ -253,7 +253,7 @@ PERM_PANES = {
     "Screen Recording": (
         "Privacy_ScreenCapture",
         "Screen & System Audio Recording",
-        "SkyDive cannot see the screen, so the model gets no frames.",
+        "SkyDive cannot see the screen.",
     ),
     "Accessibility": ("Privacy_Accessibility", "Accessibility", "SkyDive cannot press buttons or type in live mode."),
     "Input Monitoring": (
@@ -321,7 +321,7 @@ def doctor_fixes(
             "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
             "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
             "Using the app instead? Paste the key in SkyDive.app > Settings > Models; the app hands it "
-            "only to the brain it starts, not to this terminal. To try it with no model at all: "
+            "only to the SkyDive it starts, not to this terminal. To try it with no model at all: "
             "skydive run --provider fake:demo --text hi"
         )
     elif why := unknown_vendor(cfg.provider, cfg):
@@ -336,7 +336,7 @@ def doctor_fixes(
         fix = f"The configured model {cfg.provider} needs {env}, which is not set. Set {env} in your environment{hint}."
         app_name = app[0]
         if app_name and APP_PROVIDERS.get(app_name.lower()) != needs:
-            fix += f" This is only for a brain you start in this terminal: SkyDive.app uses {app_name}."
+            fix += f" This is only for SkyDive started in this terminal: SkyDive.app uses {app_name}."
         fixes.append(fix)
     elif vendor in LOCAL_SERVERS and vendor not in local_up:
         name, start = LOCAL_SERVERS[vendor]

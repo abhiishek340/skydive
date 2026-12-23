@@ -140,7 +140,7 @@ def test_serve_without_key_says_who_should_supply_it(monkeypatch):
     assert "not saved in SkyDive.app" in serve_notes(Config(provider="openrouter:x/y", decider="local"))[0]
     monkeypatch.delenv("SKYDIVE_APP_KEYS")  # started by hand
     note = serve_notes(Config(provider="openrouter:x/y", decider="local"))[0]
-    assert "export OPENROUTER_API_KEY=" in note and "reach only the brain the app starts" in note
+    assert "export OPENROUTER_API_KEY=" in note and "reach only the SkyDive the app starts" in note
 
 
 class _Run:
@@ -169,9 +169,9 @@ def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app)
     assert lines[0] == (
         "Selected model: openrouter:x/y. FAIL: its key OPENROUTER_API_KEY is NOT set in this terminal, "
-        "so every request to a brain started here fails."
+        "so every request to SkyDive started here fails."
     )
-    assert "saved in the Keychain" in lines[1] and "only to the brain the app starts" in lines[1]
+    assert "saved in the Keychain" in lines[1] and "only to the SkyDive the app starts" in lines[1]
 
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app_selection(_Run("OpenRouter", False)))
@@ -295,7 +295,7 @@ def test_scripted_model_never_acts_outside_dry_run(mode):
                     assert ev["type"] != "computer.commands", ev
                     if ev["type"] == "error":
                         assert ev["data"]["code"] == "dry_run_only", ev
-                        assert "dry-run only" in ev["data"]["message"]
+                        assert "only in Dry-run" in ev["data"]["message"]
                         break
             # The MCP/control path and a per-task provider override are refused too.
             with pytest.raises(DryRunOnly):

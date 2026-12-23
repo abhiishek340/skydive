@@ -137,7 +137,7 @@ def test_rejected_recording_never_transcribes_a_fragment(monkeypatch, bad):
             await ws.send(HEADER.pack(2, 0, 3) + b"tail")
             await send(ws, "input.audio.end")
             error = await until(ws, "error", code="audio")
-            assert "Invalid audio" in error["message"] and len(error["message"]) <= 40  # macOS overlay
+            assert "Could not read the audio" in error["message"] and len(error["message"]) <= 40  # macOS overlay
             assert not calls and not s.voice.buffer and not s.tasks.list()
 
             await ws.send(HEADER.pack(2, 0, 4) + b"next")
@@ -716,7 +716,9 @@ def test_missing_speech_key_names_the_configured_vendor(monkeypatch, stt, label)
             await ws.send(HEADER.pack(2, 0, 1) + b"\x00\x10\x00\xf0" * 40)
             await send(ws, "input.audio.end")
             message = (await until(ws, "error", code="audio"))["message"]
-            assert message.startswith(f"No key for {label} speech to text.") and message.endswith("You can still type.")
+            assert message.startswith(f"No key for {label} speech to text.") and message.endswith(
+                "pick on-device speech in Settings > Voice."
+            )
 
     asyncio.run(run())
 
@@ -741,10 +743,7 @@ def test_push_to_talk_over_the_cap_says_so_and_sends_nothing(monkeypatch):
                 await ws.send(HEADER.pack(2, i * 1000, i + 1) + chunk)
             await send(ws, "input.audio.end")
             message = (await until(ws, "error", code="audio"))["message"]
-            assert message == (
-                "That push to talk ran past 120 s, the most SkyDive transcribes at a time. "
-                "Nothing was sent. Say it in shorter parts, or type it."
-            )
+            assert message == "Over 120 s of speech, so nothing was sent. Say it in shorter parts, or type it."
             # The next push to talk works again.
             assert not s.voice.overflow and not s.voice.buffer
 

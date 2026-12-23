@@ -162,7 +162,7 @@ def test_only_the_users_own_requests_queue():
         try:
             await s.start("running", user=True)
             await settle()
-            with pytest.raises(ValueError, match="busy"):
+            with pytest.raises(ValueError, match="Busy"):
                 await s.start("from an MCP client")  # not the user's: refused as before
         finally:
             await s.close()

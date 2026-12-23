@@ -156,17 +156,17 @@ def unsure_and_declined():
 
 
 SCENARIOS = [
-    ("model error", model_error, "error", "Task failed: RuntimeError: 503"),
-    ("out of turns", out_of_turns, "max_turns", "Stopped after 3 turns without finishing"),
-    ("time limit", time_limit, "timeout", "Task exceeded its time limit"),
-    ("stuck", stuck, "stuck", "Stopped: skipped a third attempt"),
-    ("stopped", stopped, "stopped", "Task stopped: Esc twice"),
-    ("not verified", not_verified, "unverified", "Task ended without verification"),
-    ("asked", asked, "asked", "Waiting for your answer: Which Anna"),
-    ("done", verified_done, "done", "Done: nothing to do"),
-    ("takeover during the done check", takeover_during_the_done_check, "done", "Done: filled in the form"),
-    ("wrong recipient", wrong_recipient, "asked", "Waiting for your answer: This is not Anna"),
-    ("unsure, user said no", unsure_and_declined, "asked", "Waiting for your answer: Which button?"),
+    ("model error", model_error, "error", "RuntimeError: 503"),
+    ("out of turns", out_of_turns, "max_turns", "Used all 3 turns without finishing"),
+    ("time limit", time_limit, "timeout", "Hit the time limit"),
+    ("stuck", stuck, "stuck", "The same actions kept repeating"),
+    ("stopped", stopped, "stopped", "Esc twice"),
+    ("not verified", not_verified, "unverified", "The model said done, but"),
+    ("asked", asked, "asked", "Which Anna"),
+    ("done", verified_done, "done", "Nothing to do"),
+    ("takeover during the done check", takeover_during_the_done_check, "done", "Filled in the form"),
+    ("wrong recipient", wrong_recipient, "asked", "This is not Anna"),
+    ("unsure, user said no", unsure_and_declined, "asked", "Which button?"),
 ]
 
 
@@ -228,4 +228,4 @@ def test_a_refused_undo_ends_stopped_with_its_reason():
 
     view = asyncio.run(run())
     assert view["state"] == "stopped" and view["ending"]["status"] == "stopped"
-    assert view["ending"]["reason"].startswith("I can't undo that: the last thing I did sent something")
+    assert view["ending"]["reason"].startswith("Can't undo: the last step sent something")

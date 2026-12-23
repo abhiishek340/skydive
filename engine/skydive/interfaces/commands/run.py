@@ -104,13 +104,13 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
     provider = (get_planner if cfg.fallback else get_provider)(cfg.provider, cfg)
     decider_spec = usable_decider(cfg)
     if decider_spec != cfg.decider:
-        out(f"decider {cfg.decider}: key missing, using offline 'local' decider")
+        out(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
     decider = get_decider(decider_spec, cfg)
     if live and not decider_sees_screen(decider):
         # D-012: no model would see what --live clicks and types.
         out(
             f"refusing --live: the safety checker {getattr(decider, 'name', decider_spec)} cannot see the screen. "
-            "Set up a model decider (for example OPENAI_API_KEY with --decider openai:gpt-6-luna), or run without "
+            "Set up a safety model (for example OPENAI_API_KEY with --decider openai:gpt-6-luna), or run without "
             "--live (dry-run)."
         )
         tele.close()
@@ -289,8 +289,8 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
                 return 3
             except VoiceDecisionFailed:
                 out(
-                    "voice decision failed. Speech was transcribed, but the model could not tell "
-                    "whether you were addressing SkyDive. Check --decider and try again."
+                    "voice decision failed: the safety model could not tell whether you were talking to "
+                    "SkyDive. Check --decider and try again."
                 )
                 return 3
             except Exception as exc:
@@ -311,7 +311,7 @@ async def _run_async(args: argparse.Namespace, cfg: Config) -> int:
         out(f"task: {task_text}")
         result = await brain.run(task_text)
     except KeyboardInterrupt:
-        killswitch.trigger("Ctrl+C")
+        killswitch.trigger("you pressed Ctrl+C")
         raise
     else:
         # The planner can activate another task or finish this one explicitly.
@@ -424,7 +424,7 @@ async def _voice_start(
                 warned_stt = True
             if not warned_decision and pipe.had_final_decision_failure:
                 out(
-                    "voice decision failed. SkyDive could not tell if you were addressing it. "
+                    "voice decision failed: SkyDive could not tell if you were talking to it. "
                     "Check --decider. Still listening."
                 )
                 warned_decision = True

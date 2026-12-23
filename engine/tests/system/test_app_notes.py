@@ -398,7 +398,7 @@ def test_cli_json_says_plainly_when_the_config_is_broken(tmp_path, capsys):
     code = main(["notes", "--config", str(broken), "--json", "list"])
     got = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert code == 2 and not got["ok"] and got["apps"] == {}
-    assert got["error"].startswith("The brain's config file has an error")
+    assert got["error"].startswith("Fix the SkyDive config file")
 
 
 def test_cli_hints_when_macos_shows_the_app_under_another_name(cli, monkeypatch):

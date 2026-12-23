@@ -54,32 +54,32 @@ def assert_idle(c) -> None:
 
 
 MODEL_FAILURES = [
-    ("unreachable", None, "Task failed: could not reach the model service"),
-    ("no answer", hang, "Task failed: the model service stopped answering (timed out)"),
+    ("unreachable", None, "Could not reach the model service"),
+    ("no answer", hang, "The model service timed out"),
     (
         "bad key",
         http_status(401, '{"error": {"message": "Incorrect key", "code": "invalid_api_key"}}'),
-        "Task failed: the model service refused the API key; check it in Settings > Models (HTTP 401",
+        "The model service rejected the API key: check it in Settings > Models (HTTP 401",
     ),
     (
         "rate limited",
         http_status(429, '{"error": {"message": "Rate limit reached", "code": "rate_limit"}}'),
-        "Task failed: the model service is rate limiting requests",
+        "The model service is rate limiting or out of credit",
     ),
-    ("server error", http_status(500, "internal"), "Task failed: the model service had a server error"),
+    ("server error", http_status(500, "internal"), "The model service had an error"),
     (
         "dropped mid-reply",
         sse([delta("click 1"), delta("0 1")], finish=False),
-        "Task failed: the connection to the model service dropped in the middle of its reply",
+        "The model service dropped the connection mid-reply",
     ),
-    ("stalls mid-reply", sse([delta("click 1"), HANG]), "Task failed: the model service stopped answering"),
+    ("stalls mid-reply", sse([delta("click 1"), HANG]), "The model service timed out"),
     (
         "error event mid-stream",
         sse([delta("cli"), 'data: {"error": {"message": "overloaded"}}\n\n']),
-        "Task failed: openai-compatible error: overloaded",
+        "openai-compatible error: overloaded",
     ),
-    ("an HTML page", http_status(200, "<html>proxy login</html>"), "Task failed: the model sent 2 empty replies"),
-    ("garbage stream", sse(["data: {not json\n\n", "hello\n\n"]), "Task failed: the model sent 2 empty replies"),
+    ("an HTML page", http_status(200, "<html>proxy login</html>"), "The model sent 2 empty replies"),
+    ("garbage stream", sse(["data: {not json\n\n", "hello\n\n"]), "The model sent 2 empty replies"),
 ]
 
 
@@ -139,9 +139,9 @@ def decider_cfg(tmp_path, url: str) -> Config:
 @pytest.mark.parametrize(
     "behaviour, why",
     [
-        (None, "the safety model could not be reached, so SkyDive asks"),
-        (sse([delta("not json at all")]), "the safety model's answer was unusable, so SkyDive asks"),
-        (http_status(500, "boom"), "the safety model's answer was unusable, so SkyDive asks"),
+        (None, "the safety check is unavailable, so SkyDive asks"),
+        (sse([delta("not json at all")]), "the safety check gave no usable answer, so SkyDive asks"),
+        (http_status(500, "boom"), "the safety check gave no usable answer, so SkyDive asks"),
     ],
     ids=["unreachable", "malformed", "server error"],
 )
@@ -162,8 +162,8 @@ def test_a_failing_safety_model_asks_and_says_why(monkeypatch, tmp_path, behavio
                     await c.send("confirm.reply", confirm_id=ask["confirm_id"], approved=False)
                     view = await c.ended()
                     assert not c.of("computer.commands"), "a declined line never reaches the client"
-                    assert view["ending"]["reason"] == "Task stopped: you declined click 10 10"
-                    assert c.of("error")[-1]["message"] == "Task stopped: you declined click 10 10"
+                    assert view["ending"]["reason"] == "You declined click 10 10"
+                    assert c.of("error")[-1]["message"] == "You declined click 10 10"
                     assert_idle(c)
         finally:
             if server is not None:
@@ -259,7 +259,7 @@ def test_a_client_that_never_acknowledges_stops_the_task_and_says_so(monkeypatch
                 c.ack = False
                 await c.send("input.text.append", text="draft the report")
                 view = await c.ended()
-                reason = "Task stopped: the app did not confirm that it ran click 10 10 (no reply in 0 s)"
+                reason = "The app did not answer click 10 10 within 0 s"
                 assert view["ending"]["reason"] == reason
                 assert c.of("error")[-1] == {"code": "stopped", "message": reason}
                 assert len(c.of("computer.commands")) == 1, "nothing after the unacknowledged line"
@@ -285,7 +285,7 @@ def test_a_confirmation_nobody_answers_stops_the_task_and_says_so(monkeypatch, t
                 await c.send("input.text.append", text="clear the draft")
                 assert (await c.wait("confirm.request"))["countdown_s"] == 0.3
                 view = await c.ended()
-                assert view["ending"]["reason"] == "Task stopped: nobody answered the confirmation for press cmd+delete"
+                assert view["ending"]["reason"] == "No one answered the confirmation for press cmd+delete"
                 assert not c.of("computer.commands")
                 assert_idle(c)
 
@@ -343,14 +343,14 @@ def test_frames_that_stop_mid_task_stop_it_instead_of_acting_blind(monkeypatch, 
                 await c.send("input.text.append", text="draft the report")
                 view = await c.ended(timeout=10)
                 reason = view["ending"]["reason"]
-                assert reason.startswith("Task stopped: the screen stopped updating (no new picture for "), reason
-                assert reason.endswith("check that SkyDive may still record the screen")
+                assert reason.startswith("The screen stopped updating for "), reason
+                assert reason.endswith("check Screen Recording for SkyDive")
                 assert not c.of("computer.commands"), "acted on an old picture"
                 assert_idle(c)
                 # An instant command refuses too, in the same words.
                 await c.send("input.text.append", text="scroll down")
                 assert (await c.ended(task_id=2))["state"] == "stopped"
-                assert c.of("error")[-1]["message"].startswith("Task failed: the screen stopped updating")
+                assert c.of("error")[-1]["message"].startswith("The screen stopped updating")
                 # Frames come back: the session works again.
                 await c.send_frame(2)
                 with planner('done "ok"\n'):
@@ -372,10 +372,7 @@ def test_no_frame_after_a_stop_fails_the_next_task_in_plain_words(monkeypatch, t
                 await c.wait("computer.label.updated", label="Paused")
                 await c.send("input.text.append", text="draft the report")
                 view = await c.ended()
-                message = (
-                    "Task failed: no new screen picture arrived after the stop; "
-                    "check that SkyDive may still record the screen"
-                )
+                message = "The screen did not update after the stop: check Screen Recording for SkyDive"
                 assert view["ending"]["reason"] == message and c.of("error")[-1]["message"] == message
                 assert_idle(c)
 
@@ -420,17 +417,17 @@ def test_hostile_events_get_an_error_and_the_session_keeps_working(tmp_path):
             for i, msg in enumerate(HOSTILE):
                 await c.ws.send(msg)
                 error = await c.wait("error", timeout=3)
-                assert error == {"code": "bad_event", "message": "Invalid event or busy session"}, (i, error)
+                assert error == {"code": "bad_event", "message": "SkyDive could not handle that request"}, (i, error)
                 c.events.clear()
             assert c.closed is None and c.session in c.hub.sessions
             # Plain words where the event was fine but not acceptable.
             await c.send("input.text.append", text="x" * (session_mod.MAX_REQUEST_CHARS + 1))
             too_long = await c.wait("error")
-            assert too_long["code"] == "bad_event" and too_long["message"].startswith("That request is too long")
+            assert too_long["code"] == "bad_event" and too_long["message"].startswith("Too long: keep a request under")
             assert not c.of("task.updated"), "an over-long request never becomes a task"
             c.events.clear()
             await c.send("input.text.append", text="   ")
-            assert (await c.wait("error"))["message"] == "Nothing to do: the request is empty"
+            assert (await c.wait("error"))["message"] == "The request is empty"
             with planner('done "ok"\n'):
                 await c.send("input.text.append", text="check the report")
                 assert (await c.ended())["state"] == "done"
@@ -449,7 +446,7 @@ def test_a_busy_session_says_so_in_words(tmp_path):
                 await c.wait("say")
                 await c.send("answer.insert", text="hello")
                 error = await c.wait("error")
-                assert error == {"code": "bad_event", "message": "Still busy with a task: stop it first"}
+                assert error == {"code": "bad_event", "message": "Busy with a task: stop it first"}
 
     asyncio.run(run())
 

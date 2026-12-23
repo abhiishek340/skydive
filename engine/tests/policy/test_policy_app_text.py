@@ -113,5 +113,14 @@ def test_the_confirmation_says_the_name_is_the_apps():
 
 def test_the_brains_own_words_are_not_labelled_as_the_apps():
     cmd = parse_line("press return")
-    assert confirm_text(cmd, "the focused element is unknown") == "press return (the focused element is unknown)"
+    assert confirm_text(cmd, "the focused element is unknown") == "press return (SkyDive cannot tell what has focus)"
     assert confirm_text(parse_line("click 10 20", width=100, height=100), "risk 0.90 >= 0.6") == "click 10 20"
+
+
+def test_an_unsure_target_asks_in_plain_words():
+    """Ask when unsure (T8.4): the prompt names the app's label as the app's,
+    without the audit's "untrusted app text" marker; the verdict keeps it."""
+    s = session()
+    reason = "unsure which element you meant: about 55% sure it is 'Send' (untrusted app text)"
+    asyncio.run(WireGate(s, FakeDecider()).ask(parse_line("press return"), Verdict("confirm", reason, stage="unsure")))
+    assert s.asked == ["press return (only 55% sure this is what you meant; the app labels it 'Send')"]

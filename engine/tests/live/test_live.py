@@ -368,7 +368,7 @@ def test_provider_disconnect_releases_live_session_for_restart():
             assert s.live is not None and s.live is not old
             states = [c.kwargs for c in s.emit.await_args_list if c.args[0] == "live.state"]
             assert [state["on"] for state in states] == [True, False, True]
-            assert states[1]["error"] == "live session closed"
+            assert states[1]["error"] == "Live mode ended"
         finally:
             await s.live_stop()
 
@@ -833,7 +833,7 @@ def test_live_act_blocks_another_turn_until_it_finishes():
         await entered.wait()
         assert s.acting
         second = await s.live_act(["press tab"])
-        with pytest.raises(ValueError, match="busy"):
+        with pytest.raises(ValueError, match="Busy"):
             await s.start("scroll down")
         release.set()
         done = await first

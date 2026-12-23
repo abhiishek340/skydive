@@ -163,7 +163,7 @@ def test_esc_twice_stops_a_ten_turn_run():
 
     result = asyncio.run(go())
     assert result.status == "stopped" and result.turns < DRIVE_MAX_TURNS
-    assert brain.killswitch.reason == "Esc pressed twice"
+    assert brain.killswitch.reason == "you pressed Esc twice"
 
 
 def test_the_apps_esc_twice_stops_a_drive_task_with_the_default_turns():

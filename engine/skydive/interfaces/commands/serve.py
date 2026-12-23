@@ -48,8 +48,8 @@ def serve_notes(cfg: Config) -> list[str]:
         else:
             notes.append(
                 f"model {cfg.provider} needs {env}, which is not set: tasks will fail until you export "
-                f"{env}=... before starting this brain, or pick another model. Keys saved in "
-                "SkyDive.app reach only the brain the app starts"
+                f"{env}=... before skydive serve, or pick another model. Keys saved in "
+                "SkyDive.app reach only the SkyDive the app starts"
             )
     elif needs is not None:
         src = cfg.api_key_source(needs)
@@ -154,7 +154,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print(
             f"error: --host {args.host} would let other machines drive this computer. "
             "Use 127.0.0.1, or add --allow-remote (clients must then authenticate; "
-            "prefer an SSH tunnel to a loopback brain).",
+            "prefer an SSH tunnel to 127.0.0.1).",
             file=sys.stderr,
         )
         return 2
@@ -193,7 +193,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):
             check = f"netstat -ano | findstr :{args.port}" if sys.platform == "win32" else f"lsof -i :{args.port}"
             print(
-                f"error: port {args.port} is already in use. Another brain may be running "
+                f"error: port {args.port} is already in use. Another SkyDive may be running "
                 f"(check with: {check}), or pass --port.",
                 file=sys.stderr,
             )

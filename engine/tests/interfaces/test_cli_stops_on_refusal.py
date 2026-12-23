@@ -58,7 +58,7 @@ def test_esc_twice_during_typing_still_stops_the_run_with_its_own_reason():
 
     backend.post = esc_twice
     result = asyncio.run(brain.run("fill the form"))
-    assert result.status == "stopped" and result.summary == "Esc pressed twice"
+    assert result.status == "stopped" and result.summary == "you pressed Esc twice"
     assert [(e.kind, e.text) for e in backend.posted] == [("unicode", "x" * 20)]
 
 

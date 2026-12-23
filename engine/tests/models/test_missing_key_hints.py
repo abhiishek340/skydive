@@ -91,10 +91,10 @@ def test_doctor_says_the_terminal_fix_does_not_apply_to_the_app(monkeypatch):
     cfg = Config(provider="openrouter:google/gemini-3.1-flash-lite", decider="local")
     fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("Local", None))
     assert len(fixes) == 1
-    assert fixes[0].endswith("This is only for a brain you start in this terminal: SkyDive.app uses Local.")
+    assert fixes[0].endswith("This is only for SkyDive started in this terminal: SkyDive.app uses Local.")
     # Same provider in the app and here: the fix applies to both, no note.
     fixes = doctor_fixes(ALL_OK, set(), {"ollama"}, cfg, app=("OpenRouter", False))
-    assert "only for a brain you start in this terminal" not in fixes[0]
+    assert "only for SkyDive started in this terminal" not in fixes[0]
 
 
 def test_doctor_fails_when_the_app_model_has_no_saved_key(monkeypatch):

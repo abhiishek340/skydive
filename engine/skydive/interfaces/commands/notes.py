@@ -42,7 +42,7 @@ def cmd_notes(args: argparse.Namespace) -> int:
         if not getattr(args, "json", False):
             raise
         # SkyDive.app shows this line in Settings instead of a silent failure.
-        message = f"The brain's config file has an error, so notes cannot be read or changed until it is fixed: {exc}"
+        message = f"Fix the SkyDive config file to read or change notes: {exc}"
         print(json.dumps({"ok": False, "error": message, "app": None, "apps": {}, "enabled": True}))
         return 2
     store = AppNotes.in_data_dir(cfg.data_dir)

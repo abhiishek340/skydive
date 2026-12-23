@@ -30,8 +30,8 @@ def test_the_run_count_survives_and_is_private(tmp_path):
 
 def test_refusals():
     assert refusal({"screen_locked": True}, 10.0, 11.0) == "the screen is locked"
-    assert "no recent screen frame" in refusal({}, None, 11.0)
-    assert "no recent screen frame" in refusal({}, 0.0, STALE_FRAME_S + 1)
+    assert "the screen is not shared" in refusal({}, None, 11.0)
+    assert "the screen is not shared" in refusal({}, 0.0, STALE_FRAME_S + 1)
     assert refusal({"screen_locked": False}, 10.0, 11.0) == ""
 
 

@@ -38,9 +38,19 @@ def planned_action(timings: Sequence[ActionTiming]) -> bool:
     return any(KINDS.get(t.command.split(" ", 1)[0], NON_INPUT) != NON_INPUT for t in timings)
 
 
+def sentence(text: str) -> str:
+    """`text` with its first letter capitalized: an ending reason reads on
+    its own in the overlay and after the app's status word in History. A
+    first word that is not plain letters (an id like "openai-compatible")
+    stays as it is."""
+    first = text.split(" ", 1)[0]
+    return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
+
+
 def ending_reason(result: RunResult, dry_run: bool = False) -> str:
     """The run's ending in plain words, with the error when there is one
-    (secrets redacted), at most 300 characters.
+    (secrets redacted), at most 300 characters. The apps show it after their
+    own status word ("Stopped: ..."), so it never repeats one.
 
     A dry run that planned actions says so: the model's summary ("Opened
     Google Chrome") is what it would have done, and nothing was."""
@@ -51,38 +61,38 @@ def ending_reason(result: RunResult, dry_run: bool = False) -> str:
         planned = f" (planned: {summary.rstrip('.')})" if summary and summary != "done" else ""
         text = f"Dry Run, nothing was done{planned}. Choose Background or Drive to act."
     elif status == "done":
-        text = "Done" + (f": {summary}" if summary and summary != "done" else "")
+        text = summary if summary and summary != "done" else "Done"
     elif status == "asked":
-        text = "Waiting for your answer" + (f": {summary}" if summary else "")
+        text = summary or "Waiting for your answer"
     elif status == "error":
-        text = "Task failed" + (f": {reason}" if reason else "")
+        text = reason or "Failed"
     elif status == "max_turns":
-        text = f"Stopped after {result.turns} turns without finishing"
+        text = f"Used all {result.turns} turns without finishing"
     elif status == "timeout":
-        text = "Task exceeded its time limit"
+        text = "Hit the time limit"
     elif status == "stuck":
-        text = "Stopped: " + (reason or "the same actions kept repeating")
+        text = reason or "Kept repeating the same actions"
     elif status == "stopped":
-        text = "Task stopped" + (f": {summary}" if summary and summary != "stopped" else "")
+        text = summary if summary and summary != "stopped" else "Stopped"
     else:
-        text = "Task ended without verification" + (f": {reason}" if reason else "")
-    return text[:MAX_REASON]
+        text = reason or "Could not confirm it finished"
+    return sentence(text)[:MAX_REASON]
 
 
 # Client refusals (spec x-client-errors, and the app's `open` errors) in
 # plain words, for a task that stops on one.
 CLIENT_REFUSALS = {
-    "never_touch": "that would reach an app you marked never touch",
-    "off_target_app": "this session only acts in its target app",
-    "off_target_window": "that is outside the window this session acts in",
-    "off_target_element": "that element is not in the app being worked in",
-    "no_target_app": "no app was receiving input",
-    "no_frame_mapping": "the screen could not be mapped to the click",
-    "element_disabled": "that element is disabled",
-    "stale_target": "the screen changed before it could run",
-    "bad_command": "the app could not read the command",
-    "open_not_found": "no app or folder has that name",
-    "open_scheme_refused": "only HTTP, HTTPS and mailto links can be opened",
+    "never_touch": "it would reach a never-touch app",
+    "off_target_app": "it is outside the shared app",
+    "off_target_window": "it is outside the shared window",
+    "off_target_element": "that control is outside the shared app",
+    "no_target_app": "no app had focus",
+    "no_frame_mapping": "the click could not be placed on the screen",
+    "element_disabled": "that control is disabled",
+    "stale_target": "the screen changed first",
+    "bad_command": "the app could not read it",
+    "open_not_found": "no app or folder by that name",
+    "open_scheme_refused": "only web and mailto links open",
     "open_invalid_url": "the link or mail address is not valid",
     "guide_mode": "Guide mode never acts",
 }
@@ -92,7 +102,7 @@ MAX_REFUSAL_WHY = 160
 
 def stop_reason(cmd: Command, extra: dict[str, Any]) -> str:
     """Why a refused or failed line ended the task, in the user's words: the
-    task's ending reads "Task stopped: <this>". It names the safety policy's
+    task's ending reason (capitalized by ending_reason). It names the safety policy's
     reason (a never-touch app, the app policy, a wrong recipient) or the
     client's refusal in plain words, never a generic "command failed or
     denied". Typed text is masked."""
@@ -100,7 +110,7 @@ def stop_reason(cmd: Command, extra: dict[str, Any]) -> str:
     if extra.get("approved") is False:
         return f"you declined {line}"
     if extra.get("not_meant"):
-        return f"you said {line} was not the element you meant"
+        return f"you said {line} was not what you meant"
     if err := extra.get("error"):
         code, _, detail = str(err).partition(":")
         if words := CLIENT_REFUSALS.get(code.strip()):

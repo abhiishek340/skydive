@@ -42,7 +42,7 @@ def test_after_a_send_it_refuses_and_keeps_refusing():
     j.record(line("press return"), ["send"], "Messages")
     for _ in range(2):
         plan = j.plan("macos")
-        assert plan.refused and "sent something" in plan.message and "Nothing was changed" in plan.message
+        assert plan.refused and "sent something" in plan.message and "Nothing changed" in plan.message
 
 
 @pytest.mark.parametrize("category, words", [("delete", "deleted"), ("pay", "payment"), ("credentials", "credentials")])
@@ -80,7 +80,7 @@ def test_before_skydive_acts_undo_is_the_plain_shortcut_and_after_it_says_when_n
     assert not plan.refused
     j.commit(plan)
     left = j.plan("macos")
-    assert left.refused and "nothing more" in left.message
+    assert left.refused and left.message == "Nothing left to undo."
 
 
 def test_planning_an_undo_keeps_the_edit_until_it_ran():
@@ -176,7 +176,7 @@ def test_undo_goes_to_the_app_that_got_the_typing():
 def test_undo_refuses_an_app_it_cannot_reach():
     s = session(target="Mail", platform="macos")
     s.journal.record(line('type "x"'), ["benign"], "Notes")
-    with pytest.raises(instant.UndoRefused, match="acts only in Mail"):
+    with pytest.raises(instant.UndoRefused, match="not Mail"):
         s.undo_lines(["press cmd+z"])
 
     s = session(front="Notepad", platform="windows")
@@ -208,7 +208,7 @@ def test_the_edit_is_used_up_only_once_the_undo_key_press_ran():
     assert s.undo_lines(["press cmd+z"]) == ["press cmd+z"]
     s.undo_ran(Ran(verdict="allow"))
     assert not s.journal.entries
-    assert "nothing more" in s.journal.plan("macos").message
+    assert s.journal.plan("macos").message == "Nothing left to undo."
 
 
 def test_before_skydive_acts_the_session_keeps_the_plain_shortcut():

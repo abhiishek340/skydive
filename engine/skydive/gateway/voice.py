@@ -40,7 +40,7 @@ def _transcription_error(spec: str, exc: Exception) -> str:
     return {
         "timed out": "Speech service timed out. Try again.",
         "no server answered": "Cannot reach the speech service.",
-        "network error": "Speech service connection failed.",
+        "network error": "Lost the speech service connection.",
     }.get(reason, "Transcription failed. Try typing.")
 
 
@@ -90,7 +90,7 @@ class VoiceService:
         if self.invalid:
             # The client shows Thinking on release: say why nothing starts.
             self.invalid = False
-            await emit("error", code="audio", message="Invalid audio. Please try again.")
+            await emit("error", code="audio", message="Could not read the audio. Try again.")
             return
         if self.overflow:
             self.overflow = False
@@ -98,8 +98,7 @@ class VoiceService:
             await emit(
                 "error",
                 code="audio",
-                message=f"That push to talk ran past {MAX_TALK_S} s, the most SkyDive transcribes at a "
-                "time. Nothing was sent. Say it in shorter parts, or type it.",
+                message=f"Over {MAX_TALK_S} s of speech, so nothing was sent. Say it in shorter parts, or type it.",
             )
             return
         # Both are ordinary at the talk keys, not protocol errors: a tap
@@ -134,17 +133,17 @@ class VoiceService:
             if not text:
                 await s.emit("error", code="audio", message="No speech heard")
                 return
-            failure = "Speech recognized. Task did not start."
+            failure = "Heard you, but the task did not start."
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
-                failure = "Heard stop. Could not stop the task."
+                failure = "Heard stop, but could not stop the task."
                 await s.stop()
                 return
             if await s.answer_by_voice(text):
                 return  # a confirmation was open: the transcript was its answer, or none (T9.5)
             if dictation:
-                failure = "Speech recognized. Nothing was typed."
+                failure = "Heard you, but nothing was typed."
                 await s.dictate(text)  # typed into the focused field, never planned (T9.6)
                 return
             if not s.guard_tripped():
@@ -194,13 +193,13 @@ class VoiceService:
         if isinstance(exc, MissingSTTKey):
             message = (
                 f"No key for {exc.vendor_label} speech to text. Add it in Settings > Models, or pick "
-                "a speech model on this Mac in Settings > Voice. You can still type."
+                "on-device speech in Settings > Voice."
             )
         elif isinstance(exc, AudioTooLong):
             # DeepSeek takes 120 s at most: say so instead of failing silently.
             message = (
-                f"That was {math.ceil(exc.seconds)} s of speech; {exc.vendor_label} transcribes at most "
-                f"{exc.limit_s:.0f} s at a time. Nothing was sent. Say it in shorter parts, or type it."
+                f"{math.ceil(exc.seconds)} s is too long: {exc.vendor_label} takes up to {exc.limit_s:.0f} s. "
+                "Nothing was sent. Say it in shorter parts, or type it."
             )
         elif isinstance(exc, LocalSpeechError):
             message = redact(str(exc))

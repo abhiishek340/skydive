@@ -220,7 +220,7 @@ class Hears:
 @pytest.mark.parametrize(
     "exc, message",
     [
-        (httpx.ReadError("connection reset"), "Speech service connection failed."),
+        (httpx.ReadError("connection reset"), "Lost the speech service connection."),
         (httpx.ReadTimeout("slow"), "Speech service timed out. Try again."),
         (RuntimeError("HTTP 500 from speech host"), "Transcription failed (HTTP 500)."),
     ],
@@ -282,7 +282,7 @@ def test_a_live_backend_that_disconnects_turns_live_off_with_its_reason(tmp_path
             await backend.q.put(LiveEvent("error", text="closed (1011)"))
             await backend.q.put(LiveEvent("closed"))
             off = await c.wait("live.state", on=False)
-            assert off["error"] == "live session closed: closed (1011)"
+            assert off["error"] == "Live mode ended: closed (1011)"
             assert c.session.live is None and not c.session.turn_busy()
             await c.send("live.start")  # the user can turn it on again
             async with asyncio.timeout(3):
@@ -309,7 +309,7 @@ def test_a_live_stream_that_ends_quietly_still_turns_live_off(monkeypatch, tmp_p
             await c.wait("live.state", on=True)
             await c.session.live.backend.q.put(LiveEvent("quit"))
             off = await c.wait("live.state", on=False)
-            assert off["error"] == "live session closed: the Live model's stream ended"
+            assert off["error"] == "Live mode ended: the model stopped streaming"
             assert c.session.live is None
 
     asyncio.run(run())

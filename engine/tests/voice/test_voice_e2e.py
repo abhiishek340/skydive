@@ -298,7 +298,7 @@ def test_the_offline_decider_never_reports_done_as_verified(offline, whisper, mo
         assert c.of("error") == [
             {
                 "code": "unverified",
-                "message": "Task ended without verification: model said done but step_done returned no verdict",
+                "message": "The model said done, but the screen check gave no answer",
             }
         ]
         return c.of("task.updated")[-1]

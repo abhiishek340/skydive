@@ -15,7 +15,7 @@ class KillSwitch:
     def on_escape(self, t: float) -> bool:
         """Feed an Esc key-down at time t (seconds). True if this triggers the stop."""
         if self._last_esc is not None and 0 <= t - self._last_esc <= self.window_s:
-            self.trigger("Esc pressed twice")
+            self.trigger("you pressed Esc twice")
             self._last_esc = None
             return True
         self._last_esc = t

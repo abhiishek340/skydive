@@ -435,7 +435,7 @@ struct HistoryView: View {
     static func endingNotice(_ t: TaskRecord) -> NoticeRow? {
         if let e = t.ending, e.status != "done" {
             let soft = ["asked", "unverified", "stopped"].contains(e.status)
-            let reason = e.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = e.shownReason
             return NoticeRow(soft ? .warning : .critical, endingWords(e.headline, reason))
         }
         if t.ending == nil, t.state == "stopped" { return NoticeRow(.warning, "Stopped.") }

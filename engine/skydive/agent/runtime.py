@@ -113,7 +113,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 self.tasks.activate(self.note_task_id)
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:
-            return RunResult("error", error="no frames captured (Screen Recording permission?)")
+            return RunResult("error", error="SkyDive cannot see the screen: check Screen Recording")
         if self.transcript:
             await self.ground_target(self.transcript[-1], first)
         else:
@@ -251,7 +251,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
-                    result.error = "model said done but its last action changed nothing on screen (no turns left)"
+                    result.error = "the model said done, but its last action changed nothing on screen"
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 # The check can take a while. A stop meanwhile keeps its reason;
@@ -269,7 +269,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.
                     result.status, result.summary = "unverified", summary
-                    result.error = "model said done but step_done returned no verdict"
+                    result.error = "the model said done, but the screen check gave no answer"
                     break
                 if p is not None and p < self.cfg.done_threshold:
                     # Verification already waited for the screen. Count this
@@ -286,10 +286,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                     why = "dry-run: the screen never changes" if self.cfg.dry_run else "no turns left"
                     result.status = "unverified"
                     result.summary = summary
-                    result.error = (
-                        f"model said done but step_done p={p:.2f} < {self.cfg.done_threshold} "
-                        f"(the latest screenshot does not show the claimed effect; {why})"
-                    )
+                    result.error = f"the model said done, but the screen does not show it ({why})"
                     break
                 result.status, result.summary = "done", summary
                 break

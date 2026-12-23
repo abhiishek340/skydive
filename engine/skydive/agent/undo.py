@@ -120,14 +120,13 @@ class UndoJournal:
         if not self.entries:
             if not self.acted:
                 return None
-            return UndoPlan(message="There is nothing more I typed that I can undo. Nothing was changed.")
+            return UndoPlan(message="Nothing left to undo.")
         newest = self.entries[-1]
         if newest.kind == "gone":
-            return UndoPlan(message=f"I can't undo that: the last thing I did {newest.why}. Nothing was changed.")
+            return UndoPlan(message=f"Can't undo: the last step {newest.why}. Nothing changed.")
         if newest.kind == "other":
             return UndoPlan(
-                message=f"I can't undo that: the last thing I did was {newest.why}, which has no undo I can rely "
-                "on. Nothing was changed."
+                message=f"Can't undo: the last step was {newest.why}, which has no reliable undo. Nothing changed."
             )
         return UndoPlan(keys=undo_keys(platform), app=newest.app, entry=newest)
 

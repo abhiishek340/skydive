@@ -25,7 +25,7 @@ from skydive.control.grammar import parse_line
 from skydive.models.deciders.local import risky
 from skydive.perception.elements import parse_table
 
-UNKNOWN = "(the focused element is unknown)"
+UNKNOWN = "(SkyDive cannot tell what has focus)"
 BACKTAB, ESCAPE = "\x19", "\x1b"
 
 

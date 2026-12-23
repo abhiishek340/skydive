@@ -69,7 +69,7 @@ def run_private(cfg: Config, request: str, client_error: str | None = None):
 def test_a_never_touch_open_ends_with_the_never_touch_reason(tmp_path, monkeypatch):
     script(tmp_path, monkeypatch, 'open "1Password"\ndone "opened"\n')
     c, t = run_private(config(tmp_path, never_touch=["1Password"]), "look up the wifi code")
-    reason = "Task stopped: the safety check blocked open \"1Password\" ('1Password' is on the never-touch list: SkyDive never acts in it)"
+    reason = "The safety check blocked open \"1Password\" ('1Password' is on your never-touch list)"
     assert t["ending"] == {"status": "stopped", "reason": reason}, t
     assert c.acked == [], "the open never reached the client"
     assert "command failed or denied" not in str(c.events)
@@ -83,7 +83,7 @@ def test_an_app_policy_deny_ends_with_the_app_policy_reason(tmp_path, monkeypatc
     c, t = run_private(cfg, "click the middle")
     assert t["ending"] == {
         "status": "stopped",
-        "reason": "Task stopped: the safety check blocked click 640 400 (the app policy for 'FixtureApp' denies every input)",
+        "reason": "The safety check blocked click 640 400 (the app policy for 'FixtureApp' denies every input)",
     }, t
     assert c.acked == []
 
@@ -92,7 +92,7 @@ def test_a_client_refusal_the_planner_keeps_repeating_ends_with_the_refusal_in_p
     # The planner gets two more tries after an off-target refusal; the third stops the task, and says why.
     script(tmp_path, monkeypatch, 'open "Notes"\n---\nopen "Mail"\n---\nopen "Calendar"\n---\ndone "opened"\n')
     c, t = run_private(config(tmp_path), "check what my notes say", client_error="off_target_app")
-    reason = 'Task stopped: open "Calendar" did not run: this session only acts in its target app'
+    reason = 'Open "Calendar" did not run: it is outside the shared app'
     assert t["ending"] == {"status": "stopped", "reason": reason}, t
     assert stop_errors(c) == [reason], "the stop error says why too"
 
@@ -106,5 +106,5 @@ def test_a_never_touch_refusal_from_the_client_ends_with_the_never_touch_reason(
     )
     assert t["ending"] == {
         "status": "stopped",
-        "reason": "Task stopped: click 640 400 did not run: that would reach an app you marked never touch",
+        "reason": "Click 640 400 did not run: it would reach a never-touch app",
     }, t

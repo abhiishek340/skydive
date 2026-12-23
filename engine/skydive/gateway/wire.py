@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import math
+import re
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
@@ -77,10 +78,7 @@ class ScreenFeedStopped(ValueError):
     """No new frame from the client for FEED_STALL_S: nothing may act on the old one."""
 
     def __init__(self, age_s: float):
-        super().__init__(
-            f"the screen stopped updating (no new picture for {age_s:.0f} s); "
-            "check that SkyDive may still record the screen"
-        )
+        super().__init__(f"the screen stopped updating for {age_s:.0f} s: check Screen Recording for SkyDive")
 
 
 def feed_age(s: Session) -> float | None:
@@ -109,30 +107,43 @@ def decider_trouble(v: Verdict) -> str:
     user's words, or "": a check that cannot be done asks (fail closed), and
     the prompt should not look like an ordinary one."""
     if "decider failed" in v.backend:
-        return "the safety model could not be reached, so SkyDive asks"
+        return "the safety check is unavailable, so SkyDive asks"
     if "malformed reply" in v.backend or v.reason.startswith("no usable risk score"):
-        return "the safety model's answer was unusable, so SkyDive asks"
+        return "the safety check gave no usable answer, so SkyDive asks"
     return ""
+
+
+UNSURE = re.compile(r"unsure which element you meant: about (\d+%) sure it is (.+) \(untrusted app text\)", re.S)
+
+
+def prompt_words(reason: str) -> str:
+    """A policy reason as the confirmation shows it: the audit's and the
+    model's markers in plain words. The reason itself is unchanged."""
+    if reason == "the focused element is unknown":
+        return "SkyDive cannot tell what has focus"
+    if m := UNSURE.fullmatch(reason):
+        return f"only {m[1]} sure this is what you meant; the app labels it {m[2]}"
+    return reason.replace(" (untrusted app text)", " (the app's words)")
 
 
 def stop_reason(cmd: Command, timing: ActionTiming) -> str:
     """Why a refused or failed line ended the task, in the user's words:
-    the task's ending reads "Task stopped: <this>". Typed text is masked."""
+    the task's ending reason. Typed text is masked."""
     line = mask_inputs(cmd.as_written)[:80]
     extra = timing.extra
     error = extra.get("error")
     if extra.get("approved") is False:
         if NO_ANSWER in str(extra.get("reason", "")):
-            return f"nobody answered the confirmation for {line}"
+            return f"no one answered the confirmation for {line}"
         return f"you declined {line}"
     if error == NO_ACK:
-        return f"the app did not confirm that it ran {line} (no reply in {ACK_TIMEOUT_S:.0f} s)"
+        return f"the app did not answer {line} within {ACK_TIMEOUT_S:.0f} s"
     # The rest, shared with skydive run (agent/receipt.py): the policy's
     # reason or the client's refusal in plain words.
     return refusal_reason(cmd, extra)
 
 
-CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
+CLIPBOARD_NOTICE = "Copied a picture to your clipboard, replacing what was there."
 
 
 def crop_png(frame: Frame, a: dict[str, Any]) -> dict[str, Any] | None:
@@ -276,7 +287,7 @@ class WireGate(SafetyGate):
         if verdict.reason.startswith("target is "):
             what = f"{cmd.raw} (the app labels it {verdict.reason.removeprefix('target is ')})"
         elif verdict.reason.startswith("the focused element") or verdict.stage == "unsure":
-            what = f"{cmd.raw} ({verdict.reason})"  # the brain's own words
+            what = f"{cmd.raw} ({prompt_words(verdict.reason)})"
         elif label := element_text(cmd):
             what = f"{cmd.raw} (the app labels it {label})"
         else:
@@ -333,10 +344,7 @@ class WireGate(SafetyGate):
 class DryRunOnly(ValueError):
     """A scripted (fake:) planner asked to act outside dry-run."""
 
-    MESSAGE = (
-        "The Demo model is scripted and runs in dry-run only. "
-        "Switch to Dry-run, or pick a real model for Background or Drive."
-    )
+    MESSAGE = "The Demo model runs only in Dry-run. Switch to Dry-run, or pick a real model."
 
     def __init__(self, message: str = MESSAGE):
         super().__init__(message)
@@ -373,7 +381,7 @@ class ModelUnavailable(ValueError):
     bad_event a ValueError gets."""
 
     def __init__(self, spec: str, exc: BaseException):
-        super().__init__(f"Cannot use the model {spec}: {exc}")
+        super().__init__(f"Cannot use {spec}: {exc}")
 
 
 SCRIPTED_VENDORS = {"fake"}
@@ -671,7 +679,7 @@ class SessionBrain(Brain):
             self.interrupt("command rejected")
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
-                    self.killswitch.trigger("no fresh frame")
+                    self.killswitch.trigger("the screen did not update")
             elif (timing.extra.get("target_mismatch") or timing.extra.get("not_meant")) and (
                 self._recoveries < MAX_RECOVERIES
             ):
@@ -730,7 +738,7 @@ class SessionBrain(Brain):
         # Counted with the client's own refusals: a planner that keeps asking stops.
         self._recoveries += 1
         if self._recoveries > MAX_RECOVERIES:
-            self.killswitch.trigger(f"the client cannot {what}")
+            self.killswitch.trigger(f"SkyDive cannot {what} on this computer")
         return True
 
     async def report(self, timing: ActionTiming) -> None:
@@ -760,7 +768,7 @@ class SessionBrain(Brain):
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
         if (age := await feed_stalled(self.executor.s)) is not None:
-            self.killswitch.trigger(str(ScreenFeedStopped(age)))  # "Task stopped: the screen stopped updating ..."
+            self.killswitch.trigger(str(ScreenFeedStopped(age)))  # "The screen stopped updating ..."
             return 0, True
         result = await super()._turn(turn)
         await self.report_updates()

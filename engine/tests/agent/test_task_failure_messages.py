@@ -39,7 +39,7 @@ def test_model_error_reaches_the_user_history_and_log(monkeypatch, capsys):
     monkeypatch.setenv("OPENAI_API_KEY", fake_key)
     result = RunResult("error", error=f"HTTPStatusError: 401 Unauthorized for key {fake_key}")
     errors, notes, state = finish(result)
-    message = "Task failed: HTTPStatusError: 401 Unauthorized for key [redacted]"
+    message = "HTTPStatusError: 401 Unauthorized for key [redacted]"
     assert errors == [{"code": "error", "message": message}]
     assert notes == [message]
     assert state == "stopped"
@@ -50,15 +50,17 @@ def test_model_error_reaches_the_user_history_and_log(monkeypatch, capsys):
 @pytest.mark.parametrize(
     "result, message",
     [
-        (RunResult("max_turns", turns=6), "Stopped after 6 turns without finishing"),
-        (RunResult("timeout"), "Task exceeded its time limit"),
+        (RunResult("max_turns", turns=6), "Used all 6 turns without finishing"),
+        (RunResult("timeout"), "Hit the time limit"),
         (
             RunResult("stuck", error="the same actions ran 3 turns in a row without finishing: click 746 519"),
-            "Stopped: the same actions ran 3 turns in a row without finishing: click 746 519",
+            "The same actions ran 3 turns in a row without finishing: click 746 519",
         ),
         (
-            RunResult("unverified", summary="opened Mail", error="model said done but step_done p=0.20 < 0.5"),
-            "Task ended without verification: model said done but step_done p=0.20 < 0.5",
+            RunResult(
+                "unverified", summary="opened Mail", error="the model said done, but the screen does not show it"
+            ),
+            "The model said done, but the screen does not show it",
         ),
     ],
 )
@@ -71,8 +73,8 @@ def test_each_status_has_its_own_message(result, message):
 
 def test_unexpected_exception_is_named_not_hidden(capsys):
     errors, notes, state = finish(raises=ValueError("frame ring closed"))
-    assert errors == [{"code": "task", "message": "Task failed: ValueError: frame ring closed"}]
-    assert notes == ["Task failed: ValueError: frame ring closed"]
+    assert errors == [{"code": "task", "message": "Unexpected error (ValueError: frame ring closed)"}]
+    assert notes == ["Unexpected error (ValueError: frame ring closed)"]
     assert state == "stopped"
     assert "frame ring closed" in capsys.readouterr().err
 
@@ -97,7 +99,7 @@ def test_planner_proxy_error_hides_the_password(monkeypatch, capsys, sep):
     error = f"InvalidProxy: socks5h://user:{password}@127.0.0.1:9 (password {password} rejected)"
     errors, notes, _ = finish(RunResult("error", error=error))
     shown = errors[0]["message"]
-    assert shown.startswith("Task failed: InvalidProxy: socks5h://[redacted]@127.0.0.1:9")
+    assert shown.startswith("InvalidProxy: socks5h://[redacted]@127.0.0.1:9")
     for text in (shown, notes[0], capsys.readouterr().err):
         assert FAKE_PASS not in text, text
 

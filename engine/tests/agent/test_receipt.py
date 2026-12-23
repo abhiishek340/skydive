@@ -36,22 +36,24 @@ def test_every_ending_has_its_own_reason():
     results = {
         "done": RunResult("done", summary="opened Mail"),
         "asked": RunResult("asked", summary="Which Anna?"),
-        "unverified": RunResult("unverified", error="model said done but step_done p=0.20 < 0.5"),
+        "unverified": RunResult(
+            "unverified", error="the model said done, but the screen does not show it (no turns left)"
+        ),
         "max_turns": RunResult("max_turns", turns=6),
         "timeout": RunResult("timeout"),
         "stopped": RunResult("stopped", summary="Esc twice"),
-        "stuck": RunResult("stuck", error="skipped a third attempt at the same actions: click 1 2"),
+        "stuck": RunResult("stuck", error="the same actions kept repeating: click 1 2"),
         "error": RunResult("error", error="HTTPStatusError: 401"),
     }
     assert set(results) == set(ENDINGS)
     reasons = {status: ending_reason(r) for status, r in results.items()}
     assert len(set(reasons.values())) == len(ENDINGS)  # no two endings read the same
-    assert reasons["done"] == "Done: opened Mail"
-    assert reasons["asked"] == "Waiting for your answer: Which Anna?"
-    assert reasons["error"] == "Task failed: HTTPStatusError: 401"
-    assert reasons["max_turns"] == "Stopped after 6 turns without finishing"
-    assert reasons["stopped"] == "Task stopped: Esc twice"
-    assert reasons["unverified"].startswith("Task ended without verification: ")
+    assert reasons["done"] == "Opened Mail"
+    assert reasons["asked"] == "Which Anna?"
+    assert reasons["error"] == "HTTPStatusError: 401"
+    assert reasons["max_turns"] == "Used all 6 turns without finishing"
+    assert reasons["stopped"] == "Esc twice"
+    assert reasons["unverified"] == "The model said done, but the screen does not show it (no turns left)"
 
 
 def test_a_reason_never_carries_a_key_and_is_capped(monkeypatch):
@@ -147,7 +149,7 @@ def test_a_failed_model_call_has_a_receipt(monkeypatch):
     provider.stream = broken
     result = asyncio.run(brain.run(f"use key {FAKE_KEY}"))
     assert result.status == "error"
-    assert result.receipt["reason"].startswith("Task failed: RuntimeError: 401 Unauthorized")
+    assert result.receipt["reason"].startswith("RuntimeError: 401 Unauthorized")
     assert FAKE_KEY not in str(result.receipt)
 
 
@@ -171,7 +173,7 @@ def test_the_terminal_receipt_reads_plainly():
         evidence=["To: Anna Lee matches the task's Anna"],
     )
     text = receipt_text(r)
-    assert text.splitlines()[0] == "receipt: done: Done: sent"
+    assert text.splitlines()[0] == "receipt: done: Sent"
     assert "turn 1: press return -> ok (you approved)" in text
     assert "done check: p=0.91 (threshold 0.5)" in text
     assert "evidence: To: Anna Lee matches the task's Anna" in text
@@ -214,11 +216,15 @@ def test_task_updated_carries_each_ending():
 
 
 def test_an_unverified_task_keeps_its_claim_as_the_note_and_the_reason_as_the_ending():
-    result = RunResult("unverified", summary="opened Mail", error="model said done but step_done p=0.20 < 0.5")
+    result = RunResult(
+        "unverified",
+        summary="opened Mail",
+        error="the model said done, but the screen does not show it (no turns left)",
+    )
     update, _ = session_run(result)
     assert update["notes"] == ["opened Mail"]
     assert update["ending"]["status"] == "unverified"
-    assert update["ending"]["reason"].startswith("Task ended without verification")
+    assert update["ending"]["reason"] == "The model said done, but the screen does not show it (no turns left)"
 
 
 def test_a_running_or_reactivated_task_has_no_ending():
@@ -227,9 +233,9 @@ def test_a_running_or_reactivated_task_has_no_ending():
     ts = TaskService()
     t = ts.begin("open my mail")
     assert "ending" not in ts.describe(t)
-    ts.fail(t.id, "Task exceeded its time limit", status="timeout")
+    ts.fail(t.id, "Hit the time limit", status="timeout")
     ts.end(t.id)
-    assert ts.describe(ts.store.get(t.id))["ending"] == {"status": "timeout", "reason": "Task exceeded its time limit"}
+    assert ts.describe(ts.store.get(t.id))["ending"] == {"status": "timeout", "reason": "Hit the time limit"}
     t = ts.begin("", key=t.id)
     assert "ending" not in ts.describe(t)
 
@@ -275,7 +281,7 @@ def test_a_client_with_the_receipts_capability_gets_each_receipt():
     assert run(capable=False)[0] == []
 
 
-NT = "'1Password' is on the never-touch list: SkyDive never acts in it"
+NT = "'1Password' is on your never-touch list"
 
 
 @pytest.mark.parametrize(
@@ -300,12 +306,12 @@ NT = "'1Password' is on the never-touch list: SkyDive never acts in it"
         (
             'open "Notes"',
             {"error": "off_target_app"},
-            'open "Notes" did not run: this session only acts in its target app',
+            'open "Notes" did not run: it is outside the shared app',
         ),
         (
             "click 10 10",
             {"error": "never_touch: that would reach an app the user marked never touch"},
-            "click 10 10 did not run: that would reach an app you marked never touch",
+            "click 10 10 did not run: it would reach a never-touch app",
         ),
         ("click 10 10", {"error": "denied: risk 0.9"}, "the safety check blocked click 10 10 (risk 0.9)"),
         ('type "hi"', {"error": "post_failed: CGEvent"}, 'type "[typed text]" did not run (post_failed: CGEvent)'),
@@ -313,7 +319,7 @@ NT = "'1Password' is on the never-touch list: SkyDive never acts in it"
         (
             "press #1",
             {"verdict": "deny", "reason": "unsure", "not_meant": True},
-            "you said press #1 was not the element you meant",
+            "you said press #1 was not what you meant",
         ),
         ("click 10 10", {"verdict": "deny"}, "the safety check blocked click 10 10"),
     ],
@@ -324,7 +330,7 @@ def test_a_refusal_that_stops_the_task_says_why_in_plain_words(line, extra, word
     cmd = SimpleNamespace(as_written=line, verb=line.split()[0])
     assert stop_reason(cmd, extra) == words
     result = RunResult(status="stopped", summary=stop_reason(cmd, extra), turns=1, commands=1)
-    assert ending_reason(result) == f"Task stopped: {words}"
+    assert ending_reason(result) == words[:1].upper() + words[1:]
 
 
 def test_a_long_client_error_is_cut_in_the_stop_reason():

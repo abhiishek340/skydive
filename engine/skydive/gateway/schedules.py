@@ -74,5 +74,5 @@ def refusal(state: dict, newest_frame_t: float | None, now: float) -> str:
     if state.get("screen_locked") is True:
         return "the screen is locked"
     if newest_frame_t is None or now - newest_frame_t > STALE_FRAME_S:
-        return "no recent screen frame (the Mac may be asleep or not sharing the screen)"
+        return "the screen is not shared, or the Mac is asleep"
     return ""

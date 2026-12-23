@@ -42,7 +42,7 @@ UNSUPPORTED = (
 
 
 NO_RUNTIME = (
-    "On-device speech is not part of this brain (the local-stt extra). SkyDive.dmg includes it; "
+    "On-device speech is not installed (the local-stt extra). SkyDive.dmg includes it; "
     "for a source install with Python 3.12 or 3.13, run in the SkyDive folder: make app"
 )
 
@@ -286,7 +286,7 @@ def install(
                     f"Download failed ({type(exc).__name__}). Check your connection and try again."
                 ) from exc
             if not ok:
-                raise LocalSpeechError(f"The downloaded file {name} is not the expected one. Try again.")
+                raise LocalSpeechError(f"The downloaded file {name} did not match. Try again.")
             done += size
     except OSError as exc:
         raise LocalSpeechError(f"Cannot save the speech model: {exc.strerror or exc}") from exc

@@ -86,8 +86,8 @@ def test_local_whisper_connection_error_does_not_show_the_address(session, monke
 @pytest.mark.parametrize(
     ("text", "action", "message"),
     [
-        ("private", "start", "Speech recognized. Task did not start."),
-        ("stop", "stop", "Heard stop. Could not stop the task."),
+        ("private", "start", "Heard you, but the task did not start."),
+        ("stop", "stop", "Heard stop, but could not stop the task."),
     ],
 )
 def test_error_after_transcription_does_not_blame_speech(session, text, action, message):

@@ -67,21 +67,21 @@ def failure_text(exc: BaseException) -> str:
     if isinstance(exc, ProviderError) and exc.status is not None:
         detail = str(exc)  # "HTTP 401 from host: ..."
         if exc.status in (401, 403):
-            plain = "the model service refused the API key; check it in Settings > Models"
+            plain = "the model service rejected the API key: check it in Settings > Models"
         elif exc.status == 429:
-            plain = "the model service is rate limiting requests or the account is out of credit; wait and try again"
+            plain = "the model service is rate limiting or out of credit: wait and try again"
         elif exc.status == 404:
-            plain = "the model service does not know this model or address; check the model name"
+            plain = "the model service does not know this model: check its name"
         elif exc.status >= 500:
-            plain = "the model service had a server error; try again shortly"
+            plain = "the model service had an error: try again shortly"
     elif isinstance(exc, ProviderError):
         return str(exc)  # the adapter's own words ("openai error: overloaded")
     elif isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-        plain = "could not reach the model service; check the connection, or that the local server is running"
+        plain = "could not reach the model service: check the connection or the local server"
     elif isinstance(exc, (httpx.TimeoutException, TimeoutError)):
-        plain = "the model service stopped answering (timed out)"
+        plain = "the model service timed out"
     elif isinstance(exc, (httpx.RemoteProtocolError, httpx.ReadError)):
-        plain = "the connection to the model service dropped in the middle of its reply"
+        plain = "the model service dropped the connection mid-reply"
     return f"{plain} ({detail})" if plain else detail
 
 

@@ -497,8 +497,8 @@ class DeciderRequired(ValueError):
     """Drive mode needs a safety model that can see the screen (D-012)."""
 
     MESSAGE = (
-        "Drive needs a safety model that can see the screen, and none is set up. Add one (for example an "
-        "OpenAI key in Settings > Models), or use Background or Dry-run."
+        "Drive needs a safety model that can see the screen. Add one (an OpenAI key in Settings > Models "
+        "works), or use Background or Dry-run."
     )
 
     def __init__(self, message: str = MESSAGE):

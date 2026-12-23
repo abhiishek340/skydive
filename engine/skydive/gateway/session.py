@@ -31,7 +31,7 @@ from skydive.agent.config import RunResult, same_app
 from skydive.agent.external_tools import ExternalTools
 from skydive.agent.planner import text_cache, wants_screen_text
 from skydive.agent.prompts import BACKGROUND_HINT
-from skydive.agent.receipt import ending_reason, planned_action
+from skydive.agent.receipt import ending_reason, planned_action, sentence
 from skydive.agent.undo import UndoJournal, UndoPlan
 from skydive.control import drawing as draw
 from skydive.control import quick_commands as instant
@@ -166,7 +166,7 @@ class NoFreshFrame(ValueError):
     """After a stop the next action waits for a new frame; none came."""
 
     def __init__(self) -> None:
-        super().__init__("no new screen picture arrived after the stop; check that SkyDive may still record the screen")
+        super().__init__("the screen did not update after the stop: check Screen Recording for SkyDive")
 
 
 class Queued(NamedTuple):
@@ -211,7 +211,7 @@ async def report_failure(emit: Callable[..., Awaitable[None]], exc: BaseExceptio
     elif isinstance(exc, (Refused, NoFreshFrame, ScreenFeedStopped)):
         await emit("error", code="bad_event", message=str(exc)[:300])
     elif isinstance(exc, BAD_EVENT):
-        await emit("error", code="bad_event", message="Invalid event or busy session")
+        await emit("error", code="bad_event", message="SkyDive could not handle that request")
     else:
         return False
     return True
@@ -557,9 +557,9 @@ class Session:
     # -------------------------------------------------------------- handshake
     def validate_mode(self, mode: str) -> None:
         if mode not in MODES or mode not in self.modes:
-            raise Refused("That mode is not available on this client")
+            raise Refused("That mode is not available here")
         if mode == "drive" and not self.consent:
-            raise Refused("Drive mode needs your consent first: turn it on in the app")
+            raise Refused("Drive mode needs your consent: turn it on in the app")
 
     def scripted_ok(self, mode: str) -> bool:
         """May a scripted model (fake:) send input in `mode`? Dry-run and
@@ -1136,7 +1136,7 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         if len(self.queue) >= MAX_QUEUED:
-            raise ValueError(f"{MAX_QUEUED} requests are already waiting: try again when one has run")
+            raise Refused(f"{MAX_QUEUED} requests are already waiting: try again when one has run")
         self.validate_mode(mode or self.session_mode)
         t = self.tasks.add(text, activate=False)
         self.task_service.user_tasks.add(t.id)
@@ -1199,7 +1199,7 @@ class Session:
 
     def idle(self) -> None:
         if self.turn_busy():
-            raise Refused("Still busy with a task: stop it first")
+            raise Refused("Busy with a task: stop it first")
 
     def require_key(self, spec: str) -> None:
         """Raise MissingKey when `spec` needs an API key that is not set, and
@@ -1237,14 +1237,14 @@ class Session:
         if not isinstance(text, str):
             raise ValueError("invalid request")
         if len(text) > MAX_REQUEST_CHARS:
-            raise Refused(f"That request is too long (over {MAX_REQUEST_CHARS} characters): say it in fewer words")
+            raise Refused(f"Too long: keep a request under {MAX_REQUEST_CHARS} characters")
         if user and key is None and provider is None and queued is None and (cond := watch_condition(text)):
             return await self.watchers.start(cond)  # a watch tells, never acts, and needs no turn (T11.4)
         if user and key is None and provider is None and queued is None and self.turn_busy() and not self.stopping:
             return await self.enqueue(text, mode, pointer)
         self.idle()
         if not text.strip():
-            raise Refused("Nothing to do: the request is empty")
+            raise Refused("The request is empty")
         self.validate_mode(mode or self.session_mode)
         routine = None
         if user and key is None and provider is None:
@@ -1383,29 +1383,32 @@ class Session:
                 self.telemetry.event("cost", task_id=t.id, usd=total, input_tokens=tin, output_tokens=tout)
 
     async def _timed_out(self, t: Task) -> None:
-        message = "Task exceeded its time limit"
+        message = "Hit the time limit"
         self.task_service.fail(t.id, message, status="timeout")
         await self.emit("error", code="timeout", message=message)
 
     async def task_crashed(self, t: Task, exc: Exception) -> None:
-        """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
-        # The brain's own plain-word failures read as they are; anything else
-        # is named (`Type: message`) instead of a bare "Task failed".
+        """An unexpected exception ended the task: name it instead of a bare "Failed"."""
+        # SkyDive's own plain-word failures read as they are; anything else
+        # is named (`Type: message`) instead of a bare "Failed".
         plain = isinstance(exc, (Refused, NoFreshFrame, ScreenFeedStopped))
-        message = f"Task failed: {redact(str(exc) if plain else f'{type(exc).__name__}: {exc}')}"[:300]
+        message = sentence(
+            redact(str(exc)) if plain else f"Unexpected error ({redact(f'{type(exc).__name__}: {exc}')})"
+        )
+        message = message[:300]
         self.task_service.fail(t.id, message)
         log(f"task {t.id} failed: {message}")
         await self.emit("error", code="task", message=message)
 
     # ------------------------------------------------------- instant commands
     INSTANT_ERRORS = {
-        "open_scheme_refused": "only HTTP, HTTPS and mailto drafts are supported",
+        "open_scheme_refused": "only web and mailto links open",
         "open_invalid_url": "check the link or mail address",
         "open_not_found": "no app or folder by that name",
-        "off_target_app": "this session only acts in its target app",
+        "off_target_app": "it is outside the shared app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
-        "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
+        "guide_mode": "Guide mode never acts: switch to Background or Drive",
         NO_ACK: "the app did not answer in time",
     }
 
@@ -1456,7 +1459,7 @@ class Session:
                 await self.fresh()
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
-                    raise instant.InstantError("No screen frame yet: SkyDive needs Screen Recording to act.")
+                    raise instant.InstantError("No screen yet: SkyDive needs Screen Recording.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame, pointer))
                 if intent.kind == "undo":
                     lines = self.undo_lines(lines)
@@ -1565,16 +1568,14 @@ class Session:
         if self.target_app:
             if not same_app(app, self.target_app):
                 raise instant.UndoRefused(
-                    f"I can't undo that here: the typing went to {app}, and this session acts only in "
-                    f"{self.target_app}. Nothing was changed."
+                    f"Can't undo here: the typing went to {app}, not {self.target_app}. Nothing changed."
                 )
             return [press]
         front = self.state.get("frontmost_app")
         if isinstance(front, str) and front and not same_app(app, front):
             if resolve_platform(self.platform) != "macos":
                 raise instant.UndoRefused(
-                    f"I can't undo that from here: the typing went to {app}. Switch to it, then say undo. "
-                    "Nothing was changed."
+                    f"Can't undo from here: the typing went to {app}. Switch to it, then say undo. Nothing changed."
                 )
             return [f"open {quote(app)}", press]  # the undo goes to the app that got the typing
         return [press]
@@ -1587,7 +1588,7 @@ class Session:
         if failed and failed[0].extra.get("error"):
             why = str(failed[0].extra["error"])
         elif failed:
-            why = "guide_mode" if b.cfg.guide else "blocked by the safety gate"
+            why = "guide_mode" if b.cfg.guide else "the safety check blocked it"
         else:
             why = "stopped"
         return self.INSTANT_ERRORS.get(why.split(":")[0], why)

@@ -122,7 +122,7 @@ def test_return_in_a_compose_box_asks_in_a_send_task_when_the_decider_fails(monk
         decider_fails=True,
     )
     # The prompt says why it asks: the safety model failed (fail closed).
-    assert asked == ["press return — the safety model could not be reached, so SkyDive asks"]
+    assert asked == ["press return — the safety check is unavailable, so SkyDive asks"]
     assert "press return" not in ran
     assert 'type #1 "Here is the report"' in ran
 
@@ -179,7 +179,7 @@ def test_holding_a_modifier_alone_runs():
 def test_return_with_no_focus_report_and_no_table_asks(monkeypatch):
     # Clients that send no ax_focus (the Rust ones) fail closed.
     ran, asked, _ = run(monkeypatch, [], 'press return\ndone "ok"\n')
-    assert asked == ["press return (the focused element is unknown)"] and "press return" not in ran
+    assert asked == ["press return (SkyDive cannot tell what has focus)"] and "press return" not in ran
 
 
 def test_space_after_tab_ignores_the_older_report(monkeypatch):
@@ -189,7 +189,7 @@ def test_space_after_tab_ignores_the_older_report(monkeypatch):
         'press tab\npress space\ndone "ok"\n',
         focus=dict(role="AXSearchField", title="Search"),
     )
-    assert asked == ["press space (the focused element is unknown)"] and "press space" not in ran
+    assert asked == ["press space (SkyDive cannot tell what has focus)"] and "press space" not in ran
 
 
 def test_return_after_a_click_off_the_table_asks(monkeypatch):
@@ -199,7 +199,7 @@ def test_return_after_a_click_off_the_table_asks(monkeypatch):
         'click 120 90\npress return\ndone "ok"\n',
         focus=dict(role="AXSearchField", title="Search"),
     )
-    assert asked == ["press return (the focused element is unknown)"]
+    assert asked == ["press return (SkyDive cannot tell what has focus)"]
 
 
 def test_a_report_from_before_the_focus_moved_does_not_count(monkeypatch):
@@ -212,7 +212,7 @@ def test_a_report_from_before_the_focus_moved_does_not_count(monkeypatch):
         focus=dict(role="AXSearchField", title="Search"),
         focus_late=True,
     )
-    assert asked == ["press return (the focused element is unknown)"]
+    assert asked == ["press return (SkyDive cannot tell what has focus)"]
 
 
 def test_return_after_pressing_a_button_asks(monkeypatch):
@@ -220,7 +220,7 @@ def test_return_after_pressing_a_button_asks(monkeypatch):
     ran, asked, _ = run(
         monkeypatch, [REPORT, el(6, "AXButton", "Options", 60, 50)], 'press #6\npress return\ndone "ok"\n'
     )
-    assert asked == ["press return (the focused element is unknown)"]
+    assert asked == ["press return (SkyDive cannot tell what has focus)"]
 
 
 def test_return_after_typing_into_a_field_runs(monkeypatch):

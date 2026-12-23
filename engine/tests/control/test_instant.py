@@ -396,7 +396,7 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
             await asyncio.wait_for(s.job, 1)
             # A typed "click" has no pointer: nothing is clicked.
             await send(ws, "input.text.append", text="click")
-            assert "pointer" in (await until(ws, "error", code="instant"))["message"]
+            assert "Point at what to click" in (await until(ws, "error", code="instant"))["message"]
             await asyncio.wait_for(s.job, 1)
             await send(ws, "input.text.append", text="click", pointer=dict(x=110, y=60))
             c = (await until(ws, "computer.commands"))["cmds"][0]
@@ -405,7 +405,7 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
             await asyncio.wait_for(s.job, 1)
             # Outside the frame: no click, a plain-words error.
             await send(ws, "input.text.append", text="click", pointer=dict(x=10, y=10))
-            assert "pointer" in (await until(ws, "error", code="instant"))["message"]
+            assert "Point at what to click" in (await until(ws, "error", code="instant"))["message"]
             await asyncio.wait_for(s.job, 1)
             # A client refusal ends the instant task with its reason.
             await send(ws, "input.text.append", text="open Nonexistent App")

@@ -57,7 +57,7 @@ class NeverTouch:
         return any(p.search(name) for p in self._names)
 
     def why(self, app: str) -> str:
-        return f"{app!r} is on the never-touch list: SkyDive never acts in it"
+        return f"{app!r} is on your never-touch list"
 
 
 class NeverTouchRefused(ValueError):

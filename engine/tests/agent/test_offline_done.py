@@ -22,7 +22,7 @@ def test_done_with_the_offline_decider_is_unverified_and_not_repeated():
     result = asyncio.run(brain.run("open the notes"))
     assert result.status == "unverified" and result.verified_p is None
     assert result.summary == "the notes are open"
-    assert result.error == "model said done but step_done returned no verdict"
+    assert result.error == "the model said done, but the screen check gave no answer"
     assert len(provider.calls) == 1
 
 

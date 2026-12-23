@@ -16,7 +16,7 @@ from test_gate_round3 import DELETE, FIELD, REPORT, SEARCH, el, lag, run
 
 from skydive.models.deciders.local import risky
 
-UNKNOWN = "(the focused element is unknown)"
+UNKNOWN = "(SkyDive cannot tell what has focus)"
 
 
 # ------------------------------------------------ N1: a typed Tab drops the planned focus

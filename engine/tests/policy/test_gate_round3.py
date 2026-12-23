@@ -153,7 +153,7 @@ def test_release_all_with_no_mouse_held_runs(monkeypatch):
 @pytest.mark.parametrize("key", ["down", "escape", "cmd+n", "up", "pagedown"])
 def test_return_after_any_key_press_asks_with_an_old_report(monkeypatch, key):
     ran, asked = run(monkeypatch, [SEARCH], [f'press {key}\npress return\ndone "x"\n'], focus=FIELD)
-    assert asked == ["press return (the focused element is unknown)"] and "press return" not in ran
+    assert asked == ["press return (SkyDive cannot tell what has focus)"] and "press return" not in ran
 
 
 def test_a_lone_modifier_does_not_move_focus(monkeypatch):
@@ -164,7 +164,7 @@ def test_a_lone_modifier_does_not_move_focus(monkeypatch):
 # ------------------------------------------------ F4: typed text with unknown focus
 def test_tab_then_typing_with_a_space_asks(monkeypatch):
     ran, asked = run(monkeypatch, [SEARCH], ['press tab\ntype "Bob Smith"\ndone "x"\n'], focus=FIELD)
-    assert asked == ['type "Bob Smith" (the focused element is unknown)'] and 'type "Bob Smith"' not in ran
+    assert asked == ['type "Bob Smith" (SkyDive cannot tell what has focus)'] and 'type "Bob Smith"' not in ran
 
 
 def test_typing_into_a_known_field_runs(monkeypatch):
@@ -232,7 +232,7 @@ def test_a_report_read_before_the_last_focus_move_does_not_count(monkeypatch):
         step_done=0.0,
         delay_s=0.05,
     )
-    assert asked == ["press return (the focused element is unknown)"]
+    assert asked == ["press return (SkyDive cannot tell what has focus)"]
 
 
 def test_a_report_read_after_the_last_focus_move_counts(monkeypatch):

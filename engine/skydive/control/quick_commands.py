@@ -315,7 +315,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     needs the pointer.
     """
     if width <= 0 or height <= 0:
-        raise InstantError("no screen frame yet")
+        raise InstantError("No screen yet")
     if pointer is not None and not (0 <= pointer[0] < width and 0 <= pointer[1] < height):
         pointer = None
     x, y = pointer if pointer is not None else (width // 2, height // 2)
@@ -335,14 +335,11 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         if error := link_error(intent.text):
             raise InstantError(error)
         if len(intent.text) > MAX_LINK_CHARS:
-            raise InstantError(f"open address exceeds {MAX_LINK_CHARS} characters")
+            raise InstantError(f"That address is over {MAX_LINK_CHARS} characters")
         return ["open " + quote(intent.text)]
     if k == "click":
         if pointer is None:
-            raise InstantError(
-                "Point at what to click, then hold the talk keys and say “click”: "
-                "the pointer is not over the screen SkyDive sees."
-            )
+            raise InstantError("Point at what to click, then hold the talk keys and say “click”.")
         if intent.count == 2:
             return [f"double {x} {y}"]
         return [f"click {x} {y}" + (" right" if intent.button == "right" else "")]

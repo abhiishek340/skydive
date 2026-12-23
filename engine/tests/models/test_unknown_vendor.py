@@ -42,7 +42,7 @@ def test_a_session_says_unknown_provider_before_any_key(monkeypatch):
             with pytest.raises(ModelUnavailable) as e:
                 await s.call("run_task", text="write a long poem about my cat")
             assert not isinstance(e.value, MissingKey)
-            assert str(e.value).startswith(f"Cannot use the model {TYPO}: unknown provider vendor 'opnai'; known: ")
+            assert str(e.value).startswith(f"Cannot use {TYPO}: unknown provider vendor 'opnai'; known: ")
             assert "No key" not in str(e.value)
             assert s.job is None
 

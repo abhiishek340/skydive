@@ -277,7 +277,7 @@ def test_live_typing_stops_on_esc_twice_during_the_last_chunk():
         return await executor.execute(parse_line('type "seven!!"'), None)
 
     result = asyncio.run(go())
-    assert ks.reason == "Esc pressed twice"
+    assert ks.reason == "you pressed Esc twice"
     assert result.error == "stopped by kill switch" and not result.injected
     assert [e.kind for e in backend.posted] == ["key_down", "unicode", "key_up"]
     assert backend.posted[-1].key == "shift" and not executor.held.keys

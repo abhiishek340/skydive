@@ -627,7 +627,7 @@
       },
       "examples": [
         {"task_id": 1, "state": "active", "title": "show me a dry run", "notes": [], "origin": "user"},
-        {"task_id": 2, "state": "stopped", "title": "reply to Anna", "notes": ["Task exceeded its time limit"], "origin": "user", "ending": {"status": "timeout", "reason": "Task exceeded its time limit"}}
+        {"task_id": 2, "state": "stopped", "title": "reply to Anna", "notes": ["Hit the time limit"], "origin": "user", "ending": {"status": "timeout", "reason": "Hit the time limit"}}
       ]
     },
     "TaskEnding": {
@@ -638,7 +638,7 @@
         "status": {"enum": ["done", "asked", "unverified", "max_turns", "timeout", "stopped", "stuck", "error"]},
         "reason": {"type": "string", "maxLength": 300}
       },
-      "examples": [{"status": "error", "reason": "Task failed: the model call failed (HTTP 401)"}]
+      "examples": [{"status": "error", "reason": "The model service rejected the API key: check it in Settings > Models (HTTP 401)"}]
     },
     "ClockReport": {
       "x-events": ["clock.report"], "x-direction": "brain-to-client", "x-swift": "ClockReport",

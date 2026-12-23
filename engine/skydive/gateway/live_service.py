@@ -28,7 +28,7 @@ def disconnect_reason(agent: Any) -> str:
     last error, scrubbed, when it reported one."""
     errors = getattr(getattr(agent, "metrics", None), "errors", None) or []
     last = " ".join(redact(str(errors[-1])).split())[:120] if errors else ""
-    return f"live session closed: {last}" if last else "live session closed"
+    return f"Live mode ended: {last}" if last else "Live mode ended"
 
 
 class LiveService:
@@ -51,7 +51,7 @@ class LiveService:
                 "live.state",
                 on=False,
                 provider=spec,
-                error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
+                error="Live mode streams your voice: turn off Voice stays on this Mac to use it",
             )
             raise ValueError("live mode is off while voice stays on this Mac")
         agent = await self._make(spec, speak)
