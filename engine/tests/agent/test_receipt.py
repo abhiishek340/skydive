@@ -336,3 +336,71 @@ def test_a_refusal_that_stops_the_task_says_why_in_plain_words(line, extra, word
 def test_a_long_client_error_is_cut_in_the_stop_reason():
     cmd = SimpleNamespace(as_written="click 1 1", verb="click")
     assert len(stop_reason(cmd, {"error": "x" * 1000})) < 200
+
+
+def typed(line, text):
+    return SimpleNamespace(as_written=line, verb="type", args={"text": text})
+
+
+@pytest.mark.parametrize(
+    ("line", "error", "words"),
+    [
+        # The client's own reason says more than "the app could not read it".
+        ("click 10 10", "bad_command: point outside the frame", "click 10 10 did not run: point outside the frame"),
+        ("press #3", "bad_command: the field is read-only", "press #3 did not run: the field is read-only"),
+        # Windows and Linux say bad_command where macOS has a code: the same words.
+        ("click 10 10", "bad_command: guide mode never acts", "click 10 10 did not run: Guide mode never acts"),
+        (
+            "click 10 10",
+            "guide_mode: Guide never acts; point instead",
+            "click 10 10 did not run: Guide mode never acts",
+        ),
+        (
+            "press a",
+            "bad_command: drive needs consent",
+            "press a did not run: Drive mode is not turned on for this session",
+        ),
+        ("press a", "bad_command: stopped by the user", "press a did not run: you stopped it"),
+        ("press a", "bad_command: interrupted by the user", "press a did not run: you stopped it"),
+        (
+            'open "Notes"',
+            "bad_command: this client cannot open apps or folders yet",
+            'open "Notes" did not run: SkyDive cannot open apps or folders on this computer yet',
+        ),
+        (
+            "press cmd s",
+            "bad_command: shortcuts with modifiers need drive mode on Windows",
+            "press cmd s did not run: shortcuts need Drive mode on Windows",
+        ),
+        ("click 1 1", "bad_command: unparsed", "click 1 1 did not run: the app could not read it"),
+        # No reason: the plain words.
+        ("click 1 1", "bad_command", "click 1 1 did not run: the app could not read it"),
+        ("click 1 1", "bad_command:  ", "click 1 1 did not run: the app could not read it"),
+    ],
+)
+def test_a_bad_command_says_the_clients_reason(line, error, words):
+    cmd = SimpleNamespace(as_written=line, verb=line.split()[0], args={})
+    assert stop_reason(cmd, {"error": error}) == words
+
+
+def test_a_bad_command_reason_never_shows_typed_text_or_a_secret():
+    cmd = typed('type "hunter2 é"', "hunter2 é")
+    why = stop_reason(cmd, {"error": "bad_command: the field refused hunter2 é"})
+    assert why == 'type "[typed text]" did not run: the field refused [typed text]'
+    # A character of the text, quoted the way the Rust clients quote it.
+    why = stop_reason(cmd, {"error": "bad_command: key 'é' is not on the target's keyboard layout"})
+    assert "é" not in why and "[typed text] is not on the target's keyboard layout" in why
+    why = stop_reason(cmd, {"error": "key 'é' needs the target's keyboard layout"})
+    assert "é" not in why
+    # A typed line the reason quotes as written.
+    click = SimpleNamespace(as_written="click 1 1", verb="click", args={})
+    why = stop_reason(click, {"error": 'bad_command: unparsed line type "my pin 1234"'})
+    assert "1234" not in why
+    why = stop_reason(click, {"error": f"bad_command: rejected {FAKE_KEY}"})
+    assert FAKE_KEY not in why
+
+
+def test_a_long_bad_command_reason_is_cut_on_one_line():
+    cmd = SimpleNamespace(as_written="click 1 1", verb="click", args={})
+    why = stop_reason(cmd, {"error": "bad_command: " + "word\n" * 200})
+    assert "\n" not in why and why.endswith("…") and len(why) < 200

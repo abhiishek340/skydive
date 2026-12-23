@@ -14,6 +14,7 @@ same rule as the run log that keeps it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -87,8 +88,9 @@ def ending_reason(result: RunResult, dry_run: bool = False, guide: bool = False)
     return sentence(text)[:MAX_REASON]
 
 
-# Client refusals (spec x-client-errors, and the app's `open` errors) in
-# plain words, for a task that stops on one.
+# Client refusals (spec x-client-errors) in plain words, for a task that
+# stops on one. `bad_command` has words only for when the client gave no
+# reason: its own reason, made safe, says more (refusal_detail).
 CLIENT_REFUSALS = {
     "never_touch": "it would reach a never-touch app",
     "off_target_app": "it is outside the shared app",
@@ -104,8 +106,46 @@ CLIENT_REFUSALS = {
     "open_invalid_url": "the link or mail address is not valid",
     "guide_mode": "Guide mode never acts",
 }
+# The reasons the Windows and Linux clients (and the brain) give after
+# `bad_command:` for what macOS has a code of its own for, or says better
+# in other words. Keys are lower case, without a final period.
+GUIDE_NEVER_ACTS = CLIENT_REFUSALS["guide_mode"]
+NO_DRIVE = "Drive mode is not turned on for this session"
+MODIFIER_HELD = "a modifier key was held down"
+BAD_COMMAND_REASONS = {
+    "guide mode never acts": GUIDE_NEVER_ACTS,
+    "this mode posts nothing": "this mode never acts on apps",
+    "nothing is posted in this mode": "this mode never acts on apps",
+    "drive needs consent": NO_DRIVE,
+    "drive mode was not set up for this session": NO_DRIVE,
+    "stopped by the user": "you stopped it",
+    "interrupted by the user": "you stopped it",
+    "wait cancelled by the brain": "the wait was cancelled",
+    "this client cannot open apps or folders yet": "SkyDive cannot open apps or folders on this computer yet",
+    "shortcuts with modifiers need drive mode on windows": "shortcuts need Drive mode on Windows",
+    "release shift, ctrl, alt and win before skydive types": MODIFIER_HELD,
+    "the user holds a modifier key": MODIFIER_HELD,
+    "unparsed": CLIENT_REFUSALS["bad_command"],
+}
 MAX_REFUSAL_LINE = 80
 MAX_REFUSAL_WHY = 160
+# A quoted piece of a client's reason: for a line that types, it can be the
+# typed text, or a character of it ("key 'é' is not on the layout").
+_QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+
+
+def refusal_detail(cmd: Command, detail: str) -> str:
+    """A client's reason, safe to show the user: secrets redacted, typed text
+    masked (and, for a line that types, every quoted piece of the reason),
+    on one line and capped."""
+    text = redact(detail)
+    if cmd.verb == "type" and isinstance(typed := getattr(cmd, "args", {}).get("text"), str) and typed:
+        text = text.replace(typed, "[typed text]")
+        text = _QUOTED.sub("[typed text]", text)
+    text = " ".join(mask_inputs(text).split())
+    if len(text) > MAX_REFUSAL_WHY:
+        text = text[: MAX_REFUSAL_WHY - 1].rstrip() + "…"
+    return text
 
 
 def stop_reason(cmd: Command, extra: dict[str, Any]) -> str:
@@ -121,11 +161,15 @@ def stop_reason(cmd: Command, extra: dict[str, Any]) -> str:
         return f"you said {line} was not what you meant"
     if err := extra.get("error"):
         code, _, detail = str(err).partition(":")
-        if words := CLIENT_REFUSALS.get(code.strip()):
+        code, detail = code.strip(), detail.strip()
+        if code == "bad_command" and detail:
+            said = BAD_COMMAND_REASONS.get(detail.lower().rstrip(".")) or refusal_detail(cmd, detail)
+            return f"{line} did not run: {said}"
+        if words := CLIENT_REFUSALS.get(code):
             return f"{line} did not run: {words}"
-        if code.strip() == "denied" and detail.strip():
-            return f"the safety check blocked {line} ({detail.strip()[:MAX_REFUSAL_WHY]})"
-        return f"{line} did not run ({str(err)[:MAX_REFUSAL_WHY]})"
+        if code == "denied" and detail:
+            return f"the safety check blocked {line} ({detail[:MAX_REFUSAL_WHY]})"
+        return f"{line} did not run ({refusal_detail(cmd, str(err))})"
     why = str(extra.get("reason") or "").strip()
     # The never-touch check names the verb itself for `open` ("open: '1Password' is ...").
     why = why.removeprefix(f"{cmd.verb}: ").strip()
