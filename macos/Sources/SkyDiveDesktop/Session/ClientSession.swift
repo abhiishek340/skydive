@@ -1336,9 +1336,13 @@ public final class ClientSession {
         }
     }
 
+    /// Stop (the pill, the menu, the stop shortcut): like Esc twice. A
+    /// confirmation still showing closes now, answered no, instead of
+    /// waiting for the brain's next label.
     public func userStop() {
         stopped = true
         halt(nack: .escape)
+        overlay?.model.set(state: .paused, text: "Stopped")
     }
 
     /// Cancel pending work, release held input, tell the brain.
