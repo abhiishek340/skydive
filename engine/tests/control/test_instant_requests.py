@@ -3,7 +3,11 @@ of a failed open to the model, and how the task ends in each mode.
 
 Fake planners only: no key, no network, no real input."""
 
+import asyncio
+import json
+
 import pytest
+from test_instant import NoNetwork, ack, client, send
 
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, parse_line
@@ -188,3 +192,152 @@ def test_repeat_phrasings_after_a_scroll(text, line):
     else:
         assert instant.plan(intent, 1280, 800, (10, 10)) == [line]
     assert instant.match(text, platform="macos") is None  # no scroll just before: nothing to repeat
+
+
+# ------------------------------------------------------------- session wire
+class Scripted:
+    """A stand-in planner that writes fixed lines."""
+
+    name = "fake:test"
+    timing = None
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    async def stream(self, *a, **kw):
+        yield self.reply
+
+
+def planner(monkeypatch, reply='done "ok"\n', key=True):
+    built = []
+
+    def provider(*args, **kwargs):
+        built.append(args[0])
+        return Scripted(reply)
+
+    monkeypatch.setattr("skydive.gateway.session.get_provider", provider)
+    if key:
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")  # a stand-in: start() checks that one is set
+    else:
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    return built
+
+
+async def ack_all(ws, s):
+    """Acknowledge every command, and approve every confirmation, until the
+    running job ends."""
+    async with asyncio.timeout(5):
+        while not (s.job and s.job.done()):
+            try:
+                event = json.loads(await asyncio.wait_for(ws.recv(), 0.3))
+            except TimeoutError:
+                continue
+            if event["type"] == "computer.commands":
+                for c in event["data"]["cmds"]:
+                    await ack(ws, c)
+            elif event["type"] == "confirm.request":
+                await send(ws, "confirm.reply", confirm_id=event["data"]["confirm_id"], approved=True)
+        await s.job
+
+
+def record_receipts(s):
+    """The receipts the session sends, as they are sent."""
+    receipts, emit = [], s.emit
+
+    async def recording(kind, **data):
+        if kind == "task.receipt":
+            receipts.append(data["receipt"])
+        await emit(kind, **data)
+
+    s.emit = recording
+    return receipts
+
+
+def last_ending(s):
+    return list(s.task_service.endings.values())[-1]
+
+
+def in_guide(s):
+    s.modes = set(s.modes) | {"guide"}
+    s.mode = s.session_mode = "guide"
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "background", "drive"])
+@pytest.mark.parametrize("text", ["open Safari", "scroll down", "next tab", "type 'don't tell: x'"])
+def test_an_instant_ending_never_claims_a_dry_run_acted(monkeypatch, mode, text):
+    """In Dry Run an instant command ends with the dry-run words, never "Done"."""
+    NoNetwork(monkeypatch)
+
+    async def run():
+        async with client(mode, decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text=text)
+            await ack_all(ws, s)
+            return last_ending(s), s.tasks.notes(1)
+
+    end, said = asyncio.run(run())
+    assert end["status"] == "done"
+    if mode == "dry-run":
+        assert end["reason"].startswith("Dry Run, nothing was done (planned: ")
+        assert end["reason"].endswith("Choose Background or Drive to act.")
+    else:
+        assert end["reason"] == "Done"
+    # Typed text is masked in the ending and the History note alike.
+    for words in [end["reason"], *said]:
+        assert "tell" not in words, words
+
+
+ACTS = 'open "Google Chrome"\ndone "Opened Google Chrome"\n'
+ANSWERS = 'say "It is 4 pm"\ndone "Told the time"\n'
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "background", "drive", "guide"])
+@pytest.mark.parametrize("reply", [ACTS, ANSWERS], ids=["acts", "answers"])
+def test_planned_endings_in_every_mode(monkeypatch, mode, reply):
+    """Before: a Guide run that planned `open` (refused: Guide never acts)
+    ended "Opened Google Chrome"."""
+    planner(monkeypatch, reply)
+
+    async def run():
+        async with client("dry-run" if mode == "guide" else mode, decider="fake") as (ws, s):
+            s.capabilities = set(s.capabilities) | {"receipts"}
+            receipts = record_receipts(s)
+            if mode == "guide":
+                in_guide(s)
+            await send(ws, "input.text.append", text="launch the browser")
+            await ack_all(ws, s)
+            await asyncio.sleep(0.05)
+            return last_ending(s), s.tasks.notes(1), receipts
+
+    end, said, receipts = asyncio.run(run())
+    assert end["status"] == "done"
+    receipt = receipts[0]
+    assert receipt["mode"] == mode
+    if reply == ANSWERS:
+        assert end["reason"] == "Told the time"
+    elif mode in ("dry-run", "guide"):
+        label = "Guide mode" if mode == "guide" else "Dry Run"
+        assert (
+            end["reason"]
+            == f"{label}, nothing was done (planned: Opened Google Chrome). Choose Background or Drive to act."
+        )
+        assert receipt["reason"] == end["reason"]
+        assert "Opened Google Chrome" not in said  # the History note does not claim it either
+    else:
+        assert end["reason"] == "Opened Google Chrome"
+
+
+def test_an_unverified_dry_run_never_claims_the_summary(monkeypatch):
+    """A dry run whose done check fails (the screen never changes) ends
+    unverified: its note must not read as if the action happened."""
+    planner(monkeypatch, ACTS)
+    monkeypatch.setenv("SKYDIVE_FAKE_ANSWERS", '{"step_done": 0.05}')
+
+    async def run():
+        async with client("dry-run", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="launch the browser")
+            await ack_all(ws, s)
+            return last_ending(s), s.tasks.notes(1)
+
+    end, said = asyncio.run(run())
+    assert end["status"] == "unverified"
+    assert "Opened Google Chrome" not in said, said

@@ -47,24 +47,27 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:] if first.isalpha() and first.islower() else text
 
 
-def dry_run_ending(planned: str = "") -> str:
-    """A dry run that planned actions: nothing was done, and what it would have done."""
+def dry_run_ending(planned: str = "", guide: bool = False) -> str:
+    """A dry run (or a Guide run) that planned actions: nothing was done,
+    and what it would have done."""
     what = f" (planned: {planned.strip().rstrip('.')})" if planned.strip() else ""
-    return f"Dry Run, nothing was done{what}. Choose Background or Drive to act."[:MAX_REASON]
+    mode = "Guide mode" if guide else "Dry Run"
+    return f"{mode}, nothing was done{what}. Choose Background or Drive to act."[:MAX_REASON]
 
 
-def ending_reason(result: RunResult, dry_run: bool = False) -> str:
+def ending_reason(result: RunResult, dry_run: bool = False, guide: bool = False) -> str:
     """The run's ending in plain words, with the error when there is one
     (secrets redacted), at most 300 characters. The apps show it after their
     own status word ("Stopped: ..."), so it never repeats one.
 
     A dry run that planned actions says so: the model's summary ("Opened
-    Google Chrome") is what it would have done, and nothing was."""
+    Google Chrome") is what it would have done, and nothing was. So does a
+    Guide run: Guide refuses every line that acts."""
     reason = redact(result.error or "").strip()
     summary = redact(result.summary or "").strip()
     status = result.status
-    if status == "done" and dry_run and planned_action(result.timings):
-        text = dry_run_ending(summary if summary != "done" else "")
+    if status == "done" and (dry_run or guide) and planned_action(result.timings):
+        text = dry_run_ending(summary if summary != "done" else "", guide=guide and not dry_run)
     elif status == "done":
         text = summary if summary and summary != "done" else "Done"
     elif status == "asked":

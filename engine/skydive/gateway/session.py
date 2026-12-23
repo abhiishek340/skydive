@@ -1385,17 +1385,19 @@ class Session:
             self.remember(t, outcome)
         # "asked": the model put a question to the user (spoken as a say
         # line); the user answers with a new request. Not a failure.
+        # Dry Run and Guide send nothing: a summary is what the run would have done.
+        unacted = (getattr(b.cfg, "dry_run", False) is True or b.cfg.guide is True) and planned_action(result.timings)
         if result.status in ("done", "asked"):
             dry_run = getattr(b.cfg, "dry_run", False) is True
-            reason = ending_reason(result, dry_run=dry_run)
+            reason = ending_reason(result, dry_run=dry_run, guide=b.cfg.guide is True)
             self.task_service.ended(t.id, result.status, reason)
-            # A dry run's summary says what it would have done: the note says nothing was.
-            dry = dry_run and result.status == "done" and planned_action(result.timings)
+            # A dry or Guide run's summary says what it would have done: the note says nothing was.
+            dry = unacted and result.status == "done"
             self.tasks.note(reason if dry else result.summary or result.status, t.id)
             recording = getattr(b, "recording", None)
             return recording.candidate(result.status) if recording is not None else None
         message = failure_message(result)
-        note = result.summary if result.status == "unverified" and result.summary else message
+        note = result.summary if result.status == "unverified" and result.summary and not unacted else message
         self.task_service.fail(t.id, note, status=result.status, reason=message)
         log(f"task {t.id} {result.status}: {message}")
         await self.emit("error", code=result.status, message=message)
