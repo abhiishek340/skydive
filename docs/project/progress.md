@@ -2075,3 +2075,29 @@ Built by parallel agents in their own worktrees, cherry-picked here and tested t
   that waited too few loop turns, and on a Windows-only timing (the monotonic clock ticks every ~16 ms); the leak
   scan rejected test addresses and now accepts reserved example subdomains; a settings pane used bare `@State`
   (lint); History's Copy Log copied typed text unmasked (fixed: it copies the masked steps).
+
+### 2026-12-22 — Redesign complete (WS3, WS4) and checkpoint
+
+- **Settings (WS3):** four native toolbar tabs (General, Agent, Voice, Privacy). Removed, each with a default: the
+  dead Speed slider, Input mode (the popover's mode menu is its home), drawing switches (on), pointer speed (normal),
+  start brain automatically (on), voice-stays-on-this-Mac (off; downloaded speech models cover it), let the model see
+  SkyDive (off), and the brain-tuning knobs (the brain's own defaults). Merged: Companion, Share and Voice pickers, one
+  Speech to Text list, one Agent radio list with the key field inline, a Time to decide picker. Developer items sit
+  under collapsed Advanced groups. A one-time migration clears the old tuning overrides and never touches the
+  never-touch list. Every safety and privacy control stays reachable (Privacy tab: confirmations, time to decide,
+  Drive consent and revoke, pointer tolerance, never-touch list, one-app sharing). The app-notes recipient line now
+  names fallback planners too (they get the same prompt).
+- **Onboarding (WS4):** four pages (agent, what gets shared, access, try it) with page dots, one primary action per
+  page, one radio list of agents (signed-in accounts first, Demo last), the key field inline; the consent text is
+  unchanged word for word and nothing is sent before "I Agree". The second visual system is gone.
+- **Integration:** the two redesigns each defined `AgentRow` (renamed in Settings); the popover's notices open the
+  right Settings tab; History's Copy Log masks typed text.
+- **CI found:** a Windows-only client error (a brain that exits resets the socket: now reported as "brain closed the
+  session") and a stop timing test that Thread Sanitizer slows past its limit (300 ms under TSan; the regression it
+  guards took 400 ms).
+
+**Checkpoint (22 Dec, evening):** branch `skydive/m4`; main at `2b2ab28`; CI running on `e21d22c` (ci-next) with
+everything above. Agents paused by the account's usage limit, their work saved in their worktrees (to be resumed or
+redone): brain profiling, failure-mode reliability pass, backend error clarity plus P-31 (never-touch names on
+stdin), Dependabot bumps, accessibility and keyboard pass. Next: push main when CI is green; resume those agents;
+engine-side copy pass for user-facing errors; a full visual review of all screens.
