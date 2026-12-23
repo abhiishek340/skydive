@@ -18,7 +18,7 @@ import Testing
                    started: Date(timeIntervalSince1970: TimeInterval(1_000_000 + i)),
                    ended: state == "done" ? Date(timeIntervalSince1970: TimeInterval(1_000_010 + i)) : nil, mode: "background",
                    notes: ["note \(i)"], steps: [Step(id: "c\(i)", line: "click 1 1", text: "Clicked", status: .done)],
-                   ending: TaskEnding(status: "done", reason: "ok"))
+                   ending: TaskEnding(status: "done", reason: "ok"), origin: i % 2 == 0 ? "user" : "model")
     }
 
     @Test func theSuiteNeverTouchesTheUsersHistory() {

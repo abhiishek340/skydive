@@ -43,7 +43,7 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var landed: Bool { state == "done" }
 
     init(id: String, run: String? = nil, title: String, state: String, started: Date, ended: Date? = nil, mode: String,
-         notes: [String] = [], steps: [Step] = [], ending: TaskEnding? = nil, receipt: Receipt? = nil) {
+         notes: [String] = [], steps: [Step] = [], ending: TaskEnding? = nil, receipt: Receipt? = nil, origin: String? = nil) {
         self.id = id
         self.run = run
         self.title = title
@@ -55,9 +55,10 @@ struct TaskRecord: Identifiable, Codable, Equatable {
         self.steps = steps
         self.ending = ending
         self.receipt = receipt
+        self.origin = origin
     }
 
-    enum CodingKeys: String, CodingKey { case id, run, title, state, started, ended, mode, notes, steps, ending, receipt }
+    enum CodingKeys: String, CodingKey { case id, run, title, state, started, ended, mode, notes, steps, ending, receipt, origin }
 
     /// A record from history.json. Only what identifies it is required; a
     /// list, ending or receipt that is missing (an older file) or cannot be
@@ -76,6 +77,7 @@ struct TaskRecord: Identifiable, Codable, Equatable {
         steps = ((try? c.decodeIfPresent([LenientValue<Step>].self, forKey: .steps)) ?? []).compactMap(\.value)
         ending = try? c.decodeIfPresent(TaskEnding.self, forKey: .ending)
         receipt = try? c.decodeIfPresent(Receipt.self, forKey: .receipt)
+        origin = try? c.decodeIfPresent(String.self, forKey: .origin)
     }
 }
 
