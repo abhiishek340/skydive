@@ -96,7 +96,9 @@ enum Connect {
             if m.kind == "point", let o = overlay {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
                     let tip = o.model.pose.tip
-                    let labels = o.model.ink.filter { $0.shape == "label" }.compactMap(\.text)
+                    // Point labels are drawings (ClientSession.show), not companion ink.
+                    let labels = o.drawing.store.items.filter { $0.spec.shape == .label }.compactMap(\.spec.text)
+                        + o.model.ink.filter { $0.shape == "label" }.compactMap(\.text)
                     log("overlay landed at \(f(tip.x)),\(f(tip.y)) labels \(labels)")
                 }
             }
@@ -113,7 +115,8 @@ enum Connect {
         }
         s.events.commandDone = { c, out in
             let obs = out.observed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-            log("cmd \(c.cmd_id) \(out.ok ? "ok" : "FAIL") \(c.line)  via=\(out.via)\(out.error.map { " error=\($0)" } ?? "") \(obs)")
+            // Typed text never goes to a log: it may be a password (TypedText).
+            log("cmd \(c.cmd_id) \(out.ok ? "ok" : "FAIL") \(TypedText.masked(c.line))  via=\(out.via)\(out.error.map { " error=\($0)" } ?? "") \(obs)")
         }
         session = s
         s.start()
