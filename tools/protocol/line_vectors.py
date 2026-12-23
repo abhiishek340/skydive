@@ -410,12 +410,13 @@ RUST_VERBS = {
 
 
 class AnyElement:
-    """An element table with every id, so element lines parse as far as the grammar goes."""
+    """An element table with every id, so element lines parse as far as the grammar goes. Each is
+    a text field: no rule about the element itself (`type #N` on a button) refuses a line."""
 
     table = None
 
     def get(self, n: int) -> dict:
-        return {"role": "AXButton"}
+        return {"role": "AXTextField"}
 
 
 def expectation(line: str) -> tuple[Any, str | None]:

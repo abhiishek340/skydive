@@ -92,6 +92,38 @@ def test_element_lines_are_rejected_without_a_usable_table():
     assert parse_line('type "#1 hello"', elements=t).args["text"] == "#1 hello"
 
 
+@pytest.mark.parametrize(
+    "role",
+    # macOS roles, then the roles the Windows and Linux clients report (native/*/src).
+    ["AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXMenuBarItem", "AXMenuButton"]
+    + ["AXPopUpButton", "AXTab", "AXSlider", "AXIncrementor", "AXDisclosureTriangle", "AXColorWell"]
+    + ["button", "link", "checkbox", "radio", "menuitem", "tab", "slider"],
+)
+def test_type_is_refused_on_a_known_non_text_control(role):
+    """`type #N` on a button (table numbering shifted: #2 was the Search
+    button) would focus it and post the keys, and a space presses it. A
+    known non-text control is refused here, with a reason the planner can
+    act on; the line never reaches the client."""
+    t = table(dict(SEARCH, role=role))
+    p = parse_line('type #2 "Jev results"', elements=t)
+    assert isinstance(p, Rejected), (role, p)
+    assert "not a text field" in p.reason and "#2" in p.reason, p.reason
+    assert parse_line("press #2", elements=t).verb == "el_press"  # pressing it is fine
+    assert parse_line("focus #2", elements=t).verb == "el_focus"
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"]
+    # Unknown or custom roles: a custom editor takes keys (the client's key-event fallback).
+    + ["AXWebArea", "AXGroup", "AXCell", "AXStaticText", "AXUnknown", "group", "document", "CodeEditor"],
+)
+def test_type_still_goes_to_text_fields_and_unknown_roles(role):
+    t = table(dict(FIELD, role=role))
+    p = parse_line('type #1 "Jev"', elements=t)
+    assert isinstance(p, Command) and p.verb == "el_type", (role, p)
+
+
 def test_line_parser_threads_the_table_in_grid_space():
     t = table(FIELD, SEARCH)
     p = LineParser(width=W, height=H, space="norm1000", elements=t)

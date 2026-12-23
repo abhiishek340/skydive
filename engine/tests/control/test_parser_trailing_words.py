@@ -125,7 +125,7 @@ class _AnyElement:
     table = None
 
     def get(self, n):
-        return {"role": "AXButton"}
+        return {"role": "AXTextField"}  # `type #N` takes it: only the line's shape is tested
 
 
 @pytest.mark.parametrize(

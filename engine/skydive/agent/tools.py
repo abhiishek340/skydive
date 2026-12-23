@@ -51,7 +51,7 @@ COMMAND_TOOLS: tuple[ToolSpec, ...] = (
     ),
     _tool(
         "type_element",
-        "Type text into element #N of the element table.",
+        "Type text into text field #N of the element table.",
         {"n": {"type": "integer", "x-prefix": "#"}, "text": _TEXT},
         verb="type",
     ),

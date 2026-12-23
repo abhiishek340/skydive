@@ -87,6 +87,30 @@ VERB_ALIASES = {
 # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
 # `focus #N`). They act on an accessibility element by its id in the table.
 ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
+# Roles (element_role: "AX" dropped, lower case) of controls that never take
+# text: macOS roles, and the roles the Windows and Linux clients report
+# (native/windows/src/uia.rs, native/linux/src/atspi.rs). `type #N` on one is
+# refused: the client would focus it and post the keys, and a space would
+# press a button. Fields, combo boxes and every other role (cells, groups,
+# web areas, custom editors that take key events) still get the text.
+NON_TEXT_ROLES = frozenset(
+    {
+        "button",
+        "link",
+        "checkbox",
+        "radiobutton",
+        "radio",
+        "menuitem",
+        "menubaritem",
+        "menubutton",
+        "popupbutton",
+        "tab",
+        "slider",
+        "incrementor",
+        "disclosuretriangle",
+        "colorwell",
+    }
+)
 MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"} | ELEMENT_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # Rectangles of the screenshot: X Y W H.
@@ -392,6 +416,8 @@ def _element_line(
         return bad(f"no element #{n} in the table")
     if kind not in {"el_focus", "el_point"} and el.get("enabled") is False:
         return bad(f"element #{n} is disabled")
+    if kind == "el_type" and (role := element_role(el)) in NON_TEXT_ROLES:
+        return bad(f"#{n} is a {role}, not a text field: type #N into a field, or press #{n} if that was the step")
     args: dict[str, Any] = {"el": n, "element": el, "table": getattr(elements, "table", None)}
     if kind == "el_point":
         args["label"] = label or element_name(el)[:MAX_LABEL_CHARS]

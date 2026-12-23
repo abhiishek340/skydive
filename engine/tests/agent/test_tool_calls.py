@@ -31,7 +31,7 @@ def _macos_brain(monkeypatch):
     as_brain_host(monkeypatch, "macos")
 
 
-TABLE = parse_table(payload(dict(n=3, role="AXButton", title="Search", x=4, y=10, w=40, h=16)))
+TABLE = parse_table(payload(dict(n=3, role="AXSearchField", title="Search", x=4, y=10, w=40, h=16)))
 
 # tool call -> the line a model would have written for it
 CALLS = [

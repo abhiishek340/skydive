@@ -16,6 +16,7 @@ import math
 import pytest
 from protocol_client import brain, session
 
+from skydive.models.providers.fake import FakeProvider
 from skydive.system.config import Config
 
 # The fixture app's accessibility tree (a search field, a Search button, results).
@@ -207,6 +208,42 @@ def test_a_request_sent_before_the_first_element_table_waits_for_it(tmp_path, sc
     assert t["state"] == "done", t
     assert [a["line"] for a in c.acked][:1] == ["press #1"], c.acked
     assert t["routine"]["steps"] == [dict(action="press", role="AXButton", label="Search")] * 2, t
+
+
+def test_type_on_a_button_never_reaches_the_client_and_the_planner_recovers(tmp_path, script, monkeypatch):
+    """Table numbering shifted and the model wrote `type #2` for the Search
+    button: the brain refuses it (a space would press the button) and tells
+    the planner why, and the next turn types into the field instead."""
+    script('type #2 "Jev results"\n---\ntype #1 "Jev"\n---\ndone "typed"\n')
+    els = [dict(FIXTURE[1], n=1), dict(FIXTURE[2], n=2)]
+    prompts = []
+    real = FakeProvider.stream
+
+    def stream(self, messages, **kw):
+        prompts.append(str(messages))
+        return real(self, messages, **kw)
+
+    monkeypatch.setattr(FakeProvider, "stream", stream)
+
+    async def run():
+        async with brain(config(tmp_path)) as (_, url, token):
+            async with session(
+                url,
+                token,
+                mode="background",
+                capabilities=["ax.elements"],
+                approve=True,
+                create={"target_app": "FixtureApp"},
+            ) as c:
+                await c.send("ax.elements", table="t1", frame_seq=c.seq, frame=list(c.size), elements=els)
+                await c.send("input.text.append", text="search for Jev")
+                return c, await ended(c, "search for Jev")
+
+    c, t = asyncio.run(run())
+    assert t["state"] == "done", t
+    typed = [a["line"] for a in c.acked if a["line"].startswith("type")]
+    assert typed == ['type #1 "Jev"'], c.acked
+    assert any("#2 is a button, not a text field" in p for p in prompts[1:]), prompts
 
 
 # ---------------------------------------------------------------------- Live
