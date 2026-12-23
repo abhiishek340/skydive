@@ -594,6 +594,10 @@ class WireSink(Executor):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).
                 item["ax_only"] = True
+        if cmd.args.get("secure_ok") and cmd.verb in TEXT_VERBS:
+            # The gate let this line into a password field: a client that
+            # checks the focused element types it (S-16).
+            item["secure_ok"] = True
         held = getattr(s, "cmd_verdict", None)
         if held is not None and held[0] == cmd_id:
             item["action"] = action_note(cmd, held[1])

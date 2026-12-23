@@ -866,12 +866,14 @@ extension Wire {
         public var axOnly: Bool?
         /// Only with an `open "name"` line the user asked for directly (an instant open they typed or spoke, or the model's open for that request when the instant open found no app by that name and was handed to the model): bring the app, folder or link forward once it opens, in Background as in Drive. Without it a Background open never takes focus, so an open the model plans mid-task stays behind the user's window. A client still runs its own refusals first (Guide, never-touch apps, its own app, the session's target app) and never opens anything in dry-run. Additive in v1: a client that does not know it ignores it.
         public var front: Bool?
+        /// Only with a type line (`type "..."`, `type #N "..."`): the brain's gate let it into a password field, because the user said yes when it asked or turned confirmations off (S-16). Without it a client that can tell the focused element is a password field refuses the line with `secure_field` right before typing; the brain then asks and sends the line again with this flag. Additive in v1: a client that does not check ignores it.
+        public var secureOk: Bool?
         /// Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.
         public var image: WireCommandImage?
         /// What the brain's safety gate decided about this line (T12.3). Additive in v1: a client that does not know it ignores it.
         public var action: CommandAction?
 
-        public init(cmdId: String, line: String, seq: Int? = nil, frameSeq: Int? = nil, mode: WireCommandMode? = nil, target: WireCommandTarget? = nil, element: WireCommandElement? = nil, axOnly: Bool? = nil, front: Bool? = nil, image: WireCommandImage? = nil, action: CommandAction? = nil) {
+        public init(cmdId: String, line: String, seq: Int? = nil, frameSeq: Int? = nil, mode: WireCommandMode? = nil, target: WireCommandTarget? = nil, element: WireCommandElement? = nil, axOnly: Bool? = nil, front: Bool? = nil, secureOk: Bool? = nil, image: WireCommandImage? = nil, action: CommandAction? = nil) {
             self.cmdId = cmdId
             self.line = line
             self.seq = seq
@@ -881,6 +883,7 @@ extension Wire {
             self.element = element
             self.axOnly = axOnly
             self.front = front
+            self.secureOk = secureOk
             self.image = image
             self.action = action
         }
@@ -895,6 +898,7 @@ extension Wire {
             case element
             case axOnly = "ax_only"
             case front
+            case secureOk = "secure_ok"
             case image
             case action
         }

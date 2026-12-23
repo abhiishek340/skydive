@@ -26,6 +26,9 @@ Point = tuple[int, int]
 # rectangles (media.frame.meta secure_rects): plain typed text then targets
 # it and asks as CREDENTIALS (policy/categories.py secure_field).
 SECURE_FOCUS = {"role": "AXSecureTextField", "source": "secure_rects"}
+# Planned focus once the client refused typed text because the focused
+# element is a password field (policy/gate.py SECURE_FIELD).
+REFUSED_SECURE_FOCUS = {"role": "AXSecureTextField", "source": "client"}
 
 
 def moves_focus(cmd: Command) -> bool:

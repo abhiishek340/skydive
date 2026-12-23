@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 import SkyDiveCore
 
@@ -290,6 +291,59 @@ public final class Executor {
     public var axTypeSettleTimeout: Double = 0.2
     var axTypeSleep: (useconds_t) -> Void = { usleep($0) }
 
+    // MARK: - Password fields (S-16)
+
+    /// The role and subrole of an element typed text could reach.
+    public struct FocusedRole: Equatable, Sendable {
+        public var role: String
+        public var subrole: String
+        public init(role: String, subrole: String) {
+            self.role = role
+            self.subrole = subrole
+        }
+        public var isSecure: Bool { AXSearch.isSecure(role: role, subrole: subrole) }
+    }
+
+    /// The elements a `type` line could reach, read right before typing: in
+    /// app `pid` its focused element and the field the last Background click
+    /// focused (`axType` falls back to it); with no pid (Drive, whose keys go
+    /// to the app in front) the system-wide focused element. Read only by an
+    /// executor whose poster reaches the OS: with a test poster nothing has
+    /// focus, so no test depends on the machine it runs on. Replaceable in tests.
+    public lazy var focusedForTyping: (pid_t?) -> [FocusedRole] = { [unowned self] pid in
+        guard self.poster is CGEventPoster else { return [] }
+        let nodes: [AXNode]
+        if let pid {
+            nodes = [AXNode.application(pid: pid).focused, self.lastFocused].compactMap { $0 }.filter { $0.pid == pid }
+        } else {
+            nodes = [AXNode.systemWide.focused].compactMap { $0 }
+        }
+        return nodes.map { FocusedRole(role: $0.role, subrole: $0.subrole) }
+    }
+
+    /// Whether some app turned on secure keyboard input: a password field
+    /// has focus in the app in front (web views included, which the AX read
+    /// can miss), or Terminal's Secure Keyboard Entry is on. Drive only: its
+    /// keys go to the app in front. Like `focusedForTyping`, read only with
+    /// a poster that reaches the OS. Replaceable in tests.
+    public lazy var secureEventInput: () -> Bool = { [unowned self] in
+        self.poster is CGEventPoster && IsSecureEventInputEnabled()
+    }
+
+    /// The refusal of a `type` line into a password field the brain did not
+    /// mark `secure_ok`. It never carries the text.
+    static let secureFieldRefusal = "secure_field: the focused field is a password field; nothing was typed"
+
+    /// Why typed text may not go to the focused element now, or nil: it is
+    /// a password field (or, in Drive, secure keyboard input is on) and the
+    /// brain did not say the user confirmed typing into one (`secureOK`).
+    /// `pid`: the app Background types into; nil for Drive.
+    func secureTypingRefusal(pid: pid_t?, secureOK: Bool) -> String? {
+        if secureOK { return nil }
+        if pid == nil, secureEventInput() { return Self.secureFieldRefusal }
+        return focusedForTyping(pid).contains(where: \.isSecure) ? Self.secureFieldRefusal : nil
+    }
+
     public init(mode: InputMode, targetApp: String? = nil, poster: EventPoster? = nil, clock: SessionClock = SessionClock()) {
         self.mode = mode
         self.targetApp = targetApp
@@ -325,7 +379,9 @@ public final class Executor {
 
     /// `front`: the brain marked this `open` as one the user asked for
     /// directly; it comes forward in Background too (see `open`).
-    public func execute(_ cmd: Command, mapping: Mapping?, front: Bool = false) -> ExecOutcome {
+    /// `secureOK`: the brain's gate let this `type` line into a password
+    /// field (`secure_ok`); without it typing into one is refused (S-16).
+    public func execute(_ cmd: Command, mapping: Mapping?, front: Bool = false, secureOK: Bool = false) -> ExecOutcome {
         // Points and ink: the overlay draws them, in every mode. The session
         // runs these on the main thread, so they read and write no executor
         // state (held input, the pending Cmd+A) that a command still running
@@ -375,6 +431,10 @@ public final class Executor {
             return ExecOutcome(ok: true, via: cmd.isMutating || cursor != nil ? "dry-run" : "noop", postedAt: clock.now(),
                                planned: planned, cursor: cursor)
         case .drive:
+            // Checked last, right before the keys go out (S-16).
+            if case .type = cmd, let why = secureTypingRefusal(pid: nil, secureOK: secureOK) {
+                return ExecOutcome(ok: false, error: why, via: "none")
+            }
             // A release without a point (`release_mouse`) always goes through.
             if targetApp != nil, restrictClicksToTarget, planned.contains(where: { $0.kind == .mouseDown || $0.kind == .scroll || ($0.kind == .mouseUp && $0.x != nil) }) {
                 // HID events land on the frontmost window under the point:
@@ -397,7 +457,7 @@ public final class Executor {
             }
             return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "hid-events", postedAt: t, planned: planned, cursor: cursor)
         case .background:
-            return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection)
+            return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection, secureOK: secureOK)
         }
     }
 
@@ -454,7 +514,8 @@ public final class Executor {
         }
     }
 
-    func background(_ cmd: Command, planned: [OSEvent], planHeld: HeldState, cursor: CGPoint?, selection: SelectedAll?) -> ExecOutcome {
+    func background(_ cmd: Command, planned: [OSEvent], planHeld: HeldState, cursor: CGPoint?, selection: SelectedAll?,
+                    secureOK: Bool = false) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none", planned: planned, cursor: cursor) }
 
         switch cmd {
@@ -481,6 +542,10 @@ public final class Executor {
             return fail("target_changed")
         }
         lastPID = pid
+        // Before AX or keys: both reach the target's focused field (S-16).
+        if case .type = cmd, let why = secureTypingRefusal(pid: pid, secureOK: secureOK) {
+            return ExecOutcome(ok: false, error: why, via: "none")
+        }
         if let selection, case .type(let text) = cmd {
             return replaceSelection(selection, text: text, pid: pid, requested: nil, planned: planned)
         }
@@ -969,8 +1034,9 @@ public final class Executor {
     /// typed keys at the element's centre when AX focus or press fails;
     /// refuse with `ax_focus_failed` instead, so the brain checks the line
     /// the normal way before it is sent again.
+    /// `secureOK`: as for `execute`, for `type #N` (S-16).
     public func executeElement(_ cmd: Command, node: AXNode, expected: ElementSnapshot, mapping: Mapping?,
-                               axOnly: Bool = false) -> ExecOutcome {
+                               axOnly: Bool = false, secureOK: Bool = false) -> ExecOutcome {
         let selection = selectedAll
         selectedAll = nil
         func fail(_ why: String, _ detail: String? = nil) -> ExecOutcome {
@@ -1039,7 +1105,7 @@ public final class Executor {
                 if out.ok { out.cursor = center }
                 return out
             }
-            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: focus, axOnly: axOnly,
+            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: focus, axOnly: axOnly, secureOK: secureOK,
                                       axInsert: { self.axType(text, app: app, planned: []) },
                                       clickCenter: { atCenter(.click(x: 0, y: 0, button: .left, count: 1)) })
             if out.ok { out.cursor = center }
@@ -1062,14 +1128,19 @@ public final class Executor {
     static let axFocusFailed = ExecOutcome(ok: false, error: "ax_focus_failed", via: "none",
                                            observed: ["detail": "the field refused AX focus; nothing was clicked or typed"])
 
+    /// `secureOK`: once the field has focus, a password field there refuses
+    /// the text unless the brain marked the line `secure_ok` (S-16).
     func typeIntoElement(_ text: String, pid: pid_t, mapping: Mapping?, focus: () -> Bool, axOnly: Bool = false,
-                         axInsert: () -> ExecOutcome?, clickCenter: () -> ExecOutcome) -> ExecOutcome {
+                         secureOK: Bool = false, axInsert: () -> ExecOutcome?, clickCenter: () -> ExecOutcome) -> ExecOutcome {
         var clicked = false
         if !focus() {
             if axOnly { return Self.axFocusFailed }
             let c = clickCenter()
             guard c.ok else { return c }
             clicked = true
+        }
+        if let why = secureTypingRefusal(pid: pid, secureOK: secureOK) {
+            return ExecOutcome(ok: false, error: why, via: "none")
         }
         if let out = axInsert() { return out }
         if mode == .drive && frontmostPID() != pid {
@@ -1086,7 +1157,7 @@ public final class Executor {
         let prevPreferAX = preferAX
         preferAX = false
         defer { preferAX = prevPreferAX }
-        return execute(.type(text: text), mapping: mapping)  // keys to the focused field
+        return execute(.type(text: text), mapping: mapping, secureOK: secureOK)  // keys to the focused field
     }
 
     func waitFrontmost(_ pid: pid_t) -> Bool {

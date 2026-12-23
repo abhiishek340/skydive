@@ -407,6 +407,11 @@ FAST_VERBS = {"el_press", "el_type"}
 # focus, the client refuses the line with this error instead of clicking or
 # typing at the element's centre, and the brain checks it the normal way.
 AX_FOCUS_FAILED = "ax_focus_failed"
+# A client that can tell the focused element is a password field (the macOS
+# one) refuses a `type` line into it with this error unless the line carries
+# `secure_ok`: the brain's gate let it into a password field (S-16). The
+# brain then plans focus as a password field, asks, and sends it again.
+SECURE_FIELD = "secure_field"
 # Names of fields that take credentials, payment, identity or recovery
 # details. Matched as substrings of every `readings()` copy of every name
 # (normalized, casefolded, marks stripped, lookalike letters as Latin), so a
@@ -1105,7 +1110,9 @@ class SafetyGate:
             # No usable score (a broken decider, see risk()): ask rather
             # than read nothing as "no risk".
             return decided(Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend), "classifier")
-        if score >= self.threshold:
+        if score >= self.threshold and floor != PASSWORD_FIELD:
+            # A password field asks whatever the score, and the question
+            # says so (the floor below), so a yes covers typing into one.
             return decided(
                 Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend), "classifier"
             )

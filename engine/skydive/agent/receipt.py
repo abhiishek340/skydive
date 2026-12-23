@@ -105,6 +105,7 @@ CLIENT_REFUSALS = {
     "open_scheme_refused": "only web and mailto links open",
     "open_invalid_url": "the link or mail address is not valid",
     "guide_mode": "Guide mode never acts",
+    "secure_field": "the focused field is a password field",
 }
 # The reasons the Windows and Linux clients (and the brain) give after
 # `bad_command:` for what macOS has a code of its own for, or says better

@@ -1355,7 +1355,8 @@ public final class ClientSession {
             backend.driveKeyboardTarget = driveKeyboardTarget
             backend.isCurrent = { [weak self] in self?.generation == ticket }  // B-M7
             // `front`: an open the user asked for comes forward, in Background too.
-            let out = backend.execute(command, mapping: mapping, front: cmd.front == true)
+            // `secure_ok`: the brain asked before this line types into a password field (S-16).
+            let out = backend.execute(command, mapping: mapping, front: cmd.front == true, secureOK: cmd.secure_ok == true)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 self.finish(cmd, out)
@@ -1383,7 +1384,7 @@ public final class ClientSession {
             backend.driveKeyboardTarget = driveKeyboardTarget
             backend.isCurrent = { [weak self] in self?.generation == ticket }  // B-M7
             let out = backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
-                                             axOnly: cmd.ax_only == true)
+                                             axOnly: cmd.ax_only == true, secureOK: cmd.secure_ok == true)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {

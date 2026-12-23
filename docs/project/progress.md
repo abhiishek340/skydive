@@ -2334,3 +2334,41 @@ out after 3 s.
 | Swift: whole suite | 284 + 356 + 241 tests passed; `make ci-swift-lint` clean |
 | Rust: whole workspace, fmt, clippy `-D warnings` (host and Windows), `make check-windows`, `make check-linux` | 298 passed, 4 ignored; all clean |
 | Not run | the FixtureApp `idle` scenario (left to the designated FixtureApp tester); `SCScreenshotManager` against a real stream (the tests drive the capturer without one) |
+
+### 2026-12-23 — Backlog S-16 (a): the macOS client checks for a password field right before typing
+
+**Done:**
+- On the whole screen, a click then plain text before the client had reported the field (the focus report lags,
+  `secure_rects` is read at most every 0.5 s after the screen changes) typed into a password field without asking.
+  Now the macOS client checks the focused element right before a `type` line types, in Background (the target
+  app's focused element and the field its last click focused, before any accessibility write or key) and Drive (the
+  system-wide focused element, and secure keyboard input), and for `type #N` once the field has focus:
+  AXSecureTextField as role or subrole refuses the line with the new client error `secure_field`, unless the line
+  carries the new `WireCommand.secure_ok`. The refusal carries no text and plans nothing. Dry run and Guide are
+  unchanged. Only an executor whose poster reaches the OS reads the real focus, so no test depends on the machine.
+- The brain sends `secure_ok` on a type line the gate let into a password field (the user said yes, or
+  confirmations are off). On a `secure_field` refusal it plans focus as a password field, checks the line again with
+  that field as the target, asks `type N characters (into a password field)`, and after a yes sends the same line
+  again with `secure_ok`; after a no the task ends as any declined line does ("You declined type "[typed text]"").
+  The refusal, the question and the ending never carry the typed text.
+- A password field the brain knew of now asks as a password field whatever the risk score (before, a high score
+  asked with the score as its reason, so a yes would not have carried `secure_ok` and the user would have been asked
+  twice).
+- Spec: `secure_ok` and `secure_field` added (additive in v1); `Wire.swift` and `wire.rs` regenerated. The Windows
+  and Linux clients ignore the field and do not check yet.
+- S-16 now holds only (b): with confirmations off the password ask is an allow, and the client's refusal is resent
+  with `secure_ok` unasked. Whether it should hold is the owner's decision; `test_known_gap_*` pins it.
+- Not covered: spaced text after a click into an unseen password field asks twice (first "the focused element is
+  unknown", then, after the client's refusal, "into a password field"); a password typed one key at a time with
+  `press` is not text to the gate or the client check.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `test_password_field_every_path.py` (40) | passed; the two `test_known_gap_*` cases for (a) became refusal → ask → no (6 paths), → yes → resend with `secure_ok` (8 paths), a no ends the task with no text in any event, a known field sends `secure_ok` once (also at a high risk score), ordinary lines never carry it; (b) still pinned, also through a client refusal. 18 failed before the brain change, 1 before the risk-score change |
+| `SecureFieldTypingTests.swift` (13) | passed: Drive refuses on a secure focused role or subrole and on secure keyboard input, `secureOK` posts, an ordinary field and keys post, dry run and Guide unchanged, Background refuses before any AX write or key (AX typing off, recording poster), `type #N` refuses after focus and inserts once confirmed, the confirmed key fallback keeps the flag, a test poster reads no real focus, the wire field decodes |
+| Python: whole suite | **5893 passed**, 27 skipped |
+| Swift: whole suite | **884 passed** (287 + 356 + 241), 9 skipped (the repo-brain tests: no `.venv` in this worktree) |
+| Rust: fmt, clippy (host and `x86_64-pc-windows-msvc`), workspace tests against this brain | **295 passed**, 4 ignored |
+| `make ci-swift-lint`, ruff check and format | clean |

@@ -10,7 +10,7 @@ from skydive.agent.config import (
     LET_GO_TIMEOUT_S,
     global_shortcut,
 )
-from skydive.agent.input_state import moves_focus, no_screen_effect
+from skydive.agent.input_state import REFUSED_SECURE_FOCUS, moves_focus, no_screen_effect
 from skydive.agent.receipt import stop_reason
 from skydive.agent.state import BrainState
 from skydive.control import drawing as draw
@@ -23,14 +23,34 @@ from skydive.control.grammar import (
     parse_line,
 )
 from skydive.control.links import SCHEME
-from skydive.policy.gate import AX_FOCUS_FAILED, Verdict
+from skydive.policy.gate import (
+    AX_FOCUS_FAILED,
+    HOLDS_WITH_CONFIRMATIONS_OFF,
+    PASSWORD_FIELD,
+    SECURE_FIELD,
+    TEXT_VERBS,
+    Verdict,
+)
 from skydive.policy.recipient import task_recipient
 from skydive.system.clock import ActionTiming
 from skydive.system.platforms import resolve_platform
+from skydive.system.telemetry import mask_inputs
 from skydive.system.types import Frame
 
 # Lines whose planned pointer (InputState.advance) is wrong when they do not run.
 POINTER_VERBS = frozenset({"move", "click", "double", "drag", "scroll"})
+
+
+def secure_ok(cmd: Command, verdict: Verdict) -> bool:
+    """A type line the gate let into a password field (the user said yes,
+    or confirmations are off): it goes with `secure_ok`, so a client that
+    checks the focused element types it (S-16)."""
+    return cmd.verb in TEXT_VERBS and verdict.action != "deny" and verdict.reason.startswith(PASSWORD_FIELD)
+
+
+def refused_secure(cmd: Command, res: ExecResult) -> bool:
+    """The client refused a type line: the focused element is a password field."""
+    return cmd.verb in TEXT_VERBS and bool(res.error) and str(res.error).split(":")[0].strip() == SECURE_FIELD
 
 
 class Dispatcher(BrainState):
@@ -379,9 +399,10 @@ class Dispatcher(BrainState):
             return
         changes0 = self.ring.changes  # counted, not timed: see _settle
         seq0 = self.ring.seq
-        res = await self.executor.execute(
-            replace(cmd, args={**cmd.args, "ax_only": True}) if verdict.fast else cmd, frame
-        )
+        flags = {"ax_only": True} if verdict.fast else {}
+        if secure_ok(cmd, verdict):
+            flags["secure_ok"] = True
+        res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, frame)
         if verdict.fast and res.error and res.error.startswith(AX_FOCUS_FAILED):
             # The fast path assumed AX focus. The field refused it, and the
             # client did not fall back to a click or keys at the element's
@@ -403,7 +424,27 @@ class Dispatcher(BrainState):
             if verdict.action == "deny":
                 res = ExecResult(cmd, error=f"denied: {verdict.reason}")
             else:
-                res = await self.executor.execute(cmd, frame)
+                flags = {"secure_ok": True} if secure_ok(cmd, verdict) else {}
+                res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, frame)
+        if refused_secure(cmd, res) and not secure_ok(cmd, verdict):
+            # The client found a password field focused that the brain could
+            # not know of (a click then text before its focus report or
+            # password-field rectangles came): nothing was typed. Plan focus
+            # as a password field, ask the same question, and send the line
+            # again with `secure_ok` after a yes (S-16).
+            if self._stopping():
+                self._skip_interrupted(cmd, timing, mouse)
+                return
+            verdict = await self._recheck_secure(cmd, frame)
+            timing.extra["verdict"] = verdict.action
+            self._note_verdict(timing, verdict)
+            if verdict.action == "deny":
+                res = ExecResult(cmd, error=f"denied: {verdict.reason}")
+            elif self._stopping():
+                self._skip_interrupted(cmd, timing, mouse)
+                return
+            else:
+                res = await self.executor.execute(replace(cmd, args={**cmd.args, "secure_ok": True}), frame)
         timing.dispatched_t = res.posted_t if res.posted_t is not None else self.clock.now()
         if moves_focus(cmd):
             self._note_focus_moved()
@@ -447,6 +488,25 @@ class Dispatcher(BrainState):
             self.feedback.append(f"{cmd.as_written} failed: {res.error}")
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
+
+    async def _recheck_secure(self, cmd: Command, frame: Frame) -> Verdict:
+        """The gate's verdict for a type line the client refused because the
+        focused element is a password field. The gate checks it again with
+        that field as the target, as if it had known of the field: a deny
+        still denies, an allow (risk checks off) still allows, and an ask
+        asks as a password field (an ask that holds with confirmations off
+        keeps its stage), so the question says so, and with confirmations off
+        the line goes through unasked as for a field the brain knew of (S-16 (b))."""
+        self.input.focus = dict(REFUSED_SECURE_FOCUS)
+        self.input.focus_unnamed = False
+        self.print(f"  {mask_inputs(cmd.as_written)}: the focused field is a password field, asking first")
+        self._log("secure_field_refused", line=mask_inputs(cmd.raw))
+        context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+        v = await self.gate.assess(cmd, frame, context, targets=[dict(REFUSED_SECURE_FOCUS)], allow_fast=False)
+        if v.action == "confirm":
+            stage = v.stage if v.stage in HOLDS_WITH_CONFIRMATIONS_OFF else "floor"
+            v = replace(v, action="confirm", reason=PASSWORD_FIELD, stage=stage, fast=False, before_unsure=None)
+        return await self.gate.finalize(cmd, v)
 
     def _note_verdict(self, timing: ActionTiming, verdict: Verdict) -> None:
         """The receipt's view of a decision: why a line was denied or asked,
