@@ -267,7 +267,7 @@ class Observer(BrainState):
         if cmd.verb not in MUTATING or task_recipient(task) is None:
             return None
         rows = list(self.table.elements.values()) if self.table is not None else []
-        return check_target(task, rows)
+        return check_target(task, rows, self.window_title())
 
     def _snap(self, cmd: Command) -> Command:
         """`point X Y` on an element of this turn's table becomes `point #N`:
@@ -346,6 +346,11 @@ class Observer(BrainState):
 
     def frontmost_app(self) -> str | None:
         """The frontmost app's name, when the client reports it (None: unknown)."""
+        return None
+
+    def window_title(self) -> str | None:
+        """The focused window's title, when the client reports it (client.state
+        `window_title`, P-14): untrusted screen text, for the recipient check."""
         return None
 
     def notes_app(self) -> str | None:

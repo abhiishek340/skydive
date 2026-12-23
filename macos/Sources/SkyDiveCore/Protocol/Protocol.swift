@@ -469,6 +469,10 @@ public struct ClientState: Codable, Equatable, Sendable {
     public var ax_focus: Focus?
     /// The screen is locked or the session inactive: scheduled runs are refused (T11.3).
     public var screen_locked: Bool?
+    /// The focused window's title of the target app (the frontmost app
+    /// without one), cleaned and capped (`WindowTitle`, P-14). Never a
+    /// never-touch app's, nor in Private mode another app's.
+    public var window_title: String?
     public init(held: [String], frontmostApp: String?, pointerX: Double, pointerY: Double, axFocus: (role: String, title: String)? = nil,
                 focusContext: String? = nil, focusAfterCmd: String? = nil) {
         self.held = held

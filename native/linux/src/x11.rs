@@ -53,6 +53,8 @@ struct Atoms {
     wm_pid: u32,
     wm_state: u32,
     wm_state_hidden: u32,
+    wm_name: u32,
+    utf8_string: u32,
 }
 
 /// One X connection with what every backend needs from it.
@@ -81,6 +83,8 @@ impl X11 {
             wm_pid: atom(b"_NET_WM_PID")?,
             wm_state: atom(b"_NET_WM_STATE")?,
             wm_state_hidden: atom(b"_NET_WM_STATE_HIDDEN")?,
+            wm_name: atom(b"_NET_WM_NAME")?,
+            utf8_string: atom(b"UTF8_STRING")?,
         };
         let shape = conn
             .extension_information(shape::X11_EXTENSION_NAME)
@@ -447,8 +451,8 @@ impl X11 {
 
     /// The app of the active window (`_NET_ACTIVE_WINDOW`, which the window
     /// manager sets), named as a `--private` candidate: process names, then
-    /// WM_CLASS (crate::target::front_app). None without a window manager
-    /// that sets it, or with no window active.
+    /// WM_CLASS (crate::target::front_app), with the window's title. None
+    /// without a window manager that sets it, or with no window active.
     pub fn active_app(&self, probe: &dyn ProcessProbe) -> Option<FrontApp> {
         let active = *self
             .prop32(self.root, self.atoms.active_window, AtomEnum::WINDOW, 1)
@@ -461,7 +465,20 @@ impl X11 {
             .filter(|p| *p != 0);
         let mut names = pid.map(crate::proc::names).unwrap_or_default();
         names.extend(self.wm_class(active));
-        crate::target::front_app(pid, names, &|p| probe.start_time(p))
+        let mut app = crate::target::front_app(pid, names, &|p| probe.start_time(p))?;
+        app.title = self.net_wm_name(active);
+        Some(app)
+    }
+
+    /// A window's title (`_NET_WM_NAME`, UTF-8; P-14), at most 1 KiB read.
+    fn net_wm_name(&self, w: Window) -> Option<String> {
+        let reply = self
+            .conn
+            .get_property(false, w, self.atoms.wm_name, self.atoms.utf8_string, 0, 256)
+            .ok()?
+            .reply()
+            .ok()?;
+        crate::target::window_title(&reply.value)
     }
 
     /// Candidates for `--private`: every process that owns a window, by

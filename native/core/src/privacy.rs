@@ -293,6 +293,62 @@ pub fn frontmost_for_wire(front: Option<&crate::backend::FrontApp>, scope: &Capt
     }
 }
 
+/// The most characters of a window title sent (`client.state.window_title`);
+/// the brain keeps no more.
+pub const TITLE_LIMIT: usize = 200;
+
+/// Bidirectional controls: they can make a title read as something it is not.
+fn bidi_control(c: char) -> bool {
+    matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A window title as it is sent: control characters and line or paragraph
+/// separators become spaces, bidirectional controls go, runs of white space
+/// become one space, at most [`TITLE_LIMIT`] characters. None when nothing
+/// is left. The macOS client cleans titles the same way (`WindowTitle`).
+pub fn clean_title(raw: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut count = 0;
+    let mut space = false;
+    for c in raw.chars().filter(|c| !bidi_control(*c)) {
+        if c.is_control() || c.is_whitespace() || matches!(c, '\u{2028}' | '\u{2029}') {
+            space = !out.is_empty();
+            continue;
+        }
+        if space {
+            if count + 1 >= TITLE_LIMIT {
+                break; // the cap falls on a space: the title ends with the word before it
+            }
+            out.push(' ');
+            count += 1;
+        }
+        space = false;
+        out.push(c);
+        count += 1;
+        if count >= TITLE_LIMIT {
+            break;
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// `client.state.window_title` (P-14): the foreground window's title, only
+/// when the app it belongs to may be named ([`frontmost_for_wire`]: in
+/// Private mode only the target, so another app's title never leaves the
+/// client) and is not on the never-touch list; cleaned ([`clean_title`]).
+pub fn title_for_wire(
+    front: Option<&crate::backend::FrontApp>,
+    scope: &CaptureScope,
+    never_touch: &crate::open::NeverTouch,
+) -> Option<String> {
+    let f = front?;
+    frontmost_for_wire(Some(f), scope)?;
+    if never_touch.matches(&f.name) || crate::never_touch::names_app(never_touch, &f.names) {
+        return None;
+    }
+    clean_title(f.title.as_deref()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +513,7 @@ mod tests {
         let front = |binding: Option<TargetBinding>, name: &str| FrontApp {
             binding,
             name: name.into(),
+            ..Default::default()
         };
         let full = CaptureScope::FullScreen { display: 1 };
         // Private mode: only the target's own name, and only for that instance.
@@ -486,5 +543,72 @@ mod tests {
         );
         assert_eq!(frontmost_for_wire(Some(&front(None, "  ")), &full), None, "no name");
         assert_eq!(frontmost_for_wire(None, &full), None);
+    }
+
+    #[test]
+    fn titles_are_cleaned_and_capped() {
+        assert_eq!(TITLE_LIMIT, 200);
+        assert_eq!(
+            clean_title("  Anna\tLee\n- WhatsApp\u{7} ").as_deref(),
+            Some("Anna Lee - WhatsApp")
+        );
+        assert_eq!(clean_title("Anna\u{202E}eeL\u{200F}").as_deref(), Some("AnnaeeL"));
+        assert_eq!(clean_title("Anna\u{2028}Lee").as_deref(), Some("Anna Lee"));
+        assert_eq!(clean_title(&"é".repeat(500)).unwrap().chars().count(), 200);
+        let edge = format!("{} y", "x".repeat(199));
+        assert_eq!(
+            clean_title(&edge),
+            Some("x".repeat(199)),
+            "no trailing space at the cap"
+        );
+        for empty in ["", "   ", "\u{0}\u{1b}\n", "\u{202E}"] {
+            assert_eq!(clean_title(empty), None, "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn window_titles_reach_the_wire_only_for_apps_that_may_be_named() {
+        use crate::backend::FrontApp;
+        use crate::never_touch::AppNames;
+        use crate::open::NeverTouch;
+        let front = |binding: Option<TargetBinding>, name: &str, title: Option<&str>| FrontApp {
+            binding,
+            name: name.into(),
+            title: title.map(str::to_string),
+            ..Default::default()
+        };
+        let full = CaptureScope::FullScreen { display: 1 };
+        let none = NeverTouch::default();
+        let chat = front(Some(OTHER), "whatsapp", Some("Anna Lee - WhatsApp"));
+        assert_eq!(
+            title_for_wire(Some(&chat), &full, &none).as_deref(),
+            Some("Anna Lee - WhatsApp")
+        );
+        assert_eq!(title_for_wire(Some(&front(None, "whatsapp", None)), &full, &none), None);
+        assert_eq!(
+            title_for_wire(Some(&front(None, " ", Some("x"))), &full, &none),
+            None,
+            "no name"
+        );
+        assert_eq!(title_for_wire(None, &full, &none), None);
+        // Private mode: only the target's title, only for that instance.
+        assert_eq!(title_for_wire(Some(&chat), &private(), &none), None);
+        let target = front(Some(APP), "fixtureapp", Some("Chat with Anna"));
+        assert_eq!(
+            title_for_wire(Some(&target), &private(), &none).as_deref(),
+            Some("Chat with Anna")
+        );
+        let reused = front(Some(REUSED), "fixtureapp", Some("Chat with Anna"));
+        assert_eq!(title_for_wire(Some(&reused), &private(), &none), None);
+        // Never a never-touch app's, by its name or any name it answers to.
+        let list = NeverTouch::new(&["WhatsApp", "KeePass.exe"]);
+        assert_eq!(title_for_wire(Some(&chat), &full, &list), None);
+        let mut kp = front(None, "kp", Some("Vault"));
+        assert!(title_for_wire(Some(&kp), &full, &list).is_some());
+        kp.names = AppNames {
+            names: vec!["kp".into()],
+            image: Some(r"C:\Apps\KeePass.exe".into()),
+        };
+        assert_eq!(title_for_wire(Some(&kp), &full, &list), None);
     }
 }

@@ -888,6 +888,7 @@ mod tests {
         *front.front.borrow_mut() = Some(crate::backend::FrontApp {
             binding: None,
             name: "notepad".into(),
+            ..Default::default()
         });
         backends.front = Some(Box::new(front.clone()));
         let mut cfg = ClientConfig::new("skydive-windows/0.1");
@@ -905,6 +906,7 @@ mod tests {
             *front.front.borrow_mut() = Some(crate::backend::FrontApp {
                 binding: None,
                 name: name.into(),
+                ..Default::default()
             })
         };
         let mut report = Report::new(|_| {}, false, "test");

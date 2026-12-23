@@ -81,9 +81,11 @@ from skydive.perception.frame_ring import FrameRing
 from skydive.perception.layout import LayoutError, checked_displays, checked_secure_rects
 from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.audit import AuditLog
+from skydive.policy.front_app import client_app_name
 from skydive.policy.gate import DeciderRequired, Verdict, decider_sees_screen
 from skydive.policy.never_touch import CAPABILITY as NEVER_TOUCH
-from skydive.policy.never_touch import check_session
+from skydive.policy.never_touch import NeverTouch, check_session
+from skydive.policy.recipient import clean_title
 from skydive.policy.redaction import redact
 from skydive.storage import pictures
 from skydive.storage.app_notes import AppNotes
@@ -940,9 +942,13 @@ class Session:
         if not isinstance(held, list) or len(held) > MAX_HELD_KEYS or not all(isinstance(k, str) for k in held):
             raise ValueError("invalid held keys")
         # A report without ax_focus means nothing is focused (or the
-        # client cannot tell): never keep an older focus.
+        # client cannot tell): never keep an older focus. The same for the
+        # window title: never another app's left over from an earlier report.
         self.state.pop("ax_focus", None)
+        self.state.pop("window_title", None)
         self.state.update(d)
+        if "window_title" in self.state:
+            self._keep_window_title()
         self.state_t = time.monotonic()
         if "drive_consent" in d:
             self.consent = d["drive_consent"] is True
@@ -954,6 +960,22 @@ class Session:
                 if self.session_mode == "drive":
                     self.session_mode = "dry-run"
                 self.stop_soon()
+
+    def _keep_window_title(self) -> None:
+        """client.state `window_title` (P-14), untrusted screen text: kept
+        cleaned and capped (policy/recipient.py `clean_title`); anything that
+        is not text is ignored, not an error. Never the title of an app on the
+        never-touch list: a client should not send one, and if it does, the
+        title reaches neither the planner nor the recipient check."""
+        title = clean_title(self.state.pop("window_title", None))
+        if title is None:
+            return
+        # Whose title it is: the shared app's in Private mode, else the app in front.
+        never_touch = list(getattr(self.cfg, "never_touch", []) or [])
+        app = client_app_name(self.platform, self.target_app or self.state.get("frontmost_app"), never_touch)
+        if never_touch and NeverTouch(never_touch).matches(app):
+            return
+        self.state["window_title"] = title
 
     async def _on_command_results(self, d: Event, _kind: str) -> None:
         for r in d["results"]:

@@ -799,6 +799,13 @@ class SessionBrain(Brain):
         name = self.executor.s.state.get("frontmost_app")
         return name if isinstance(name, str) else None
 
+    def window_title(self) -> str | None:
+        """The focused window's title from the client's last report: the
+        shared app's, or the app in front on the whole screen. The session
+        keeps it cleaned and never for a never-touch app (`_on_client_state`)."""
+        title = self.executor.s.state.get("window_title")
+        return title if isinstance(title, str) else None
+
     def notes_app(self) -> str | None:
         """The target app when the session has one (input goes only there),
         else the app the client reports in front."""

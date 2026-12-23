@@ -238,6 +238,8 @@ fn exercise(cfg: ClientConfig, target: Option<TargetBinding>) -> (Brain, Vec<Com
     let front = |name: &str| skydive_client_core::backend::FrontApp {
         binding: target,
         name: name.into(),
+        title: Some("Anna Lee - notepad".into()),
+        ..Default::default()
     };
     c.send_state(vec!["shift".into()], Point { x: 1.0, y: 2.0 }, Some(&front("notepad")))
         .unwrap();

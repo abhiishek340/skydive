@@ -12,6 +12,15 @@ fields the app shows (To, Cc, Bcc, Recipient, "Chat with ...").
 - unsure: the task names a recipient but no field shows one; the evidence
   (that nothing could be checked) goes on the confirmation.
 
+The focused window's title (client.state `window_title`, P-14) is one more
+source, for chat apps that show the contact only as plain text in their
+header ("Anna Lee - WhatsApp"). It is untrusted screen text and never decides
+against an element row: when a row names someone else the line is still a
+mismatch, and a title "Chat with Bob" beside a row that names the recipient
+makes the check unsure. With no row, a title that names the recipient is a
+match, "Chat with Bob" is a mismatch as the same header row would be, and any
+other title (an app or folder name) leaves the check unsure.
+
 It only adds caution: a match never skips a confirmation, and lines that are
 not sends are never checked. Local and offline: no decider call. Field text
 is the app's own (untrusted); it is quoted and capped in the evidence.
@@ -29,6 +38,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 MAX_FIELD = 80  # characters of a field quoted in the evidence
+MAX_TITLE = 200  # characters of a window title the clients send and the brain keeps
 
 # Who the task addresses. Two shapes, the earliest in the task wins:
 # - a send verb, then "to NAME": "reply to Anna", "send the file to Anna Lee";
@@ -62,6 +72,8 @@ _LABELLED = re.compile(r"^\s*(?:to|cc|bcc|recipients?|para)\s*:\s*(?P<who>.+)$",
 # An address in field text, whole: "Anna Lee <anna@example.com>", "anna@example.com, bob@...".
 _EMAIL_IN_FIELD = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _CHAT_HEADER = re.compile(r"^\s*(?:chat|conversation|messages?)\s+with\s+(?P<who>.+)$", re.IGNORECASE)
+# Bidirectional controls: they can make a title read as something it is not.
+_BIDI = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 @dataclass(frozen=True)
@@ -135,23 +147,56 @@ def names_recipient(who: str, recipient: str) -> bool:
     return bool(first) and re.search(rf"(?<!\w){re.escape(first)}(?!\w)", w) is not None
 
 
-def check_target(task: str, elements: Iterable[dict]) -> TargetCheck | None:
-    """The check for a send in `task` against the fields `elements` show;
+def clean_title(title: object) -> str | None:
+    """A window title as the brain keeps it: control characters and line
+    breaks become spaces, bidirectional controls go, runs of spaces are one,
+    at most MAX_TITLE characters. None for anything else, or nothing left."""
+    if not isinstance(title, str):
+        return None
+    text = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in title)
+    text = " ".join(_BIDI.sub("", text).split())[:MAX_TITLE].strip()
+    return text or None
+
+
+def check_target(task: str, elements: Iterable[dict], title: object = None) -> TargetCheck | None:
+    """The check for a send in `task` against the fields `elements` show and
+    the focused window's `title` (untrusted; anything but text is ignored);
     None when the task names no recipient (nothing to check)."""
     recipient = task_recipient(task)
     if recipient is None:
         return None
     fields = recipient_fields(elements)
-    if not fields:
-        return TargetCheck(
-            "unsure", recipient, f"could not check the recipient: no To or chat header field names {recipient!r}"
-        )
-    for label, who in fields:
-        if names_recipient(who, recipient):
+    title = clean_title(title)
+    # "Chat with Bob" says who; any other title might name anything.
+    header = m["who"].strip() if title and (m := _CHAT_HEADER.match(title)) else None
+    quoted = f"window title {title[:MAX_FIELD]!r}" if title else ""
+    if fields:
+        hit = next(((label, who) for label, who in fields if names_recipient(who, recipient)), None)
+        if hit is None:
+            # Element rows name someone else: no title can make this a match.
+            shown = "; ".join(f"{label} {who[:MAX_FIELD]!r}" for label, who in fields[:3])
             return TargetCheck(
-                "match", recipient, f"{label} {who[:MAX_FIELD]!r} matches {recipient!r} (untrusted app text)"
+                "mismatch", recipient, f"the task names {recipient!r} but the app shows {shown} (untrusted app text)"
             )
-    shown = "; ".join(f"{label} {who[:MAX_FIELD]!r}" for label, who in fields[:3])
+        label, who = hit
+        if header is not None and not names_recipient(header, recipient):
+            return TargetCheck(
+                "unsure",
+                recipient,
+                f"{label} {who[:MAX_FIELD]!r} matches {recipient!r} but the {quoted} names someone else "
+                "(untrusted app text)",
+            )
+        return TargetCheck(
+            "match", recipient, f"{label} {who[:MAX_FIELD]!r} matches {recipient!r} (untrusted app text)"
+        )
+    if title and names_recipient(header if header is not None else title, recipient):
+        return TargetCheck("match", recipient, f"{quoted} matches {recipient!r} (untrusted app text)")
+    if header is not None:
+        return TargetCheck(
+            "mismatch",
+            recipient,
+            f"the task names {recipient!r} but the app shows window title {header[:MAX_FIELD]!r} (untrusted app text)",
+        )
     return TargetCheck(
-        "mismatch", recipient, f"the task names {recipient!r} but the app shows {shown} (untrusted app text)"
+        "unsure", recipient, f"could not check the recipient: no To or chat header field names {recipient!r}"
     )

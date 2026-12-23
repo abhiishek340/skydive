@@ -339,7 +339,7 @@
     },
     "ClientState": {
       "x-events": ["client.state"], "x-direction": "client-to-brain", "x-swift": "ClientState",
-      "description": "Sent on change. With a target app, frontmost_app is the target's name or null: another app's name is never sent.",
+      "description": "Sent on change. With a target app, frontmost_app is the target's name or null: another app's name is never sent, nor another app's window_title.",
       "type": "object", "required": ["held", "pointer"], "additionalProperties": false,
       "properties": {
         "held": {"type": "array", "items": {"type": "string"}},
@@ -348,6 +348,7 @@
                     "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
         "drive_consent": {"type": "boolean"},
         "screen_locked": {"type": "boolean", "description": "The screen is locked or the session is inactive: scheduled runs are refused (T11.3)."},
+        "window_title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Optional (P-14). The title of the focused window of the target app (the frontmost app without a target), read on change and at most every state interval: control characters become spaces, bidirectional controls are dropped, runs of spaces become one, at most 200 characters. Never a never-touch app's title, and with a target app never another app's. Absent when there is none to send; the brain then keeps none. Untrusted screen text: the brain checks a send's recipient against it (never over an element row that names someone else) and the planner sees it as untrusted client state."},
         "ax_focus": {"type": "object", "required": ["role", "title"], "additionalProperties": false,
                      "description": "The focused element of the target app (the frontmost app without a target): what Space or Return would press. title is its name (title, description, placeholder, help, else its nearest named ancestor); context is the title and text of the dialog around it. Never a value.",
                      "properties": {"role": {"type": "string"}, "title": {"type": "string"}, "context": {"type": "string"}, "after_cmd": {"type": "string", "description": "cmd_id of the last command the client had run when it read this focus; the brain ignores a focus read that a later focus-moving command may have made stale."}}}

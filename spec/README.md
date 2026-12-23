@@ -93,6 +93,12 @@ into on its own).
 - Accessibility reads only the bound target. Secure text fields and everything
   under them are never read or listed. Another app's name never goes to the
   brain (`client.state.frontmost_app` is the target's name or null).
+- `client.state.window_title` (optional, P-14) is the focused window's title of
+  the target app (the frontmost app without one), cleaned and at most 200
+  characters. A client never sends a never-touch app's title, nor in Private
+  mode another app's; a report without it means there is none. The brain
+  treats it as untrusted screen text: one more source for the pre-send
+  recipient check, never one that outweighs an element row.
 - Esc twice stops everything (`computer.input.nack` with scope `escape`). A client
   that draws clears its drawings on one Esc and says so (`draw.event` cleared).
 - Drawings never post input and are never drawn over a password field.

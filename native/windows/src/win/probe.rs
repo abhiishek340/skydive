@@ -16,8 +16,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW,
-    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -241,8 +241,19 @@ impl WindowList for WinWindows {
     }
 }
 
-/// The app in front (the foreground window's, named by [`winlist::front_app`])
-/// and the pointer, for `client.state`.
+/// The foreground window's title (P-14). For a window of another process
+/// GetWindowTextW reads the caption the system keeps and sends no message,
+/// so a hung app cannot stall the read. 512 UTF-16 units: more than the
+/// 200 characters sent.
+fn window_title(h: HWND) -> Option<String> {
+    let mut buf = [0u16; 512];
+    // SAFETY: buf is a valid out buffer; a stale handle yields 0 characters.
+    let n = unsafe { GetWindowTextW(h, &mut buf) };
+    winlist::window_text(&buf, n)
+}
+
+/// The app in front (the foreground window's, named by [`winlist::front_app`],
+/// with its title) and the pointer, for `client.state`.
 pub struct WinForeground;
 
 impl Foreground for WinForeground {
@@ -252,7 +263,9 @@ impl Foreground for WinForeground {
         if h.0.is_null() {
             return None;
         }
-        winlist::front_app(&owner_window(h), &start_time, &image_path)
+        let mut app = winlist::front_app(&owner_window(h), &start_time, &image_path)?;
+        app.title = window_title(h);
+        Some(app)
     }
 
     fn pointer(&mut self) -> Option<Point> {

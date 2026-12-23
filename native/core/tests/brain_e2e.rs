@@ -402,6 +402,7 @@ fn the_app_in_front_a_windows_client_reports_gets_its_policy_from_the_real_brain
         *reader.front.borrow_mut() = front.map(|name| skydive_client_core::backend::FrontApp {
             binding: None,
             name: name.into(),
+            ..Default::default()
         });
         backends.front = Some(Box::new(reader));
         let mut cfg = ClientConfig::new("skydive-windows/0.1");

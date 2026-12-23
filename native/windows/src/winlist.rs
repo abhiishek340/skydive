@@ -225,7 +225,20 @@ pub fn front_app(
     Some(FrontApp {
         binding: start_time(pid).map(|start_time| TargetBinding { pid, start_time }),
         name: name.to_string(),
+        names: AppNames {
+            names: vec![name.to_string()],
+            image: Some(path.clone()),
+        },
+        title: None,
     })
+}
+
+/// A window title as GetWindowTextW wrote it (`n` UTF-16 units of `buf`),
+/// for `client.state.window_title` (P-14); None when empty. The session
+/// cleans it and sends it only as privacy::title_for_wire allows.
+pub fn window_text(buf: &[u16], n: i32) -> Option<String> {
+    let n = usize::try_from(n).ok()?.min(buf.len());
+    (n > 0).then(|| String::from_utf16_lossy(&buf[..n]))
 }
 
 #[cfg(test)]
@@ -462,7 +475,13 @@ mod tests {
                     pid: 10,
                     start_time: 100
                 }),
-                name: "notepad".into()
+                name: "notepad".into(),
+                // The never-touch list is checked against the image path too.
+                names: AppNames {
+                    names: vec!["notepad".into()],
+                    image: Some(r"C:\Windows\System32\notepad.exe".into()),
+                },
+                title: None,
             })
         );
         let mut frame = raw(2, 500, [0, 0, 10, 10]);
@@ -480,17 +499,28 @@ mod tests {
             ..raw(3, 11, [0, 0, 1, 1])
         };
         let image11 = |_| Some(r"C:\x\calc.exe".to_string());
-        assert_eq!(
-            front_app(&unreadable, &start, &image11),
-            Some(FrontApp {
-                binding: None,
-                name: "calc".into()
-            })
-        );
+        let calc = front_app(&unreadable, &start, &image11).unwrap();
+        assert_eq!((calc.binding, calc.name.as_str()), (None, "calc"));
         // No process, no image, or an image without a file name: unknown.
         assert_eq!(front_app(&raw(4, 0, [0, 0, 1, 1]), &start, &image), None);
         assert_eq!(front_app(&raw(5, 99, [0, 0, 1, 1]), &start, &image), None);
         assert_eq!(front_app(&raw(6, 77, [0, 0, 1, 1]), &start, &image), None);
+    }
+
+    /// P-14: the foreground window's title as GetWindowTextW wrote it.
+    #[test]
+    fn window_text_reads_what_get_window_text_wrote() {
+        let buf: Vec<u16> = "Anna Lee - WhatsApp\0junk".encode_utf16().collect();
+        assert_eq!(window_text(&buf, 19).as_deref(), Some("Anna Lee - WhatsApp"));
+        assert_eq!(window_text(&buf, 0), None, "no title");
+        assert_eq!(window_text(&buf, -1), None, "an error");
+        assert_eq!(
+            window_text(&buf[..4], 400).as_deref(),
+            Some("Anna"),
+            "never past the buffer"
+        );
+        let lone = [0x41, 0xD800, 0x42];
+        assert_eq!(window_text(&lone, 3).as_deref(), Some("A\u{FFFD}B"), "a lone surrogate");
     }
 
     /// P-08: the window stack never-touch apps are matched against.

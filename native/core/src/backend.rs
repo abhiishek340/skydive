@@ -2,7 +2,7 @@
 //! implements them for tests on any OS.
 
 use crate::frame_gate::PixelLayout;
-use crate::never_touch::AppWindow;
+use crate::never_touch::{AppNames, AppWindow};
 use crate::open::{AppEntry, Catalog, OpenTarget};
 use crate::overlay::Shape;
 use crate::plan::PlannedEvent;
@@ -224,8 +224,9 @@ pub trait Input {
     fn let_go(&mut self) -> Result<Vec<String>, String>;
 }
 
-/// The app that has the foreground, for `client.state` (`frontmost_app`).
-#[derive(Debug, Clone, PartialEq)]
+/// The app that has the foreground, for `client.state` (`frontmost_app`
+/// and `window_title`).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FrontApp {
     /// Its instance; None when its start time could not be read (it then
     /// never counts as the Private-mode target).
@@ -235,6 +236,15 @@ pub struct FrontApp {
     /// stem on Windows; on Linux /proc/PID/comm, or the executable's file
     /// name when comm is the kernel's 15-byte cut of it.
     pub name: String,
+    /// Every name it answers to, which the never-touch list is checked
+    /// against besides `name` (Windows: the image path too; Linux: process
+    /// names, then WM_CLASS).
+    pub names: AppNames,
+    /// The foreground window's title as the OS gives it (Windows
+    /// GetWindowTextW, X11 `_NET_WM_NAME`); None when it has none or it
+    /// cannot be read. Sent cleaned, and only as
+    /// [`crate::privacy::title_for_wire`] allows (P-14).
+    pub title: Option<String>,
 }
 
 /// Which app is in front, read for `client.state`. Windows: the foreground

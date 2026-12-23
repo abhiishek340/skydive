@@ -7,6 +7,7 @@
 //! More than one instance is refused: the user must pick one.
 
 use skydive_client_core::backend::FrontApp;
+use skydive_client_core::never_touch::AppNames;
 use skydive_client_core::privacy::TargetBinding;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +39,19 @@ pub fn front_app(pid: Option<u32>, names: Vec<String>, start_time: &dyn Fn(u32) 
                 start_time: start_time(pid)?,
             })
         }),
+        // Every name, for the never-touch list (a WM_CLASS names it too).
+        names: AppNames { names, image: None },
+        title: None,
     })
+}
+
+/// A window title from its `_NET_WM_NAME` (UTF-8, invalid bytes replaced),
+/// for `client.state.window_title` (P-14); None when empty. The session
+/// cleans it and sends it only as privacy::title_for_wire allows.
+pub fn window_title(utf8: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(utf8);
+    let text = text.trim_end_matches('\0');
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// The instance `--private QUERY` names, with the app's name the session
@@ -191,20 +204,34 @@ mod tests {
             front_app(Some(7), names(&["gedit", "gedit", "org.gnome.gedit"]), &start),
             Some(FrontApp {
                 binding: Some(TargetBinding { pid: 7, start_time: 70 }),
-                name: "gedit".into()
+                name: "gedit".into(),
+                // Every name goes along, for the never-touch list.
+                names: AppNames {
+                    names: names(&["gedit", "gedit", "org.gnome.gedit"]),
+                    image: None
+                },
+                title: None,
             })
         );
         // No _NET_WM_PID: named by WM_CLASS, no instance (never the target).
-        assert_eq!(
-            front_app(None, names(&["", "xterm", "XTerm"]), &start),
-            Some(FrontApp {
-                binding: None,
-                name: "xterm".into()
-            })
-        );
+        let xterm = front_app(None, names(&["", "xterm", "XTerm"]), &start).unwrap();
+        assert_eq!((xterm.binding, xterm.name.as_str()), (None, "xterm"));
         assert_eq!(front_app(Some(9), names(&["vim"]), &start).unwrap().binding, None);
         assert_eq!(front_app(Some(7), names(&[" ", ""]), &start), None);
         assert_eq!(front_app(None, Vec::new(), &start), None);
+    }
+
+    /// P-14: the active window's `_NET_WM_NAME`.
+    #[test]
+    fn window_title_reads_net_wm_name() {
+        assert_eq!(
+            window_title("Anna Lee - Signal".as_bytes()).as_deref(),
+            Some("Anna Lee - Signal")
+        );
+        assert_eq!(window_title(b"Zo\xc3\xab\0").as_deref(), Some("Zoë"), "a trailing NUL");
+        assert_eq!(window_title(b"A\xffB").as_deref(), Some("A\u{FFFD}B"), "invalid UTF-8");
+        assert_eq!(window_title(b""), None);
+        assert_eq!(window_title(b"\0"), None);
     }
 
     /// spec/app-name-vectors.json, shared with `skydive run`'s reader of the

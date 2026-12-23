@@ -183,6 +183,10 @@ public final class ClientSession {
     var lastState: ClientState?
     var lastFocus: (role: String, title: String, context: String)?
     var lastFocusAfter: String?  // the last command run when `lastFocus` was read
+    /// The newest read of the focused window's title (P-14), read with the
+    /// focus, and what decides the title `client.state` carries.
+    var lastTitleRead: WindowTitleRead?
+    var titleReporter = WindowTitleReporter()
     var lastRanCmd: String?  // cmd_id of the last command this client finished
     var readingFocus = false
     var stateTimer: Timer?
@@ -896,15 +900,20 @@ public final class ClientSession {
         // Each read carries the last command that had run when it started
         // (`after_cmd`): the brain discards a read that a later focus-moving
         // command may have made stale, however late the read arrives.
-        if AXPermission.trusted, !readingFocus {
+        // The focused window's title (P-14) is read with it, from the same app
+        // (never a never-touch app's: AXSearch.app skips those).
+        let trusted = AXPermission.trusted
+        let app = trusted ? AXSearch.app(target: config.targetApp, bound: capturer?.bound, neverTouch: neverTouch) : nil
+        if trusted, !readingFocus {
             readingFocus = true
-            let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound, neverTouch: neverTouch)
             let after = lastRanCmd
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let f = AXSearch.focus(of: app)
+                let t = AXSearch.windowTitle(of: app)
                 DispatchQueue.main.async {
                     self?.lastFocus = f
                     self?.lastFocusAfter = after
+                    self?.lastTitleRead = t
                     self?.readingFocus = false
                 }
             }
@@ -914,6 +923,11 @@ public final class ClientSession {
                             axFocus: focus.map { ($0.role, $0.title) }, focusContext: focus?.context,
                             focusAfterCmd: lastFocusAfter)
         s.screen_locked = screenLocked ? true : nil
+        // Only a read of the app that may be read now, never a listed app's,
+        // and in Private mode only the target's; changes at most once a second.
+        s.window_title = titleReporter.report(lastTitleRead, current: app?.processIdentifier,
+                                              target: config.isPrivate ? .some(targetPID) : nil,
+                                              neverTouch: neverTouch, now: ProcessInfo.processInfo.systemUptime)
         // Only on change, and the pointer only coarsely, to keep traffic low.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)

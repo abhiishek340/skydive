@@ -137,6 +137,17 @@ public enum AXSearch {
         return (role, title, context)
     }
 
+    /// The title (AXTitle) of the app's focused window, with the app it came
+    /// from (P-14). The caller cleans it and decides whether it may be sent
+    /// (`WindowTitleReporter`). nil without an app.
+    public static func windowTitle(of a: NSRunningApplication?) -> WindowTitleRead? {
+        guard let a else { return nil }
+        let root = AXNode.application(pid: a.processIdentifier)
+        AXUIElementSetMessagingTimeout(root.element, 0.1)
+        let title = root.node(kAXFocusedWindowAttribute)?.string(kAXTitleAttribute)
+        return WindowTitleRead(pid: a.processIdentifier, name: a.localizedName, bundleID: a.bundleIdentifier, title: title)
+    }
+
     /// The app's on-screen window rectangles in frame pixels (the same
     /// rectangles the capture mask keeps), so the brain can check that a
     /// frame shows nothing outside them.

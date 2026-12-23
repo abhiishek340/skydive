@@ -180,9 +180,10 @@ pub struct Client<T: Transport> {
     /// does not say where the pointer is.
     agent_point: Option<(f64, f64)>,
     /// When the app in front was last read, and what `client.state` last
-    /// said (its `frontmost_app` and `held`): sent again only on a change.
+    /// said (its `frontmost_app`, `window_title` and `held`): sent again only
+    /// on a change, so a title is read and sent at most once per interval.
     state_read: Option<Instant>,
-    reported: Option<(Option<String>, Vec<String>)>,
+    reported: Option<(Option<String>, Option<String>, Vec<String>)>,
     pointer: Point,
     /// Why the password-field check could not run, each said once in `log`.
     secure_unknown: Vec<String>,
@@ -1410,19 +1411,21 @@ impl<T: Transport> Client<T> {
         }
         let now = (
             privacy::frontmost_for_wire(front.as_ref(), &self.cfg.scope),
+            privacy::title_for_wire(front.as_ref(), &self.cfg.scope, &self.never_touch),
             self.b.input.held(),
         );
         if self.reported.as_ref() == Some(&now) {
             return Ok(false);
         }
-        self.send_state(now.1.clone(), self.pointer, front.as_ref())?;
+        self.send_state(now.2.clone(), self.pointer, front.as_ref())?;
         self.reported = Some(now);
         Ok(true)
     }
 
     /// `client.state` with the pointer and held keys. `frontmost` is the app
-    /// in front; in Private mode only the target's name is ever sent
-    /// (privacy::frontmost_for_wire).
+    /// in front; in Private mode only the target's name and window title are
+    /// ever sent, and never a never-touch app's title
+    /// (privacy::frontmost_for_wire, privacy::title_for_wire).
     pub fn send_state(
         &mut self,
         held: Vec<String>,
@@ -1434,6 +1437,7 @@ impl<T: Transport> Client<T> {
             frontmost_app: privacy::frontmost_for_wire(frontmost, &self.cfg.scope),
             pointer,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
+            window_title: privacy::title_for_wire(frontmost, &self.cfg.scope, &self.never_touch),
         };
         self.send(ev::CLIENT_STATE, &state)
     }

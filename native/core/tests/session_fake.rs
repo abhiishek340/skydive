@@ -977,15 +977,23 @@ fn client_state_never_names_another_app() {
     let other = FrontApp {
         binding: Some(TargetBinding { pid: 7, start_time: 7 }),
         name: "notepad".into(),
+        title: Some("Anna - notes.txt".into()),
+        ..Default::default()
     };
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(&other)).unwrap();
-    assert_eq!(brain.expect("client.state")["frontmost_app"], Value::Null);
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], Value::Null);
+    assert!(state.get("window_title").is_none(), "nor its window title");
     let me = FrontApp {
         binding: Some(APP),
         name: "fixtureapp".into(),
+        title: Some("Chat with Anna".into()),
+        ..Default::default()
     };
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(&me)).unwrap();
-    assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], json!("FixtureApp"));
+    assert_eq!(state["window_title"], json!("Chat with Anna"));
 }
 
 /// A session whose OS tells which app is in front (fakes::FakeForeground).
@@ -993,6 +1001,16 @@ fn session_with_front(
     mode: Mode,
     private: bool,
     interval: Duration,
+) -> (Client<MemTransport>, Brain, FakeHandles, fakes::FakeForeground) {
+    session_with_front_and_list(mode, private, interval, json!(null))
+}
+
+/// [`session_with_front`] with a never-touch list in `session.created`.
+fn session_with_front_and_list(
+    mode: Mode,
+    private: bool,
+    interval: Duration,
+    never_touch: Value,
 ) -> (Client<MemTransport>, Brain, FakeHandles, fakes::FakeForeground) {
     let (client_end, brain_end) = mem_pair();
     let (mut backends, handles) = fakes::backends(private.then_some(APP));
@@ -1013,7 +1031,11 @@ fn session_with_front(
     // Before the session exists nothing is read or sent.
     assert!(!c.report_state().unwrap());
     assert_eq!(*front.reads.borrow(), 0);
-    brain.say("session.created", json!({"session": "s_1", "brain": "skydive/0.1"}));
+    let mut created = json!({"session": "s_1", "brain": "skydive/0.1"});
+    if !never_touch.is_null() {
+        created["never_touch"] = never_touch;
+    }
+    brain.say("session.created", created);
     c.start(Duration::from_secs(1)).unwrap();
     brain.expect("session.create");
     (c, brain, handles, front)
@@ -1023,7 +1045,131 @@ fn app(binding: Option<TargetBinding>, name: &str) -> Option<FrontApp> {
     Some(FrontApp {
         binding,
         name: name.into(),
+        ..Default::default()
     })
+}
+
+fn titled(binding: Option<TargetBinding>, name: &str, title: &str) -> Option<FrontApp> {
+    Some(FrontApp {
+        binding,
+        name: name.into(),
+        title: Some(title.into()),
+        ..Default::default()
+    })
+}
+
+#[test]
+fn full_screen_sends_the_window_title_on_change_cleaned_and_capped() {
+    let (mut c, mut brain, _h, front) = session_with_front(Mode::DryRun, false, Duration::ZERO);
+    *front.front.borrow_mut() = titled(None, "whatsapp", "Anna Lee - WhatsApp");
+    assert!(c.report_state().unwrap());
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], json!("whatsapp"));
+    assert_eq!(state["window_title"], json!("Anna Lee - WhatsApp"));
+    // Unchanged: nothing more goes out.
+    assert!(!c.report_state().unwrap());
+    // The title alone changing (another chat in the same app) is a change.
+    *front.front.borrow_mut() = titled(None, "whatsapp", "Bob - WhatsApp");
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["window_title"], json!("Bob - WhatsApp"));
+    // Control and bidirectional characters go; at most 200 characters.
+    let long = format!("Anna\u{1b}[2J\n\u{202e}{}", "é".repeat(500));
+    *front.front.borrow_mut() = titled(None, "whatsapp", &long);
+    assert!(c.report_state().unwrap());
+    let sent = brain.expect("client.state")["window_title"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(sent.starts_with("Anna [2J é"));
+    assert_eq!(sent.chars().count(), 200);
+    // A title with nothing left, or none at all: the key is left out.
+    *front.front.borrow_mut() = titled(None, "whatsapp", " \u{0}\t ");
+    assert!(c.report_state().unwrap());
+    assert!(brain.expect("client.state").get("window_title").is_none());
+    *front.front.borrow_mut() = app(None, "whatsapp");
+    assert!(!c.report_state().unwrap(), "no title either way: no change");
+    assert!(brain.idle());
+}
+
+#[test]
+fn a_window_title_change_is_sent_at_most_once_per_interval() {
+    let (mut c, mut brain, _h, front) = session_with_front(Mode::DryRun, false, Duration::from_millis(150));
+    *front.front.borrow_mut() = titled(None, "code", "main.rs");
+    assert!(c.report_state().unwrap());
+    brain.expect("client.state");
+    // A title that changes on every keystroke is read once per interval.
+    for i in 0..5 {
+        *front.front.borrow_mut() = titled(None, "code", &format!("● main.rs {i}"));
+        assert!(!c.report_state().unwrap(), "within the interval");
+    }
+    assert!(brain.idle());
+    std::thread::sleep(Duration::from_millis(160));
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["window_title"], json!("● main.rs 4"));
+    assert_eq!(*front.reads.borrow(), 2);
+}
+
+#[test]
+fn a_never_touch_apps_window_title_is_never_sent() {
+    let list = json!(["KeePassXC", r"C:\Program Files\Vault\vault.exe"]);
+    let (mut c, mut brain, _h, front) = session_with_front_and_list(Mode::DryRun, false, Duration::ZERO, list);
+    *front.front.borrow_mut() = titled(None, "whatsapp", "Anna Lee - WhatsApp");
+    assert!(c.report_state().unwrap());
+    assert_eq!(
+        brain.expect("client.state")["window_title"],
+        json!("Anna Lee - WhatsApp")
+    );
+    // Listed by the name the session reports.
+    *front.front.borrow_mut() = titled(None, "keepassxc", "Passwords.kdbx - KeePassXC");
+    assert!(c.report_state().unwrap());
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], json!("keepassxc"));
+    assert!(state.get("window_title").is_none());
+    // Listed by another name it answers to (a Windows image path, a WM_CLASS).
+    let mut vault = titled(None, "vault", "Anna's logins").unwrap();
+    vault.names = skydive_client_core::never_touch::AppNames {
+        names: vec!["vault".into()],
+        image: Some(r"C:\Program Files\Vault\vault.exe".into()),
+    };
+    *front.front.borrow_mut() = Some(vault);
+    assert!(c.report_state().unwrap());
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], json!("vault"));
+    assert!(state.get("window_title").is_none());
+    let mut kp = titled(None, "kp2", "Anna's logins").unwrap();
+    kp.names = skydive_client_core::never_touch::AppNames {
+        names: vec!["kp2".into(), "keepassxc".into(), "KeePassXC".into()],
+        image: None,
+    };
+    *front.front.borrow_mut() = Some(kp);
+    assert!(c.report_state().unwrap());
+    assert!(brain.expect("client.state").get("window_title").is_none());
+    assert!(brain.idle());
+}
+
+#[test]
+fn private_mode_never_sends_another_apps_window_title() {
+    let (mut c, mut brain, _h, front) = session_with_front(Mode::DryRun, true, Duration::ZERO);
+    *front.front.borrow_mut() = titled(Some(TargetBinding { pid: 8, start_time: 8 }), "mail", "Anna - Inbox");
+    assert!(c.report_state().unwrap());
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], Value::Null);
+    assert!(state.get("window_title").is_none());
+    // Another title in another app: still nothing to say.
+    *front.front.borrow_mut() = titled(Some(TargetBinding { pid: 8, start_time: 8 }), "mail", "Bob - Inbox");
+    assert!(!c.report_state().unwrap());
+    // The same pid with another start time is another instance: not the target.
+    let reused = TargetBinding {
+        pid: APP.pid,
+        start_time: APP.start_time + 1,
+    };
+    *front.front.borrow_mut() = titled(Some(reused), "fixtureapp", "Anna - Inbox");
+    assert!(!c.report_state().unwrap());
+    assert!(brain.idle());
+    // The target in front: its own title.
+    *front.front.borrow_mut() = titled(Some(APP), "fixtureapp", "Chat with Anna");
+    assert!(c.report_state().unwrap());
+    assert_eq!(brain.expect("client.state")["window_title"], json!("Chat with Anna"));
 }
 
 #[test]
