@@ -13,8 +13,14 @@ validates against the schema; binary frames carry media with a 13-byte header
 - One `$defs` entry per payload, with `x-events` (the event names that use it),
   `x-direction` (`client-to-brain` or `brain-to-client`), `x-swift` (the
   Swift type) and `examples`.
-- `x-media`, `x-modes` (`dry-run` is the default), `x-capabilities`,
-  `x-client-errors` and `x-observed-via`: the enumerations clients share.
+- `x-media`, `x-modes` (`dry-run` is the default), `x-capabilities` and
+  `x-observed-via`: the enumerations clients share.
+- `x-client-errors`: every code a client puts before the `:` of a command
+  result's `error`, with what it means. An error with no listed code (an OS
+  failure such as "could not create the event", or a platform prefix such as
+  `input:`, `x11:` or `at-spi:`) is a failure the brain does not recover from.
+  `engine/tests/gateway/test_client_error_codes.py` checks the macOS, Windows
+  and Linux sources and the brain's tables against this list.
 - `x-draw`: drawing on screen (shapes, ink, the answer card): the lines, options,
   limits and user controls. The macOS client implements it; Windows and Linux
   are marked TODO there and do not send the `draw` capability yet.
