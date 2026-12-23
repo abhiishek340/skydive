@@ -42,3 +42,18 @@ def test_plain_text_into_an_ordinary_field_still_has_no_target():
 def test_spaced_text_targets_the_focused_field_as_before():
     _, p = plan(SEARCH, "Jev Bob")
     assert p["targets"] == [SEARCH]
+
+
+def test_plain_text_after_a_click_on_no_text_field_asks_until_focus_is_reported():
+    """No table lists a password field, so a click on one lands on nothing
+    the brain can name: plain text typed after it asks (focus_unknown) until
+    a focus report counts (tests/policy/test_gate_password_after_click.py)."""
+    brain, *_ = make('done "x"\n')
+    brain.client_focus = lambda: None
+    assert "focus_unknown" not in brain._plan(parse_line('type "hunter2"'))  # nothing moved focus
+    brain._plan(parse_line("click 10 10"))
+    assert brain._plan(parse_line('type "hunter2"'))["focus_unknown"] is True
+    brain.input.new_turn(set())
+    brain.client_focus = lambda: SEARCH
+    assert "focus_unknown" not in brain._plan(parse_line('type "Jev"'))
+    assert not brain.input.focus_unnamed  # the report counted

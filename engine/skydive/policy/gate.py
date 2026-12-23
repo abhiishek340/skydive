@@ -326,9 +326,12 @@ def leaves_field_at(text: str) -> int:
     return -1
 
 
-def _tab_then_press(text: str) -> bool:
+def _types_after_leaving(text: str) -> bool:
+    """Text that types on after a Tab, Escape or other key that can move
+    focus: the rest goes to an element the brain cannot name, which may be a
+    password field (a space or line break there presses it)."""
     i = leaves_field_at(text)
-    return i >= 0 and (" " in text[i:] or has_line_break(text[i:]))
+    return i >= 0 and any(ch in LINE_BREAKS or unicodedata.category(ch) != "Cc" for ch in text[i + 1 :])
 
 
 _unside = unside  # rightcmd -> cmd (policy/action.py)
@@ -971,6 +974,7 @@ class SafetyGate:
         allow_fast: bool = True,
         recipient: TargetCheck | None = None,
         unsure: str = "",
+        focus_unknown: bool = False,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -986,12 +990,15 @@ class SafetyGate:
 
         `recipient`: the pre-send target check of the line (T8.3), applied
         when the line is a send. `unsure`: why the line acts on a target the
-        decider was unsure of (T8.4); it then asks.
+        decider was unsure of (T8.4); it then asks. `focus_unknown`: typed
+        text goes where an earlier pixel click or Tab left focus on an element
+        the brain cannot name, which may be a password field (no element table
+        lists one); it asks like spaced text with unknown focus.
 
         Fails closed (D-007): when a stage cannot judge (raises), the action
         asks, with stage "error"."""
         try:
-            v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast)
+            v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast, focus_unknown)
             v = self._target_stage(self._apply_app_policy(cmd, v), recipient)
             return self._unsure_stage(v, unsure)
         except asyncio.CancelledError:
@@ -1023,6 +1030,7 @@ class SafetyGate:
         targets: Sequence[dict],
         held: Iterable[str],
         allow_fast: bool,
+        focus_unknown: bool = False,
     ) -> Verdict:
         findings = self.findings(cmd, under, targets, held)
 
@@ -1060,11 +1068,17 @@ class SafetyGate:
         score, ms, backend, seen = result.score, result.ms, result.backend, result.seen
         # Trust a back-out name (Cancel) only when a model saw the button (S-14).
         floor = self.floor(cmd, under, targets, back_out_ok=seen)
-        if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
+        if (
+            not floor
+            and (presses_focus(cmd) or focus_unknown)
+            and not command_element(cmd)
+            and not targets
+            and not under
+        ):
             floor = "the focused element is unknown"
-        if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):
-            # Tab moves focus mid-text; the space or line break after it
-            # presses whatever took focus.
+        if not floor and cmd.verb in TEXT_VERBS and _types_after_leaving(cmd.args["text"]):
+            # Tab moves focus mid-text; the text after it types into (and a
+            # space or line break presses) whatever took focus.
             floor = "the focused element is unknown"
         if score is None:
             # No usable score (a broken decider, see risk()): ask rather

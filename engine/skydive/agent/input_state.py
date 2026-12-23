@@ -38,11 +38,30 @@ def moves_focus(cmd: Command) -> bool:
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
 
 
+def unnames_focus(cmd: Command) -> bool:
+    """A line after which focus may be on an unlisted password field: a
+    pixel click (on no listed text field), a Tab, or typed text that can
+    leave its field. Password fields are never in the element table, so a
+    click on one lands on nothing the brain can name."""
+    v, a = cmd.verb, cmd.args
+    if v in ("click", "double"):
+        return True
+    if v in ("el_type", "type"):
+        return leaves_field_at(a["text"]) >= 0
+    if v == "press":
+        return "tab" in a["keys"]
+    return v == "hold" and a.get("key") == "tab"
+
+
 @dataclass
 class InputState:
     # Planned: as it will be once the lines assessed so far have run.
     pointer_at: Point | None = None
     focus: dict | None = None  # planned keyboard focus; None = unknown
+    # A pixel click or a Tab left focus on an element the brain cannot name.
+    # It may be a password field, which no element table lists, so plain
+    # typed text asks until focus is named again or the client reports it.
+    focus_unnamed: bool = False
     client_stale: bool = False  # a line planned this turn moves focus: the client's report is old
     planned_held: set[str] = field(default_factory=set)  # keys held once the planned lines have run
     hold_points: dict[int, Point | None] = field(default_factory=dict)  # id(hold mouse line) -> where it presses
@@ -99,6 +118,10 @@ class InputState:
                 self.focus = el if el and el.get("role") in TEXT_ROLES else None
             else:
                 self.focus = None
+            if self.focus is not None:
+                self.focus_unnamed = False
+            elif unnames_focus(cmd):
+                self.focus_unnamed = True
 
     def press_point(self, cmd: Command) -> Point | None:
         """Where a planned `hold mouse` line presses (once: it is forgotten)."""

@@ -183,6 +183,9 @@ class Observer(BrainState):
         v, a = cmd.verb, cmd.args
         held = frozenset(self.input.planned_held)
         out: list[dict | None] = []
+        focus_unknown = False
+        if self.input.focus_unnamed and not self.input.client_stale and self.client_focus() is not None:
+            self.input.focus_unnamed = False  # the client reported focus since
         focus_key = (v == "press" and bool(set(a["keys"]) & FOCUS_KEYS)) or (v == "hold" and a.get("key") in FOCUS_KEYS)
         if v in ("click", "double") and "x" in a:
             out.append(self._hit(a["x"], a["y"]))
@@ -199,10 +202,17 @@ class Observer(BrainState):
         elif v == "type":
             # Any text typed into a password field asks (CREDENTIALS), however
             # it looks: the focused element counts when it is one.
-            out += [f for f in self._focused() if secure_field(f)]
+            focused = self._focused()
+            out += [f for f in focused if secure_field(f)]
+            # After a pixel click or a Tab that left focus unnamed, the field
+            # may be a password field (no table lists one) and no client
+            # report has said otherwise: ask, as spaced text already does.
+            focus_unknown = not focused and self.input.focus_unnamed
         targets = [e for e in out if e]
         self.input.advance(cmd, targets, focus_key)
         plan: dict = {"targets": targets, "held": held}
+        if focus_unknown:
+            plan["focus_unknown"] = True  # only when it asks
         if (check := self._recipient_check(cmd)) is not None:
             plan["recipient"] = check  # only when the task names a recipient
         if unsure := self._unsure_about(cmd):
