@@ -44,7 +44,11 @@ OPEN = [
     ("open Visual Studio Code", 'open "Visual Studio Code"'),
     ('open "Visual Studio Code"', 'open "Visual Studio Code"'),
     ("open 'Downloads'", 'open "Downloads"'),
-    ("open the Downloads folder", 'open "Downloads"'),
+    ("open the Downloads folder", 'open "Downloads folder"'),
+    ("open my Music folder", 'open "Music folder"'),  # the folder, never the Music app
+    ("open the home folder", 'open "home folder"'),
+    ("open the Home app", 'open "Home"'),
+    ("open ~/Projects folder", 'open "~/Projects"'),
     ("open Notes application", 'open "Notes"'),
     ("Hey SkyDive, open Safari", 'open "Safari"'),
     ("open App Store", 'open "App Store"'),
@@ -59,7 +63,7 @@ OPEN = [
     ("open safari again", 'open "safari"'),
     ("open Safari again, please", 'open "Safari"'),
     ("can you open up Safari?", 'open "Safari"'),
-    ("open up the Downloads folder", 'open "Downloads"'),
+    ("open up the Downloads folder", 'open "Downloads folder"'),
     ("open google.com now", 'open "https://google.com"'),
     ("Open google.com.", 'open "https://google.com"'),
     ("open GeForce NOW", 'open "GeForce NOW"'),  # in capitals it is the app's name

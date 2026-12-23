@@ -1,6 +1,7 @@
 """Instant commands: a small English grammar matched before any model call.
 
-    open <app or folder>       -> open "<name>"  ("open up Safari", "open Safari now/again")
+    open <app or folder>       -> open "<name>"  ("open up Safari", "open Safari now/again";
+                                  "the Music folder" -> open "Music folder": a bare "Music" is the app)
     switch [back] to <app>     -> open "<app>"   (open brings a running app forward; never a
                                   folder, a tab, a window or a mode: those go to the model)
     scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
@@ -152,6 +153,9 @@ def _app_name(rest: str) -> str | None:
         name = q.strip()  # open "Visual Studio Code"
     name = re.sub(r"^(the|my)\s+", "", name, flags=re.I).strip()
     name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
+    # "the Music folder" must reach the client as a folder: a bare "Music" is the Music app.
+    # A path is a folder already.
+    folder = re.search(r"\s+folder$", name, flags=re.I) is not None and not re.match(r"~|.*/", name)
     name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
     if (
         not name
@@ -163,7 +167,7 @@ def _app_name(rest: str) -> str | None:
         or name.lower() in _NOT_A_NAME
     ):
         return None
-    return name
+    return f"{name} folder" if folder else name
 
 
 def _open_intent(name: str) -> Intent:
@@ -280,7 +284,13 @@ def match(
 
     if (m := _SWITCH.fullmatch(s)) and not _TAB.match(low):
         name = _app_name(m[1])
-        if name is None or _SWITCH_NOT_APP.search(m[1]) or name.lower() in _SWITCH_FOLDERS or instant_link(name):
+        if (
+            name is None
+            or name.lower().endswith(" folder")
+            or _SWITCH_NOT_APP.search(m[1])
+            or name.lower() in _SWITCH_FOLDERS
+            or instant_link(name)
+        ):
             return None  # a folder, a tab, a mode or a web address: not switching apps
         return Intent("open", text=name)
 
