@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import os
 import sqlite3
 import sys
 from collections.abc import Callable
@@ -32,6 +33,10 @@ def _command(module: str, name: str) -> Callable[[argparse.Namespace], int | Non
     run.__name__ = run.__qualname__ = name
     run.__doc__ = f"skydive.interfaces.commands.{module}.{name}"
     return run
+
+
+DEFAULT_PORT = 8765
+PORT_HELP = f"the brain's port (default: $SKYDIVE_PORT, else {DEFAULT_PORT})"
 
 
 cmd_run = _command("run", "cmd_run")
@@ -59,6 +64,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--version", action="version", version=f"skydive {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    def port_number(text: str) -> int:
+        """A TCP port: 1 to 65535 (0 would listen on a random port the token
+        file and the startup line do not name)."""
+        try:
+            port = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"invalid port {text!r}") from None
+        if not 1 <= port <= 65535:
+            raise argparse.ArgumentTypeError(f"{port} is not a port from 1 to 65535")
+        return port
+
+    def add_port(parser: argparse.ArgumentParser) -> None:
+        """`--port` for serve and doctor alike: the flag, else SKYDIVE_PORT (as
+        the MCP server and the control-socket scripts read it), else 8765. The
+        default is a string so argparse checks it like a typed value, and only
+        for the command that runs: a bad SKYDIVE_PORT never breaks `skydive run`."""
+        default = os.environ.get("SKYDIVE_PORT", "").strip() or str(DEFAULT_PORT)
+        parser.add_argument("--port", type=port_number, default=default, help=PORT_HELP)
 
     def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--config", help="TOML config path")
@@ -115,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="save a redacted diagnostics zip for a bug report (default: a dated file here); nothing is uploaded",
     )
     d.add_argument("--brain-log", metavar="PATH", help="the brain log to include (default: the app's brain.log)")
+    add_port(d)
     d.set_defaults(func=cmd_doctor)
 
     m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
@@ -161,17 +186,6 @@ def build_parser() -> argparse.ArgumentParser:
     lb.add_argument("--json", help="also copy results.json here")
     b.set_defaults(func=cmd_bench)
 
-    def port_number(text: str) -> int:
-        """A TCP port: 1 to 65535 (0 would listen on a random port the token
-        file and the startup line do not name)."""
-        try:
-            port = int(text)
-        except ValueError:
-            raise argparse.ArgumentTypeError(f"invalid port {text!r}") from None
-        if not 1 <= port <= 65535:
-            raise argparse.ArgumentTypeError(f"{port} is not a port from 1 to 65535")
-        return port
-
     serve = sub.add_parser("serve", help="listen for v1 app sessions")
     serve.add_argument(
         "--fallback",
@@ -180,7 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="a planner tried when the chosen one is busy or down (repeatable, in order; replaces the config's list)",
     )
     serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=port_number, default=8765)
+    add_port(serve)
     serve.add_argument(
         "--allow-unauthenticated",
         action="store_true",

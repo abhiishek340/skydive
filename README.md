@@ -15,7 +15,7 @@ check, risky ones wait for your approval, and Esc twice stops everything.
 | **See the screen** | Only changed frames, downscaled, plus the app's accessibility elements as a numbered list. On-device text recognition fills in when an app exposes few. |
 | **Act** | **Dry-run** (shows the plan, posts nothing), **Background** (acts in one app, pointer stays put), **Drive** (real mouse and keyboard, opt-in), **Guide** (points and draws, never acts). |
 | **Any model** | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, vLLM, any OpenAI-compatible server, or a ChatGPT plan via the Codex CLI. A fast "decider" model answers yes/no checks. |
-| **Quick commands** | "Scroll down", "next tab", "open Safari" run with no model call. "Undo that" takes back SkyDive's last typing (and says when a step, such as a send, cannot be undone). |
+| **Quick commands** | "Scroll down", "next tab", "open Safari", "switch to Finder", "select all" run with no model call. "Undo that" takes back SkyDive's last typing (and says when a step, such as a send, cannot be undone). |
 | **Live mode** (preview) | One realtime model hears you and watches the screen, acting while you speak. |
 | **Automation** | MCP server for other agents (Claude Code, Codex, Cursor). Your MCP servers as tools. Routines that replay without the model; a scheduled routine's first run is a dry run. Requests queue while a task runs. "Tell me when …" watches notify, never act. `skydive://ask?text=…` links fill the request box. |
 
@@ -54,8 +54,8 @@ popover. Settings > Privacy > Share: This Display (default), All Displays, or On
 | `skydive run --dry-run --text "open the downloads folder"` | Plan on the real screen, post nothing (default) |
 | `skydive run --live --text "…"` | Act for real (asks first; `--yes-live` skips) |
 | `skydive run --voice --provider gemini:gemini-3.1-flash-lite` | Talk instead of typing |
-| `skydive serve` | Engine for a client you start yourself (`ws://127.0.0.1:8765`) |
-| `skydive doctor [--ping] [--bundle]` | Check setup; `--bundle` writes a redacted diagnostics zip |
+| `skydive serve` | Engine for a client you start yourself (`ws://127.0.0.1:8765`; `--port` or `SKYDIVE_PORT` picks another) |
+| `skydive doctor [--ping] [--bundle] [--port N]` | Check setup, and the engine on serve's port; `--bundle` writes a redacted diagnostics zip |
 | `skydive models --provider openrouter --vision` | Public model list (OpenRouter or Vercel); no key sent |
 | `skydive replay [run]` | Per-action timing of the last (or given) run |
 | `skydive notes add Mail "Sign emails with 'Best, Sam'"` | Instructions for one app only (`list`, `remove`, `clear`) |

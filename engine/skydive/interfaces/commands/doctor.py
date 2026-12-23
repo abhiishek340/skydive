@@ -569,12 +569,15 @@ def _doctor(args: argparse.Namespace) -> int:
     selection = (None, None) if sys.platform == "win32" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print(line)
-    brain_up = _port_open("127.0.0.1", 8765)
+    # The port serve listens on: --port, else SKYDIVE_PORT, else 8765 (cli.add_port).
+    port = getattr(args, "port", None) or 8765
+    brain_up = _port_open("127.0.0.1", port)
+    by_hand = "skydive serve" if port == 8765 else f"skydive serve --port {port}"
     if sys.platform == "win32":
-        how = "start with skydive serve"
+        how = f"start with {by_hand}"
     else:
-        how = "SkyDive.app starts one by itself; by hand: skydive serve"
-    print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"))
+        how = f"SkyDive.app starts one by itself; by hand: {by_hand}"
+    print(f"Brain on 127.0.0.1:{port}: " + ("running" if brain_up else f"not running ({how})"))
     failed_pings = []
     if args.ping:
         print("\nPing (tiny text requests, provider charges may apply):")
