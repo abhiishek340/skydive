@@ -141,7 +141,7 @@
     {"line": "open \"https://example.com/%zz\"", "expect": "reject", "reason": "open_invalid_url: check the address and encode spaces as %20", "skip": {"swift": "OpenTarget.linkURL refuses the link when it opens, not the line parser"}},
     {"line": "open \"mailto:a@example.com?cc=x@example.com\"", "expect": "reject", "reason": "open_invalid_url: check the address and encode spaces as %20", "skip": {"swift": "OpenTarget.linkURL refuses the link when it opens, not the line parser"}},
     {"line": "open \"mailto://a@example.com\"", "expect": "reject", "reason": "open_invalid_url: check the address and encode spaces as %20", "skip": {"swift": "OpenTarget.linkURL refuses the link when it opens, not the line parser"}},
-    {"line": "open \"C:\\\\Users\\\\me\"", "expect": {"verb": "open", "args": {"text": "C:\\Users\\me"}}},
+    {"line": "open \"C:\\\\Users\\\\example\"", "expect": {"verb": "open", "args": {"text": "C:\\Users\\example"}}},
     {"line": "open \"D:/Projects\"", "expect": {"verb": "open", "args": {"text": "D:/Projects"}}},
     {"line": "open \"c:abc\"", "expect": "reject", "reason": "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft", "skip": {"swift": "OpenTarget.linkURL refuses the link when it opens, not the line parser"}},
     {"line": "point \"Click the Apply button\"", "expect": {"verb": "point", "args": {"text": "Click the Apply button"}}, "skip": {"swift": "the pointer lane (point \"...\") stays in the brain"}},

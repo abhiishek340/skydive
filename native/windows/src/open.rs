@@ -379,10 +379,11 @@ mod tests {
             files: vec!["C:\\Windows\\System32\\calc.exe".into()],
             ..Default::default()
         };
-        win.folders.insert("Profile".into(), "C:\\Users\\u".into());
-        win.folders.insert("Downloads".into(), "C:\\Users\\u\\Downloads".into());
-        win.folders.insert("Music".into(), "C:\\Users\\u\\Music".into());
-        win.folders.insert("Videos".into(), "C:\\Users\\u\\Videos".into());
+        win.folders.insert("Profile".into(), "C:\\Users\\example".into());
+        win.folders
+            .insert("Downloads".into(), "C:\\Users\\example\\Downloads".into());
+        win.folders.insert("Music".into(), "C:\\Users\\example\\Music".into());
+        win.folders.insert("Videos".into(), "C:\\Users\\example\\Videos".into());
         win.targets.insert(
             "Google Chrome".into(),
             "C:\\Program Files\\Google\\Chrome\\chrome.exe".into(),
@@ -431,10 +432,10 @@ mod tests {
         );
         assert!(cat.apps[0].launch.ends_with("Google Chrome.lnk"));
         assert_eq!(cat.style, PathStyle::Windows);
-        assert_eq!(cat.home, "C:\\Users\\u");
+        assert_eq!(cat.home, "C:\\Users\\example");
         assert!(
             cat.folders
-                .contains(&KnownFolder::new("movies", "C:\\Users\\u\\Videos"))
+                .contains(&KnownFolder::new("movies", "C:\\Users\\example\\Videos"))
         );
         assert!(
             !cat.folders.iter().any(|f| f.name == "pictures"),
@@ -472,15 +473,15 @@ mod tests {
         // Known folders after exact apps; "folder" asks for the folder.
         assert_eq!(
             resolve(&mut o, "Downloads"),
-            Some(OpenTarget::Folder("C:\\Users\\u\\Downloads".into()))
+            Some(OpenTarget::Folder("C:\\Users\\example\\Downloads".into()))
         );
         assert_eq!(
             resolve(&mut o, "movies folder"),
-            Some(OpenTarget::Folder("C:\\Users\\u\\Videos".into()))
+            Some(OpenTarget::Folder("C:\\Users\\example\\Videos".into()))
         );
         assert_eq!(
             resolve(&mut o, "~\\Music"),
-            Some(OpenTarget::Folder("C:\\Users\\u\\Music".into()))
+            Some(OpenTarget::Folder("C:\\Users\\example\\Music".into()))
         );
         // Loose: the shortcut and App Paths entry of Chrome are one program.
         assert_eq!(app_name(resolve(&mut o, "chro")).as_deref(), Some("Google Chrome"));
@@ -537,7 +538,7 @@ mod tests {
             panic!()
         };
         assert_eq!(o.launch(&chrome, true), Ok("launcher"));
-        o.launch(&OpenTarget::Folder("C:\\Users\\u\\Downloads".into()), false)
+        o.launch(&OpenTarget::Folder("C:\\Users\\example\\Downloads".into()), false)
             .unwrap();
         o.launch(&OpenTarget::Link("https://example.com/?q=a&b=c".into()), false)
             .unwrap();
@@ -555,7 +556,7 @@ mod tests {
             calls[1],
             ShellCall {
                 verb: "open",
-                file: "C:\\Users\\u\\Downloads".into(),
+                file: "C:\\Users\\example\\Downloads".into(),
                 show: Show::NoActivate,
                 allow_foreground: false,
             }
@@ -576,7 +577,7 @@ mod tests {
         for bad in [
             "file:///C:/Windows/System32/cmd.exe",
             "ms-settings:display",
-            "https://user@x.org",
+            "https://user@example.org",
         ] {
             let err = o.launch(&OpenTarget::Link(bad.into()), true).unwrap_err();
             assert!(err.starts_with("open_"), "{bad}: {err}");
@@ -592,7 +593,7 @@ mod tests {
         let h = o.link_handler("https://example.com").unwrap();
         assert_eq!(h.name, "firefox");
         assert_eq!(h.program.as_deref(), Some("C:\\Program Files\\Firefox\\firefox.exe"));
-        assert!(o.link_handler("mailto:a@b.c").is_none());
+        assert!(o.link_handler("mailto:a@example.com").is_none());
         let names = o.process_names(TargetBinding { pid: 7, start_time: 1 });
         assert_eq!(names, ["C:\\Windows\\System32\\notepad.exe"]);
         let _ = std::fs::remove_dir_all(common);

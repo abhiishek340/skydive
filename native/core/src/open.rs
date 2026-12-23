@@ -488,7 +488,7 @@ mod tests {
         matches!(
             p,
             "/home/u" | "/home/u/Downloads" | "/home/u/Music" | "/home/u/Documents" | "/tmp" | "/home/u/Projects"
-        ) || p.starts_with("C:\\Users\\u")
+        ) || p.starts_with("C:\\Users\\example")
     }
 
     fn same(a: &AppEntry) -> AppEntry {
@@ -525,22 +525,22 @@ mod tests {
     #[test]
     fn windows_paths_are_folders_and_network_paths_are_refused() {
         let cat = Catalog {
-            home: "C:\\Users\\u".into(),
+            home: "C:\\Users\\example".into(),
             style: PathStyle::Windows,
             apps: vec![],
             folders: vec![],
         };
         assert_eq!(
-            open("c:/Users/u/Downloads", &cat),
-            Some(OpenTarget::Folder("C:\\Users\\u\\Downloads".into()))
+            open("c:/Users/example/Downloads", &cat),
+            Some(OpenTarget::Folder("C:\\Users\\example\\Downloads".into()))
         );
         assert_eq!(
             open("~\\Documents", &cat),
-            Some(OpenTarget::Folder("C:\\Users\\u\\Documents".into()))
+            Some(OpenTarget::Folder("C:\\Users\\example\\Documents".into()))
         );
         assert_eq!(
-            open("C:\\Users\\u\\x\\..", &cat),
-            Some(OpenTarget::Folder("C:\\Users\\u".into()))
+            open("C:\\Users\\example\\x\\..", &cat),
+            Some(OpenTarget::Folder("C:\\Users\\example".into()))
         );
         for refused in ["\\\\server\\share", "C:Users", "Users\\u", "~bob"] {
             assert_eq!(open(refused, &cat), None, "{refused}");
@@ -691,11 +691,11 @@ mod tests {
         for invalid in [
             "https://user@example.com",
             "https://exa mple.com",
-            "mailto:a@example.com?cc=b@x.org",
+            "mailto:a@example.com?cc=b@example.org",
         ] {
             assert_eq!(link(invalid).unwrap_err().split(':').next(), Some("open_invalid_url"));
         }
-        assert_eq!(OpenTarget::Link("mailto:a@b.c".into()).kind(), "draft");
+        assert_eq!(OpenTarget::Link("mailto:a@example.com".into()).kind(), "draft");
         assert_eq!(OpenTarget::Link("https://b.c".into()).kind(), "url");
     }
 

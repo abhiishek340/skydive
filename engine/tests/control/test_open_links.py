@@ -119,7 +119,7 @@ def test_only_web_shaped_names_become_links(name, address):
     assert intent is not None and intent.text == (address or name)
 
 
-@pytest.mark.parametrize("path", ["C:\\Users\\me\\Downloads", "D:/Projects", "c:\\"])
+@pytest.mark.parametrize("path", ["C:\\Users\\example\\Downloads", "D:/Projects", "c:\\"])
 def test_a_windows_drive_path_is_a_folder_name_not_a_scheme(path):
     # The Windows client opens it as a folder; a one-letter scheme it is not.
     cmd = parse_line("open " + quote(path))

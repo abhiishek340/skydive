@@ -259,7 +259,7 @@ impl ProcessProbe for FakeProbe {
 /// The fake's home folder and its apps: FixtureApp (the Private-mode target
 /// the tests bind), Notes, Notepad, Google Chrome, Visual Studio Code,
 /// 1Password and SkyDive itself.
-pub const FAKE_HOME: &str = "/home/user";
+pub const FAKE_HOME: &str = "/home/example";
 
 pub fn fake_apps() -> Vec<AppEntry> {
     let entry = |name: &str, program: &str| AppEntry {

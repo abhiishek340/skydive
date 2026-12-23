@@ -856,7 +856,7 @@ fn drive_opens_and_brings_forward() {
         opened(&h),
         [
             ("app Google Chrome".to_string(), true),
-            ("folder /home/user/Downloads".to_string(), true),
+            ("folder /home/example/Downloads".to_string(), true),
             ("link https://example.com".to_string(), true),
         ]
     );

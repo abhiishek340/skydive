@@ -56,8 +56,10 @@ def pins(out: Path | None) -> list[str]:
 # ---------------------------------------------------------------- leaks
 # A home folder of a real machine, and an email that is not a placeholder or
 # a GitHub noreply address. The same rules the public tree is exported under.
+# "example" is the placeholder user name (like the reserved example domains).
 MACHINE_PATH = re.compile(
-    r"/Users/(?!Shared\b)[A-Za-z0-9._-]+|/home/[a-z][a-z0-9._-]+|[A-Z]:\\{1,2}Users\\{1,2}(?!runneradmin\b)\w+"
+    r"/Users/(?!(?:Shared|example)\b)[A-Za-z0-9._-]+|/home/(?!example\b)[a-z][a-z0-9._-]+"
+    r"|[A-Za-z]:\\{1,2}Users\\{1,2}(?!(?:runneradmin|example)\b)\w+"
 )
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
 # example.com/.org/.net and their subdomains are reserved for examples (RFC 2606).

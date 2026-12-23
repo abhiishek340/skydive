@@ -264,3 +264,13 @@ def test_an_unannotated_gated_function_fails_the_gate(gate, tmp_path):
     problems, elsewhere = gate.type_problems(run.stdout + run.stderr, run.returncode, patterns)
     assert len(problems) == 1 and "skydive/gateway/x.py:1" in problems[0] and "no-untyped-def" in problems[0]
     assert elsewhere == 0  # skydive.other is not strict: its unannotated function is fine
+
+
+def test_the_example_user_is_a_placeholder_path(gate):
+    """Like the reserved example domains for email: test paths use the user
+    name "example", which is not a real machine's home folder."""
+    for ok in ("/Users/example/x", "/home/example/x", "C:\\Users\\example\\x", "c:\\Users\\example"):
+        assert not gate.MACHINE_PATH.search(ok), ok
+    who = "someone"  # built at run time, so this file holds no machine path itself
+    for bad in (f"/Users/{who}/x", f"/home/{who}", f"C:\\Users\\{who}", f"c:/Users/{who}"):
+        assert gate.MACHINE_PATH.search(bad), bad

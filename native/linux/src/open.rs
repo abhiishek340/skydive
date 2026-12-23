@@ -827,7 +827,7 @@ mod tests {
     #[test]
     fn a_refused_link_or_a_relative_folder_never_spawns() {
         let mut f = fixture("refuse");
-        for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://user@x.org"] {
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://user@example.org"] {
             let err = f.opener.launch(&OpenTarget::Link(bad.into()), true).unwrap_err();
             assert!(err.starts_with("open_"), "{bad}: {err}");
         }
@@ -851,7 +851,7 @@ mod tests {
         let f = fixture("handler");
         let h = f.opener.link_handler("https://example.com").unwrap();
         assert_eq!((h.name.as_str(), h.launch.as_str()), ("Firefox", "firefox.desktop"));
-        assert!(f.opener.link_handler("mailto:a@b.c").is_none());
+        assert!(f.opener.link_handler("mailto:a@example.com").is_none());
         let names = f.opener.process_names(TargetBinding { pid: 9, start_time: 1 });
         assert_eq!(names, ["gedit"]);
     }
