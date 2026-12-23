@@ -170,3 +170,12 @@ private final class BrokenPasteboard: PasteboardWriting {
 @MainActor @Test func copyingAReceiptReportsAPasteboardError() throws {
     #expect(ReceiptMenuItems.copy(try finishedTask(), as: .text, to: BrokenPasteboard()) == "Couldn't copy the receipt.")
 }
+
+@Test func receiptSheetListsOnlyAsksAndDenials() throws {
+    // Allowed lines repeat the steps, so the sheet leaves them to the export.
+    let e = ReceiptExport(try finishedTask())
+    #expect(ReceiptExport.notable(e.policy).map(\.line) == ["click 530 62", "press cmd+return"])
+    let allowed = ReceiptExport.PolicyLine(turn: 1, line: "click 1 2", policy: "allow", result: "failed")
+    #expect(ReceiptExport.notable([allowed]).isEmpty)
+    #expect(e.text.contains(#"  turn 1  type "[typed text]"  allow -> ok"#))  // the export keeps every line
+}

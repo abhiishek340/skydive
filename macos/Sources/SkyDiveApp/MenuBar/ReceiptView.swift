@@ -131,6 +131,12 @@ struct ReceiptExport: Codable, Equatable {
         return String(decoding: d, as: UTF8.self) + "\n"
     }
 
+    /// The policy lines worth showing beside the steps: asks and denials.
+    /// Plain allowed lines repeat the steps, so only the export lists them.
+    static func notable(_ lines: [PolicyLine]) -> [PolicyLine] {
+        lines.filter { $0.asked == true || $0.policy == "confirm" || $0.policy == "deny" }
+    }
+
     static func resultWords(_ l: PolicyLine) -> String {
         guard l.asked == true else { return l.result }
         return l.result + (l.approved == true ? ", you approved" : ", you declined")
@@ -266,11 +272,13 @@ struct ReceiptView: View {
                             if i < r.steps.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
                         }
                     }
-                    if let m = r.summary {
-                        DetailSection("Policy") {
-                            ForEach(Array(r.policy.enumerated()), id: \.offset) { i, l in
+                    // Only asks and denials: allowed lines repeat the steps above (the export has them all).
+                    let asked = ReceiptExport.notable(r.policy)
+                    if let m = r.summary, !asked.isEmpty {
+                        DetailSection("Asked or blocked") {
+                            ForEach(Array(asked.enumerated()), id: \.offset) { i, l in
                                 policyRow(l)
-                                if i < r.policy.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
+                                if i < asked.count - 1 { Divider().padding(.leading, HistoryView.rowTextInset) }
                             }
                             if m.lines_left_out > 0 {
                                 Text("+\(m.lines_left_out) lines in the brain log").font(T.caption).foregroundStyle(P.secondaryText)
