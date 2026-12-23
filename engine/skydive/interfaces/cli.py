@@ -11,6 +11,8 @@ system.keys.
 from __future__ import annotations
 
 import argparse
+import errno
+import sqlite3
 import sys
 from collections.abc import Callable
 from importlib import import_module
@@ -247,12 +249,47 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+# A file the brain could not create or write: the data folder is full,
+# read-only, not the user's, or a file is where a folder should be. Said in
+# words, not as a traceback.
+WRITE_ERRNOS = frozenset(
+    getattr(errno, name)
+    for name in ("EACCES", "EPERM", "ENOSPC", "EROFS", "EDQUOT", "ENOTDIR", "EEXIST")
+    if hasattr(errno, name)
+)
+
+SQLITE_WRITE_ERRORS = (
+    "unable to open database file",
+    "database or disk is full",
+    "readonly database",
+    "disk I/O error",
+)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args) or 0)
     except ConfigError as exc:
         print(f"error: {redact(str(exc))}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        if exc.errno not in WRITE_ERRNOS or not exc.filename:
+            raise
+        print(
+            f"error: cannot write {exc.filename}: {exc.strerror}. Free some disk space or fix that folder's "
+            "permissions, or point data_dir in the config at another folder.",
+            file=sys.stderr,
+        )
+        return 2
+    except sqlite3.OperationalError as exc:  # the task store (data_dir/tasks.sqlite)
+        if not any(words in str(exc) for words in SQLITE_WRITE_ERRORS):
+            raise
+        print(
+            f"error: the task store in the data folder cannot be written ({exc}). Free some disk space or fix "
+            "that folder's permissions, or point data_dir in the config at another folder.",
+            file=sys.stderr,
+        )
         return 2
 
 

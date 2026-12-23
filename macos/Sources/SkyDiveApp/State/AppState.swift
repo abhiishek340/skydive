@@ -111,6 +111,26 @@ enum TaskBook {
         return changed
     }
 
+    /// Marks this session's unfinished records stopped when its connection to
+    /// the brain drops (the brain quit or restarted mid-task): the brain can
+    /// never finish them, and History should say why now, not only once a
+    /// new session opens. Returns whether anything changed.
+    @discardableResult
+    static func stopOnDisconnect(session: String?, why: String, in tasks: inout [TaskRecord], now: Date = Date()) -> Bool {
+        guard let session else { return false }  // never connected: no record is this session's
+        let prefix = run(session: session, task: "")
+        let reason = why.isEmpty ? "Lost the connection to the brain" : "Lost the connection to the brain: \(why)"
+        var changed = false
+        for i in tasks.indices where tasks[i].state == "active" || tasks[i].state == "queued" {
+            guard tasks[i].run?.hasPrefix(prefix) ?? false else { continue }
+            tasks[i].state = "stopped"
+            tasks[i].ended = tasks[i].ended ?? now
+            tasks[i].ending = TaskEnding(status: "stopped", reason: String(reason.prefix(300)))
+            changed = true
+        }
+        return changed
+    }
+
     /// Attaches a finished task's receipt to its record in this session (T10.2).
     static func attach(_ r: TaskReceipt, session: String?, in tasks: inout [TaskRecord]) {
         let key = run(session: session, task: r.task_id)
@@ -993,6 +1013,9 @@ final class AppState: ObservableObject {
             self.status = .unreachable(why)
             self.routines.disconnected()
             self.label = .idle  // no task runs without a session
+            if TaskBook.stopOnDisconnect(session: self.brainSession, why: why, in: &self.tasks) {
+                HistoryStore.save(self.tasks, session: self.brainSession)
+            }
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
         }

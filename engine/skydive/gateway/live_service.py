@@ -23,6 +23,14 @@ class LiveStartError(ValueError):
     """Live mode did not start, and the client already got a live.state saying why."""
 
 
+def disconnect_reason(agent: Any) -> str:
+    """What the client shows when the Live model went away: the backend's
+    last error, scrubbed, when it reported one."""
+    errors = getattr(getattr(agent, "metrics", None), "errors", None) or []
+    last = " ".join(redact(str(errors[-1])).split())[:120] if errors else ""
+    return f"live session closed: {last}" if last else "live session closed"
+
+
 class LiveService:
     def __init__(self, session: Session):
         self.s = session
@@ -102,7 +110,7 @@ class LiveService:
         finally:
             # A replacement may have started while the old backend was closing.
             if notify and self.agent is None:
-                detail = {"error": "live session closed"} if disconnected else {}
+                detail = {"error": disconnect_reason(agent)} if disconnected else {}
                 await self.s.emit("live.state", on=False, provider=agent.backend.name, **detail)
 
     def take_tool_results(self) -> list[str]:

@@ -73,6 +73,22 @@ private func sessionState(_ suite: String, starts: @escaping () -> Void = {}) ->
     #expect(!TaskBook.stopStale(session: "s_new", in: &tasks, now: now))  // nothing left to stop
 }
 
+@Test func losingTheBrainStopsThisSessionsUnfinishedRecordsWithAReason() {
+    let now = Date(timeIntervalSince1970: 500)
+    var tasks = [TaskRecord(id: "a", run: "s_now/1", title: "running", state: "active", started: Date(timeIntervalSince1970: 0), mode: "background"),
+                 TaskRecord(id: "b", run: "s_now/2", title: "waiting", state: "queued", started: Date(timeIntervalSince1970: 0), mode: "background"),
+                 TaskRecord(id: "c", run: "s_old/1", title: "other session", state: "active", started: Date(timeIntervalSince1970: 0), mode: "background"),
+                 TaskRecord(id: "d", run: "s_now/3", title: "done", state: "done", started: Date(timeIntervalSince1970: 0),
+                            ended: Date(timeIntervalSince1970: 10), mode: "background")]
+    #expect(TaskBook.stopOnDisconnect(session: "s_now", why: "The brain stopped", in: &tasks, now: now))
+    #expect(tasks.map(\.state) == ["stopped", "stopped", "active", "done"])
+    #expect(tasks[0].ended == now && tasks[3].ended == Date(timeIntervalSince1970: 10))
+    #expect(tasks[0].ending == TaskEnding(status: "stopped", reason: "Lost the connection to the brain: The brain stopped"))
+    #expect(tasks[3].ending == nil)
+    #expect(!TaskBook.stopOnDisconnect(session: "s_now", why: "again", in: &tasks, now: now))  // nothing left to stop
+    #expect(!TaskBook.stopOnDisconnect(session: nil, why: "never connected", in: &tasks, now: now))
+}
+
 @MainActor
 @Test func connectResetsTheLabelAndTheWatches() {
     let state = sessionState("ai.skydive.app.session-fixes-connect")

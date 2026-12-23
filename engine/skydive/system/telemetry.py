@@ -16,10 +16,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from codecs import BOM_UTF8
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +121,7 @@ class Telemetry:
         self.enabled = enabled
         self.path: Path | None = None
         self._fh = None
+        self.failed: str | None = None  # why writing stopped (event), if it did
         if enabled:
             d = Path(runs_dir)
             # The runs dir and every log are owner-only: even scrubbed, a run log
@@ -129,16 +132,27 @@ class Telemetry:
             self._fh = os.fdopen(fd, "a", encoding="utf-8")
 
     def event(self, type_: str, **fields: Any) -> None:
+        """Append one event. A write that fails (the disk is full, the folder
+        went away) turns the log off with one line on stderr: a run log is
+        never a reason for a task to fail."""
         if not self._fh:
             return
         rec = {"t": round(self.clock.now(), 4), "type": type_, **scrub(fields)}
-        self._fh.write(json.dumps(rec, default=str) + "\n")
-        self._fh.flush()
+        try:
+            self._fh.write(json.dumps(rec, default=str) + "\n")
+            self._fh.flush()
+        except OSError as exc:
+            self.failed = exc.strerror or type(exc).__name__
+            print(f"run log write failed, logging stopped: {self.failed} ({self.path})", file=sys.stderr, flush=True)
+            fh, self._fh = self._fh, None
+            with suppress(OSError):
+                fh.close()
 
     def close(self) -> None:
         if self._fh:
-            self._fh.close()
-            self._fh = None
+            fh, self._fh = self._fh, None
+            with suppress(OSError):  # flushing the last lines can fail on a full disk too
+                fh.close()
 
 
 class RunRecordError(ValueError):

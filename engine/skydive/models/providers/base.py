@@ -36,6 +36,7 @@ __all__ = [
     "Provider",
     "StreamTiming",
     "ProviderError",
+    "failure_text",
 ]
 
 
@@ -52,6 +53,36 @@ class ProviderError(RuntimeError):
 
         super().__init__(*(redact(a) if isinstance(a, str) else a for a in args))
         self.status = status
+
+
+def failure_text(exc: BaseException) -> str:
+    """A failed model call in plain words, with the technical detail after
+    it in parentheses: what the user reads when a task ends on it. A failure
+    this does not recognize stays `Type: message`. Secrets are redacted by
+    whoever shows it (receipt.ending_reason)."""
+    import httpx  # here: the protocol module stays import-light
+
+    detail = f"{type(exc).__name__}: {exc}".strip().removesuffix(":")
+    plain = None
+    if isinstance(exc, ProviderError) and exc.status is not None:
+        detail = str(exc)  # "HTTP 401 from host: ..."
+        if exc.status in (401, 403):
+            plain = "the model service refused the API key; check it in Settings > Models"
+        elif exc.status == 429:
+            plain = "the model service is rate limiting requests or the account is out of credit; wait and try again"
+        elif exc.status == 404:
+            plain = "the model service does not know this model or address; check the model name"
+        elif exc.status >= 500:
+            plain = "the model service had a server error; try again shortly"
+    elif isinstance(exc, ProviderError):
+        return str(exc)  # the adapter's own words ("openai error: overloaded")
+    elif isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        plain = "could not reach the model service; check the connection, or that the local server is running"
+    elif isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+        plain = "the model service stopped answering (timed out)"
+    elif isinstance(exc, (httpx.RemoteProtocolError, httpx.ReadError)):
+        plain = "the connection to the model service dropped in the middle of its reply"
+    return f"{plain} ({detail})" if plain else detail
 
 
 @dataclass

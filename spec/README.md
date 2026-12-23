@@ -85,6 +85,11 @@ run every vector through the client parsers.
   client without the capability while the user's list is set, and a Private
   session on a listed app.
 - A client without UI denies every `confirm.request`.
+- While a task runs, a client sends a frame at least every second or two (an
+  unchanged screen too). With no new frame for 10 s the brain stops the task
+  ("the screen stopped updating") instead of acting on an old picture. A command
+  not acknowledged within 30 s, or a confirmation not answered within its
+  `countdown_s`, counts as not run and stops the task with that reason.
 - The brain listens on loopback only unless the user opts into a remote brain
   (`--allow-remote`, which makes authentication mandatory).
 - Session authentication (`session.create.auth`, `session.created.auth`): a client

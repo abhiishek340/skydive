@@ -56,11 +56,13 @@ from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older 
 from skydive.gateway.voice import MAX_TALK_S, VoiceService  # noqa: F401 (MAX_TALK_S re-exported)
 from skydive.gateway.watchers import Watchers, watch_condition
 from skydive.gateway.wire import (
+    NO_ACK,
     NO_OVERLAY_HINT,
     DryRunOnly,
     MissingKey,
     ModelUnavailable,
     OpenConfirm,
+    ScreenFeedStopped,
     SessionBrain,
     WireGate,
     WireSink,
@@ -147,6 +149,23 @@ def _point(value: object) -> dict[str, float] | None:
 
 
 MAX_QUEUED = 5  # requests waiting behind the running task (T11.1)
+# Longest request text (typed, spoken, replayed): longer is never a request,
+# and it would reach the model, the task list and History whole.
+MAX_REQUEST_CHARS = 10000
+MAX_HELD_KEYS = 64  # client.state `held`: more keys than any keyboard holds down
+FRESH_FRAME_WAIT_S = 5.0  # after a stop, how long the next action waits for a new frame
+
+
+class Refused(ValueError):
+    """A client event the session will not act on, with a reason in plain
+    words: the error event says it instead of the generic bad_event text."""
+
+
+class NoFreshFrame(ValueError):
+    """After a stop the next action waits for a new frame; none came."""
+
+    def __init__(self) -> None:
+        super().__init__("no new screen picture arrived after the stop; check that SkyDive may still record the screen")
 
 
 class Queued(NamedTuple):
@@ -188,6 +207,8 @@ async def report_failure(emit: Callable[..., Awaitable[None]], exc: BaseExceptio
         await emit("error", code="decider_required", message=str(exc))
     elif isinstance(exc, BudgetExceeded):
         await emit("error", code="budget", message=str(exc))
+    elif isinstance(exc, (Refused, NoFreshFrame, ScreenFeedStopped)):
+        await emit("error", code="bad_event", message=str(exc)[:300])
     elif isinstance(exc, BAD_EVENT):
         await emit("error", code="bad_event", message="Invalid event or busy session")
     else:
@@ -398,7 +419,11 @@ class Session:
         if getattr(cfg, "log_sessions", False):
             from skydive.system.telemetry import Telemetry
 
-            self.telemetry = Telemetry(cfg.runs_path, self.clock, session_id=self.id)
+            try:
+                self.telemetry = Telemetry(cfg.runs_path, self.clock, session_id=self.id)
+            except OSError as exc:
+                # A full disk or a read-only runs folder costs the run log, not the session.
+                log(f"run log off for this session: cannot write {exc.filename or cfg.runs_path}: {exc.strerror}")
 
     # ------------------------------------------------------- services' state
     @property
@@ -524,9 +549,9 @@ class Session:
     # -------------------------------------------------------------- handshake
     def validate_mode(self, mode: str) -> None:
         if mode not in MODES or mode not in self.modes:
-            raise ValueError("mode unavailable on this client")
+            raise Refused("That mode is not available on this client")
         if mode == "drive" and not self.consent:
-            raise ValueError("drive requires explicit app consent")
+            raise Refused("Drive mode needs your consent first: turn it on in the app")
 
     def scripted_ok(self, mode: str) -> bool:
         """May a scripted model (fake:) send input in `mode`? Dry-run and
@@ -772,14 +797,19 @@ class Session:
         await self._scheduled_started(name, first)
 
     async def _scheduled_started(self, name: str, dry_run: bool) -> None:
-        """A scheduled run started: it counts toward "the first one is a dry run"."""
-        ScheduledRuns(self.cfg.data_dir).record(name)
+        """A scheduled run started: it counts toward "the first one is a dry run".
+        A count that cannot be written (disk full, a read-only data folder)
+        leaves the next run a dry run too, the safe side: the run goes on."""
+        try:
+            ScheduledRuns(self.cfg.data_dir).record(name)
+        except OSError as exc:
+            log(f"scheduled run count not saved: {exc.strerror or type(exc).__name__}")
         if dry_run:
             await self.emit("say", text=f"The first scheduled run of “{name[:60]}” is a dry run. Check it in History.")
 
     async def _on_client_state(self, d: Event, _kind: str) -> None:
         held = d.get("held", [])
-        if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
+        if not isinstance(held, list) or len(held) > MAX_HELD_KEYS or not all(isinstance(k, str) for k in held):
             raise ValueError("invalid held keys")
         # A report without ax_focus means nothing is focused (or the
         # client cannot tell): never keep an older focus.
@@ -1117,7 +1147,7 @@ class Session:
 
     def idle(self) -> None:
         if self.turn_busy():
-            raise ValueError("busy, stop the active task first")
+            raise Refused("Still busy with a task: stop it first")
 
     def require_key(self, spec: str) -> None:
         """Raise MissingKey when `spec` needs an API key that is not set."""
@@ -1147,13 +1177,17 @@ class Session:
         `mode` is this task's own: the session's mode is back when it ends.
         `pointer` is where the request was made (push to talk, {x, y} global
         points): where an instant "click" lands, for this request only."""
+        if not isinstance(text, str):
+            raise ValueError("invalid request")
+        if len(text) > MAX_REQUEST_CHARS:
+            raise Refused(f"That request is too long (over {MAX_REQUEST_CHARS} characters): say it in fewer words")
         if user and key is None and provider is None and queued is None and (cond := watch_condition(text)):
             return await self.watchers.start(cond)  # a watch tells, never acts, and needs no turn (T11.4)
         if user and key is None and provider is None and queued is None and self.turn_busy() and not self.stopping:
             return await self.enqueue(text, mode, pointer)
         self.idle()
         if not text.strip():
-            raise ValueError("empty task")
+            raise Refused("Nothing to do: the request is empty")
         self.validate_mode(mode or self.session_mode)
         routine = None
         if user and key is None and provider is None:
@@ -1195,8 +1229,8 @@ class Session:
 
     async def fresh(self) -> None:
         if (after := self.fresh_after) is not None:
-            if not await self.ring.wait_for(lambda f: f.t > after, 5):
-                raise ValueError("waiting for a fresh frame")
+            if not await self.ring.wait_for(lambda f: f.t > after, FRESH_FRAME_WAIT_S):
+                raise NoFreshFrame()
             self.fresh_after = None
 
     async def plan(self, b: SessionBrain, t: Task, routine: Routine | None = None) -> None:
@@ -1291,7 +1325,10 @@ class Session:
 
     async def task_crashed(self, t: Task, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
-        message = f"Task failed: {redact(f'{type(exc).__name__}: {exc}')}"[:300]
+        # The brain's own plain-word failures read as they are; anything else
+        # is named (`Type: message`) instead of a bare "Task failed".
+        plain = isinstance(exc, (Refused, NoFreshFrame, ScreenFeedStopped))
+        message = f"Task failed: {redact(str(exc) if plain else f'{type(exc).__name__}: {exc}')}"[:300]
         self.task_service.fail(t.id, message)
         log(f"task {t.id} failed: {message}")
         await self.emit("error", code="task", message=message)
@@ -1305,6 +1342,7 @@ class Session:
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
+        NO_ACK: "the app did not answer in time",
     }
 
     def start_instant(

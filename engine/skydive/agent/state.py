@@ -167,6 +167,7 @@ class BrainState:
         self._turn_verbs: set[str] = set()
         # The turn's reply was cut off mid-line (T3.2): it did not end how the model meant it to.
         self._turn_cut = False
+        self._empty_replies = 0  # planner replies in a row with no text at all (planner.MAX_EMPTY_REPLIES)
         # A line of this turn was rejected when it was parsed: the rest of the
         # turn did not run (a release still does), and the turn can neither
         # finish nor ask; the planner gets the rejection and plans again.

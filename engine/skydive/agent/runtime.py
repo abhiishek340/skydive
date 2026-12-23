@@ -32,6 +32,7 @@ from skydive.agent.receipt import build_receipt, ending_reason
 from skydive.agent.recovery import Recovery
 from skydive.agent.verifier import Verifier
 from skydive.models.costs import metering
+from skydive.models.providers.base import failure_text
 from skydive.system.clock import ActionTiming  # noqa: F401  (re-exported)
 
 
@@ -196,7 +197,9 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
             try:
                 n, stopped = await turn_task
             except Exception as exc:
-                result.status, result.error = "error", f"{type(exc).__name__}: {str(exc)[:300]}"
+                # A failed model call in plain words (no key, rate limit,
+                # unreachable, timed out), with its detail after it.
+                result.status, result.error = "error", failure_text(exc)[:400]
                 break
             result.commands += n
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended

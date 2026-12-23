@@ -453,6 +453,12 @@ class LiveAgent:
                 if self.s.live is self:
                     await self.s.live_stop(disconnected=True)
                 return
+        # The backend's stream ended without saying it closed (a dropped
+        # socket some backends end quietly on): Live is over all the same,
+        # never left "on" with nothing heard or seen.
+        if self.s.live is self and not self.closed:
+            self.metrics.errors.append("the Live model's stream ended")
+            await self.s.live_stop(disconnected=True)
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s

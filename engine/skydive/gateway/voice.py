@@ -165,6 +165,17 @@ class VoiceService:
 
         return show
 
+    async def _said_like_typed(self, exc: Exception) -> bool:
+        """Report `exc` as the receive loop reports a typed request's refusal,
+        when it is one with its own words. False when it is not (nothing sent)."""
+        from skydive.gateway.session import NoFreshFrame, Refused, report_failure  # session imports this module
+        from skydive.gateway.wire import DryRunOnly, ScreenFeedStopped
+        from skydive.models.costs import BudgetExceeded
+        from skydive.policy.gate import DeciderRequired
+
+        worded = (DryRunOnly, DeciderRequired, BudgetExceeded, Refused, NoFreshFrame, ScreenFeedStopped)
+        return isinstance(exc, worded) and await report_failure(self.s.emit, exc)
+
     async def failed(self, exc: Exception, failure: str | None) -> None:
         """Say why a press started nothing, in words the overlay can show."""
         s = self.s
@@ -186,6 +197,12 @@ class VoiceService:
             # Speech was recognized; the model has no key. Same code and words
             # as a typed request, so the app can send the user to Settings.
             await s.emit("error", code="missing_key", message=redact(str(exc)))
+            return
+        elif failure is not None and await self._said_like_typed(exc):
+            # Recognized, then refused for a reason a typed request would
+            # name too (the Demo model in an acting mode, today's spending
+            # cap, a busy session): the same code and words, not a generic
+            # "Task did not start".
             return
         else:
             s.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches

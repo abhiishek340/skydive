@@ -32,6 +32,7 @@ from skydive.perception.elements import _clean_text
 from skydive.policy.gate import MODIFIER_KEYS, SafetyGate, Verdict
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
+from skydive.system.telemetry import mask_inputs
 from skydive.system.types import Frame
 
 if TYPE_CHECKING:
@@ -53,6 +54,82 @@ def target(cmd: Command, frame: Frame) -> dict[str, Any] | None:
         y=a.get("y", a.get("y1")),
         display=frame.meta.get("display", 0),
     )
+
+
+# How long the client has to acknowledge a command, and the user to answer a
+# confirmation, before the line counts as not run (module values: tests shorten them).
+ACK_TIMEOUT_S = 30.0
+CONFIRM_TIMEOUT_S = 60
+NO_ACK = "no acknowledgement"  # ExecResult error: the client never answered the command
+NO_ANSWER = "no answer in time"  # added to a confirmation's reason when nobody answered it
+
+
+# Clients send a frame at least about once a second while a task runs (the
+# macOS app's heartbeat, the Rust clients' capture loop). No new frame for
+# this long means capture stopped (Screen Recording revoked, the display
+# asleep): the brain stops instead of acting on an old picture.
+FEED_STALL_S = 10.0
+FEED_GRACE_S = 2.0  # how long a stalled feed gets to send one more frame
+
+
+class ScreenFeedStopped(ValueError):
+    """No new frame from the client for FEED_STALL_S: nothing may act on the old one."""
+
+    def __init__(self, age_s: float):
+        super().__init__(
+            f"the screen stopped updating (no new picture for {age_s:.0f} s); "
+            "check that SkyDive may still record the screen"
+        )
+
+
+def feed_age(s: Session) -> float | None:
+    """Seconds since the client's newest frame reached the brain, or None
+    without a remote client or a frame (the run's own checks cover those)."""
+    newest = s.ring.newest()
+    if s.local or newest is None:
+        return None
+    return s.clock.now() - newest.t
+
+
+async def feed_stalled(s: Session) -> float | None:
+    """The newest frame's age when the client's frames stopped coming (after
+    a short grace for one more), else None."""
+    age = feed_age(s)
+    newest = s.ring.newest()
+    if age is None or newest is None or age <= FEED_STALL_S:
+        return None
+    if await s.ring.wait_for(lambda f: f.t > newest.t, FEED_GRACE_S) is not None:
+        return None
+    return age + FEED_GRACE_S
+
+
+def decider_trouble(v: Verdict) -> str:
+    """Why a confirmation was asked because the safety model failed, in the
+    user's words, or "": a check that cannot be done asks (fail closed), and
+    the prompt should not look like an ordinary one."""
+    if "decider failed" in v.backend:
+        return "the safety model could not be reached, so SkyDive asks"
+    if "malformed reply" in v.backend or v.reason.startswith("no usable risk score"):
+        return "the safety model's answer was unusable, so SkyDive asks"
+    return ""
+
+
+def stop_reason(cmd: Command, timing: ActionTiming) -> str:
+    """Why a refused or failed line ended the task, in the user's words:
+    the task's ending reads "Task stopped: <this>". Typed text is masked."""
+    line = mask_inputs(cmd.as_written)[:80]
+    extra = timing.extra
+    error = extra.get("error")
+    if extra.get("approved") is False:
+        if NO_ANSWER in str(extra.get("reason", "")):
+            return f"nobody answered the confirmation for {line}"
+        return f"you declined {line}"
+    if error == NO_ACK:
+        return f"the app did not confirm that it ran {line} (no reply in {ACK_TIMEOUT_S:.0f} s)"
+    if error:
+        return f"{line} did not run ({str(error)[:120]})"
+    why = str(extra.get("reason") or "").strip()
+    return f"the safety check blocked {line}" + (f" ({why[:120]})" if why else "")
 
 
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
@@ -207,6 +284,8 @@ class WireGate(SafetyGate):
         if verdict.target_check:
             # The pre-send target check (T8.3): who the app shows as the recipient.
             what += f" — recipient {verdict.target_check}"
+        if why := decider_trouble(verdict):
+            what += f" — {why}"
         # Voice yes/no (T9.5): a spoken answer is accepted unless the user
         # turned it off or the action is click only (payments, credentials).
         # Only a client that can close its prompt on confirm.closed takes a spoken answer.
@@ -221,13 +300,15 @@ class WireGate(SafetyGate):
             approved = await s.request(
                 key,
                 "confirm.request",
-                60,
+                CONFIRM_TIMEOUT_S,
                 confirm_id=key,
                 cmd_id=s.cmd_id,
                 summary=summary,
-                countdown_s=60,
+                countdown_s=CONFIRM_TIMEOUT_S,
                 **extra,
             )
+            if approved is None:
+                verdict.reason = f"{verdict.reason}; {NO_ANSWER}" if verdict.reason else NO_ANSWER
         finally:
             if s.open_confirm is not None and s.open_confirm.key == key:
                 s.open_confirm = None
@@ -391,9 +472,9 @@ class WireSink(Executor):
         decided = s.clock.now()
         await s.label("Working")
         s.sent_cmd_id = s.cmd_id
-        reply = await s.request(cmd_id, "computer.commands", 30, cmds=[item])
+        reply = await s.request(cmd_id, "computer.commands", ACK_TIMEOUT_S, cmds=[item])
         if not reply or reply.get("ok") is not True:
-            return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
+            return ExecResult(cmd, error=(reply or {}).get("error") or NO_ACK)
         if cmd.verb in SHOW_VERBS and shown_nothing(reply):
             s.no_overlay = True
             if (b := s.planning) is not None and NO_OVERLAY_HINT not in b.hints:
@@ -604,7 +685,7 @@ class SessionBrain(Brain):
                 self._recoveries += 1
                 self.feedback.append(f"{cmd.raw} did not run ({str(error).split(':')[0]}): {hint}")
             else:
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger(stop_reason(cmd, timing))
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -678,6 +759,9 @@ class SessionBrain(Brain):
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
+        if (age := await feed_stalled(self.executor.s)) is not None:
+            self.killswitch.trigger(str(ScreenFeedStopped(age)))  # "Task stopped: the screen stopped updating ..."
+            return 0, True
         result = await super()._turn(turn)
         await self.report_updates()
         return result
@@ -691,6 +775,8 @@ class SessionBrain(Brain):
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
+        if (age := await feed_stalled(self.executor.s)) is not None:
+            raise ScreenFeedStopped(age)
         table = self.elements.for_frame(frame.width, frame.height) if self.elements else None
         commands: list[Command] = []
         for line in lines:

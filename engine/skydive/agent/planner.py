@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import sys
 from typing import Any
 
 from skydive.agent.compaction import FEEDBACK_CARRY, Budget, calibration, estimate_tokens
@@ -21,7 +22,7 @@ from skydive.control.grammar import (
     command_element,
 )
 from skydive.models.deciders import base as dq
-from skydive.models.providers.base import Message
+from skydive.models.providers.base import Message, ProviderError
 from skydive.perception.elements import ElementTable
 from skydive.perception.layout import elsewhere
 from skydive.perception.marks import marked_frame
@@ -30,6 +31,9 @@ from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
 from skydive.system.types import Frame
+
+# Planner replies in a row with no text at all before the task ends with an error.
+MAX_EMPTY_REPLIES = 2
 
 
 class Planner(BrainState):
@@ -373,12 +377,29 @@ class Planner(BrainState):
         if self.cost_meter is not None and pt is not None:
             # Charged to the provider that answered (a fallback, router.py).
             answered = getattr(self.provider, "active", self.provider)
-            self.cost_meter.turn(self.cost_task, answered.name, pt.input_tokens, pt.output_tokens)
+            try:
+                self.cost_meter.turn(self.cost_task, answered.name, pt.input_tokens, pt.output_tokens)
+            except OSError as exc:
+                # The ledger cannot be written (disk full, read-only data
+                # folder): the call was already made; the turn goes on (costs.report).
+                why = exc.strerror or type(exc).__name__
+                print(f"cost ledger write failed: {why}", file=sys.stderr, flush=True)
+                self._log("cost_ledger_failed", error=why)
         if n_cmds == 0 and not stopped and not self.killswitch.stopped and not getattr(pt, "truncated", False):
             # A stopped turn was cut short, not written wrong.
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:
                 self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
+        if not stopped and not self.killswitch.stopped:
+            # An endpoint that answers 200 with no text (an HTML page, a wrong
+            # path, a model that only thinks) would otherwise spend every turn
+            # on nothing and end as "Stopped after N turns".
+            self._empty_replies = 0 if "".join(text_parts).strip() else self._empty_replies + 1
+            if self._empty_replies >= MAX_EMPTY_REPLIES:
+                raise ProviderError(
+                    f"the model sent {MAX_EMPTY_REPLIES} empty replies in a row; "
+                    "check the model name and its server address"
+                )
         # App-response watchers keep running into the next turn: they only
         # fill in clocks, and the loop waits for the screen to react itself.
         # The dispatcher may have stopped after the provider's last chunk.
