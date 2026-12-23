@@ -59,10 +59,12 @@ async def replay(
     fail_after_refusal=False,
     until_ran=None,
     platform="macos",
+    meta=None,
 ):
     """Run a task; the fake planner writes `script` (a list: one entry per
     turn), risk scores 0.1, `focus` is the client's ax_focus before the
-    task. `on_cmd(ws, cmd, ran)` runs after each command is acknowledged.
+    task, `meta` more metadata for the task's frame (seq 17).
+    `on_cmd(ws, cmd, ran)` runs after each command is acknowledged.
     Returns (lines run, confirmations); every confirmation is refused. With
     `until_ran`, returns as soon as that line ran."""
     monkeypatch.setenv("SKYDIVE_FAKE_ANSWERS", json.dumps({"risk": LOW, "step_done": step_done}))
@@ -71,6 +73,8 @@ async def replay(
     ran, asked = [], []
     as_brain_host(monkeypatch, platform)
     async with client(decider="fake", platform=platform) as (ws, s):
+        if meta is not None:  # more metadata for the task's frame (seq 17)
+            await send(ws, "media.frame.meta", seq=17, display=7, **meta)
         if elements:
             await send(ws, "ax.elements", **payload(*elements))
         if focus is not None:

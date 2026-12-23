@@ -123,6 +123,7 @@ fn client_payloads_fit_the_spec() {
             region: Some([0.0; 4]),
             windows: Some(1),
             captured: Some(0.5),
+            secure_rects: Some(vec![[0, 0, 1, 1]]),
         },
     );
     keys_fit(&s, "CommandResults", &CommandResults { results: vec![] });
@@ -218,4 +219,42 @@ fn every_brain_example_parses() {
         }
     }
     assert!(parsed >= 15);
+}
+
+/// `secure_rects` (password-field frames, optional) decodes from every spec
+/// example of FrameMeta, and a payload without it decodes to None.
+#[test]
+fn frame_meta_examples_decode_with_or_without_secure_rects() {
+    let s = spec();
+    let examples = s["$defs"]["FrameMeta"]["examples"].as_array().unwrap();
+    let mut with = 0;
+    for e in examples {
+        let m: FrameMeta = serde_json::from_value(e.clone()).unwrap();
+        assert_eq!(m.seq, e["seq"].as_u64().unwrap() as u32);
+        match e.get("secure_rects") {
+            Some(r) => {
+                with += 1;
+                let want: Vec<[i64; 4]> = serde_json::from_value(r.clone()).unwrap();
+                assert_eq!(m.secure_rects, Some(want));
+            }
+            None => assert_eq!(m.secure_rects, None),
+        }
+    }
+    assert!(with > 0, "no FrameMeta example has secure_rects");
+    let limit = &s["$defs"]["FrameMeta"]["properties"]["secure_rects"]["maxItems"];
+    assert_eq!(limit, &json!(32));
+    // The Rust clients send none: the key is left out.
+    let sent = FrameMeta {
+        seq: 1,
+        width: 2,
+        height: 3,
+        display: 1,
+        scale: 1.0,
+        changed_rect: None,
+        region: None,
+        windows: None,
+        captured: None,
+        secure_rects: None,
+    };
+    assert!(serde_json::to_value(&sent).unwrap().get("secure_rects").is_none());
 }

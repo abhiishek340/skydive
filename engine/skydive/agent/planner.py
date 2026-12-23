@@ -339,7 +339,7 @@ class Planner(BrainState):
                 )
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
-                assessment = asyncio.create_task(self.gate.assess(p, frame, context, **self._plan(p)))
+                assessment = asyncio.create_task(self.gate.assess(p, frame, context, **self._plan(p, frame)))
                 assessments.append(assessment)
                 queue.put_nowait((p, t, assessment))
                 if p.verb == "done":

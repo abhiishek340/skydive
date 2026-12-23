@@ -93,3 +93,32 @@ def elsewhere(displays: Any, rect: Any, points: Iterable[tuple[float, float]]) -
     aimed = {display_at(displays, x, y) for x, y in points}
     hit = touched(displays, rect)
     return bool(hit) and not (hit & aimed)
+
+
+MAX_SECURE_RECTS = 32
+
+
+def checked_secure_rects(value: Any, width: int | None, height: int | None) -> list[tuple[int, int, int, int]]:
+    """`secure_rects` from frame metadata: the client's password-field
+    rectangles, [x, y, w, h] in frame pixels. Untrusted client data, so
+    junk is ignored rather than refused: entries that are not four integers
+    or have no area are dropped, the rest are clipped to the frame (when
+    its size is known), and at most MAX_SECURE_RECTS entries are read.
+    Returns (x0, y0, x1, y1) boxes, right and bottom edges exclusive."""
+    if not isinstance(value, list):
+        return []
+    out: list[tuple[int, int, int, int]] = []
+    for r in value[:MAX_SECURE_RECTS]:
+        if not (isinstance(r, list) and len(r) == 4 and all(type(v) is int for v in r)):
+            continue
+        x, y, w, h = r
+        if w <= 0 or h <= 0:
+            continue
+        x0, y0, x1, y1 = max(0, x), max(0, y), x + w, y + h
+        if width:
+            x1 = min(x1, width)
+        if height:
+            y1 = min(y1, height)
+        if x1 > x0 and y1 > y0:
+            out.append((x0, y0, x1, y1))
+    return out

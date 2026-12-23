@@ -31,7 +31,7 @@ from skydive.control.grammar import (
 )
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
-from skydive.policy.gate import MODIFIER_KEYS, SafetyGate, Verdict
+from skydive.policy.gate import MODIFIER_KEYS, PASSWORD_FIELD, SafetyGate, Verdict
 from skydive.storage.routines import Recording
 from skydive.system.clock import ActionTiming
 from skydive.system.telemetry import mask_inputs
@@ -290,6 +290,8 @@ class WireGate(SafetyGate):
             what = f"{cmd.raw} (the app labels it {verdict.reason.removeprefix('target is ')})"
         elif verdict.reason.startswith("the focused element") or verdict.stage == "unsure":
             what = f"{cmd.raw} ({prompt_words(verdict.reason)})"
+        elif verdict.reason == PASSWORD_FIELD:
+            what = f"{cmd.raw} (into a password field)"
         elif label := element_text(cmd):
             what = f"{cmd.raw} (the app labels it {label})"
         else:

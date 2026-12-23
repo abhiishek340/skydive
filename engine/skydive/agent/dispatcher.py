@@ -310,7 +310,7 @@ class Dispatcher(BrainState):
 
         if assessment is None:
             context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
-            assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **self._plan(cmd)))
+            assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **self._plan(cmd, frame)))
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
         hold_at = self.input.press_point(cmd) if mouse and cmd.verb == "hold" else None
         if mouse and cmd.verb == "hold" and hold_at is None:

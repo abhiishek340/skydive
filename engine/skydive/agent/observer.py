@@ -164,12 +164,22 @@ class Observer(BrainState):
             out.append(f)
         return out
 
-    def _plan(self, cmd: Command) -> dict:
+    @staticmethod
+    def _in_secure_field(frame: Frame | None, x: int, y: int) -> bool:
+        """A point of `frame` lies in a password field the client reported
+        for it (media.frame.meta `secure_rects`, validated on arrival). Read
+        when the line is planned: a report that arrives after the frame still
+        counts."""
+        rects = (frame.meta.get("secure_rects") or []) if frame is not None else []
+        return any(x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in rects)
+
+    def _plan(self, cmd: Command, frame: Frame | None = None) -> dict:
         """What the safety gate needs about where a line lands, as
         `gate.assess` keywords. Call once per command in command order: it
         also advances the planned pointer, keyboard focus and held keys,
         which streamed lines are assessed against before the earlier lines
-        have run.
+        have run. `frame`: the frame the line was planned on (its
+        coordinates are in its pixels).
 
         targets:
         - click / double: the element under the point; drag: under the drop.
@@ -179,11 +189,16 @@ class Observer(BrainState):
         - press or hold of Space or Return, and typing a space or line break:
           the focused element (`_focused`).
         held: keys a `hold` line before this one keeps down, so `hold cmd`
-        then `press return` is checked as Cmd+Return."""
+        then `press return` is checked as Cmd+Return.
+
+        A click or double-click inside a password field the client reported
+        for the frame (in any mode, the whole screen included) leaves focus
+        there: typed text after it asks as CREDENTIALS."""
         v, a = cmd.verb, cmd.args
         held = frozenset(self.input.planned_held)
         out: list[dict | None] = []
         focus_unknown = False
+        secure = v in ("click", "double") and "x" in a and self._in_secure_field(frame, a["x"], a["y"])
         if self.input.focus_unnamed and not self.input.client_stale and self.client_focus() is not None:
             self.input.focus_unnamed = False  # the client reported focus since
         focus_key = (v == "press" and bool(set(a["keys"]) & FOCUS_KEYS)) or (v == "hold" and a.get("key") in FOCUS_KEYS)
@@ -210,7 +225,7 @@ class Observer(BrainState):
             # as spaced text already does.
             focus_unknown = not focused and self.input.focus_unnamed
         targets = [e for e in out if e]
-        self.input.advance(cmd, targets, focus_key, listed=self.table is not None)
+        self.input.advance(cmd, targets, focus_key, listed=self.table is not None, secure=secure)
         plan: dict = {"targets": targets, "held": held}
         if focus_unknown:
             plan["focus_unknown"] = True  # only when it asks

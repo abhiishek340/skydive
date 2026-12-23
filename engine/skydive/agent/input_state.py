@@ -22,6 +22,11 @@ TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field
 
 Point = tuple[int, int]
 
+# Planned focus after a click inside one of the client's password-field
+# rectangles (media.frame.meta secure_rects): plain typed text then targets
+# it and asks as CREDENTIALS (policy/categories.py secure_field).
+SECURE_FOCUS = {"role": "AXSecureTextField", "source": "secure_rects"}
+
 
 def moves_focus(cmd: Command) -> bool:
     """A line after which keyboard focus may be somewhere else: the client's
@@ -103,11 +108,14 @@ class InputState:
         key = cmd.args.get("key")
         return cmd.verb in ("hold", "release") and (key == "mouse" or (key == "all" and "mouse" in self.planned_held))
 
-    def advance(self, cmd: Command, targets: list[dict], focus_key: bool, listed: bool = False) -> None:
+    def advance(
+        self, cmd: Command, targets: list[dict], focus_key: bool, listed: bool = False, secure: bool = False
+    ) -> None:
         """The planned state after `cmd`. `targets` are the elements it lands
         on (the first is the one a click focuses); `focus_key` is true for a
         press or hold of Space or Return; `listed`: an element table lists
-        this frame's elements."""
+        this frame's elements; `secure`: a click lands inside a password
+        field the client reported for the frame (it then has focus)."""
         v, a = cmd.verb, cmd.args
         if v in ("move", "click", "double", "scroll") and "x" in a:
             self.pointer_at = (a["x"], a["y"])
@@ -133,6 +141,8 @@ class InputState:
                 self.focus = a.get("element")
             elif v == "type":
                 pass  # typing stays in the focused element
+            elif secure and v in ("click", "double"):
+                self.focus = dict(SECURE_FOCUS)
             elif v in ("el_press", "click", "double") or focus_key:
                 # A text field keeps focus once clicked; a button may open a
                 # dialog whose default button takes it.

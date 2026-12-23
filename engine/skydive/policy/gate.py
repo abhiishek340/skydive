@@ -77,7 +77,7 @@ from skydive.models.deciders.local import BACKS_OUT, LocalDecider, normalize, re
 from skydive.policy.action import KINDS, NON_INPUT, unside
 from skydive.policy.action import normalize as normalize_action
 from skydive.policy.audit import AuditLog
-from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify
+from skydive.policy.categories import ALWAYS_ASK, Category, Finding, categories, classify, secure_field
 from skydive.policy.never_touch import NeverTouch
 from skydive.policy.recipient import TargetCheck
 from skydive.system.platforms import resolve_platform
@@ -380,6 +380,8 @@ CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type"
 # question), `type #N "..."` like type (deny rules too). `focus #N` only moves
 # keyboard focus inside the target app, like a move: no risk check.
 TEXT_VERBS = {"type", "el_type"}
+# The floor's reason for typed text into a password field (SafetyGate.floor).
+PASSWORD_FIELD = "types into a password field"
 
 # Fast path (first tier). Pressing an ordinary text field by its element id
 # only moves focus, and one line typed into it by id cannot send, delete or
@@ -833,10 +835,16 @@ class SafetyGate:
 
         The back-out name is the app's own word (S-14): an app can call its
         Delete button "Cancel". `back_out_ok=False` (no model saw the screen)
-        drops the exemption, so any button in a risky dialog asks."""
+        drops the exemption, so any button in a risky dialog asks.
+
+        Typed text into a password field (its role or subrole says secure)
+        asks too, named or not: a client's focus report, or a click inside
+        a password field the client reported for the frame."""
         if under and risky(under):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
+            if cmd.verb in TEXT_VERBS and secure_field(el):
+                return PASSWORD_FIELD
             names = element_names(el)
             if bad := next((n for n in names if risky(n)), None):
                 shown = element_describe(el)

@@ -252,6 +252,11 @@ pub struct FrameMeta {
     /// showing it, even when the frame arrives before the acknowledgement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub captured: Option<f64>,
+    /// Password fields in the frame, `[x, y, w, h]` in frame pixels (at most
+    /// 32; the spec's `secure_rects`). The Windows and Linux clients send
+    /// none; the field is here so a metadata payload with it decodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_rects: Option<Vec<[i64; 4]>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
