@@ -30,6 +30,10 @@ MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this m
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
 MAX_TEXT = 200
 PROMPT_VALUE_CHARS = 60
+# How long the first turn of a client that declared `ax.elements` waits for
+# its first table (it reads AX a little after the session opens: ~100-200 ms
+# measured). Paid once per session at most, and only when no table came yet.
+FIRST_TABLE_WAIT_S = 1.0
 # help: the AX help text (tooltip); ancestor: the nearest named ancestor of an
 # element without a name of its own; dialog: the title and text of the dialog,
 # sheet or alert around it. The safety gate reads all three.
@@ -190,8 +194,13 @@ class ElementStore:
     """The newest table from the client, and a way to wait for one that
     matches a frame (the client reads AX right after it sends the frame)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, expected: bool = False) -> None:
         self.latest: ElementTable | None = None
+        # The client declared `ax.elements`: before its first table arrives,
+        # a turn waits for it (bounded, once) instead of going without.
+        self.expected = expected
+        self.first_table_timeout = FIRST_TABLE_WAIT_S
+        self._first_wait_spent = False
         self._changed = asyncio.Event()  # frame updates, including unchanged tables
         self._replaced = asyncio.Event()  # Live lookups wait for new contents only
         self.received = 0
@@ -234,19 +243,30 @@ class ElementStore:
 
     async def wait_for(self, seq: int, width: int, height: int, timeout: float = 0.3) -> ElementTable | None:
         """The newest table for this frame size, waiting (bounded) for one
-        read at or after frame `seq` when the newest is older."""
+        read at or after frame `seq` when the newest is older.
+
+        Nothing received yet: no wait, unless the client declared it sends
+        tables (`expected`); then the first such call waits up to
+        first_table_timeout for the first one, and no later call waits again
+        if none came."""
         loop = asyncio.get_running_loop()
-        end = loop.time() + timeout
+        first = self.received == 0 and self.expected and not self._first_wait_spent
+        end = loop.time() + (max(timeout, self.first_table_timeout) if first else timeout)
         while True:
             t = self.latest
             if t is not None and t.frame_seq >= seq:
                 break
+            if first and self.received:
+                # The first table came, for an older frame: the usual wait from here.
+                first, end = False, min(end, loop.time() + timeout)
             left = end - loop.time()
-            if left <= 0 or self.received == 0:
+            if left <= 0 or (self.received == 0 and not first):
                 break
             self._changed.clear()
             try:
                 await asyncio.wait_for(self._changed.wait(), left)
             except TimeoutError:
                 break
+        if self.received == 0 and self.expected:
+            self._first_wait_spent = True
         return self.for_frame(width, height)

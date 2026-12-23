@@ -628,6 +628,9 @@ class Session:
         self.platform = platform
         if data.get("app_notes") is False:
             self.app_notes = False
+        # A client that says it sends element tables (and may: _on_ax_elements)
+        # gets its first table waited for, briefly, by a request sent before it.
+        self.elements.expected = "ax.elements" in self.capabilities and bool(self.target_app) and not self.local
 
     async def create(self, data: Event, auth: dict | None = None) -> None:
         self._read_capabilities(data)

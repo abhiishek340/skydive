@@ -164,6 +164,39 @@ def test_store_waits_for_a_table_of_the_frame():
     asyncio.run(run())
 
 
+def test_the_first_turn_waits_a_bounded_time_for_the_first_table_of_a_client_that_sends_them():
+    """A client that declared `ax.elements` sends its first table a little
+    after the session opens. A request in that gap waits for it (bounded),
+    so its `#N` lines are not refused for want of a table. Once the wait has
+    run out, later turns do not pay it again; a client that sends no tables
+    never waits."""
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        s = ElementStore(expected=True)
+        loop.call_later(0.15, s.put, table(FIELD, seq=5))
+        got = await s.wait_for(5, W, H, timeout=0.05)  # the usual per-turn wait is shorter than the gap
+        assert got is not None and got.table == "t1"
+
+        never = ElementStore(expected=True)
+        never.first_table_timeout = 0.1
+        t0 = loop.time()
+        assert await never.wait_for(5, W, H, timeout=0.05) is None
+        assert loop.time() - t0 >= 0.09  # it waited, up to the bound
+        t0 = loop.time()
+        assert await never.wait_for(6, W, H, timeout=0.05) is None
+        assert loop.time() - t0 < 0.05  # and only once
+
+        plain = ElementStore()  # no `ax.elements` capability: unchanged, no wait
+        late = loop.call_later(0.05, plain.put, table(FIELD, seq=5))
+        t0 = loop.time()
+        assert await plain.wait_for(5, W, H, timeout=1) is None
+        assert loop.time() - t0 < 0.04
+        late.cancel()
+
+    asyncio.run(run())
+
+
 # ----------------------------------------------------------------- safety
 def test_gate_sees_what_an_element_is():
     t = table(FIELD, SEARCH, SEND)

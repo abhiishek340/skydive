@@ -179,6 +179,36 @@ def test_a_risky_press_asks_and_history_records_the_answer(tmp_path, script, app
         assert asked and asked[0]["approved"] is False and asked[0]["result"].startswith("denied"), asked
 
 
+def test_a_request_sent_before_the_first_element_table_waits_for_it(tmp_path, script):
+    """A request sent right after the session opens, before the client's
+    first element table (it comes ~100-200 ms later): the first turn waits
+    for the table, so `press #1` reaches the client instead of being refused
+    ("no element table this turn"), and the click is recorded as a press on
+    the button, so the routine offered replays without the model."""
+    script('press #1\n---\nclick 640 415\n---\ndone "searched"\n')
+    search = dict(n=1, role="AXButton", title="Search", id="search-button", x=600, y=400, w=80, h=30)
+
+    async def run():
+        async with brain(config(tmp_path)) as (_, url, token):
+            async with session(
+                url,
+                token,
+                mode="background",
+                capabilities=["ax.elements", "routines"],
+                approve=True,
+                create={"target_app": "FixtureApp"},
+            ) as c:
+                await c.send("input.text.append", text="search")
+                await asyncio.sleep(0.15)
+                await c.send("ax.elements", table="t1", frame_seq=c.seq, frame=list(c.size), elements=[search])
+                return c, await ended(c, "search")
+
+    c, t = asyncio.run(run())
+    assert t["state"] == "done", t
+    assert [a["line"] for a in c.acked][:1] == ["press #1"], c.acked
+    assert t["routine"]["steps"] == [dict(action="press", role="AXButton", label="Search")] * 2, t
+
+
 # ---------------------------------------------------------------------- Live
 
 
