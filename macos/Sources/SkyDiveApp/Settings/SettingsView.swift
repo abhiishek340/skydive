@@ -397,9 +397,12 @@ struct AppNotesSheet: View {
                     }
                     LabeledContent("Note") {
                         HStack(spacing: Theme.Space.s) {
+                            // A bordered field, as in API Keys: unbordered, the prompt read as a label.
                             TextField("Note", text: $text, prompt: Text("Up to 200 characters"))
                                 .labelsHidden()
-                                .multilineTextAlignment(.trailing)
+                                .textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.leading)
+                                .inRow()
                                 .onSubmit(add)
                             Button("Add", action: add).inRow().disabled(!canAdd)
                         }
