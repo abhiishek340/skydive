@@ -385,7 +385,7 @@ public enum BrainLaunch {
             return "The brain's setup is incomplete. In the SkyDive folder, run: make app"
         }
         if t.contains("already in use") || t.contains("Address already in use") || t.contains("Errno 48") {
-            return "Port \(port) is in use by another app. Quit it, or change the brain address in Settings."
+            return "Port \(port) is in use by another app. Quit it, or change the address in Settings."
         }
         if t.contains("must be private") {
             return "~/.skydive is open to other users. Run: chmod 700 ~/.skydive"
