@@ -178,6 +178,7 @@ class Queued(NamedTuple):
     mode: str | None  # its own mode, for that task only
     pointer: dict[str, float] | None = None  # push to talk: where its spoken "click" lands
     scheduled: bool = False  # a scheduled routine run: counted once it starts (T11.3)
+    run_key: str | None = None  # a scheduled run's routine (schedules.run_key) when it was queued
 
 
 # What the client hears when the work of one of its events fails: the receive
@@ -840,7 +841,7 @@ class Session:
         if waiting is not None:
             # Queued behind the running task: it counts once it starts
             # (a stop or a dismissal before then never ran it).
-            self.queue[waiting] = self.queue[waiting]._replace(scheduled=True)
+            self.queue[waiting] = self.queue[waiting]._replace(scheduled=True, run_key=self._scheduled_key(name))
             return
         await self._scheduled_started(name, first)
 
@@ -1173,10 +1174,37 @@ class Session:
 
     async def _start_queued(self, entry: Queued) -> dict:
         """Start a waiting request now, as its own user task."""
-        view = await self.start(entry.text, mode=entry.mode, user=True, queued=entry.task_id, pointer=entry.pointer)
+        mode = entry.mode
         if entry.scheduled:
-            await self._scheduled_started(entry.text, entry.mode == "dry-run")
+            why, first = self._scheduled_recheck(entry)
+            if why:
+                self.task_service.fail(entry.task_id, f"Not started: {why}"[:300], status="stopped")
+                self.tasks.done(entry.task_id)
+                await self.publish_tasks()
+                return self.describe(self.tasks.get(entry.task_id))
+            if first:
+                mode = "dry-run"
+        view = await self.start(entry.text, mode=mode, user=True, queued=entry.task_id, pointer=entry.pointer)
+        if entry.scheduled:
+            await self._scheduled_started(entry.text, mode == "dry-run")
         return view
+
+    def _scheduled_recheck(self, entry: Queued) -> tuple[str, bool]:
+        """A scheduled run that waited in the queue, checked again as it starts:
+        (why it may not start or "", whether it must be a dry run). The client
+        may have deleted the routine meanwhile (it would otherwise run as the
+        free-form request "run <name>", unwatched) or saved another plan under
+        its name (that plan's first scheduled run is a dry run), and the screen
+        may have locked. A run that was to be a dry run stays one."""
+        known_then = entry.run_key is not None and entry.run_key != run_key(entry.text, None)
+        if known_then and routines.match(self.routines, entry.text, exact=True) is None:
+            return "the routine was deleted while it waited", False
+        key = self._scheduled_key(entry.text)
+        newest = self.ring.newest()
+        if why := schedule_refusal(self.state, newest.t if newest else None, self.clock.now()):
+            return f"skipped: {why}", False
+        first = entry.mode == "dry-run" or ScheduledRuns(self.cfg.data_dir).count(key) == 0
+        return "", first
 
     def after_task(self, t: Task) -> None:
         """A task ended: a failure pauses the queue, otherwise the next request starts."""
