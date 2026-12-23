@@ -7,9 +7,10 @@ pub mod input;
 pub mod jpeg;
 pub mod monitor;
 pub mod open;
+pub mod overlay;
 pub mod probe;
 
-use skydive_client_core::backend::Backends;
+use skydive_client_core::backend::{Backends, Overlay};
 use skydive_client_core::privacy::TargetBinding;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -37,7 +38,7 @@ pub fn find_target(name: &str) -> Result<(TargetBinding, String), String> {
     winlist::find_target(&probe::windows(), name, &probe::image_path)
 }
 
-/// Capture, UI Automation, input, the process probe and `open`. `target` is the
+/// Capture, UI Automation, input, the process probe, `open` and the overlay. `target` is the
 /// bound instance in Private mode; None for full screen.
 pub fn backends(target: Option<TargetBinding>) -> Result<Backends, String> {
     Ok(Backends {
@@ -54,5 +55,9 @@ pub fn backends(target: Option<TargetBinding>) -> Result<Backends, String> {
         // client declares `never_touch`, blacks those apps out and refuses
         // input aimed at them.
         windows: Some(Box::new(probe::WinWindows)),
+        // Layered click-through windows excluded from capture (B-R5). None
+        // when they cannot be made: points and ink then show nothing, as
+        // before, and the brain tells the planner to answer in words.
+        overlay: overlay::start().ok().map(|o| Box::new(o) as Box<dyn Overlay>),
     })
 }

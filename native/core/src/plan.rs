@@ -254,6 +254,7 @@ pub fn plan(line: &Line, map: Option<&dyn ToGlobal>) -> Result<Vec<PlannedEvent>
         | Line::TypeElement { .. }
         | Line::FocusElement { .. }
         | Line::Open { .. }
+        | Line::Show(_)
         | Line::NoInput { .. } => vec![],
     })
 }

@@ -4,6 +4,7 @@
 use crate::frame_gate::PixelLayout;
 use crate::never_touch::AppWindow;
 use crate::open::{AppEntry, Catalog, OpenTarget};
+use crate::overlay::Shape;
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
@@ -288,6 +289,24 @@ pub trait WindowList {
     fn focused(&mut self) -> Result<Option<u64>, String>;
 }
 
+/// The overlay `point` and the v1 ink lines are drawn on (crate::overlay,
+/// B-R5): topmost, click-through windows that never take focus or input.
+/// Windows: a layered window per display, excluded from capture. Linux on
+/// X11 with a compositor: an override-redirect ARGB window per monitor with
+/// an empty input shape. None on Wayland or X11 without a compositor.
+pub trait Overlay {
+    /// Whether the frames of a session never show the overlay: `private`
+    /// for Private mode (only the target's own windows are read), else full
+    /// screen or every display. The session draws only when this holds, and
+    /// acknowledges show lines via `noop` (nothing shown) otherwise.
+    fn kept_out_of_capture(&self, private: bool) -> bool;
+    /// Draw these (global points); they fade after `overlay::LIFE_S`. An
+    /// error: the overlay is gone, nothing was drawn.
+    fn show(&mut self, shapes: Vec<Shape>) -> Result<(), String>;
+    /// Take everything drawn away.
+    fn clear(&mut self) -> Result<(), String>;
+}
+
 /// Every OS seam a client needs, boxed so the session is OS-neutral.
 pub struct Backends {
     pub capture: Box<dyn Capture>,
@@ -305,4 +324,8 @@ pub struct Backends {
     /// capability, and the brain refuses its whole-screen sessions while the
     /// user's list is set.
     pub windows: Option<Box<dyn WindowList>>,
+    /// None: this client draws nothing, and acknowledges `point` and the
+    /// ink lines via `noop` (the brain then tells the planner to use words).
+    /// Neither way does it declare `draw` or `draw.visible`.
+    pub overlay: Option<Box<dyn Overlay>>,
 }

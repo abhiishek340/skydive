@@ -24,6 +24,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::composite::{self, ConnectionExt as _};
 use x11rb::protocol::damage::{self, ConnectionExt as _};
 use x11rb::protocol::randr::ConnectionExt as _;
+use x11rb::protocol::shape::{self, ConnectionExt as _};
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     self, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, ImageFormat, ImageOrder, MapState, Window,
@@ -40,7 +41,7 @@ use crate::proc::ProcProbe;
 use crate::target::Candidate;
 use crate::windows::{self, Owned, PaintTracker, Stacked, X11Window};
 
-fn e<E: std::fmt::Display>(err: E) -> String {
+pub(crate) fn e<E: std::fmt::Display>(err: E) -> String {
     format!("x11: {err}")
 }
 
@@ -56,10 +57,13 @@ struct Atoms {
 
 /// One X connection with what every backend needs from it.
 pub struct X11 {
-    conn: RustConnection,
-    screen: usize,
-    root: Window,
+    pub(crate) conn: RustConnection,
+    pub(crate) screen: usize,
+    pub(crate) root: Window,
     atoms: Atoms,
+    /// The SHAPE extension (input shapes, version 1.1): without it every
+    /// window takes clicks over its whole rectangle.
+    shape: bool,
 }
 
 impl X11 {
@@ -78,11 +82,22 @@ impl X11 {
             wm_state: atom(b"_NET_WM_STATE")?,
             wm_state_hidden: atom(b"_NET_WM_STATE_HIDDEN")?,
         };
+        let shape = conn
+            .extension_information(shape::X11_EXTENSION_NAME)
+            .ok()
+            .flatten()
+            .is_some()
+            && conn
+                .shape_query_version()
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 1));
         Ok(X11 {
             conn,
             screen,
             root,
             atoms,
+            shape,
         })
     }
 
@@ -272,7 +287,20 @@ impl X11 {
             opacity,
             input_only: attrs.class == xproto::WindowClass::INPUT_ONLY
                 || frame_attrs.class == xproto::WindowClass::INPUT_ONLY,
+            input_empty: self.input_empty(frame),
         })
+    }
+
+    /// The window's input shape has no rectangles: clicks go through it
+    /// (SkyDive's overlay, B-R5). False when it cannot be read.
+    fn input_empty(&self, w: Window) -> bool {
+        self.shape
+            && self
+                .conn
+                .shape_get_rectangles(w, shape::SK::INPUT)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|r| r.rectangles.is_empty())
     }
 
     /// The client window keys go to (the X input focus, mapped to its

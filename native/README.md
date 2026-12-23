@@ -217,10 +217,19 @@ Modes: dry-run (the default), background, guide (explain, point and draw;
 the client refuses every acting command itself) and drive (needs the app's
 consent flow, so the headless binaries refuse it).
 
-These clients have no on-screen overlay yet: `point` and the four drawing
-lines the brain sends them (`circle`, `arrow`, `highlight`, `clear`) are
-checked and acknowledged, but nothing is shown. They cannot `copy` pictures
-to the clipboard: the brain never sends that line to them.
+`point X Y`, `point #N` and the four drawing lines the brain sends them
+(`circle`, `arrow`, `highlight`, `clear`) are drawn on an overlay
+(core/src/overlay.rs) and acknowledged via `overlay`, but only where the
+session's frames never show it: on Windows, layered click-through windows
+that never activate, excluded from capture with `WDA_EXCLUDEFROMCAPTURE`
+(read back; without it, Private mode only); on Linux, override-redirect ARGB
+windows with an empty input shape, on X11 with a compositing manager and in
+Private mode only (the full-screen root capture would show them). Elsewhere
+nothing is shown and they are acknowledged via `noop`, which the brain reads
+as "no overlay". A point's label is not drawn. Neither client declares
+`draw` or `draw.visible`. Never run on a real Windows or X11 desktop yet
+(backlog B-R5). They cannot `copy` pictures to the clipboard: the brain
+never sends that line to them.
 
 `open` (an app, a folder or a link) works on both. The client declares the
 `open` capability, so the brain sends `open` lines and the planner prompt

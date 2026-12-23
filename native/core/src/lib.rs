@@ -17,6 +17,7 @@ pub mod lines;
 pub mod media;
 pub mod never_touch;
 pub mod open;
+pub mod overlay;
 pub mod plan;
 pub mod privacy;
 pub mod protocol;

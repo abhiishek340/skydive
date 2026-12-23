@@ -8,11 +8,12 @@ use std::rc::Rc;
 
 use crate::backend::{
     Accessibility, AxAction, Backends, Capture, Encoder, FocusedField, Foreground, Frame, FrontApp, Image, Input,
-    KeysTo, Opener, PixelView, WindowList,
+    KeysTo, Opener, Overlay, PixelView, WindowList,
 };
 use crate::frame_gate::{self, PixelLayout};
 use crate::never_touch::{self, AppWindow};
 use crate::open::{AppEntry, Catalog, KnownFolder, OpenTarget, PathStyle};
+use crate::overlay::{Cmd, Shape};
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
@@ -589,6 +590,37 @@ pub struct FakeHandles {
     pub focus_checks: Rc<RefCell<Vec<KeysTo>>>,
 }
 
+/// An overlay that records what the session drew. `full_screen` and
+/// `private`: whether each kind of capture keeps it out of the frames.
+#[derive(Default)]
+pub struct FakeOverlay {
+    pub full_screen: bool,
+    pub private: bool,
+    pub drawn: Rc<RefCell<Vec<Cmd>>>,
+    /// The overlay went away: `show` and `clear` fail.
+    pub gone: Rc<RefCell<bool>>,
+}
+
+impl Overlay for FakeOverlay {
+    fn kept_out_of_capture(&self, private: bool) -> bool {
+        if private { self.private } else { self.full_screen }
+    }
+    fn show(&mut self, shapes: Vec<Shape>) -> Result<(), String> {
+        if *self.gone.borrow() {
+            return Err("the overlay thread ended (fake)".into());
+        }
+        self.drawn.borrow_mut().push(Cmd::Show(shapes));
+        Ok(())
+    }
+    fn clear(&mut self) -> Result<(), String> {
+        if *self.gone.borrow() {
+            return Err("the overlay thread ended (fake)".into());
+        }
+        self.drawn.borrow_mut().push(Cmd::Clear);
+        Ok(())
+    }
+}
+
 /// Fake backends. `target` makes the fake capture report frames from that
 /// app instance and lists one window for it; it is also alive in the probe.
 pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
@@ -645,6 +677,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
             // Set by a test that lists windows (FakeWindows): the session then
             // declares `never_touch`.
             windows: None,
+            // Set by a test that draws (FakeOverlay).
+            overlay: None,
         },
         handles,
     )

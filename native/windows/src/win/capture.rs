@@ -204,10 +204,10 @@ impl Drop for Stream {
 }
 
 #[derive(Clone, Copy)]
-struct Monitor {
-    handle: HMONITOR,
+pub(super) struct Monitor {
+    pub(super) handle: HMONITOR,
     /// `[left, top, right, bottom]`, physical pixels.
-    rect: [i32; 4],
+    pub(super) rect: [i32; 4],
 }
 
 unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
@@ -225,7 +225,7 @@ unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lpa
 }
 
 /// Monitors, the primary first: display 1 is the primary monitor.
-fn monitors() -> Vec<Monitor> {
+pub(super) fn monitors() -> Vec<Monitor> {
     let mut found: Vec<(HMONITOR, bool, RECT)> = Vec::new();
     // SAFETY: the callback only pushes into `found`, which outlives the call.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(collect_monitor), LPARAM(&mut found as *mut _ as isize)) };

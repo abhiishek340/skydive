@@ -563,7 +563,8 @@ def scripted(spec: str | None) -> bool:
     return (spec or "").partition(":")[0].strip().lower() in SCRIPTED_VENDORS
 
 
-# B-R5: a client without an overlay (the Windows and Linux clients today)
+# B-R5: a client without a usable overlay (a Windows or Linux client whose
+# frames would show it, or that has none: Wayland, X11 without a compositor)
 # acknowledges point, ink and draw lines with observed via "noop": nothing
 # appeared. The planner is told, so it never believes it showed the user
 # something, and later show lines are refused without a round trip.

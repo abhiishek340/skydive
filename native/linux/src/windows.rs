@@ -152,6 +152,9 @@ pub struct Stacked {
     pub opacity: Option<u32>,
     /// An InputOnly window: no pixels at all.
     pub input_only: bool,
+    /// An empty input shape (Shape/XFixes): clicks go through to what is
+    /// under it, as through SkyDive's own overlay (B-R5).
+    pub input_empty: bool,
 }
 
 /// The stack as never-touch matching sees it (core never_touch), topmost
@@ -186,7 +189,7 @@ pub fn app_windows(bottom_first: &[Stacked], names: &dyn Fn(u32) -> Vec<String>)
                 rect: [x as f64, y as f64, width as f64, height as f64],
                 visible: w.viewable && !w.hidden && !w.input_only,
                 opaque: !w.argb && !w.input_only && w.opacity.is_none_or(|o| o == u32::MAX),
-                click_through: false,
+                click_through: w.input_empty,
             }
         })
         .collect()
@@ -452,6 +455,49 @@ mod stack_tests {
                 "window {id}"
             );
         }
+    }
+
+    /// B-R5: SkyDive's overlay is an override-redirect ARGB window with an
+    /// empty input shape over the whole monitor. A click goes through it to
+    /// the window under it, so it must neither shield a never-touch app from
+    /// the hit test nor make every click near one refused.
+    #[test]
+    fn a_window_with_an_empty_input_shape_lets_clicks_through() {
+        let mut overlay = stacked(8, None, [0, 0, 1920, 1080]);
+        overlay.argb = true;
+        overlay.input_empty = true;
+        overlay.wm_class = vec!["skydive-overlay".into(), "SkyDive".into()];
+        let nt = NeverTouch::new(&["1Password"]);
+        let click_at = |x: f64, y: f64| {
+            [
+                PlannedEvent::MouseMove { x, y },
+                PlannedEvent::MouseDown {
+                    button: skydive_client_core::lines::Button::Left,
+                },
+            ]
+        };
+        let listed = stacked(1, Some(10), [100, 100, 400, 300]);
+        let other = stacked(2, Some(20), [600, 100, 400, 300]);
+        let list = app_windows(&[listed, other, overlay], &names);
+        assert!(list[0].click_through && !list[0].opaque);
+        // On the listed app under the overlay: refused.
+        assert!(never_touch::refuses(
+            &click_at(200.0, 200.0),
+            &nt,
+            &list,
+            None,
+            KeyTarget::Focus(None)
+        ));
+        // On gedit under the overlay: allowed.
+        assert!(!never_touch::refuses(
+            &click_at(700.0, 200.0),
+            &nt,
+            &list,
+            None,
+            KeyTarget::Focus(None)
+        ));
+        // And the listed app is still blacked out under it.
+        assert!(!never_touch::blackout(&list, &nt, [0.0, 0.0, 1920.0, 1080.0]).is_empty());
     }
 
     #[test]

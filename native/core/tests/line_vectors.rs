@@ -59,6 +59,7 @@ fn as_grammar(line: &Line) -> (String, Option<Value>) {
         Line::FocusElement { n } => ("el_focus", json!({ "el": n })),
         Line::Open { target } => ("open", json!({ "text": target })),
         Line::NoInput { verb } => return (verb.clone(), None),
+        Line::Show(mark) => return (mark.verb().into(), None),
     };
     (verb.into(), Some(args))
 }

@@ -14,10 +14,11 @@ use serde_json::{Value, json};
 use crate::backend::{AxAction, Backends, FrontApp, KeysTo, Opener};
 use crate::displays::{self, Layout};
 use crate::frame_gate::{self, DeliveryGate};
-use crate::lines::{self, Line};
+use crate::lines::{self, Line, Mark};
 use crate::media::{self, MediaKind};
 use crate::never_touch::{self, AppNames, KeyTarget};
 use crate::open::{self, NeverTouch, OpenTarget};
+use crate::overlay;
 use crate::plan::{self, Mapping, PlannedEvent, ToGlobal};
 use crate::privacy::{self, AxNode, CapturePlan, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
@@ -893,6 +894,9 @@ impl<T: Transport> Client<T> {
                 format!("bad_command: {e}")
             }
         })?;
+        if let Line::Show(mark) = &line {
+            return self.show(c, mark);
+        }
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
         }
@@ -947,6 +951,56 @@ impl<T: Transport> Client<T> {
                 Err(e)
             }
         }
+    }
+
+    /// `point` and the v1 ink lines (B-R5): drawn on the overlay when this
+    /// client has one that this session's frames never show, and
+    /// acknowledged via `overlay`; otherwise nothing is shown and the line is
+    /// acknowledged via `noop`, which the brain reads as "no overlay" and
+    /// tells the planner to answer in words. Never input, in any mode.
+    fn show(&mut self, c: &WireCommand, mark: &Mark) -> Result<Value, String> {
+        let private = self.binding().is_some();
+        if !self.b.overlay.as_ref().is_some_and(|o| o.kept_out_of_capture(private)) {
+            return Ok(json!({ "via": "noop" }));
+        }
+        let shown = match mark {
+            Mark::Clear => self.b.overlay.as_mut().map(|o| o.clear()),
+            _ => {
+                // The frame the line was read from, checked as a pointer
+                // line's is: a target or display that moved is stale.
+                let map = self.pointer_mapping(c)?;
+                let size = map.mapping().frame;
+                let element = match mark {
+                    Mark::PointElement { n, .. } => Some(self.element_rect(c, *n)?),
+                    _ => None,
+                };
+                let shapes = overlay::place(mark, map.points(), size, element)?;
+                self.b.overlay.as_mut().map(|o| o.show(shapes))
+            }
+        };
+        match shown {
+            Some(Ok(())) => Ok(json!({ "via": "overlay" })),
+            Some(Err(e)) => {
+                // The overlay is gone: from now on this session shows nothing.
+                self.log
+                    .push(format!("overlay: {e}; points and drawings now show nothing"));
+                self.b.overlay = None;
+                Ok(json!({ "via": "noop" }))
+            }
+            None => Ok(json!({ "via": "noop" })),
+        }
+    }
+
+    /// `[x, y, w, h]` (frame pixels) of element `n` of the table the line
+    /// names, as that table listed it.
+    fn element_rect(&self, c: &WireCommand, n: u32) -> Result<[i64; 4], String> {
+        let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
+        if r.n != n {
+            return Err("bad_command: element id differs from the table reference".into());
+        }
+        let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
+        let el = table.iter().find(|e| e.n == Some(n)).ok_or("stale_target")?;
+        Ok([el.x, el.y, el.w, el.h])
     }
 
     /// Right before keys go out (S-16): a line that enters text into a
@@ -1292,6 +1346,12 @@ impl<T: Transport> Client<T> {
     /// Let go of held input, NACK what is queued, and tell the brain.
     fn halt(&mut self, scope: NackScope) -> Result<(), String> {
         let released = self.release_input();
+        if self.stopped
+            && let Some(o) = self.b.overlay.as_mut()
+        {
+            // Stopped: nothing SkyDive drew stays on the screen.
+            let _ = o.clear();
+        }
         self.wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
         let at = self.now();

@@ -18,6 +18,10 @@
 //!   again for every bus name met while walking. Background mode acts through
 //!   Action, EditableText and Component.GrabFocus, never the pointer. Password
 //!   text is never read. Full-screen sessions do not touch AT-SPI at all.
+//! - Overlay ([`overlay`], `x11_overlay`): `point` and the v1 ink lines on
+//!   an override-redirect ARGB window per monitor with an empty input shape,
+//!   on X11 with a compositing manager only, and drawn only in Private mode
+//!   (the full-screen root capture would show it). None on Wayland.
 //!
 //! `platform: "linux"` in session.create comes from the client name (core
 //! `platform_of`). User input reaches the session through the core runner's
@@ -35,6 +39,7 @@ pub mod input;
 pub mod keysyms;
 pub mod monitor;
 pub mod open;
+pub mod overlay;
 pub mod pixels;
 pub mod portal;
 pub mod proc;
@@ -49,6 +54,8 @@ pub mod portal_dbus;
 pub mod pw;
 #[cfg(target_os = "linux")]
 pub mod x11;
+#[cfg(target_os = "linux")]
+pub mod x11_overlay;
 
 use skydive_client_core::backend::Backends;
 use skydive_client_core::cli::{Exit, Failure};
@@ -175,7 +182,9 @@ pub fn real_backends(mode: Mode, private: Option<&str>) -> Result<Real, String> 
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use skydive_client_core::backend::{Accessibility, AxAction, FocusedField, Foreground, Input, KeysTo, WindowList};
+    use skydive_client_core::backend::{
+        Accessibility, AxAction, FocusedField, Foreground, Input, KeysTo, Overlay, WindowList,
+    };
     use skydive_client_core::privacy::{AxNode, ProcessProbe};
     use skydive_client_core::protocol::AxElement;
 
@@ -245,6 +254,11 @@ mod linux {
                 };
                 // XTest events are the agent's own only when it posts through XTest.
                 let monitor = x11::start_monitor(tx, xtest).ok().map(|_| monitor);
+                // B-R5: an overlay where a compositing manager runs; without
+                // one, points and ink show nothing, as before.
+                let overlay = crate::x11_overlay::start()
+                    .ok()
+                    .map(|o| Box::new(o) as Box<dyn Overlay>);
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
@@ -254,6 +268,7 @@ mod linux {
                         open: Some(Box::new(crate::open::LinuxOpener::system())),
                         front,
                         windows,
+                        overlay,
                     },
                     target,
                     target_name,
@@ -291,6 +306,9 @@ mod linux {
                         // declare `never_touch` (whole-screen sessions are
                         // refused while the list is set; Private mode works).
                         windows: None,
+                        // No overlay: Wayland lets no client put a
+                        // click-through window above the others.
+                        overlay: None,
                     },
                     target,
                     target_name,

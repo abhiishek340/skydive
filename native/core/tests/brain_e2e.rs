@@ -345,6 +345,46 @@ fn guide_ink_lines_from_the_real_brain_are_acknowledged() {
     assert!(h.posted.borrow().is_empty(), "drawing posts no input");
 }
 
+/// B-R5: with an overlay kept out of its frames, the client answers via
+/// "overlay", so the real brain sends every ink line and draws on: nothing is
+/// refused as not shown, and the client draws each one.
+#[test]
+fn guide_ink_lines_from_the_real_brain_are_drawn_on_an_overlay() {
+    let script = "circle 640 360 40\narrow 100 100 600 340\nhighlight 600 330 80 60\nclear\n\
+                  say \"The blue button is in the middle.\"\n";
+    let Some(b) = scripted(script) else {
+        return;
+    };
+    let (mut backends, h) = fakes::backends(None);
+    let overlay = fakes::FakeOverlay {
+        full_screen: true,
+        private: true,
+        ..Default::default()
+    };
+    let drawn = overlay.drawn.clone();
+    backends.overlay = Some(Box::new(overlay));
+    let mut cfg = ClientConfig::new("skydive-test/0.1");
+    cfg.session_token = Some(b.token.clone());
+    cfg.mode = Mode::Guide;
+    let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, backends);
+    c.start(Duration::from_secs(5)).unwrap();
+    run_demo(&mut c);
+    assert_eq!(c.results.len(), 5, "{:?}", c.results);
+    assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
+    let via: Vec<_> = c.results[..4]
+        .iter()
+        .map(|r| r.observed.as_ref().and_then(|o| o.get("via")).cloned())
+        .collect();
+    assert!(via.iter().all(|v| v == &Some(serde_json::json!("overlay"))), "{via:?}");
+    use skydive_client_core::overlay::Cmd;
+    let drawn = drawn.borrow();
+    assert_eq!(drawn.len(), 4, "{drawn:?}");
+    assert!(matches!(drawn[3], Cmd::Clear));
+    assert!(c.said.iter().any(|s| s.contains("blue button")), "{:?}", c.said);
+    assert!(h.posted.borrow().is_empty(), "drawing posts no input");
+}
+
 /// P-32: a Windows client in full screen reports the app in front
 /// (client.state), and the real brain applies that app's policy, written as
 /// the user writes it (`Notepad.exe`), to the client's name for it (`notepad`).

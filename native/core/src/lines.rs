@@ -23,12 +23,14 @@
 //! circle X Y R        arrow X1 Y1 X2 Y2      highlight X Y W H      clear
 //! ```
 //!
-//! They are checked and acknowledged without input, like `point`.
+//! They post no input. `point X Y`, `point #N` and these four parse to
+//! [`Line::Show`] with what they show, in frame pixels: a client with a
+//! working overlay draws it (crate::overlay, B-R5) and acknowledges via
+//! `overlay`; one without acknowledges via `noop`, as for `point`.
 //!
-//! TODO(draw): there is no overlay on Windows and Linux yet, so nothing is
-//! shown (backlog B-R5). The full drawing set (box, step, label, card, pen,
-//! marker, erase, answer; `x-draw` in spec/skydive-protocol.v1.json), the
-//! checks and `draw.event` come with it.
+//! TODO(draw): the full drawing set (box, step, label, card, pen, marker,
+//! erase, answer; `x-draw` in spec/skydive-protocol.v1.json), its checks and
+//! `draw.event` are not implemented, so these clients never declare `draw`.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -95,10 +97,43 @@ pub enum Line {
     Open {
         target: String,
     },
-    /// say, done, note, task, inspect, point: nothing is posted.
+    /// `point X Y`, `point #N` and the v1 ink lines: shown on the overlay
+    /// when there is one, never acted on.
+    Show(Mark),
+    /// say, done, note, task, inspect, `point "text"`: nothing is posted.
     NoInput {
         verb: String,
     },
+}
+
+/// What a show line shows, in pixels of the frame it was read from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mark {
+    /// `point X Y ["label"]`.
+    Point { x: i64, y: i64, label: String },
+    /// `point #N ["label"]`: an element of the named table.
+    PointElement { n: u32, label: String },
+    /// `circle X Y R`.
+    Circle { x: i64, y: i64, r: i64 },
+    /// `arrow X1 Y1 X2 Y2`.
+    Arrow { x1: i64, y1: i64, x2: i64, y2: i64 },
+    /// `highlight X Y W H`.
+    Highlight { x: i64, y: i64, w: i64, h: i64 },
+    /// `clear`: everything drawn so far goes.
+    Clear,
+}
+
+impl Mark {
+    /// The verb on the wire: `point` for both point forms.
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Mark::Point { .. } | Mark::PointElement { .. } => "point",
+            Mark::Circle { .. } => "circle",
+            Mark::Arrow { .. } => "arrow",
+            Mark::Highlight { .. } => "highlight",
+            Mark::Clear => "clear",
+        }
+    }
 }
 
 pub const MAX_TYPE_CHARS: usize = 2_000;
@@ -125,7 +160,7 @@ impl Line {
         }
     }
     pub fn posts_input(&self) -> bool {
-        !matches!(self, Line::NoInput { .. } | Line::Wait { .. })
+        !matches!(self, Line::NoInput { .. } | Line::Show(_) | Line::Wait { .. })
     }
 }
 
@@ -736,8 +771,8 @@ fn point_at(rest: &str) -> Result<Line, String> {
         return Err(usage());
     };
     on_screen(x, y)?;
-    label(&after[gap + n2..])?;
-    Ok(Line::NoInput { verb: "point".into() })
+    let label = label(&after[gap + n2..])?;
+    Ok(Line::Show(Mark::Point { x, y, label }))
 }
 
 /// `task add "..."`, `task activate ID`, `task done ID`: acknowledged without input.
@@ -899,7 +934,26 @@ fn ink(verb: &str, rest: &str) -> Result<Line, String> {
     if !sizes_ok {
         return Err(format!("{verb} needs a positive size"));
     }
-    Ok(Line::NoInput { verb: verb.into() })
+    Ok(Line::Show(match verb {
+        "circle" => Mark::Circle {
+            x: n[0],
+            y: n[1],
+            r: n[2],
+        },
+        "arrow" => Mark::Arrow {
+            x1: n[0],
+            y1: n[1],
+            x2: n[2],
+            y2: n[3],
+        },
+        "highlight" => Mark::Highlight {
+            x: n[0],
+            y: n[1],
+            w: n[2],
+            h: n[3],
+        },
+        _ => Mark::Clear,
+    }))
 }
 
 /// `#N` (1-6 digits, not running on into a word) and what follows it.
@@ -927,8 +981,8 @@ fn element(verb: &str, right: bool, prose_ok: bool, rest: &str) -> Result<Line, 
     }
     match verb {
         "point" => {
-            label(tail)?;
-            Ok(Line::NoInput { verb: "point".into() })
+            let label = label(tail)?;
+            Ok(Line::Show(Mark::PointElement { n, label }))
         }
         "type" => {
             let tail = tail.strip_prefix(':').map_or(tail, str::trim);
@@ -1107,9 +1161,66 @@ mod tests {
             ("ink clear", "clear"),
         ] {
             let parsed = parse(line).unwrap_or_else(|e| panic!("{line}: {e}"));
-            assert_eq!(parsed, Line::NoInput { verb: verb.into() }, "{line}");
+            let Line::Show(mark) = &parsed else {
+                panic!("{line}: {parsed:?}");
+            };
+            assert_eq!(mark.verb(), verb, "{line}");
             assert!(!parsed.posts_input(), "{line} posts nothing");
         }
+        // B-R5: what each shows, in frame pixels, for the overlay.
+        for (line, mark) in [
+            ("circle 128 160 31", Mark::Circle { x: 128, y: 160, r: 31 }),
+            (
+                "arrow 1 1 384 320",
+                Mark::Arrow {
+                    x1: 1,
+                    y1: 1,
+                    x2: 384,
+                    y2: 320,
+                },
+            ),
+            (
+                "highlight 12 16 38 32",
+                Mark::Highlight {
+                    x: 12,
+                    y: 16,
+                    w: 38,
+                    h: 32,
+                },
+            ),
+            ("ink circle 100, 200, 30", Mark::Circle { x: 100, y: 200, r: 30 }),
+            ("clear", Mark::Clear),
+            (
+                r#"point 40 50 "Save""#,
+                Mark::Point {
+                    x: 40,
+                    y: 50,
+                    label: "Save".into(),
+                },
+            ),
+            (
+                "point 40.5 50",
+                Mark::Point {
+                    x: 40,
+                    y: 50,
+                    label: String::new(),
+                },
+            ),
+            (
+                r#"point #7 "here""#,
+                Mark::PointElement {
+                    n: 7,
+                    label: "here".into(),
+                },
+            ),
+        ] {
+            assert_eq!(parse(line), Ok(Line::Show(mark)), "{line}");
+        }
+        // The pointer lane's instruction shows nothing: no point to draw.
+        assert_eq!(
+            parse(r#"point "Click Apply""#),
+            Ok(Line::NoInput { verb: "point".into() })
+        );
         for bad in [
             "circle 1 2",
             "circle 1 2 0",
