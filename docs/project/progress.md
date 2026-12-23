@@ -2372,3 +2372,34 @@ out after 3 s.
 | Swift: whole suite | **884 passed** (287 + 356 + 241), 9 skipped (the repo-brain tests: no `.venv` in this worktree) |
 | Rust: fmt, clippy (host and `x86_64-pc-windows-msvc`), workspace tests against this brain | **295 passed**, 4 ignored |
 | `make ci-swift-lint`, ruff check and format | clean |
+
+### 2026-12-23 — Three defects from the end-to-end tester
+
+**Done:**
+- **The first turn waits for the first element table.** A request sent in the first ~100-200 ms after a client
+  connected ran before the client's first `ax.elements` table: `ElementStore.wait_for` returned at once while nothing
+  had been received, so `#N` lines were refused ("no element table this turn"), a scripted model burned its turns
+  in about 10 ms, and a click in that turn was recorded as a "plan" step, so the routine offered could not replay
+  without the model. A client that declares `ax.elements` and is bound to a target app now has its first turn wait
+  up to 1 s (`FIRST_TABLE_WAIT_S`) for the first table. At most once per session: after a table has arrived, or
+  the wait has run out, turns behave as before. Clients without the capability never wait.
+- **`type #N` is refused on a known non-text control.** When table numbering shifted, `type #2` landed on a Search
+  button: the client focused it and posted the keys, and a space would press it. The grammar now refuses `type #N`
+  on buttons, links, checkboxes, radio buttons, menu items, menu bar items, menu and pop-up buttons, tabs, sliders,
+  incrementors, disclosure triangles and colour wells (macOS roles, and the roles the Windows and Linux clients
+  report). The reason tells the planner what to do instead, and the next turn recovers. Fields, combo boxes and
+  every other role (cells, groups, web areas, unknown or custom editors) still get the text, through the client's
+  key-event fallback when needed. The macOS client is unchanged: it already refuses (`stale_target`) an element
+  whose role differs from the table the brain checked, so every `type #N` it receives has passed this rule.
+- **A routine run by a name that is not saved** now ends with `No routine named “X”.` (the name as written after
+  "run", capped at 60 characters, as the scheduled-run refusal shows names), not "SkyDive could not handle that
+  request". The code is still `bad_event`.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| New tests: the first-table wait (store and over the wire, with the routine offered), `type #N` on 20 non-text roles and 14 accepted roles, `type #2` on a button over the wire, the unknown-routine message | all passed; each failed before its fix |
+| Python: whole suite (`8509287`) | **6020 passed**, 27 skipped; ruff check and format clean |
+| Speed budgets (`engine/tests/e2e/test_speed_budget.py`) | passed (their clients do not declare `ax.elements`, so nothing waits) |
+| Swift, Rust | **not run**: no Swift or Rust file changed (`spec/line-vectors.json` is unchanged; one spec description changed) |
