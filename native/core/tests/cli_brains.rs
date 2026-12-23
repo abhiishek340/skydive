@@ -366,6 +366,13 @@ fn ctrl_c_before_the_request_goes_out_submits_nothing() {
     assert_eq!(out.last().unwrap(), "stopped: you pressed Ctrl-C");
     let sent = kinds(&b.events());
     assert!(!sent.contains(&"input.text.append".to_string()), "{sent:?}");
+
+    // Ctrl-C before connecting: nothing is contacted at all.
+    interrupt::note();
+    let (code, out, _) = main_on("ws://127.0.0.1:1/v1/session", &REQUEST);
+    interrupt::reset();
+    assert_eq!(code, 130);
+    assert_eq!(out.last().unwrap(), "stopped: you pressed Ctrl-C");
 }
 
 #[test]

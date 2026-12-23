@@ -451,6 +451,7 @@ pub fn run_with_output(
     cfg.session_token =
         crate::auth::session_token(&a.brain, a.session_token.as_deref()).map_err(|e| cli::no_token(e, client_name))?;
     if (hooks.interrupted)() {
+        report.line(stopped_line(StopBy::Interrupt).into());
         return Ok(Outcome::Stopped(StopBy::Interrupt));
     }
     let t = WsTransport::connect(&a.brain, CONNECT_TIMEOUT).map_err(|e| cli::connect_failed(e, client_name))?;
