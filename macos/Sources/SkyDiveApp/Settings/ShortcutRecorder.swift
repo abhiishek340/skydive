@@ -6,12 +6,14 @@ import SwiftUI
 /// Shows a shortcut and records a new one: click it, then press the keys.
 /// Esc cancels. A shortcut macOS already uses is refused with the reason
 /// (in red, under it); a soft conflict (input source switching) is kept, with
-/// a warning symbol whose tooltip says why.
+/// a warning symbol and a one-line caption under it that says why.
 struct ShortcutRecorder: View {
     var current: Shortcut?
     /// The other SkyDive shortcuts: a new one must differ from each.
     var others: [Shortcut?]
     var clearable: Bool
+    /// False when the row already shows a more specific line for a warning.
+    var warningCaption = true
     var onSet: (Shortcut?) -> Void
 
     @ViewState private var recording = false
@@ -29,8 +31,8 @@ struct ShortcutRecorder: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: Theme.Metric.icon))
                         .foregroundStyle(P.hold)
-                        .help(c.message)
-                        .accessibilityLabel(c.message)
+                        .help(c.detail ?? c.message)
+                        .accessibilityHidden(true)  // the caption below says it
                 }
                 Button { recording ? stop() : start() } label: {
                     Text(recording ? "Type Shortcut" : current?.display ?? "None")
@@ -53,10 +55,11 @@ struct ShortcutRecorder: View {
                 }
             }
             .inRow()
-            if let c = conflict, c.blocking {
-                Text(c.message).font(T.secondary).foregroundStyle(P.dangerText)
+            if let c = conflict, c.blocking || warningCaption {
+                Text(c.message).font(T.secondary).foregroundStyle(c.blocking ? P.dangerText : P.secondaryText)
                     .multilineTextAlignment(.trailing).frame(maxWidth: 280, alignment: .trailing)
                     .fixedSize(horizontal: false, vertical: true)
+                    .help(c.detail ?? "")
             }
         }
         .onDisappear { stop() }

@@ -5,6 +5,7 @@ import SwiftUI
 
 /// The on-device speech models: asks the brain's `speech-model` command to
 /// check, download or remove them, one at a time, and follows its output.
+/// A model picked while the tool is busy is queued and downloads next.
 /// The states live in `SpeechInstall` (SkyDiveCore), which is tested.
 /// Used by Settings > Voice and by the Voice step of onboarding.
 final class SpeechModels: ObservableObject {
@@ -13,6 +14,9 @@ final class SpeechModels: ObservableObject {
     @Published var needsRuntime = false  // this brain has no local-stt extra: nothing to download into
     @Published private(set) var removing: String?  // the model being removed
     @Published private(set) var removalErrors: [String: String] = [:]  // why the last remove failed, by model
+    /// Picked while another download, removal or check ran: it downloads next.
+    @Published private(set) var queued: String?
+    private var queuedDone: (() -> Void)?
     private var process: Process?
     /// The brain's command line for `speech-model ...`; a fake tool in tests.
     var tool: ([String]) throws -> (executable: String, arguments: [String]) = {
@@ -20,8 +24,9 @@ final class SpeechModels: ObservableObject {
         return (c.executable, c.arguments)
     }
 
-    init(preview: SpeechInstall? = nil) {
+    init(preview: SpeechInstall? = nil, queued: String? = nil) {
         if let preview { flow = preview }
+        self.queued = queued
     }
 
     func state(_ id: String) -> SpeechModelState { flow.state(id) }
@@ -37,9 +42,17 @@ final class SpeechModels: ObservableObject {
         } end: { _ in }
     }
 
-    /// Downloads one model (only when the user picked it); `done` gets it once ready.
+    /// Downloads one model (only when the user picked it); `done` gets it
+    /// once ready. While the tool is busy the model waits its turn; a later
+    /// pick takes the queued one's place.
     func install(_ id: String, then done: @escaping () -> Void) {
-        guard process == nil, flow.begin(id) else { return }
+        if process != nil || working != nil {
+            guard id != working, state(id) != .ready else { return }
+            queued = id
+            queuedDone = done
+            return
+        }
+        guard flow.begin(id) else { return }
         removalErrors[id] = nil
         run(["install", id]) { [weak self] line in
             self?.flow.install(line: line)
@@ -65,15 +78,31 @@ final class SpeechModels: ObservableObject {
         }
     }
 
+    /// Forgets the queued download (the user picked Cloud or a ready model).
+    func unqueue() {
+        queued = nil
+        queuedDone = nil
+    }
+
+    /// Stops the download or removal under way, and drops the queued one.
     func cancel() {
+        unqueue()
         process?.terminate()
         process = nil
         removing = nil
         flow.cancel()
     }
 
-    /// Runs the tool off the main thread; `line` and `end` come on it, and
-    /// not at all once cancelled.
+    private func startQueued() {
+        guard process == nil, let id = queued, let done = queuedDone else { return }
+        unqueue()
+        install(id, then: done)
+    }
+
+    /// Starts the tool and reads it off the main thread; `line` and `end`
+    /// come on the main thread, and not at all once cancelled. The tool is
+    /// launched before `process` is set, so Cancel never stops one that has
+    /// not started (Process throws then).
     private func run(_ action: [String], line: @escaping (String) -> Void, end: @escaping (Bool) -> Void) {
         guard process == nil else { return }
         guard let cmd = try? tool(["speech-model"] + action) else {
@@ -86,28 +115,27 @@ final class SpeechModels: ObservableObject {
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return end(false) }
         process = p
         func onMain(_ f: @escaping () -> Void) {
             DispatchQueue.main.async { [weak self] in if self?.process === p { f() } }
         }
         DispatchQueue.global().async {
-            var ok = false
-            if (try? p.run()) != nil {
-                var buffer = Data()
-                while case let d = out.fileHandleForReading.availableData, !d.isEmpty {
-                    buffer.append(d)
-                    while let nl = buffer.firstIndex(of: 10) {
-                        let text = String(decoding: buffer[..<nl], as: UTF8.self)
-                        buffer.removeSubrange(...nl)
-                        onMain { line(text) }
-                    }
+            var buffer = Data()
+            while case let d = out.fileHandleForReading.availableData, !d.isEmpty {
+                buffer.append(d)
+                while let nl = buffer.firstIndex(of: 10) {
+                    let text = String(decoding: buffer[..<nl], as: UTF8.self)
+                    buffer.removeSubrange(...nl)
+                    onMain { line(text) }
                 }
-                p.waitUntilExit()
-                ok = p.terminationStatus == 0
             }
+            p.waitUntilExit()
+            let ok = p.terminationStatus == 0
             onMain { [weak self] in
                 self?.process = nil
                 end(ok)
+                self?.startQueued()
             }
         }
     }
@@ -115,8 +143,8 @@ final class SpeechModels: ObservableObject {
 
 /// Settings > Voice > Speech to text: one picker row, Cloud then each
 /// on-device model. Picking a model that is not downloaded downloads it
-/// (one at a time) and uses it once ready; progress and Cancel show in the
-/// row meanwhile. Remove Download is in the row's context menu. Embed it in
+/// (one at a time; a pick made meanwhile waits its turn) and uses it once
+/// ready; progress and Cancel show in the row meanwhile. Remove Download is in the row's context menu. Embed it in
 /// a `Form` section.
 struct SpeechModelPicker: View {
     @ObservedObject var state: AppState
@@ -159,6 +187,9 @@ struct SpeechModelPicker: View {
                 .disabled(models.working != nil)
             }
         }
+        if let next = models.queued.flatMap(LocalSpeechModel.named) {
+            footerLine("\(next.name) downloads next.")
+        }
         ForEach(LocalSpeechModel.all) { m in
             if case .failed(let why) = models.state(m.id) { errorLine("\(m.name): \(why)") }
             if let why = models.removalErrors[m.id] { errorLine("\(m.name): \(why)") }
@@ -173,6 +204,7 @@ struct SpeechModelPicker: View {
 
     /// The menu item: the name, then what picking it does when it is not ready.
     func title(_ m: LocalSpeechModel) -> String {
+        if models.queued == m.id { return "\(m.name) (Queued)" }
         switch models.state(m.id) {
         case .ready: return m.name
         case .missing, .failed: return "\(m.name) (Download \(m.size))"
@@ -181,11 +213,10 @@ struct SpeechModelPicker: View {
         }
     }
 
-    /// Ready, or downloadable while no other download or removal runs.
+    /// Ready, or downloadable (now, or after the download under way).
     func choosable(_ m: LocalSpeechModel) -> Bool {
         switch models.state(m.id) {
-        case .ready: return true
-        case .missing, .failed: return models.working == nil
+        case .ready, .missing, .failed: return true
         default: return false
         }
     }
@@ -196,9 +227,15 @@ struct SpeechModelPicker: View {
         Binding(get: {
             local && LocalSpeechModel.named(state.speechModel) != nil ? state.speechModel : ""
         }, set: { id in
-            guard let m = LocalSpeechModel.named(id) else { state.speechModel = ""; return }
+            guard let m = LocalSpeechModel.named(id) else {
+                models.unqueue()
+                state.speechModel = ""
+                return
+            }
             switch models.state(m.id) {
-            case .ready: state.speechModel = m.id
+            case .ready:
+                models.unqueue()
+                state.speechModel = m.id
             case .missing, .failed: models.install(m.id) { state.speechModel = m.id }
             default: break
             }

@@ -211,6 +211,8 @@ public enum ShortcutRules {
     public struct Conflict: Equatable, Sendable {
         public var message: String
         public var blocking: Bool
+        /// When a warning applies, for a tooltip (nil when the message says it all).
+        public var detail: String? = nil
     }
 
     struct Known {
@@ -218,6 +220,9 @@ public enum ShortcutRules {
         var name: String
         var blocking = true
     }
+
+    /// When the input source shortcuts do anything.
+    static let inputSourceDetail = "Only when this Mac has more than one keyboard input source."
 
     /// Common macOS system and app shortcuts (US layout key codes).
     static let known: [Known] = [
@@ -257,8 +262,8 @@ public enum ShortcutRules {
         Known(combo: "control+down", name: "App Exposé"),
         Known(combo: "control+left", name: "switching Spaces"),
         Known(combo: "control+right", name: "switching Spaces"),
-        Known(combo: "control+space", name: "Select the previous input source (only with more than one keyboard input source)", blocking: false),
-        Known(combo: "control+option+space", name: "Select the next input source (only with more than one keyboard input source)", blocking: false),
+        Known(combo: "control+space", name: "input sources", blocking: false),
+        Known(combo: "control+option+space", name: "input sources", blocking: false),
     ]
 
     static let table: [Shortcut: Known] = {
@@ -280,7 +285,10 @@ public enum ShortcutRules {
             return Conflict(message: "Add ⌃, ⌥ or ⌘ so typing can't trigger it.", blocking: true)
         }
         if let k = table[s] {
-            return Conflict(message: "\(s.display) is used by macOS for \(k.name).", blocking: k.blocking)
+            if !k.blocking {  // a warning, shown as a caption: short
+                return Conflict(message: "macOS uses \(s.display) for \(k.name).", blocking: false, detail: inputSourceDetail)
+            }
+            return Conflict(message: "\(s.display) is used by macOS for \(k.name).", blocking: true)
         }
         return nil
     }

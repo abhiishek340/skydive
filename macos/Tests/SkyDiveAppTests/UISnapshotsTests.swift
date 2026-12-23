@@ -206,6 +206,10 @@ final class SnapshotHarness {
                 renderController(controller, "settings-\(tab.rawValue)\(open ? "-open" : "")", dark, .settings)
             }
         }
+        // A second model picked while the first downloads: it waits its turn.
+        let queued = SpeechModels(preview: speech, queued: "whisper:turbo")
+        render(Form { Section { SpeechModelPicker(state: state(), models: queued) } }.formStyle(.grouped).sheetFrame(width: 500),
+               "settings-voice-queued", dark)
         let keys = state { s in s.keyIsSaved = { $0 == "OPENAI_API_KEY" || $0 == "ANTHROPIC_API_KEY" } }
         render(APIKeysSheet(state: keys), "settings-sheet-keys", dark)
         render(MemorySheet(state: state()), "settings-sheet-memory", dark)

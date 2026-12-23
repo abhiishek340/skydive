@@ -42,7 +42,8 @@ struct GeneralSettings: View {
                         }
                         ShortcutRecorder(current: state.companion.talk,
                                          others: [state.companion.stop, state.companion.open, state.companion.dictate],
-                                         clearable: false) { s in
+                                         clearable: false,
+                                         warningCaption: state.shortcutNote == nil) { s in
                             if let s { state.companion.talk = s }
                         }
                     }
@@ -253,31 +254,16 @@ struct MemorySheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                if contents.isEmpty {
-                    Section("Memory") {
-                        Text("Nothing yet").foregroundStyle(P.secondaryText)
-                    }
-                }
-                if !contents.preferences.isEmpty {
-                    Section("Preferences") {
-                        ForEach(contents.preferences) { e in
-                            Text(e.text).lineLimit(2).textSelection(.enabled)
-                        }
-                    }
-                }
-                if !contents.tasks.isEmpty {
-                    Section("Recent Tasks") {
-                        ForEach(contents.tasks) { e in
-                            Text(e.text).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                        }
-                    }
-                }
+            if contents.isEmpty {
+                ContentUnavailableView("No Memories", systemImage: "brain")
+                    .frame(height: 160)
+            } else {
+                memories
             }
-            .formStyle(.grouped)
             sheetButtons {
-                Button("Clear Memory…", role: .destructive) { confirmClear = true }
-                    .disabled(contents.isEmpty)
+                if !contents.isEmpty {
+                    Button("Clear Memory…", role: .destructive) { confirmClear = true }
+                }
             } done: {
                 dismiss()
             }
@@ -293,6 +279,27 @@ struct MemorySheet: View {
         } message: {
             Text("Your recent tasks and preferences are deleted from this Mac.")
         }
+    }
+
+    /// The preferences and recent tasks memory holds.
+    var memories: some View {
+        Form {
+            if !contents.preferences.isEmpty {
+                Section("Preferences") {
+                    ForEach(contents.preferences) { e in
+                        Text(e.text).lineLimit(2).textSelection(.enabled)
+                    }
+                }
+            }
+            if !contents.tasks.isEmpty {
+                Section("Recent Tasks") {
+                    ForEach(contents.tasks) { e in
+                        Text(e.text).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -356,8 +363,15 @@ struct AppNotesSheet: View {
                         Text("Choose…").tag("")
                         ForEach(notes.choices, id: \.self) { Text($0).tag($0) }
                     }
-                    TextField("Note", text: $text, prompt: Text("Up to 200 characters"))
-                        .onSubmit(add)
+                    LabeledContent("Note") {
+                        HStack(spacing: Theme.Space.s) {
+                            TextField("Note", text: $text, prompt: Text("Up to 200 characters"))
+                                .labelsHidden()
+                                .multilineTextAlignment(.trailing)
+                                .onSubmit(add)
+                            Button("Add", action: add).inRow().disabled(!canAdd)
+                        }
+                    }
                     if let why = notes.error { errorLine(why) }
                 } header: {
                     Text("Add a Note")
@@ -367,8 +381,7 @@ struct AppNotesSheet: View {
             }
             .formStyle(.grouped)
             sheetButtons {
-                Button("Add", action: add)
-                    .disabled(notes.working || app.isEmpty || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                EmptyView()
             } done: {
                 dismiss()
             }
@@ -392,8 +405,12 @@ struct AppNotesSheet: View {
         }
     }
 
+    private var canAdd: Bool {
+        !notes.working && !app.isEmpty && !text.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     private func add() {
-        guard !app.isEmpty, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard canAdd else { return }
         notes.add(app: app, note: text) { ok in if ok { text = "" } }
     }
 }

@@ -86,7 +86,8 @@ import Testing
     @Test func theDefaultIsKeptWithAWarning() {
         let c = ShortcutRules.conflict(.defaultTalk)
         #expect(c?.blocking == false)
-        #expect(c?.message.contains("input source") == true)
+        #expect(c?.message == "macOS uses ⌃Space for input sources.")  // one caption line
+        #expect(c?.detail?.contains("more than one keyboard input source") == true)
         #expect(ShortcutRules.allowed(.defaultTalk))
         #expect(ShortcutRules.conflict(Shortcut("control+option+cmd+.")!) == nil)
     }

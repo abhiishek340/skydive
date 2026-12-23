@@ -60,6 +60,33 @@ import Testing
         #expect(m.state("whisper:small") == .failed("The downloaded file vocab.txt is not the expected one. Try again."))
     }
 
+    @Test func aPickDuringADownloadWaitsItsTurn() async throws {
+        let m = try models(#"echo "progress 0.5"; sleep 0.3; echo "progress 1"; echo ready"#)
+        var picked: [String] = []
+        m.install("whisper:small") { picked.append("whisper:small") }
+        #expect(m.working == "whisper:small")
+        m.install("whisper:turbo") { picked.append("whisper:turbo") }
+        #expect(m.queued == "whisper:turbo")
+        #expect(m.state("whisper:turbo") == .checking)  // nothing starts until the first ends
+        await wait(m) { picked.count == 2 }
+        #expect(picked == ["whisper:small", "whisper:turbo"])
+        #expect(m.queued == nil)
+        #expect(m.working == nil)
+    }
+
+    @Test func cancelAlsoDropsTheQueuedDownload() async throws {
+        let m = try models(#"echo "progress 0.1"; exec sleep 30"#)
+        var picked = false
+        m.install("whisper:small") { picked = true }
+        m.install("whisper:turbo") { picked = true }
+        #expect(m.queued == "whisper:turbo")
+        m.cancel()
+        #expect(m.queued == nil)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        #expect(m.working == nil)
+        #expect(!picked)
+    }
+
     @Test func cancelStopsTheToolAndTheModelIsMissing() async throws {
         let m = try models(#"echo "progress 0.1"; exec sleep 30"#)
         var picked = false
