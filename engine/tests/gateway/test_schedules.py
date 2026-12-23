@@ -9,8 +9,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from skydive.gateway import session as session_mod
-from skydive.gateway.schedules import STALE_FRAME_S, ScheduledRuns, refusal
+from skydive.gateway.schedules import STALE_FRAME_S, ScheduledRuns, refusal, run_key
 from skydive.gateway.session import Session
+from skydive.storage.routines import Routine
 from skydive.system.config import Config
 from skydive.system.types import Frame
 
@@ -98,3 +99,41 @@ def test_scheduled_needs_an_explicit_routine_run(tmp_path, monkeypatch):
             await s.close()
 
     asyncio.run(go())
+
+
+def plan(request="send the weekly report", target="Mail", steps=({"action": "plan"},)):
+    return Routine.read({"request": request, "target": target, "steps": list(steps)})
+
+
+def test_the_run_key_is_the_name_plus_a_hash_of_the_plan():
+    key = run_key("run weekly report", plan())
+    assert key.startswith("run weekly report#") and len(key) == len("run weekly report#") + 12
+    assert run_key("run weekly report", plan()) == key  # the same plan, the same count
+    assert run_key("run weekly report", plan(request="delete the weekly report")) != key
+    assert run_key("run weekly report", plan(target="Notes")) != key
+    assert run_key("run weekly report", plan(steps=({"action": "plan"},) * 2)) != key
+    assert run_key("run weekly report", None) == "run weekly report"  # no routine known: the name alone
+
+
+def test_another_plan_under_a_used_name_gets_its_own_first_dry_run(tmp_path):
+    def run(routine):
+        s = Session(Config(data_dir=str(tmp_path / "data")))
+        s.emit = AsyncMock()
+        s.start = AsyncMock()
+        s.routines = {"weekly report": routine}
+        fresh_frame(s)
+
+        async def go():
+            try:
+                await s._on_text({"text": "run weekly report", "routine_only": True, "scheduled": True}, "")
+            finally:
+                await s.close()
+
+        asyncio.run(go())
+        return s.start.await_args.kwargs["mode"]
+
+    assert run(plan()) == "dry-run"
+    assert run(plan()) is None  # the second run of the same plan acts
+    # Deleted and saved again under the same name with another plan (a restart between counts the same).
+    assert run(plan(request="delete the weekly report")) == "dry-run"
+    assert run(plan(request="delete the weekly report")) is None

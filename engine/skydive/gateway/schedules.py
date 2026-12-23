@@ -12,16 +12,31 @@ client, decides:
 
 The count of scheduled runs per routine is kept in the data folder
 (`scheduled-runs.json`, owner-only), so the first-run rule survives a
-restart. Routine names are kept, nothing else.
+restart. A count is keyed by the routine's name plus a short hash of its
+plan (`run_key`): a routine deleted and saved again under the same name with
+another plan starts at 0, so its first scheduled run is a dry run again.
+Names and hashes are kept, nothing else.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
 
+from skydive.storage.routines import Routine
+
 STALE_FRAME_S = 30.0  # no frame this long: the screen is not being shared, or the Mac sleeps
+
+
+def run_key(name: str, routine: Routine | None) -> str:
+    """The count's key: `name`, plus a 12-hex hash of the plan (request,
+    target and steps) when the routine is known."""
+    if not isinstance(routine, Routine):
+        return name
+    plan = json.dumps(routine.payload(), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return f"{name}#{hashlib.sha256(plan.encode('utf-8')).hexdigest()[:12]}"
 
 
 class ScheduledRuns:

@@ -39,7 +39,7 @@ from skydive.control.grammar import MAX_TYPE_CHARS, PIXELS, quote
 from skydive.gateway import routine_runner as routines
 from skydive.gateway.handsfree import HandsFree
 from skydive.gateway.live_service import LiveService, LiveStartError
-from skydive.gateway.schedules import ScheduledRuns
+from skydive.gateway.schedules import ScheduledRuns, run_key
 from skydive.gateway.schedules import refusal as schedule_refusal
 from skydive.gateway.tasks import (  # noqa: F401 (re-exported: tests and older imports)
     GUIDE_HISTORY,
@@ -830,7 +830,7 @@ class Session:
         if why := schedule_refusal(self.state, newest.t if newest else None, self.clock.now()):
             await self.emit("error", code="scheduled_skipped", message=f"Scheduled “{name[:60]}” skipped: {why}"[:300])
             return
-        first = ScheduledRuns(self.cfg.data_dir).count(name) == 0
+        first = ScheduledRuns(self.cfg.data_dir).count(self._scheduled_key(name)) == 0
         view = await self.start(name, mode="dry-run" if first else None, user=True)
         waiting = next((i for i, q in enumerate(self.queue) if q.task_id == view.get("task_id")), None)
         if waiting is not None:
@@ -840,12 +840,17 @@ class Session:
             return
         await self._scheduled_started(name, first)
 
+    def _scheduled_key(self, name: str) -> str:
+        """The run count's key: the name plus a hash of the routine's plan, so
+        another plan saved under the same name gets its own first dry run."""
+        return run_key(name, routines.match(self.routines, name, exact=True))
+
     async def _scheduled_started(self, name: str, dry_run: bool) -> None:
         """A scheduled run started: it counts toward "the first one is a dry run".
         A count that cannot be written (disk full, a read-only data folder)
         leaves the next run a dry run too, the safe side: the run goes on."""
         try:
-            ScheduledRuns(self.cfg.data_dir).record(name)
+            ScheduledRuns(self.cfg.data_dir).record(self._scheduled_key(name))
         except OSError as exc:
             log(f"scheduled run count not saved: {exc.strerror or type(exc).__name__}")
         if dry_run:
