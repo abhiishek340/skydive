@@ -108,6 +108,8 @@ import Testing
         let (s, box) = session { [] }
         for i: UInt32 in 1...6 { s.sendFrame(frame(i)) }
         try await settle { box.lookups >= 2 }
+        // A busy runner may not have both reads within settle's wait: fail, never crash the suite.
+        try #require(box.lookupTimes.count >= 2, "\(box.lookupTimes.count) read(s)")
         // Six changed frames at once: the second read waits out the 0.5 s gap
         // (timed from the reads themselves, so a slow runner cannot fake it).
         let gap = box.lookupTimes[1].timeIntervalSince(box.lookupTimes[0])
