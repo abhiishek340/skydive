@@ -69,6 +69,7 @@ from skydive.control.grammar import (
     element_dialog,
     element_name,
     element_names,
+    element_role,
     quote,
 )
 from skydive.control.keys import KEY_CODES
@@ -318,6 +319,11 @@ HOLDS_WITH_CONFIRMATIONS_OFF = frozenset({"app_policy", "unsure", "error"})
 # A floor reason: Space, Return or text would reach whatever has focus, and
 # nothing reported what that is (the gate asks).
 FOCUS_UNKNOWN = "the focused element is unknown"
+# Roles named by a page's or window's title, not by an action: their names
+# never make the name floor ask (seen live: Chrome's focus report named the
+# web area "httpbin.org/forms/post - Google Chrome", and "post" asked as a
+# send). Buttons, links and groups keep their names.
+DOCUMENT_ROOTS = frozenset({"webarea", "window", "application", "document"})
 
 
 def has_line_break(text: str) -> bool:
@@ -936,7 +942,7 @@ class SafetyGate:
         for el in SafetyGate._elements(cmd, targets):
             if secure_field(el) and types_into_field(cmd, held):
                 return PASSWORD_FIELD
-            names = element_names(el)
+            names = [] if element_role(el) in DOCUMENT_ROOTS else element_names(el)
             if bad := next((n for n in names if risky(n) and not (seen and opens_only(el, n))), None):
                 shown = element_describe(el)
                 # A risky help text or id behind a harmless title ("Cancel")
