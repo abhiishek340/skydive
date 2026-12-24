@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from skydive.agent.config import (
     RunResult,
 )
@@ -10,6 +12,25 @@ from skydive.agent.state import BrainState
 from skydive.control.grammar import (
     Command,
 )
+
+_SCROLL = re.compile(r"^scroll\s+-?\d+\s+-?\d+\s+(-?\d+)\s+(-?\d+)\s*$")
+# Turns of scrolls in alternating directions before the model is told.
+BACK_AND_FORTH_TURNS = 4
+BACK_AND_FORTH_HINT = (
+    "You have scrolled back and forth for several turns. Write what you have already found as note lines, "
+    "then answer or finish; scroll only toward something you have not seen yet."
+)
+
+
+def scroll_direction(actions: list[str]) -> int:
+    """The turn's net scroll direction: 1 (down or right), -1, or 0 when it
+    did not scroll."""
+    total = 0
+    for line in actions:
+        if m := _SCROLL.match(line.strip()):
+            dx, dy = int(m.group(1)), int(m.group(2))
+            total += dy if dy else dx
+    return (total > 0) - (total < 0)
 
 
 def refusal_words(code: str) -> str:
@@ -104,6 +125,7 @@ class Recovery(BrainState):
                 "will be skipped. Reach that control another way: its #N from the element list, or the "
                 "keyboard (Tab to it, or a shortcut that focuses it). Or say what is blocking you."
             )
+        self._scrolled_back_and_forth(acts)
         if self._repeat_streak == 1:
             self.feedback.append(
                 "You wrote exactly the same actions as last turn: " + "; ".join(acts) + ". They did not finish "
@@ -111,3 +133,15 @@ class Recovery(BrainState):
                 "skipped."
             )
         return False
+
+    def _scrolled_back_and_forth(self, acts: list[str]) -> None:
+        """Tell the model, once, when its last turns scrolled in alternating
+        directions (seen live in Finder: top, bottom, top again for seven
+        turns, noting nothing). A turn without a scroll breaks the streak."""
+        self._scroll_turns.append(scroll_direction(acts))
+        last = self._scroll_turns[-BACK_AND_FORTH_TURNS:]
+        if self._scroll_hinted or len(last) < BACK_AND_FORTH_TURNS or 0 in last:
+            return
+        if all(a == -b for a, b in zip(last, last[1:], strict=False)):
+            self._scroll_hinted = True
+            self.feedback.append(BACK_AND_FORTH_HINT)

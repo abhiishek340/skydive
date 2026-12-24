@@ -196,6 +196,10 @@ class BrainState:
         self._prev_actions: list[str] = []
         self._repeat_streak = 0
         self._repeat_blocked: list[str] = []  # display lines for the stuck result
+        # Each acting turn's net scroll direction (1, -1, or 0 for none), and
+        # whether the back-and-forth hint was given (Recovery._scrolled_back_and_forth).
+        self._scroll_turns: list[int] = []
+        self._scroll_hinted = False
         # The first action line that failed this turn and the client's code
         # for why (stale_target, no_target_app...), and the last turn's: the
         # same line failing the same way turn after turn is stuck, however
