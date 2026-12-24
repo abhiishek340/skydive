@@ -287,10 +287,20 @@ def test_a_long_prompt_pays_the_long_tier_for_every_token(tmp_path):
     assert rate.usd(100_001, 1000) == pytest.approx((100_001 * 0.50 + 1000 * 2.50) / 1e6)
 
 
+def test_sonnet_and_opus_pay_one_rate_across_the_whole_window(tmp_path):
+    sonnet = price_for("anthropic:claude-sonnet-5-5", cfg(tmp_path))
+    opus = price_for("anthropic:claude-opus-5-5", cfg(tmp_path))
+    assert sonnet is not None and opus is not None
+    assert sonnet.usd(900_000, 1000) == pytest.approx((900_000 * 2.0 + 1000 * 10.0) / 1e6)
+    assert opus.usd(9_000, 1000) == pytest.approx((9_000 * 4.0 + 1000 * 20.0) / 1e6)
+
+
 @pytest.mark.parametrize(
     "spec",
     [
         "anthropic:claude-haiku-5-5",
+        "anthropic:claude-sonnet-5-5",
+        "anthropic:claude-opus-5-5",
         "openai:gpt-6-luna",
         "openai-responses:gpt-6-luna",
         "gemini:gemini-3.1-flash-lite",

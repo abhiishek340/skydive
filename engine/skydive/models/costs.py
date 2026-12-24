@@ -152,7 +152,8 @@ _GEMINI_PRICES = "https://aistudio.google.com/docs/pricing"  # ai.google.dev/gem
 _OPENROUTER_PRICES = "https://openrouter.ai/api/v1/models"  # OpenRouter's own catalog, "pricing" fields
 
 # The models SkyDive offers by default (the app's provider list, the config
-# defaults, doctor's ping models), keyed by canonical spec. Only prices read
+# defaults, doctor's ping models) and the Claude planners people pick in
+# Settings (Sonnet 5.5, Opus 5.5), keyed by canonical spec. Only prices read
 # on the vendor's own page; a model whose price could not be read there is
 # left out and reads "price not listed". Not listed on purpose: Live models
 # (gemini-live, openai-realtime), priced per modality while a Live usage
@@ -162,6 +163,9 @@ LISTED_PRICES: dict[str, ListedPrice] = {
     "anthropic:claude-haiku-5-5": ListedPrice(
         0.10, 0.50, _ANTHROPIC_PRICES, "2026-12-22", long_above=100_000, long_input=0.50, long_output=2.50
     ),
+    # One rate across the whole 1M window: no long-prompt tier.
+    "anthropic:claude-sonnet-5-5": ListedPrice(2.00, 10.00, _ANTHROPIC_PRICES, "2026-12-24"),
+    "anthropic:claude-opus-5-5": ListedPrice(4.00, 20.00, _ANTHROPIC_PRICES, "2026-12-24"),
     # Short context up to 272,000 input tokens; Long rates above that.
     "openai:gpt-6-luna": ListedPrice(
         0.10, 0.50, _OPENAI_PRICES, "2026-12-22", long_above=272_000, long_input=0.20, long_output=0.75

@@ -193,7 +193,7 @@ deny = ["all"]
 | `context_tokens` | `0` | Planner context window; 0 = from the adapter or catalog | |
 | `compact_at` | `0.7` | Share of the window past which the prompt sheds frames and rows | |
 | **Cost** | | | |
-| `costs."vendor:model"` | — | `input`, `output` in USD per million tokens. Without it: OpenRouter's own price, then the vendor's listed price for SkyDive's default models; any other model shows "price not listed" | no |
+| `costs."vendor:model"` | — | `input`, `output` in USD per million tokens. Without it: OpenRouter's own price, then the vendor's listed price for SkyDive's default models and Claude Sonnet 5.5 and Opus 5.5; any other model shows "price not listed" | no |
 | `daily_budget_usd` | `0` | Refuse new tasks and Live past today's spend, or when the model has no price; 0 = no cap | no |
 | `cost_log` | `true` | Per-call ledger in `data_dir/costs.jsonl` | no |
 | **Safety** | | | |
