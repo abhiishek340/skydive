@@ -29,8 +29,14 @@ public struct AXNode: CustomStringConvertible {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout) == .success
 
     public func attr(_ name: String) -> CFTypeRef? {
+        var owner: pid_t = 0
+        AXUIElementGetPid(element, &owner)
+        if owner > 0, AXBusy.shared.resting(owner) { return nil }  // not asked: it is not answering
         var value: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        if owner > 0 {
+            if err == .cannotComplete { AXBusy.shared.busy(owner) } else if err == .success { AXBusy.shared.answered(owner) }
+        }
         return err == .success ? value : nil
     }
 
@@ -244,5 +250,44 @@ public enum Apps {
             if r.contains(p) { return pid }
         }
         return nil
+    }
+}
+
+/// Apps that stopped answering accessibility messages. A read that fails as
+/// `cannotComplete` (the app is busy or hung, or the message timed out) rests
+/// the app: its reads (AXNode.attr) return nothing at once instead of each
+/// waiting out the timeout on the one queue that also reads the focus and
+/// the password fields (seen: Chrome hung in front held them all). The rest
+/// is 1 s, twice as long each time the app is still busy after one, up to
+/// 30 s; any answer ends it and starts the count again. Actions are not
+/// held back.
+public final class AXBusy {
+    public static let shared = AXBusy()
+    public static let firstRest = 1.0
+    public static let longestRest = 30.0
+    /// Seconds on a monotonic clock. Replaceable in tests.
+    public var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
+    private let lock = NSLock()
+    private var rests: [pid_t: (until: Double, length: Double)] = [:]
+
+    public init() {}
+
+    public func resting(_ pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let r = rests[pid] else { return false }
+        return now() < r.until
+    }
+
+    public func busy(_ pid: pid_t) {
+        lock.lock(); defer { lock.unlock() }
+        let t = now()
+        if let r = rests[pid], t < r.until { return }  // another read of the same rest
+        let length = min(max(Self.firstRest, (rests[pid]?.length ?? 0) * 2), Self.longestRest)
+        rests[pid] = (t + length, length)
+    }
+
+    public func answered(_ pid: pid_t) {
+        lock.lock(); defer { lock.unlock() }
+        if rests[pid] != nil { rests[pid] = nil }
     }
 }
