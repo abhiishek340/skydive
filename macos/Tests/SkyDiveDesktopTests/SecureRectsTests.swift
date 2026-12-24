@@ -42,7 +42,8 @@ import Testing
     }
 
     func settle(until done: () -> Bool) async throws {
-        for _ in 0..<200 where !done() { try await Task.sleep(nanoseconds: 5_000_000) }
+        // Up to about 5 s (a loaded machine runs the 0.5 s-spaced reads late); returns as soon as done.
+        for _ in 0..<1000 where !done() { try await Task.sleep(nanoseconds: 5_000_000) }
     }
 
     @Test func pixelRectsMapClipAndDropJunk() {

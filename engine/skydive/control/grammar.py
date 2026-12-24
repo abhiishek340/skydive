@@ -866,7 +866,9 @@ def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
     so the gate judges the Return as a Return (a model watching the screen
     scores it) instead of asking for every multi-line text. Text with a line
     break anywhere else is left whole: typing it presses Return mid-text."""
-    if not isinstance(p, Command) or p.verb != "type" or not p.raw.lstrip().lower().startswith(("type ", "write ")):
+    if not isinstance(p, Command) or p.verb not in ("type", "el_type"):
+        return None
+    if p.verb == "type" and not p.raw.lstrip().lower().startswith(("type ", "write ")):
         return None
     text = p.args.get("text")
     if not isinstance(text, str):
@@ -874,9 +876,8 @@ def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
     body = text[:-2] if text.endswith("\r\n") else text[:-1] if text[-1:] in ("\n", "\r") else None
     if not body or any(ch in _LINE_BREAKS for ch in body):
         return None
-    typed = Command(
-        verb="type", args={**p.args, "text": body}, raw=f"type {quote(body)}", index=index, source=p.as_written
-    )
+    raw = f"type #{p.args['el']} {quote(body)}" if p.verb == "el_type" else f"type {quote(body)}"
+    typed = Command(verb=p.verb, args={**p.args, "text": body}, raw=raw, index=index, source=p.as_written)
     enter = parse_line("press return", index=index + 1)
     return [typed, enter] if isinstance(enter, Command) else None
 
