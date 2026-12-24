@@ -802,7 +802,7 @@ class LineParser:
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
-    # The brain's planner reads `type "x\\n"` as type + press return
+    # The brain's planner reads `type "x\\ny"` as type, press return, type
     # (_enter_split). Off by default: the shared line vectors and the clients'
     # parsers keep the line whole.
     split_enter: bool = False
@@ -850,7 +850,7 @@ class LineParser:
                 self.prose.append(stripped)
             return []
         if self.split_enter and (split := _enter_split(p, self.count)) is not None:
-            self.count += 2
+            self.count += len(split)
             return split
         self.count += 1
         return [p]
@@ -858,14 +858,21 @@ class LineParser:
 
 # Characters that break a line when typed (policy/gate.py LINE_BREAKS).
 _LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+# The breaks a split reads as Return: CR LF, LF, CR.
+_NEWLINES = re.compile(r"\r\n|\n|\r")
 
 
 def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
     """`type "amazon.com\\n"`: one line of text and then Enter, as models
     write a URL or a search. Read as `type "amazon.com"` and `press return`,
     so the gate judges the Return as a Return (a model watching the screen
-    scores it) instead of asking for every multi-line text. Text with a line
-    break anywhere else is left whole: typing it presses Return mid-text."""
+    scores it) instead of asking for every multi-line text. Text of several
+    lines is read the same way: a type line per line and a `press return`
+    between them, so a note for a document does not ask while a Return in a
+    chat or a form is still scored where it lands. Later lines of a listed
+    field (`type #N`) type where the first line left the caret. Left whole
+    (and asked about): any other line break, and a listed field's text that
+    starts with one."""
     if not isinstance(p, Command) or p.verb not in ("type", "el_type"):
         return None
     if p.verb == "type" and not p.raw.lstrip().lower().startswith(("type ", "write ")):
@@ -873,13 +880,26 @@ def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
     text = p.args.get("text")
     if not isinstance(text, str):
         return None
-    body = text[:-2] if text.endswith("\r\n") else text[:-1] if text[-1:] in ("\n", "\r") else None
-    if not body or any(ch in _LINE_BREAKS for ch in body):
+    parts = _NEWLINES.split(text)
+    if len(parts) < 2 or any(ch in _LINE_BREAKS for part in parts for ch in part):
         return None
-    raw = f"type #{p.args['el']} {quote(body)}" if p.verb == "el_type" else f"type {quote(body)}"
-    typed = Command(verb=p.verb, args={**p.args, "text": body}, raw=raw, index=index, source=p.as_written)
-    enter = parse_line("press return", index=index + 1)
-    return [typed, enter] if isinstance(enter, Command) else None
+    if p.verb == "el_type" and not parts[0]:
+        return None
+    out: list[Parsed] = []
+    for k, part in enumerate(parts):
+        if k:
+            enter = parse_line("press return", index=index + len(out))
+            if not isinstance(enter, Command):
+                return None
+            out.append(enter)
+        if not part:
+            continue
+        if k == 0 and p.verb == "el_type":
+            verb, args, raw = "el_type", {**p.args, "text": part}, f"type #{p.args['el']} {quote(part)}"
+        else:
+            verb, args, raw = "type", {"text": part}, f"type {quote(part)}"
+        out.append(Command(verb=verb, args=args, raw=raw, index=index + len(out), source=p.as_written))
+    return out
 
 
 def parse_all(
