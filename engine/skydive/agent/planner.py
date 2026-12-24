@@ -300,7 +300,10 @@ class Planner(BrainState):
         # stops moving (seen live on amazon.com, with a model checker) it
         # stopped every turn, then every other turn. Each line still gets a
         # fresh picture and its own safety check (B-M11, the gate).
-        if replan and not self.cfg.guide and not self._replanned_last_turn:
+        # Not on the first turn either: nothing has been done yet, and the
+        # screen always moves a little as a task starts (seen live: the first
+        # line of every task was stopped and planned again).
+        if replan and not self.cfg.guide and not self._replanned_last_turn and turn > 1:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
         stream = self.provider.stream(messages, images=images, tools=tools, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None

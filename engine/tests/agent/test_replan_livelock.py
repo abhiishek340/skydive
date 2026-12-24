@@ -27,6 +27,7 @@ def test_the_replan_watch_stops_a_task_once_at_most():
     brain._replan_watch = always_replan
     asyncio.run(brain.run("open Notes"))
     assert len(provider.calls) == 4
-    assert watched == [1], watched  # it stopped one turn; later turns ran unwatched
+    # Never on the first turn (nothing done yet); then it stops one turn at most.
+    assert watched == [2], watched
     ran = [t.split(" (")[0] for t in brain.confirmed if "skipped" not in t]
-    assert ran == ['open "Mail"', 'open "Maps"', 'open "Safari"'], brain.confirmed
+    assert ran == ['open "Notes"', 'open "Maps"', 'open "Safari"'], brain.confirmed
