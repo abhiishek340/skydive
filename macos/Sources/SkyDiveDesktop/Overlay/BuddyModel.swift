@@ -111,6 +111,22 @@ public final class BuddyModel: ObservableObject {
     public var followPointer = true
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
+
+    /// True while the companion trails the pointer (the spring in `advance`):
+    /// its pill then moves with the pointer and lags into the user's path.
+    public func isFollowingPointer(at t: Double = BuddyModel.now) -> Bool {
+        flight == nil && tracePath == nil && followPointer && state != .working && state != .waiting
+            && !(holdUntil.map { t < $0 } ?? false)
+    }
+
+    /// The pill frame that may take clicks, or nil. A pill that follows the
+    /// pointer never does: it lags under the cursor as the user moves, and
+    /// would swallow the click meant for the app beneath. A confirmation, or a
+    /// pill parked by a running task, keeps its buttons.
+    public func clickablePill(at t: Double = BuddyModel.now) -> CGRect? {
+        guard let r = pillRect else { return nil }
+        return confirm != nil || !isFollowingPointer(at: t) ? r : nil
+    }
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
 
