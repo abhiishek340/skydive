@@ -180,7 +180,10 @@ class WrittenCalls:
             args = {next(iter(props)): next(iter(args.values()))}
         values: dict[str, Any] = {}
         for key, value in args.items():
-            whole = props.get(key, {}).get("type") == "integer" and _WHOLE_NUMBER.fullmatch(value.strip())
+            # A number goes bare unless the tool declares the value as text
+            # (`type "2048"`); a call to no listed tool (inspect) declares nothing.
+            declared = props.get(key, {}).get("type")
+            whole = declared in ("integer", None) and _WHOLE_NUMBER.fullmatch(value.strip())
             values[key] = int(value) if whole else value
         return tool_call_line(name, json.dumps(values), self.tools)
 

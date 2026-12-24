@@ -83,3 +83,13 @@ def test_a_turn_of_empty_calls_gets_one_plain_line_of_feedback():
     seen = provider.calls[1]["messages"][1].content
     text = seen if isinstance(seen, str) else " ".join(b.get("text", "") for b in seen if isinstance(b, dict))
     assert text.count("tool-call tags") == 1 and "rejected" not in text, text
+
+
+def test_numbers_for_a_call_with_no_tool_spec_go_bare_and_declared_text_stays_quoted():
+    # Seen live: `<invoke name="inspect">` (no inspect tool) read as
+    # `inspect "456" "90" "510" "200"`, which the grammar refused.
+    text = '<invoke name="inspect">\n<parameter name="x">456</parameter>\n<parameter name="y">90</parameter>\n'
+    text += '<parameter name="w">510</parameter>\n<parameter name="h">200</parameter>\n</invoke>\n'
+    assert [x for x in lines(text) if x.strip()] == ["inspect 456 90 510 200"]
+    typed = '<invoke name="type">\n<parameter name="text">2048</parameter>\n</invoke>\n'
+    assert [x for x in lines(typed) if x.strip()] == ['type "2048"']
