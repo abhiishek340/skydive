@@ -298,7 +298,8 @@ def test_the_offline_decider_never_reports_done_as_verified(offline, whisper, mo
         assert c.of("error") == [
             {
                 "code": "unverified",
-                "message": "The model said done, but the screen check gave no answer",
+                "message": "The model said done, but no safety model that can see the screen is set up, "
+                "so SkyDive could not check it",
             }
         ]
         return c.of("task.updated")[-1]

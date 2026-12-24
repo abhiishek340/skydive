@@ -330,7 +330,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.
                     result.status, result.summary = "unverified", summary
-                    result.error = "the model said done, but the screen check gave no answer"
+                    result.error = "the model said done, but " + self._no_screen_verdict()
                     break
                 if p is not None and p < self.cfg.done_threshold:
                     # Verification already waited for the screen. Count this

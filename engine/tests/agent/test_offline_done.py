@@ -22,8 +22,26 @@ def test_done_with_the_offline_decider_is_unverified_and_not_repeated():
     result = asyncio.run(brain.run("open the notes"))
     assert result.status == "unverified" and result.verified_p is None
     assert result.summary == "the notes are open"
-    assert result.error == "the model said done, but the screen check gave no answer"
+    # Plain about why: nothing could look at the screen, not a check that failed.
+    assert result.error == (
+        "the model said done, but no safety model that can see the screen is set up, so SkyDive could not check it"
+    )
     assert len(provider.calls) == 1
+
+
+def test_a_screen_checker_that_fails_says_it_gave_no_answer():
+    """A model checker that errors (a timeout, an outage) is not the offline
+    checker: the ending says the check was tried and failed."""
+    from skydive.models.deciders.fake import FakeDecider
+
+    class Down(FakeDecider):
+        async def decide(self, questions, **kw):
+            raise ConnectionError("unreachable")
+
+    brain, provider, _, _ = _live(['done "the notes are open"\n'], decider=Down({}))
+    result = asyncio.run(brain.run("open the notes"))
+    assert result.status == "unverified" and len(provider.calls) == 1
+    assert result.error == "the model said done, but the safety model gave no answer about the screen"
 
 
 def test_an_early_check_with_the_offline_decider_never_ends_the_task():

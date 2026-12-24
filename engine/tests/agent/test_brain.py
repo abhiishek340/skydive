@@ -254,7 +254,7 @@ def test_step_done_timeout_does_not_report_success_or_repeat_an_action():
     _screen_moves_after_each_action(brain)  # the click selected the row
     result = asyncio.run(brain.run("select the row"))
     assert result.status == "unverified" and result.verified_p is None
-    assert result.summary == "selected" and "screen check" in result.error
+    assert result.summary == "selected" and "gave no answer about the screen" in result.error
     assert len(provider.calls) == 1 and len(clicks(backend)) == 1
 
 

@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 from skydive.agent.state import BrainState
 from skydive.models.deciders import base as dq
+from skydive.policy.gate import decider_sees_screen
 from skydive.policy.redaction import error_text
 from skydive.system.types import Frame
 
@@ -152,6 +153,14 @@ class Verifier(BrainState):
             return None
         self.print(f"early step_done p={answers[0].probability:.2f} ({answers[0].latency_ms:.0f} ms)")
         return answers[0].probability
+
+    def _no_screen_verdict(self) -> str:
+        """Why the done check has no verdict, in plain words: nothing that
+        can look at the screen is set up (the offline checker, a text-only
+        model), or the model checker was asked and gave no answer."""
+        if not decider_sees_screen(self.decider):
+            return "no safety model that can see the screen is set up, so SkyDive could not check it"
+        return "the safety model gave no answer about the screen"
 
     async def _verify_done(self, summary: str) -> float | None:
         # The caller settled: the done turn may have acted, judge the frame that shows it.
