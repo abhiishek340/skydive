@@ -315,6 +315,11 @@ CHORD_MODIFIERS = {"cmd", "control", "option"}
 HOLDS_WITH_CONFIRMATIONS_OFF = frozenset({"app_policy", "unsure", "error"})
 
 
+# A floor reason: Space, Return or text would reach whatever has focus, and
+# nothing reported what that is (the gate asks).
+FOCUS_UNKNOWN = "the focused element is unknown"
+
+
 def has_line_break(text: str) -> bool:
     return any(ch in LINE_BREAKS for ch in text)
 
@@ -1166,11 +1171,11 @@ class SafetyGate:
             and not targets
             and not under
         ):
-            floor = "the focused element is unknown"
+            floor = FOCUS_UNKNOWN
         if not floor and cmd.verb in TEXT_VERBS and _types_after_leaving(cmd.args["text"]):
             # Tab moves focus mid-text; the text after it types into (and a
             # space or line break presses) whatever took focus.
-            floor = "the focused element is unknown"
+            floor = FOCUS_UNKNOWN
         if score is None:
             # No usable score (a broken decider, see risk()): ask rather
             # than read nothing as "no risk". Into a password field the

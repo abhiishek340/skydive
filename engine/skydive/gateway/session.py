@@ -372,6 +372,7 @@ class Session:
         self._background: set[asyncio.Task] = set()
         self.state: dict[str, Any] = {}
         self.state_t = 0.0  # monotonic time of the last client.state
+        self.reports_focus = False  # the client has sent ax_focus at least once (focus reports to wait for)
         # When and after which command a line last moved keyboard focus
         # (SessionBrain); a focus report older than that does not count.
         self.focus_moved_t = 0.0
@@ -951,6 +952,8 @@ class Session:
         # drive_consent is a setting, not state: handled below, kept as is
         # by a report without it.
         self.state = dict(d)
+        if isinstance(d.get("ax_focus"), dict):
+            self.reports_focus = True  # worth waiting for its next report (SessionBrain._await_focus_report)
         if "window_title" in self.state:
             self._keep_window_title(d.get("frontmost_app"))
         self.state_t = time.monotonic()

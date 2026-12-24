@@ -28,6 +28,7 @@ from skydive.perception import rebase
 from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.gate import (
     AX_FOCUS_FAILED,
+    FOCUS_UNKNOWN,
     HOLDS_WITH_CONFIRMATIONS_OFF,
     PASSWORD_FIELD,
     SECURE_FIELD,
@@ -257,6 +258,12 @@ class Dispatcher(BrainState):
     def _stopping(self) -> bool:
         return (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing
 
+    async def _await_focus_report(self) -> bool:
+        """Wait briefly for a focus report newer than the last line that
+        moved focus; True when one came. Brains without a client's focus
+        reports never wait (SessionBrain waits)."""
+        return False
+
     def _skip_interrupted(self, cmd: Command, timing: ActionTiming, mouse: bool) -> None:
         """A line a takeover or stop caught after its safety check started: it
         never runs, and the turn plans again on the new screen."""
@@ -378,6 +385,25 @@ class Dispatcher(BrainState):
                 return
             # What the gate said before anyone was asked: a rebased line
             # judged the same on a newer frame keeps the answer (_rebase).
+            if (
+                assessed.action == "confirm"
+                and assessed.reason == FOCUS_UNKNOWN
+                and not self.input.planned_held
+                and not self.executor.held.keys
+                and await self._await_focus_report()
+                and (focused := self.client_focus()) is not None
+            ):
+                # Asked only because focus was not known yet (a Return right
+                # after Cmd+L and a URL, before the client's focus report):
+                # judged again on the element the report names, which may
+                # still ask (a button, a password field). Not with keys held:
+                # their chord is judged as planned.
+                context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+                assessed = await self.gate.assess(cmd, frame, context, targets=[focused])
+                if self._stopping():
+                    timing.extra["unchecked"] = True
+                    self._skip_interrupted(cmd, timing, mouse)
+                    return
             planned = (assessed.action, tuple(assessed.categories))
             verdict = await self.gate.finalize(cmd, assessed)
             if verdict.action != "deny" and self._stopping():
