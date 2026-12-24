@@ -294,7 +294,12 @@ class Planner(BrainState):
         disp_task = asyncio.create_task(dispatcher())
         replan_task = None
         replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
-        if replan and not self.cfg.guide:
+        # A turn right after one stopped for needs_replan runs unwatched: on a
+        # page that never stops moving (seen live on amazon.com, with a model
+        # checker) every turn was stopped before its first line ran.
+        replanned_last = self._replanned_last_turn
+        self._replanned_last_turn = False
+        if replan and not self.cfg.guide and not replanned_last:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
         stream = self.provider.stream(messages, images=images, tools=tools, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None
@@ -525,5 +530,6 @@ class Planner(BrainState):
             if answers and (answers[0].probability or 0) >= 0.6:
                 self.print(f"needs_replan p={answers[0].probability:.2f}: stopping this turn")
                 self.feedback.append("The screen changed unexpectedly; re-plan from the new screenshot.")
+                self._replanned_last_turn = True
                 self.interrupt("needs_replan")
                 return

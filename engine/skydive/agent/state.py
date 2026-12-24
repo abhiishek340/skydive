@@ -154,6 +154,7 @@ class BrainState:
         self.token_ratio: dict[str, float] = {}
         self.interrupted = asyncio.Event()
         self._user_interrupted = False  # the pending interrupt is the user's (B-P7)
+        self._replanned_last_turn = False  # the last turn stopped for needs_replan: the next runs unwatched
         self.task_from_partial = False
         self._done_summary: str | None = None
         self._last_dispatch_t: float | None = None
