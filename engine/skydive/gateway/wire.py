@@ -612,9 +612,10 @@ class WireSink(Executor):
         self.s = session
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
-        # Set for an instant open the user asked for: its `open` line carries
-        # `front`, so the client brings the app forward even in Background.
-        # Opens a model plans mid-task never do: Background never takes focus.
+        # Set for an instant open the user asked for, and for every open in a
+        # whole-screen Background session (session.brain): its `open` line
+        # carries `front`, so the client brings the app forward. In Private
+        # Background, opens a model plans mid-task never take focus.
         self.front = front
         self.clipboard_said = False
 

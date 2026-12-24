@@ -572,10 +572,12 @@ def test_a_users_instant_open_comes_forward_and_no_other_open_does(monkeypatch):
     asyncio.run(run())
 
 
-def test_an_open_the_model_plans_never_comes_forward(monkeypatch):
-    """Background never takes focus while the model works: its own `open`
-    line, even in a task the user typed, carries no `front`."""
-    turns = iter(['open "Safari"\n', 'done "ok"\n'])
+def test_on_the_whole_screen_a_users_task_brings_its_open_forward_and_another_apps_does_not(monkeypatch):
+    """Seen live: in Background on the whole screen the model opened Chrome
+    behind VS Code fifteen times, never seeing it. In a task the user started,
+    the model's `open` now carries `front` there; a request from another app
+    (MCP) does not."""
+    turns = iter(['open "Safari"\n', 'done "ok"\n', 'open "Safari"\n', 'done "ok"\n'])
 
     class Planner:
         name = "fake:test"
@@ -591,9 +593,16 @@ def test_an_open_the_model_plans_never_comes_forward(monkeypatch):
         async with client("background", decider="fake") as (ws, s):
             await send(ws, "input.text.append", text="open Safari and find the weather")
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == 'open "Safari"' and c["mode"] == "background" and "front" not in c
+            assert c["line"] == 'open "Safari"' and c["mode"] == "background" and c["front"] is True
             await ack(ws, c)
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
+            await asyncio.wait_for(s.job, 5)
+
+            await s.start("open Safari and find the weather", user=False)  # an MCP client is not the user
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "Safari"' and "front" not in c
+            await ack(ws, c)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
             await asyncio.wait_for(s.job, 5)
 
     asyncio.run(run())
@@ -603,7 +612,8 @@ def test_a_handed_off_user_open_comes_forward(monkeypatch):
     """Before: "can you open chorme" in Background found no app, went to the
     model, and the model's `open "Google Chrome"` opened Chrome behind the
     user's window. The request was the user's own "open X", so the model's
-    open lines in that task carry `front`; an ordinary task's do not."""
+    open lines in that task carry `front` (on the whole screen, so do an
+    ordinary task's)."""
     turns = iter(['open "Google Chrome"\n', 'done "ok"\n', 'open "Safari"\n', 'done "ok"\n'])
 
     class Planner:
@@ -632,10 +642,11 @@ def test_a_handed_off_user_open_comes_forward(monkeypatch):
             await until(ws, "task.updated", title="can you open chorme", state="done")
             await asyncio.wait_for(s.job, 5)
 
-            # An ordinary typed request whose plan opens an app: no focus.
+            # An ordinary typed request whose plan opens an app: on the whole
+            # screen it comes forward too, so the model can see it.
             await send(ws, "input.text.append", text="check the weather in Safari")
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == 'open "Safari"' and "front" not in c
+            assert c["line"] == 'open "Safari"' and c["front"] is True
             await ack(ws, c)
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
             await asyncio.wait_for(s.job, 5)

@@ -1172,12 +1172,15 @@ class Session:
         model: Provider | None = None,
         instant: bool = False,
         front: bool = False,
+        user_task: bool = False,
     ) -> SessionBrain:
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands).
         instant: the lines come from an instant command (exempt from D-012's blind check).
         front: the user asked for this open directly: its `open` line asks the
         client to bring the app forward, in Background too (WireSink).
+        user_task: a task the user started (not scheduled, not another app's):
+        in whole-screen Background the model's own opens come forward too.
 
         Raises DeciderRequired in Drive without a safety model that sees the screen (D-012)."""
         cfg = self.cfg
@@ -1191,7 +1194,16 @@ class Session:
                 decision = None  # no key yet: the gate's offline checker answers
         if self.mode == "drive" and not decider_sees_screen(decision):
             raise DeciderRequired()
-        sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider), front=front)
+        # On the whole screen in Background, an app or link the model opens
+        # comes forward: the model works from what it sees, and one left
+        # behind another window was opened again and again (seen live:
+        # `open "Google Chrome"` fifteen times behind VS Code). The pointer is
+        # still never moved and keys still go to the app by pid. One-app
+        # (Private) frames follow the target anyway.
+        # Only a task the user started now: a routine on a schedule or a
+        # request from another app never pulls a window forward.
+        sees_only_front = user_task and self.mode == "background" and not self.private_capture and not self.local
+        sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider), front=front or sees_only_front)
         sink.held.keys = list(self.state.get("held", []))
         guide = self.mode == "guide"
         b = SessionBrain(
@@ -1568,7 +1580,14 @@ class Session:
             raise DryRunOnly()
         self.task_mode, self._mode_job = mode, None  # the brain is built in the task's mode
         try:
-            b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None, front=front)
+            b = self.brain(
+                provider,
+                decider,
+                planning=True,
+                model=NoModel() if routine else None,
+                front=front,
+                user_task=user and not scheduled,
+            )
         except Exception:
             self.task_mode = None
             raise
