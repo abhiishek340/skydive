@@ -295,6 +295,8 @@ def crop_png(frame: Frame, a: dict[str, Any]) -> dict[str, Any] | None:
 def stale(cmd: Command, frame: Frame, latest: Frame | None, now: float) -> bool:
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
+    if cmd.verb == "inspect":
+        return False  # a zoom the brain cut from the planned frame: the client only outlines it
     point = target(cmd, frame)
     if not point or latest is None or latest is frame or now - frame.t <= 1.5:
         return False
@@ -964,7 +966,10 @@ class SessionBrain(Brain):
         if timing.extra.get("repeat_skipped"):
             return  # The repeat guard skips this line. A different action may follow.
         error = timing.extra.get("error")
-        if error and cmd.verb in SHOW_VERBS:
+        if error and (cmd.verb in SHOW_VERBS or cmd.verb == "inspect"):
+            # (inspect: the zoom was already cut from the frame in the brain;
+            # a client that could not outline it, as stale_target on a page
+            # that keeps changing, seen live, costs the turn nothing.)
             # A point or drawing the client could not show (over a password
             # field, too many on screen, drawing paused, no overlay at all):
             # the model gets the feedback line, nothing was acted on, the run

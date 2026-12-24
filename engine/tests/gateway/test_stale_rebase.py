@@ -411,3 +411,24 @@ def test_a_refused_scroll_goes_out_on_the_newest_frame_even_where_the_page_chang
             await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
+
+
+def test_an_inspect_the_client_could_not_outline_does_not_cut_the_turn(monkeypatch):
+    # Seen live: `inspect 230 140 820 690` came back stale_target on a page
+    # still changing, and the rest of the turn was skipped. The zoom was cut
+    # in the brain already: the turn goes on.
+    planner, _ = setup(monkeypatch, [["inspect 10 10 100 100", CLICK], ['done "ok"']])
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            await start(ws, s)
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            assert first["line"].startswith("inspect")
+            await refuse(ws, first)
+            nxt = (await until(ws, "computer.commands"))["cmds"][0]
+            assert nxt["line"] == CLICK  # same turn: not interrupted
+            await ack(ws, nxt)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
