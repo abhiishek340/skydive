@@ -645,6 +645,14 @@ class Session:
         # A client that says it sends element tables (and may: _on_ax_elements)
         # gets its first table waited for, briefly, by a request sent before it.
         self.elements.expected = "ax.elements" in self.capabilities and self.takes_tables()
+        if self.telemetry:
+            self.telemetry.event(
+                "client_hello",
+                capture=self.capture_mode,
+                target=bool(self.target_app),
+                capabilities=sorted(self.capabilities),
+                takes_tables=self.takes_tables(),
+            )
 
     async def create(self, data: Event, auth: dict | None = None) -> None:
         self._read_capabilities(data)
@@ -952,6 +960,16 @@ class Session:
         # drive_consent is a setting, not state: handled below, kept as is
         # by a report without it.
         self.state = dict(d)
+        if self.telemetry:
+            # The focused element's role and the command it was read after,
+            # never its title: whether focus reports arrive at all.
+            focus = d.get("ax_focus")
+            self.telemetry.event(
+                "state_in",
+                focus_role=focus.get("role") if isinstance(focus, dict) else None,
+                after_cmd=focus.get("after_cmd") if isinstance(focus, dict) else None,
+                front=d.get("frontmost_app") if isinstance(d.get("frontmost_app"), str) else None,
+            )
         if isinstance(d.get("ax_focus"), dict):
             self.reports_focus = True  # worth waiting for its next report (SessionBrain._await_focus_report)
         if "window_title" in self.state:
@@ -1069,6 +1087,16 @@ class Session:
         return self.capture_mode == "screen" and SCREEN_TABLES in self.capabilities
 
     async def _on_ax_elements(self, d: Event, _kind: str) -> None:
+        if self.telemetry:
+            # Counts only (no element text): whether tables arrive at all.
+            rows = d.get("elements")
+            self.telemetry.event(
+                "elements_in",
+                app=d.get("app") if isinstance(d.get("app"), str) else None,
+                rows=len(rows) if isinstance(rows, list) else None,
+                unchanged=d.get("unchanged") is True,
+                taken=self.takes_tables(),
+            )
         if not self.takes_tables():
             raise ValueError("element tables need a client with a target app, or one that declares ax.elements.screen")
         if not self.target_app and d.get("unchanged") is not True:
