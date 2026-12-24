@@ -3194,3 +3194,52 @@ The owner hit these in the app with only an Anthropic key (`anthropic:claude-hai
   unless an OpenAI key or another checker is set.
 - The Mac app still has no setting for the safety model (D-012's onboarding note). Insert and MCP `act` checks
   are still unmetered: they have no task to charge.
+
+### 2026-12-23 — A click that waited is not lost to a page that never stops moving; 15 turns to act
+
+The owner's task "find white socks on Amazon and add to cart" (Background, Google Chrome) used all six turns on
+one line. Each turn the model planned `click 600 226` on the search bar, the gate asked, the user said yes after
+1.5–3 s, and the macOS client refused it as `stale_target`: `FrameHistory.isStale` drops a pixel line whose frame
+is older than 1500 ms when any later frame's changed rect touches a 48 px box around the point, and Amazon's page
+changes constantly. The rest of the batch was skipped and the model planned the same click again. The repeat
+detector never tripped: it counts a repeat only on a still screen, and after a `stale_target` the brain waits for
+a newer frame, so the screen had always moved.
+
+- **Rebase** (`agent/rebase.py`, `perception/rebase.py`; once per line; pixel action lines only, element lines
+  untouched): before a line goes out on a frame the client would refuse (older than 1.5 s, a later frame changed
+  near the point by the client's own rule), and after the client refuses one with `stale_target`, the brain
+  compares a 96×96 box around each point in the planned and the newest frame. JPEG noise passes; a caret, a
+  changed word, a checkbox, the pointer or a dropdown does not. Never across a size, display, scale, region,
+  display-layout or window change, nor when a password field appears or goes at the point. The gate judges the
+  line again on the newest frame: the same action and categories keep the user's answer, anything else is decided
+  again and asks again. Unchanged: the line goes out with the newest `frame_seq` (same `cmd_id`). Changed: it
+  does not, and the next turn is told "the screen changed around (x,y) before the click; look again".
+- **Fresh picture:** after a `stale_target` the next turn plans on a frame newer than the one the line last went
+  out with, and `_turn` asks a `frame.request` client for a new picture when it is old (B-M11); now tested here.
+- **Repeat detector:** the same line failing with the same client error as last turn counts however much the
+  screen moved. The second failure tells the planner to reach the control another way (its `#N`, or the
+  keyboard); a third copy is skipped with the rest of its turn and the run ends stuck: "The same step kept
+  failing: click 200 35 (the screen changed first)".
+- **Turn limits:** Background and Drive (and a live terminal run) get 15 turns (`ACTING_MAX_TURNS`), Dry-run and
+  Guide keep 6; the user's own `max_turns` still wins, and a working-directory config still only lowers it.
+
+**Results** (this Mac; worktree venv `.venv-t`; every new session test failed before the fix):
+
+| Check | Result |
+|---|---|
+| `engine/tests/gateway/test_stale_rebase.py` (9, scripted planner and fake client over real WebSocket frames) | refused click rebased when its box is unchanged (the rest of the batch runs); not sent when it changed, with the plain feedback; a click that waited for a yes goes out on the newest frame with one question; a still screen needs no rebase and no second check; a changed gate verdict asks again (yes sends, no stops); no rebase across a size change; a fresh picture is asked for after the refusal; the same failing click stops on turn 3 |
+| `engine/tests/perception/test_rebase.py` (13) | far change same, JPEG noise same; dropdown, word, checkbox, pointer and caret changed; size, display, scale, region and window changes refused; off-frame point and a broken picture refused; which lines are rebased; element lines never; the client's changed-rect rule; under 0.1 s per check on a 1280×800 frame |
+| Turn tests (`test_drive_draw_and_turns.py`, updated) | 15 in Background and Drive, 6 in Dry-run and Guide, the user's value in every mode; the repeat detector still stops at turn 3, a moving screen at 15, Esc twice before 15 |
+| Python: whole suite; ruff check, ruff format --check; mypy gate (`tools/ci/gate.py types`) | **6655 passed**, 27 skipped, 2 xfailed; clean; `types: ok` |
+| Rust: whole suite (`--test-threads=1`, `SKYDIVE_PYTHON` = the worktree venv) | **446 passed**, 0 failed, 4 ignored (no Rust source changed; the journeys run this brain) |
+
+**Not done or not measured:**
+- Not run against the real Amazon page or the user's app (testers may not drive the user's apps). The thresholds
+  come from synthetic pages; a blinking caret or the pointer inside the box counts as a change, so such a line is
+  not rebased and the planner looks again.
+- `max_seconds` stays 120 s and includes confirmation waits: a 15-turn web task with confirmations can hit the
+  time limit first. The daily budget is checked when a task starts, so one task can now spend up to 15 planner
+  turns past it.
+- Importing `skydive.system.telemetry` before anything else in the package fails on an import cycle (policy →
+  gate → audit → telemetry); the new perception test imports `skydive.policy` first. Not fixed here.
+- No Swift change; the macOS client's own `isStale` rule is unchanged.
