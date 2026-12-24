@@ -8,6 +8,7 @@ from dataclasses import replace
 
 from skydive.agent.config import (
     LET_GO_TIMEOUT_S,
+    SCREEN_QUIET_S,
     global_shortcut,
 )
 from skydive.agent.input_state import REFUSED_SECURE_FOCUS, moves_focus, no_screen_effect
@@ -353,7 +354,7 @@ class Dispatcher(BrainState):
             self.print(f"answer: {len(cmd.args['text'])} chars")
             self.said.append(cmd.args["text"])
         elif cmd.verb == "inspect":
-            self._inspect(cmd, frame)
+            self._inspect(cmd, await self._picture_after_actions(frame))
         elif cmd.verb == "done":
             self._done_summary = cmd.args["text"] or "done"
 
@@ -595,6 +596,24 @@ class Dispatcher(BrainState):
                 self._turn_failure = (cmd.as_written, str(res.error).split(":")[0].strip())
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
+
+    async def _picture_after_actions(self, frame: Frame) -> Frame:
+        """The picture a look (`inspect`) should crop. `frame` is the turn's
+        own, taken before it acted: after a line of this turn ran, the screen
+        that line left instead, once it shows the action and stops changing,
+        within app_response_timeout_s (seen live: `type` then `inspect`
+        showed the document empty, and the model typed the text again)."""
+        acted = self._last_dispatch_t
+        if self.cfg.dry_run or acted is None or acted < frame.t:
+            return frame
+        timeout = self.cfg.app_response_timeout_s
+        t0 = self.clock.now()
+        await self.ring.wait_change_after(acted, timeout, client_t=self._last_posted_client_t)
+        await self.ring.wait_quiet(SCREEN_QUIET_S, max(0.0, timeout - (self.clock.now() - t0)))
+        newest = self.ring.newest()
+        if newest is None or (newest.width, newest.height) != (frame.width, frame.height):
+            return frame  # the region was written against the turn's picture size
+        return newest
 
     def _run_as(self, cmd: Command, frame: Frame, timing: ActionTiming, pressed: Command | None) -> Command:
         """The line sent for `cmd`, which the gate has judged as written: a

@@ -6,9 +6,10 @@ import asyncio
 import time
 from collections.abc import Sequence
 
+from skydive.agent.config import SCREEN_QUIET_S
 from skydive.agent.state import BrainState
 from skydive.models.deciders import base as dq
-from skydive.policy.gate import decider_sees_screen
+from skydive.policy.gate import TEXT_VERBS, decider_sees_screen
 from skydive.policy.redaction import error_text
 from skydive.system.types import Frame
 
@@ -83,6 +84,13 @@ class Verifier(BrainState):
                     timeout = min(timeout, self.cfg.ax_response_timeout_s)
                 t0 = time.perf_counter()
                 changed = await self.ring.wait_change_after(self._last_dispatch_t, timeout, client_t=client_t)
+                last = self._last_mutating_cmd
+                if changed is not None and last is not None and last.verb in TEXT_VERBS:
+                    # Typed text draws over several frames: the next turn
+                    # sees it drawn, not its first characters (seen live: a
+                    # half-drawn word read as failed typing, typed again).
+                    left = timeout - (time.perf_counter() - t0)
+                    await self.ring.wait_quiet(SCREEN_QUIET_S, max(0.0, left))
                 self._log(
                     "settle",
                     wait=wait,

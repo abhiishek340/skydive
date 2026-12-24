@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
+from contextlib import suppress
 
 from skydive.system.types import Frame
 
@@ -23,6 +25,8 @@ class FrameRing:
         # Counts frames marked changed. Unlike a capture time it never ties
         # with a clock reading taken just before (coarse clocks on Windows).
         self.changes = 0
+        # When the last changed frame arrived (time.monotonic), for wait_quiet.
+        self._changed_at: float | None = None
         self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
     def push(self, frame: Frame, *, seq: int | None = None) -> Frame:
@@ -32,6 +36,7 @@ class FrameRing:
             self._frames.append(frame)
             if frame.changed:
                 self.changes += 1
+                self._changed_at = time.monotonic()
         self.notify()
         return frame
 
@@ -95,6 +100,38 @@ class FrameRing:
                     await asyncio.wait_for(waiter[1].wait(), min(poll, remaining))
                 except TimeoutError:
                     pass
+        finally:
+            with self._lock:
+                self._waiters.discard(waiter)
+
+    async def wait_quiet(self, quiet: float, timeout: float) -> None:
+        """Until no changed frame has arrived for `quiet` seconds, at most
+        `timeout`: the screen has finished drawing what an action started
+        (typed text appears a few characters per frame)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        waiter = (loop, asyncio.Event())
+        with self._lock:
+            self._waiters.add(waiter)
+        try:
+            while True:
+                waiter[1].clear()
+                with self._lock:
+                    changed_at = self._changed_at
+                still = quiet if changed_at is None else quiet - (time.monotonic() - changed_at)
+                remaining = deadline - loop.time()
+                if still <= 0 or remaining <= 0:
+                    return
+                if changed_at is None:
+                    # Nothing changed yet: wait one quiet window for a first frame.
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(waiter[1].wait(), min(still, remaining))
+                    with self._lock:
+                        if self._changed_at is None:
+                            return
+                    continue
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(waiter[1].wait(), min(still, remaining))
         finally:
             with self._lock:
                 self._waiters.discard(waiter)

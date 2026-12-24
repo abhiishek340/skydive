@@ -26,6 +26,11 @@ DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
 # connection waits for the move back and release that let go of the mouse.
 LET_GO_TIMEOUT_S = 3.0
+# Typed text appears a few characters per frame: after typing, and before an
+# inspect that follows an action, the screen counts as drawn once no changed
+# frame has arrived for this long (FrameRing.wait_quiet), within the
+# app_response_timeout_s wait.
+SCREEN_QUIET_S = 0.3
 
 
 @dataclass
@@ -232,6 +237,7 @@ class FrameSource(Protocol):
     async def wait_for(self, predicate: Callable[[Frame], bool], timeout: float) -> Frame | None: ...
     async def wait_first(self, timeout: float = 5) -> Frame | None: ...
     async def wait_change_after(self, t: float, timeout: float, client_t: float | None = None) -> Frame | None: ...
+    async def wait_quiet(self, quiet: float, timeout: float) -> None: ...
 
 
 class CommandSink(Protocol):
