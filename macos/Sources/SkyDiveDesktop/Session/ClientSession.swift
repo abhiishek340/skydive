@@ -116,6 +116,10 @@ public struct SessionEvents {
     /// Background mode runs without the takeover tap (no Input Monitoring):
     /// the words to keep on screen for the whole session (S-07).
     public var takeoverOff: (String) -> Void = { _ in }
+    /// Accessibility came or went after session.create said otherwise
+    /// (true: it is on now). The capabilities the brain plans with no longer
+    /// match: the app opens a new session. Once per change.
+    public var accessibilityChanged: (Bool) -> Void = { _ in }
     /// A point or ink line was shown on the overlay.
     public var guide: (GuideMark) -> Void = { _ in }
     public init() {}
@@ -265,8 +269,28 @@ public final class ClientSession {
         overlay?.drawing.store.clear(byUser: true)
     }
 
+    /// Whether this process has Accessibility (macOS Privacy & Security).
+    /// Without it no element, focus or password field can be read, so the
+    /// client claims none of that (`accessibilityCapabilities`) and sends no
+    /// element tables. Tests replace it.
+    public var axTrusted: () -> Bool = { AXPermission.trusted }
+    /// What session.create said: whether the client had Accessibility (nil
+    /// before it went). Element tables go only to a session told it gets them.
+    public private(set) var declaredAccessibility: Bool?
+    /// The last Accessibility state `accessibilityChanged` reported.
+    private var reportedAccessibility: Bool?
+    /// Capabilities that read other apps through Accessibility.
+    public static let accessibilityCapabilities: Set<String> = [EventType.axQuery, EventType.axElements, "ax.elements.screen", "secure_rects"]
+
     /// What this client tells the brain it can do.
-    var capabilities: [String] {
+    var capabilities: [String] { capabilities(accessibility: axTrusted()) }
+
+    func capabilities(accessibility: Bool) -> [String] {
+        let c = allCapabilities
+        return accessibility ? c : c.filter { !Self.accessibilityCapabilities.contains($0) }
+    }
+
+    private var allCapabilities: [String] {
         // never_touch: this client blacks out and refuses the apps the brain
         // lists in session.created, and streams nothing before it.
         // routines: this client sends its saved routines (routines.set) and
@@ -283,7 +307,7 @@ public final class ClientSession {
         // secure_rects: each frame's meta lists the password fields read for
         // it (Accessibility), so the brain may keep a frame that shows none
         // as a receipt picture, on this Mac only (P-25).
-        if config.captureEnabled && readsSecureFields() { c.append("secure_rects") }
+        if config.captureEnabled && readsSecureFields() { c.append("secure_rects") }  // dropped without Accessibility
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }
@@ -365,9 +389,13 @@ public final class ClientSession {
             claim = SessionAuth.claim(token: token, nonce: nonce)
             connection.onlyEventTypes = [EventType.sessionCreate]
         }
+        let trusted = axTrusted()
+        declaredAccessibility = trusted
+        reportedAccessibility = trusted
+        if !trusted { events.log("Accessibility is off: no element tables, focus or password fields for the brain") }
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities,
-                                   auth: claim)
+                                   capture: config.captureMode, confirmations: config.confirmations,
+                                   capabilities: capabilities(accessibility: trusted), auth: claim)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)
@@ -404,7 +432,22 @@ public final class ClientSession {
         } else if config.blankFrames {
             startBlankFrames()
         }
-        stateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.publishState() }
+        stateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.checkAccessibility()
+            self?.publishState()
+        }
+    }
+
+    /// Reports Accessibility coming or going after session.create, once per
+    /// change (`events.accessibilityChanged`): the brain learns only from a
+    /// new session.create, so the app reconnects.
+    func checkAccessibility() {
+        guard !stopped, let declared = declaredAccessibility else { return }
+        let now = axTrusted()
+        guard now != (reportedAccessibility ?? declared) else { return }
+        reportedAccessibility = now
+        events.log("Accessibility turned \(now ? "on" : "off") during the session")
+        events.accessibilityChanged(now)
     }
 
     func startCapture() {
@@ -865,6 +908,15 @@ public final class ClientSession {
     /// the frame repeats the last picture.
     func refreshElements(seq: UInt32, mapping: Mapping, blank: Bool = false, unchanged: Bool = false) {
         guard !stopped else { return }
+        guard axTrusted(), declaredAccessibility != false else {
+            // Nothing can be read (or the brain was told so): no table, not
+            // even an empty one, and no older table resolves a #N any more.
+            tables.removeAll()
+            lastTable = nil
+            lastTableApp = nil
+            pendingElements = nil
+            return
+        }
         let wholeScreen = config.targetApp == nil
         if wholeScreen && config.captureMode != .screen { return }  // "app" with no target captures nothing
         if wholeScreen && blank {
@@ -983,7 +1035,7 @@ public final class ClientSession {
         // command may have made stale, however late the read arrives.
         // The focused window's title (P-14) is read with it, from the same app
         // (never a never-touch app's: AXSearch.app skips those).
-        let trusted = AXPermission.trusted
+        let trusted = axTrusted()
         let app = trusted ? AXSearch.app(target: config.targetApp, bound: capturer?.bound, neverTouch: neverTouch) : nil
         if trusted, !readingFocus {
             readingFocus = true
@@ -999,7 +1051,7 @@ public final class ClientSession {
                 }
             }
         }
-        let focus = lastFocus
+        let focus = trusted ? lastFocus : nil  // never a read from before Accessibility went
         var s = ClientState(held: executor.held.names, frontmostApp: frontName, pointerX: p.x.rounded(), pointerY: p.y.rounded(),
                             axFocus: focus.map { ($0.role, $0.title) }, focusContext: focus?.context,
                             focusAfterCmd: lastFocusAfter)

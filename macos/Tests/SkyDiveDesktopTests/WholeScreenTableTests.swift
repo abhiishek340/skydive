@@ -167,9 +167,15 @@ import Testing
     @MainActor @Test func theClientSaysItSendsWholeScreenTables() {
         var cfg = SessionConfig()
         cfg.captureEnabled = true
-        #expect(ClientSession(config: cfg).capabilities.contains("ax.elements.screen"))
+        let s = ClientSession(config: cfg)
+        s.axTrusted = { true }
+        #expect(s.capabilities.contains("ax.elements.screen"))
+        s.axTrusted = { false }  // no Accessibility: no table to send
+        #expect(!s.capabilities.contains("ax.elements.screen"))
         cfg.captureEnabled = false
-        #expect(!ClientSession(config: cfg).capabilities.contains("ax.elements.screen"))
+        let quiet = ClientSession(config: cfg)
+        quiet.axTrusted = { true }
+        #expect(!quiet.capabilities.contains("ax.elements.screen"))
     }
 
     @Test func theTableNamesItsAppOnTheWire() throws {

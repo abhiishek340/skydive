@@ -129,12 +129,17 @@ import Testing
         var cfg = SessionConfig()
         cfg.captureEnabled = true
         let s = ClientSession(config: cfg)
+        s.axTrusted = { true }
         s.readsSecureFields = { true }
         #expect(s.capabilities.contains("secure_rects"))
-        s.readsSecureFields = { false }  // no Accessibility: no field can be read
+        s.readsSecureFields = { false }  // no field can be read
+        #expect(!s.capabilities.contains("secure_rects"))
+        s.readsSecureFields = { true }
+        s.axTrusted = { false }  // no Accessibility: never claimed (AccessibilityTrustTests)
         #expect(!s.capabilities.contains("secure_rects"))
         cfg.captureEnabled = false
         let quiet = ClientSession(config: cfg)
+        quiet.axTrusted = { true }
         quiet.readsSecureFields = { true }
         #expect(!quiet.capabilities.contains("secure_rects"))  // no frames, nothing to report
     }
