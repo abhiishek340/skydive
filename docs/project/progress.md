@@ -3077,3 +3077,64 @@ Three defects from a review, each proven by a failing test first and fixed in it
   apps); the Windows clippy target and `make check-windows` / `check-linux` were not rerun (no Rust source changed,
   only a test).
 - Older macOS builds still leave a nil `frontmost_app` out; the brain now reads that as unknown, which is safe.
+
+### 2026-12-23 — Web pages in Chromium and Electron apps reach the element table
+
+From the owner's history: in Background mode on amazon.com in Google Chrome, the model clicked raw pixels on the
+search bar (`click 600 226`). Each click failed as `stale_target`, because the page kept changing, and the model
+repeated the same pixels until it ran out of turns. The element table had no "Search Amazon" row, so there was no
+`#N` to use. The cause: Chromium and Electron build the accessibility tree of web content only when an assistive
+app asks for it, and SkyDive never asked.
+
+- **Asking for the tree** (`SkyDiveDesktop/Input/WebAccessibility.swift`): the first time SkyDive reads an app's
+  elements (the table for the target, in Private mode for the bound process; `ax.query` for the frontmost app on
+  the whole screen) or Background acts on an app, it sets `AXManualAccessibility = true` on the app element. It
+  does this once per process instance (pid plus start time), never for a never-touch app or SkyDive itself, and
+  only with Accessibility on (a refusal while it is off is not remembered). `AXEnhancedUserInterface` is a
+  fallback only for an app that embeds Chromium (its frameworks ship `chrome_100_percent.pak`) and refuses
+  the manual attribute. Its side effects (animated window moves, misplaced windows) are not worth it in other
+  apps, which build their tree anyway. An app too busy to answer is asked again after 2 s, at most 3 times. After
+  an attribute was set, the table read (and the `ax.query` read) is scheduled 0.5 s later on the AX queue. It is
+  never slept on and never runs on the main thread. The executor asks but does not wait: it must not hold the
+  input queue.
+- **What the walk lists** (`AXSearch.walk`, generic over `AXReadable` so tests run on fake nodes): a subtree whose
+  frame is off the display, or outside the scroll view or page viewport (`AXScrollArea`, `AXWebArea`) around it,
+  is skipped whole. Before, thousands of below-the-fold rows could use up the 4000-node walk before it reached
+  the visible ones, and rows scrolled up behind the toolbar were listed. A partly visible element's rect is its
+  visible part. An element without a title or description borrows its label element's text (`AXTitleUIElement`,
+  where Chromium puts a `<label for>`), or, for a button or link, the static text inside it (16 nodes at most,
+  never under a password field). The focused element is listed even when the walk ended before it, with the same
+  checks (never a password field or anything inside one; its ancestor name and dialog text from its parents).
+  It is never the row the 150 cap cuts.
+- **Planner** (`agent/prompts.py`, `agent/dispatcher.py`): the element section now says to use `#N` rather than
+  coordinates whenever the list has the element, and never to repeat a coordinate click that failed with
+  `stale_target`. A pixel line that fails with `stale_target` now reads, in the next turn's feedback, "the
+  screen changed under that point: do not repeat these coordinates", plus "use the element's #N if the list has
+  it" when a table is shown.
+
+**Results** (this Mac; worktree venv `.venv-t`; base `77e6e0b`):
+
+| Check | Result |
+|---|---|
+| `WebAccessibilityTests` (10, fake nodes and a recording setter) | one set per process however often it is read; the remaining settle shrinks, then 0; a reused pid is asked again; never-touch apps (by name or bundle id) and SkyDive itself never asked; the fallback only for Chromium that refuses the manual attribute; a native app is asked the manual attribute once and not waited for; busy app asked 3 times; Accessibility off is not remembered; framework detection on temporary bundles; a Chrome-shaped tree lists the search field by its placeholder, a combo box by its `<label>`, a link by its text; a 500-row subtree below the fold and rows behind the toolbar neither listed nor walked (walk bounded to 40 nodes still reaches the visible button); a half-hidden button reported by its visible part; the focused field listed past the cap and the node bound, once; a focused password field, or text inside one, never listed |
+| `ElementTableTests.theFocusedElementSurvivesTheCap` | the focused row takes the last kept place |
+| Mutation check (pruning and borrowed names turned off) | 2 walk tests fail with 4 issues |
+| Python (`test_elements.py`, 2 new) | a stale pixel click gets the "do not repeat" feedback with the `#N` hint (fails without the change); the prompt carries the stronger nudge only with a table |
+| Swift: whole suite (`macos/scripts/test.sh`); `make ci-swift-lint` | **969 passed** (337 + 371 + 261); clean |
+| Python: whole suite; `ruff check`, `ruff format --check` | **6634 passed**, 27 skipped, 2 xfailed; clean |
+
+**Not done or not measured:**
+- Nothing ran against real Chrome or any real app: testers may not touch the user's apps, and setting an attribute
+  on one, or dumping its tree, would. This shell does have Accessibility trust, but no AX dump was run, for that
+  reason. Still unproven: that Chrome builds its tree within 0.5 s on a large page, that Amazon's search box shows up
+  as `AXTextField` or `AXComboBox` with "Search Amazon" as its placeholder or description, that Chromium's root
+  `AXWebArea` frame is the viewport (the clipping assumes so), and what `AXUIElementSetAttributeValue` returns for
+  `AXManualAccessibility` in Electron. Some reports say Electron returns `attributeUnsupported` even though the
+  attribute takes effect; then the Chromium fallback also sets `AXEnhancedUserInterface`.
+- Chromium detection was checked against installed bundles by file name only: Chrome, Cursor and Spotify yes;
+  Safari, TextEdit and Mail no.
+- The walk now reads every visited node's frame (two more AX calls per container) to decide what to skip; read times
+  on large pages were not measured.
+- A table is read only when the session has a target app. On the whole screen there is no table, only `ax.query`, so
+  a Background run on the whole screen still plans in pixels (its hit test does benefit from the awake tree).
+  Pixel `click X Y` lines are not snapped to a listed `#N` the way `point X Y` is (`observer._snap`).
