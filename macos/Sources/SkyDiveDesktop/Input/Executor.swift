@@ -90,6 +90,11 @@ public final class Executor {
     /// Apps the user marked never touch (session.created, T7.4): input that
     /// would land on one is refused with `never_touch`, in every acting mode.
     public var neverTouch = NeverTouchList()
+    /// Asks Chromium-based apps for their web content's tree (shared with
+    /// the session's table reads, so each process is asked once).
+    public var webAccessibility = WebAccessibility.shared
+    /// Whether to ask at all: only with Accessibility on. Tests replace it.
+    public var wakesWebContent: () -> Bool = { AXPermission.trusted }
     /// The app that takes a pointer event at a global point: the owner of the
     /// topmost visible window there (any layer: a floating panel counts).
     /// Replaceable in tests.
@@ -565,6 +570,13 @@ public final class Executor {
             return fail("target_changed")
         }
         lastPID = pid
+        // Chromium and Electron expose a page's fields to AX only once asked
+        // (WebAccessibility): ask once per process, so hit tests find the
+        // page's search field, not one opaque web area. Never a never-touch app.
+        if preferAX, wakesWebContent() {
+            let a = appOf(pid)
+            webAccessibility.wake(pid: pid, name: a?.name, bundleID: a?.bundleID, neverTouch: neverTouch)
+        }
         // Before AX or keys: both reach the target's focused field (S-16).
         if Self.entersText(cmd, held: held), let why = secureTypingRefusal(pid: pid, secureOK: secureOK) {
             return ExecOutcome(ok: false, error: why, via: "none")

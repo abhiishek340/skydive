@@ -6,7 +6,8 @@ import SkyDiveCore
 ///
 /// Privacy: only the app the capture is bound to (pid plus start time) is
 /// read, never another app; password fields and what is under them are never
-/// listed; elements whose top-left is not on the frame are skipped.
+/// listed; elements not visible on the frame (off the display, or scrolled
+/// out of their scroll view or page) are skipped.
 public enum ElementReader {
     /// Roles the model acts on directly (listed first).
     static let actionable: Set<String> = AXNode.textRoles.union(AXNode.pressRoles).union(["AXCell", "AXRow"])
@@ -24,11 +25,13 @@ public enum ElementReader {
         -> (entries: [ElementEntry<AXNode>], truncated: Bool)
     {
         let (_, found) = AXSearch.collect(of: app, mapping: mapping, limit: limit * 3, maxNodes: 4000)
-        let entries: [ElementEntry<AXNode>] = found.compactMap { node, info in
+        let entries: [ElementEntry<AXNode>] = found.items.enumerated().compactMap { i, item in
+            let (node, info) = item
             guard let snap = snapshot(node) else { return nil }
-            return ElementEntry(info: info, actionable: actionable.contains(info.role), snapshot: snap, ref: node)
+            return ElementEntry(info: info, actionable: actionable.contains(info.role), snapshot: snap, ref: node,
+                                focused: i == found.focused)
         }
         let (numbered, cut) = ElementOrdering.numbered(entries, limit: limit)
-        return (numbered, cut || found.count >= limit * 3)
+        return (numbered, cut || found.items.count >= limit * 3)
     }
 }

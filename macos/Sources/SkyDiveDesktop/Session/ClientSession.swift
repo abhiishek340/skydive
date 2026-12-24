@@ -666,16 +666,24 @@ public final class ClientSession {
         let mapping = latest
         let neverTouch = neverTouch
         let t0 = Date()
+        let web = webAccessibility
+        let queue = axWork
         axWork.async { [weak self] in
-            let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
-            let (name, els) = AXSearch.elements(of: app, mapping: mapping)
-            let wins = AXSearch.windowRects(of: app, mapping: mapping)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.send(EventType.axResult, AXResult(queryID: q.query_id, app: name, elements: els, windows: wins,
-                                                          frame: mapping.map { [$0.shotW, $0.shotH] }))
-                self.events.axQuery(q, els.count, Date().timeIntervalSince(t0) * 1000)
+            // With no target this is the frontmost app: wake its web content
+            // too (WebAccessibility), and read once it is built.
+            let settle = Self.wakeWebContent(AXSearch.app(target: target, bound: bound, neverTouch: neverTouch), web, neverTouch)
+            let read = {
+                let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
+                let (name, els) = AXSearch.elements(of: app, mapping: mapping)
+                let wins = AXSearch.windowRects(of: app, mapping: mapping)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.send(EventType.axResult, AXResult(queryID: q.query_id, app: name, elements: els, windows: wins,
+                                                              frame: mapping.map { [$0.shotW, $0.shotH] }))
+                    self.events.axQuery(q, els.count, Date().timeIntervalSince(t0) * 1000)
+                }
             }
+            if settle > 0 { queue.asyncAfter(deadline: .now() + settle, execute: read) } else { read() }
         }
     }
 
@@ -848,23 +856,44 @@ public final class ClientSession {
         readingElements = true
         let target = config.targetApp
         let neverTouch = neverTouch
+        let web = webAccessibility
+        let queue = axWork
         axWork.async { [weak self] in
-            let t0 = Date()
-            let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
-            let (entries, truncated) = ElementReader.table(of: app, mapping: mapping)
-            let ms = Date().timeIntervalSince(t0) * 1000
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.readingElements = false
-                self.elementReads.append(ms)
-                if self.elementReads.count > 200 { self.elementReads.removeFirst(100) }
-                self.publishTable(seq: seq, mapping: mapping, entries: entries, truncated: truncated)
-                if let next = self.pendingElements {
-                    self.pendingElements = nil
-                    self.refreshElements(seq: next.seq, mapping: next.mapping)
+            // First read of this app: ask Chromium and Electron apps for
+            // their web content's tree, and read once they have built it
+            // (WebAccessibility). The wait is scheduled, never slept, so
+            // other reads on this queue go on meanwhile.
+            let settle = Self.wakeWebContent(AXSearch.app(target: target, bound: bound, neverTouch: neverTouch), web, neverTouch)
+            let read = {
+                let t0 = Date()
+                let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
+                let (entries, truncated) = ElementReader.table(of: app, mapping: mapping)
+                let ms = Date().timeIntervalSince(t0) * 1000
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.readingElements = false
+                    self.elementReads.append(ms)
+                    if self.elementReads.count > 200 { self.elementReads.removeFirst(100) }
+                    self.publishTable(seq: seq, mapping: mapping, entries: entries, truncated: truncated)
+                    if let next = self.pendingElements {
+                        self.pendingElements = nil
+                        self.refreshElements(seq: next.seq, mapping: next.mapping)
+                    }
                 }
             }
+            if settle > 0 { queue.asyncAfter(deadline: .now() + settle, execute: read) } else { read() }
         }
+    }
+
+    /// Asks Chromium-based apps to expose their web content (shared with the
+    /// executor, so each process is asked once). Tests replace it.
+    var webAccessibility = WebAccessibility.shared
+
+    /// Wake `app`'s web content (never a never-touch app's) and return how
+    /// long to wait before reading its tree. Call it on `axWork`.
+    static func wakeWebContent(_ app: NSRunningApplication?, _ web: WebAccessibility, _ neverTouch: NeverTouchList) -> TimeInterval {
+        guard let app, AXPermission.trusted else { return 0 }
+        return web.wake(pid: app.processIdentifier, name: app.localizedName, bundleID: app.bundleIdentifier, neverTouch: neverTouch)
     }
 
     func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool) {

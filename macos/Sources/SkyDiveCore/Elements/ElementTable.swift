@@ -52,12 +52,15 @@ public struct ElementEntry<Ref> {
     public var actionable: Bool
     public var snapshot: ElementSnapshot
     public var ref: Ref
+    /// It has the keyboard focus: kept when the table is cut.
+    public var focused: Bool
 
-    public init(info: AXElementInfo, actionable: Bool, snapshot: ElementSnapshot, ref: Ref) {
+    public init(info: AXElementInfo, actionable: Bool, snapshot: ElementSnapshot, ref: Ref, focused: Bool = false) {
         self.info = info
         self.actionable = actionable
         self.snapshot = snapshot
         self.ref = ref
+        self.focused = focused
     }
 }
 
@@ -66,7 +69,9 @@ public enum ElementOrdering {
 
     /// Visible and actionable first (enabled controls, then disabled ones,
     /// then text and images), each group in reading order; capped at `limit`
-    /// and numbered from 1. Returns the entries and whether any were cut.
+    /// and numbered from 1. The focused element is never the one cut: it
+    /// takes the last kept place when it would fall past the cap. Returns
+    /// the entries and whether any were cut.
     public static func numbered<Ref>(_ items: [ElementEntry<Ref>], limit: Int = defaultLimit) -> ([ElementEntry<Ref>], Bool) {
         func group(_ e: ElementEntry<Ref>) -> Int { e.actionable ? (e.snapshot.enabled ? 0 : 1) : 2 }
         let sorted = items.enumerated().sorted { a, b in
@@ -74,7 +79,11 @@ public enum ElementOrdering {
             let kb = (group(b.element), b.element.info.y / 8, b.element.info.x, b.offset)
             return ka < kb
         }.map(\.element)
-        var out = Array(sorted.prefix(max(0, limit)))
+        let keep = max(0, limit)
+        var out = Array(sorted.prefix(keep))
+        if keep > 0, !out.contains(where: \.focused), let f = sorted.dropFirst(keep).first(where: \.focused) {
+            out[out.count - 1] = f
+        }
         for i in out.indices {
             out[i].info.n = i + 1
             out[i].info.enabled = out[i].snapshot.enabled ? nil : false

@@ -47,6 +47,8 @@ public struct AXNode: CustomStringConvertible {
     public var identifier: String { string(kAXIdentifierAttribute) ?? "" }
     public var label: String { string(kAXDescriptionAttribute) ?? "" }
     public var value: String? { string(kAXValueAttribute) }
+    public var placeholder: String { string("AXPlaceholderValue") ?? "" }
+    public var help: String { string(kAXHelpAttribute) ?? "" }
     public var enabled: Bool { (attr(kAXEnabledAttribute) as? Bool) ?? true }
     public var pid: pid_t {
         var p: pid_t = 0
@@ -73,6 +75,10 @@ public struct AXNode: CustomStringConvertible {
         guard let arr = attr(kAXWindowsAttribute) as? [AXUIElement] else { return [] }
         return arr.map(AXNode.init)
     }
+
+    /// The element that names this one (AXTitleUIElement): a web form
+    /// field's `<label for>`, whose text Chromium exposes only there.
+    public var titleElement: AXNode? { node(kAXTitleUIElementAttribute) }
 
     func node(_ name: String) -> AXNode? {
         guard let v = attr(name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }

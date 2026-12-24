@@ -76,6 +76,19 @@ import Testing
         #expect(!ElementOrdering.sameTable(all, few))
     }
 
+    @Test func theFocusedElementSurvivesTheCap() {
+        var items = (0..<5).map { entry("AXButton", 0, $0 * 20, actionable: true, ref: $0) }
+        var field = entry("AXStaticText", 0, 500, actionable: false, ref: 99)
+        field.focused = true
+        items.append(field)
+        let (few, cut) = ElementOrdering.numbered(items, limit: 3)
+        #expect(few.map(\.ref) == [0, 1, 99] && cut)  // it takes the last place, numbered in turn
+        #expect(few.map { $0.info.n } == [1, 2, 3])
+        // Within the cap it keeps its own place; with no room nothing is listed.
+        #expect(ElementOrdering.numbered(items).0.map(\.ref) == [0, 1, 2, 3, 4, 99])
+        #expect(ElementOrdering.numbered(items, limit: 0).0.isEmpty)
+    }
+
     @Test func storeKeepsTheLastTables() {
         var s = ElementTableStore<Int>(capacity: 2)
         let (t, _) = ElementOrdering.numbered([entry("AXButton", 0, 0, actionable: true, ref: 9)])
