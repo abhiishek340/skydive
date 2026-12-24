@@ -117,3 +117,25 @@ def test_only_two_empty_turns_a_task_are_given_back():
     brain, provider, _, _ = make([empty] * 4 + ['done "x"\n'], max_turns=1, early_done_threshold=None)
     result = asyncio.run(brain.run("click something"))
     assert result.status == "max_turns" and len(provider.calls) == 3, (result.status, len(provider.calls))
+
+
+def test_a_bare_value_inside_a_call_is_its_argument():
+    # Seen live (Google Flights): `<invoke name="press">`, `#47`, `</invoke>`.
+    assert lines('<invoke name="press">\n#47\n</invoke>\n<invoke name="wait">\n2500\n</invoke>\n') == [
+        "press #47",
+        "wait 2500",
+    ]
+
+
+def test_a_value_written_as_the_parameters_name_is_the_value():
+    # Seen live: `<parameter name="#47">` with no value and no closing tag.
+    assert lines('<invoke name="press">\n<parameter name="#47">\n</invoke>\n') == ["press #47"]
+
+
+def test_an_unclosed_parameter_ends_with_its_call():
+    # Seen live: it swallowed the next call into one rejected `press "..."` line.
+    out = lines(
+        '<invoke name="press">\n<parameter name="key">return\n</invoke>\n'
+        '<invoke name="wait">\n<parameter name="ms">2000</parameter>\n</invoke>\n'
+    )
+    assert out == ["press return", "wait 2000"], out

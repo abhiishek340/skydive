@@ -75,6 +75,9 @@ _PARAM = re.compile(r'<parameter\s+name="([^"]*)"\s*>')
 # any call, a `<function_calls>` wrapper): it says nothing to run.
 _TAGS_ONLY = re.compile(r"\s*(?:</?(?:invoke|parameter|function_calls)\b[^>]*>[^<\n]*)+\s*")
 _WHOLE_NUMBER = re.compile(r"-?\d+")
+# A parameter "name" that is really its value (`<parameter name="#47">`, seen
+# live with nothing after it): an element number or a plain number.
+_VALUE_AS_NAME = re.compile(r"#\d+|-?\d+(?:\.\d+)?")
 
 
 class WrittenCalls:
@@ -92,6 +95,7 @@ class WrittenCalls:
         self._call: tuple[str, dict[str, str]] | None = None  # inside <invoke>
         self._param: tuple[str, list[str]] | None = None  # a value still open over lines
         self._passing = False  # the current line's start was already passed on
+        self._body: list[str] = []  # bare values inside the open call, outside any parameter
         self.empty = 0  # calls written with none of the arguments their tool needs
 
     def feed(self, chunk: str) -> str:
@@ -127,6 +131,7 @@ class WrittenCalls:
             return rest
         out = self._line(rest) if rest.strip() else ""
         self._call = self._param = None
+        self._body = []
         return out.rstrip("\n")
 
     def _line(self, line: str) -> str:
@@ -137,6 +142,14 @@ class WrittenCalls:
         if self._param is not None and self._call is not None:
             key, parts = self._param
             end = line.find("</parameter>")
+            close = line.find("</invoke")
+            if close >= 0 and (end < 0 or close < end):
+                # A parameter never closed ends with its call (seen live: it
+                # swallowed the next call into one rejected line).
+                parts.append(line[:close])
+                self._call[1][key] = "\n".join(parts).strip("\n")
+                self._param = None
+                return self._line(line[close:])
             if end < 0:
                 parts.append(line)
                 return ""
@@ -147,7 +160,13 @@ class WrittenCalls:
         if self._call is not None:
             if s.startswith("</invoke"):
                 name, args = self._call
-                self._call = None
+                body, self._call, self._body = self._body, None, []
+                if not args and len(body) == 1:
+                    # The value written bare inside the call (seen live:
+                    # `<invoke name="press">`, `#47`, `</invoke>`).
+                    return f"{name} {body[0]}\n"
+                if not args and body:
+                    args = {"": "\n".join(body)}
                 if not args:
                     # An empty call (seen live: the same one over and over to
                     # the token limit) says nothing to run.
@@ -157,16 +176,22 @@ class WrittenCalls:
             if m := _PARAM.match(s):
                 rest = s[m.end() :]
                 end = rest.find("</parameter>")
+                value = rest[:end] if end >= 0 else rest
+                if not value.strip() and _VALUE_AS_NAME.fullmatch(m.group(1)):
+                    self._body.append(m.group(1))
+                    return ""
                 if end >= 0:
                     self._call[1][m.group(1)] = rest[:end]
                 else:
                     self._param = (m.group(1), [rest])
                 return ""
             if m := _INVOKE.match(s):
-                self._call = (m.group(1), {})  # a new call before the last one closed
+                self._call, self._body = (m.group(1), {}), []  # a new call before the last one closed
+            elif s and not s.startswith("<"):
+                self._body.append(s)
             return ""
         if m := _INVOKE.match(s):
-            self._call = (m.group(1), {})
+            self._call, self._body = (m.group(1), {}), []
             return ""
         if _TAGS_ONLY.fullmatch(line):
             return ""
