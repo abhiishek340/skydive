@@ -13,7 +13,7 @@ from skydive.agent.config import (
 )
 from skydive.agent.prompts import build_context, system_prompt
 from skydive.agent.state import BrainState
-from skydive.agent.tools import COMMAND_TOOLS, TOOL_HINT
+from skydive.agent.tools import COMMAND_TOOLS, TOOL_HINT, WrittenCalls
 from skydive.control.grammar import (
     MUTATING,
     Command,
@@ -310,6 +310,7 @@ class Planner(BrainState):
         if replan and not self.cfg.guide and not self._replanned_last_turn and turn > 1:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
         stream = self.provider.stream(messages, images=images, tools=tools, max_tokens=self.cfg.max_tokens)
+        written = WrittenCalls()  # `<invoke name=...>` tags in the text, as command lines
         line_start: float | None = None
         stopped = False
         text_parts: list[str] = []
@@ -369,6 +370,7 @@ class Planner(BrainState):
             async for chunk in stream:
                 now = self.clock.now()
                 text_parts.append(chunk)
+                chunk = written.feed(chunk)
                 if self.killswitch.stopped or self.interrupted.is_set():
                     stopped = True
                     break
@@ -381,6 +383,8 @@ class Planner(BrainState):
                 else:
                     parser.feed(chunk)
             else:
+                if tail := written.flush():
+                    handle(parser.feed(tail), self.clock.now(), line_start)
                 if self._cut_off(parser, turn, done_queued):
                     self._turn_cut = True
                 else:

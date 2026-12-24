@@ -45,7 +45,7 @@ _LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l
 
 _TEMPLATE = """You are SkyDive, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 
-Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
+Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences, no XML or <invoke> tool-call tags.
 
 Commands (coordinates are pixels in the attached screenshot, origin top-left):
 move X Y
@@ -172,7 +172,7 @@ focus #N                  (focus element #N)
 
 GUIDE_PROMPT = """You are SkyDive in Guide mode: a patient teacher with a pen who shows the user how to do things on their Mac. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
-Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
+Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences, no XML or <invoke> tool-call tags.
 
 Commands (coordinates are pixels in the attached screenshot, origin top-left):
 answer "text"             (your written answer, shown as a card on screen; \\n starts a new line)
@@ -203,7 +203,7 @@ How to answer:
 # capability): say, point and the four v1 ink lines.
 GUIDE_PROMPT_V1 = """You are SkyDive in Guide mode: a patient buddy who shows the user how to do things on their Mac. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
-Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
+Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences, no XML or <invoke> tool-call tags.
 
 Commands (coordinates are pixels in the attached screenshot, origin top-left):
 say "short answer"        (spoken aloud: one or two short, plain sentences)

@@ -12,9 +12,13 @@ say how a call is written as a line (`x-verb`, `x-bare` tokens, an `x-prefix`).
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Sequence
 from typing import Any
 
 from skydive.models.providers.base import ToolSpec
+from skydive.models.providers.openai_compatible import tool_call_line
 
 _INT = {"type": "integer"}
 _TEXT = {"type": "string"}
@@ -63,3 +67,113 @@ TOOL_HINT = (
     "You can also call the command tools: each call is one command line, run in order after your reply, "
     "through the same checks."
 )
+
+
+_INVOKE = re.compile(r'<invoke\s+name="([^"]*)"\s*>')
+_PARAM = re.compile(r'<parameter\s+name="([^"]*)"\s*>')
+# A line of nothing but call tags (a stray `</invoke>`, a parameter outside
+# any call, a `<function_calls>` wrapper): it says nothing to run.
+_TAGS_ONLY = re.compile(r"\s*(?:</?(?:invoke|parameter|function_calls)\b[^>]*>[^<\n]*)+\s*")
+_WHOLE_NUMBER = re.compile(r"-?\d+")
+
+
+class WrittenCalls:
+    """Commands the model wrote as function calls in its text, as the lines
+    they stand for. Seen live with a Claude planner offered no tools: a turn
+    came back as `<invoke name="open">` and `<parameter name="text">` tags,
+    which the grammar reads as prose, so the turn ran nothing. Each complete
+    call becomes its command line (tool_call_line, as for a native call); a
+    call cut off before `</invoke>` and lines of stray tags pass nothing on.
+    Every other line passes through as it came, as it streams."""
+
+    def __init__(self, tools: Sequence[ToolSpec] = COMMAND_TOOLS) -> None:
+        self.tools = tools
+        self._buf = ""
+        self._call: tuple[str, dict[str, str]] | None = None  # inside <invoke>
+        self._param: tuple[str, list[str]] | None = None  # a value still open over lines
+        self._passing = False  # the current line's start was already passed on
+
+    def feed(self, chunk: str) -> str:
+        self._buf += chunk
+        out: list[str] = []
+        while self._buf:
+            nl = self._buf.find("\n")
+            if self._passing:
+                if nl < 0:
+                    out.append(self._buf)
+                    self._buf = ""
+                    break
+                out.append(self._buf[: nl + 1])
+                self._buf, self._passing = self._buf[nl + 1 :], False
+                continue
+            if nl < 0:
+                # Part of a line: on its way at once, unless it may be a tag.
+                head = self._buf.lstrip()
+                if self._call is None and head and not head.startswith("<"):
+                    out.append(self._buf)
+                    self._buf, self._passing = "", True
+                break
+            line, self._buf = self._buf[:nl], self._buf[nl + 1 :]
+            out.append(self._line(line))
+        return "".join(out)
+
+    def flush(self) -> str:
+        """The end of the reply: a held partial line as a line; a call never
+        closed (the reply was cut off) runs nothing."""
+        rest, self._buf = self._buf, ""
+        if self._passing:
+            self._passing = False
+            return rest
+        out = self._line(rest) if rest.strip() else ""
+        self._call = self._param = None
+        return out.rstrip("\n")
+
+    def _line(self, line: str) -> str:
+        s = line.strip()
+        if self._call is None and s.startswith("<invoke") and "><" in s:
+            # A whole call on one line: one tag per line, then as usual.
+            return "".join(self._line(part) for part in re.sub(r">\s*<", ">\n<", s).split("\n"))
+        if self._param is not None and self._call is not None:
+            key, parts = self._param
+            end = line.find("</parameter>")
+            if end < 0:
+                parts.append(line)
+                return ""
+            parts.append(line[:end])
+            self._call[1][key] = "\n".join(parts)
+            self._param = None
+            return ""
+        if self._call is not None:
+            if s.startswith("</invoke"):
+                name, args = self._call
+                self._call = None
+                return self._command(name, args) + "\n"
+            if m := _PARAM.match(s):
+                rest = s[m.end() :]
+                end = rest.find("</parameter>")
+                if end >= 0:
+                    self._call[1][m.group(1)] = rest[:end]
+                else:
+                    self._param = (m.group(1), [rest])
+                return ""
+            if m := _INVOKE.match(s):
+                self._call = (m.group(1), {})  # a new call before the last one closed
+            return ""
+        if m := _INVOKE.match(s):
+            self._call = (m.group(1), {})
+            return ""
+        if _TAGS_ONLY.fullmatch(line):
+            return ""
+        return line + "\n"
+
+    def _command(self, name: str, args: dict[str, str]) -> str:
+        spec = next((t for t in self.tools if t.name == name), None)
+        props: dict[str, Any] = (spec.parameters.get("properties") or {}) if spec else {}
+        if len(props) == 1 and len(args) == 1 and not set(args) & set(props):
+            # One value under another name (`app` for open's `text`).
+            args = {next(iter(props)): next(iter(args.values()))}
+        values: dict[str, Any] = {}
+        for key, value in args.items():
+            whole = props.get(key, {}).get("type") == "integer" and _WHOLE_NUMBER.fullmatch(value.strip())
+            values[key] = int(value) if whole else value
+        return tool_call_line(name, json.dumps(values), self.tools)
