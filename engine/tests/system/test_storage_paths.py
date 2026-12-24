@@ -53,3 +53,64 @@ def test_only_the_final_paths_matter_and_an_explicit_dot_is_valid(tmp_path, monk
 
     cfg = load_config(path, {"runs_dir": "."})
     assert (cfg.data_dir, cfg.runs_dir) == ("my saved data", ".")
+
+
+# --------------------------------------------- run logs beside other pruned files
+# The audit log's and the receipt pictures' retention prune their own folders:
+# run logs kept there could be removed by a rule that is not theirs (and the
+# other way round), so such a runs_dir is refused, as a blank one is.
+def empty_config(tmp_path):
+    path = tmp_path / "empty.toml"
+    path.write_text("", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    "inside",
+    ["audit", "audit/", "audit/sub", "runs/../audit", "receipt-pictures", "receipt-pictures/runs"],
+)
+@pytest.mark.parametrize("source", ["toml", "environment", "override"])
+def test_a_runs_dir_in_the_audit_or_pictures_folder_is_refused(tmp_path, monkeypatch, inside, source):
+    data = tmp_path / "data"
+    runs = f"{data}/{inside}"
+    path = tmp_path / "config.toml"
+    path.write_text(
+        f"data_dir = {json.dumps(str(data))}\n" + (f"runs_dir = {json.dumps(runs)}\n" if source == "toml" else "")
+    )
+    monkeypatch.delenv("SKYDIVE_DATA_DIR", raising=False)
+    monkeypatch.delenv("SKYDIVE_RUNS_DIR", raising=False)
+    if source == "environment":
+        monkeypatch.setenv("SKYDIVE_RUNS_DIR", runs)
+
+    with pytest.raises(ConfigError, match=r"runs_dir .*(audit|receipt-pictures).*--runs-dir, SKYDIVE_RUNS_DIR"):
+        load_config(path, {"runs_dir": runs} if source == "override" else None)
+
+
+def test_a_runs_dir_reached_through_a_link_into_the_audit_folder_is_refused(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    (data / "audit").mkdir(parents=True)
+    link = tmp_path / "logs"
+    try:
+        link.symlink_to(data / "audit", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here")
+    monkeypatch.delenv("SKYDIVE_RUNS_DIR", raising=False)
+    with pytest.raises(ConfigError, match="runs_dir"):
+        load_config(empty_config(tmp_path), {"data_dir": str(data), "runs_dir": str(link)})
+
+
+def test_a_runs_dir_given_with_a_tilde_is_checked_once_expanded(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("SKYDIVE_RUNS_DIR", raising=False)
+    with pytest.raises(ConfigError, match="runs_dir"):
+        load_config(empty_config(tmp_path), {"data_dir": "~/sd", "runs_dir": "~/sd/audit"})
+
+
+@pytest.mark.parametrize(
+    "runs", ["data/runs", "data", "data/audit-runs", "elsewhere/audit", "data/receipt-pictures-old"]
+)
+def test_other_runs_dirs_are_fine(tmp_path, monkeypatch, runs):
+    monkeypatch.delenv("SKYDIVE_RUNS_DIR", raising=False)
+    cfg = load_config(empty_config(tmp_path), {"data_dir": str(tmp_path / "data"), "runs_dir": str(tmp_path / runs)})
+    assert cfg.runs_path == tmp_path / runs

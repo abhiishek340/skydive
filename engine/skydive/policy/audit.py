@@ -8,7 +8,8 @@ removing or reordering a line breaks the chain. A clean shutdown writes an
 is still running, or stopped without closing it).
 
 One file per brain run (data_dir/audit/<started>-<pid>-<random>.jsonl): two
-brains never interleave one chain. Directory 0700, files 0600.
+brains never interleave one chain. Directory 0700, files 0600. Run logs may
+not be kept in this folder (system/config.py refuses such a runs_dir).
 
 Retention (P-03): a new log may prune its folder by age (`keep_days`) and
 total size (`keep_mb`). Only whole files of earlier runs go, oldest first,
@@ -26,20 +27,24 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
+from skydive.system.retention import prune_files
 from skydive.system.telemetry import scrub
 
 GENESIS = "0" * 64
 MAX_TEXT = 300  # characters kept of a reason or evidence line
 MAX_NAMED = 50  # removed files a prune record names (it always gives the count)
-RECENT_S = 86400  # a log written this recently is kept: another brain may still be writing it
+# An audit log's name, as AuditLog writes it: started (date and time), the
+# brain's pid, 6 hex digits. Retention removes only files named so.
+AUDIT_LOG_NAME = re.compile(r"\d{8}-\d{6}-\d+-[0-9a-f]{6}\.jsonl")
 
 
 def digest(record: dict[str, Any]) -> str:
@@ -140,60 +145,31 @@ def prune(
     keep_mb: int = 0,
     keep: Path | None = None,
     now: float | None = None,
-    suffix: str = ".jsonl",
+    matches: Callable[[str], object] = AUDIT_LOG_NAME.fullmatch,
     what: str = "audit log",
 ) -> list[Path]:
-    """Remove whole `.jsonl` logs from `directory`: those last written more
+    """Remove whole audit logs from `directory`: those last written more
     than `keep_days` ago, then the oldest until the folder's logs total at
-    most `keep_mb` MiB (0 turns either limit off). `keep` (the running log)
-    is never removed, nor one written in the last day (another brain running
-    at the same time owns it), nor anything but a plain file: links and
-    folders stay.
-    `suffix` and `what` let another folder of whole files use the same rule
-    (receipt pictures, storage/pictures.py): only names ending in `suffix`
+    most `keep_mb` MiB (0 turns either limit off). Only plain files named
+    like an audit log (AUDIT_LOG_NAME): a run log or any other file kept
+    here is never this rule's to remove. `keep` (the running log) is never
+    removed, nor one written in the last day (another brain running at the
+    same time owns it), nor anything but a plain file: links and folders
+    stay (system/retention.py prune_files).
+    `matches` and `what` let another folder of whole files use the same rule
+    (receipt pictures, storage/pictures.py): only names `matches` accepts
     count, and `what` names them in an error.
     Returns what was removed, oldest first. Never raises: a file that cannot
     be removed is reported on stderr and counted as kept."""
-    now = time.time() if now is None else now
-    logs: list[tuple[float, str, int, Path]] = []
-    total = 0
-    try:
-        entries = list(os.scandir(directory))
-    except OSError:
-        return []
-    for entry in entries:
-        try:
-            if not entry.name.endswith(suffix) or not entry.is_file(follow_symlinks=False):
-                continue
-            st = entry.stat(follow_symlinks=False)
-        except OSError:
-            continue
-        total += st.st_size
-        path = Path(entry.path)
-        if keep is not None and path.name == keep.name:
-            continue
-        logs.append((st.st_mtime, entry.name, st.st_size, path))
-    logs.sort()
-    cutoff = now - keep_days * 86400 if keep_days > 0 else None
-    budget = keep_mb * 1024 * 1024 if keep_mb > 0 else None
-    removed: list[Path] = []
-    for mtime, _, size, path in logs:
-        if mtime > now - RECENT_S:
-            break  # this one and every later one may belong to a brain still running
-        too_old = cutoff is not None and mtime < cutoff
-        too_big = budget is not None and total > budget
-        if not (too_old or too_big):
-            break  # oldest first: nothing later is older, and the folder already fits
-        try:
-            path.unlink()
-        except OSError as exc:
-            import sys
-
-            print(f"{what} prune failed for {path.name}: {exc.strerror}", file=sys.stderr, flush=True)
-            continue
-        total -= size
-        removed.append(path)
-    return removed
+    return prune_files(
+        directory,
+        matches=lambda name: bool(matches(name)),
+        keep_days=keep_days,
+        keep_mb=keep_mb,
+        keep_names=(keep.name,) if keep is not None else (),
+        now=now,
+        what=what,
+    )
 
 
 @dataclass

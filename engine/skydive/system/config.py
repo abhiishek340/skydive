@@ -203,6 +203,9 @@ DRIVE_MAX_TURNS = 10
 
 
 RUNS_IN_DATA_DIR = "@data_dir/runs"
+# Folders in data_dir with retention of their own: run logs may not go there.
+AUDIT_FOLDER = "audit"  # the audit logs (policy/audit.py)
+PICTURES_FOLDER = "receipt-pictures"  # receipt pictures (storage/pictures.py)
 
 
 @dataclass
@@ -747,6 +750,31 @@ def _only_adds_exclusions(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _check_runs_dir(cfg: Config) -> None:
+    """Run logs never go in (or under) the audit log folder or the receipt
+    pictures folder: each prunes its own folder by its own rule, and run logs
+    kept there could be removed by it, an open one too."""
+    runs = _real_path(cfg.runs_path)
+    for name, what in ((AUDIT_FOLDER, "audit log"), (PICTURES_FOLDER, "receipt pictures")):
+        folder = Path(cfg.data_dir) / name
+        real = _real_path(folder)
+        if runs == real or real in runs.parents:
+            raise ConfigError(
+                f"runs_dir cannot be the {what} folder {folder} or a folder inside it: its retention would "
+                "remove run logs (check --runs-dir, SKYDIVE_RUNS_DIR or the config file)"
+            )
+
+
+def _real_path(path: Path) -> Path:
+    """`path` absolute, with links and `..` resolved, compared without case
+    where the file system usually ignores it (macOS, Windows)."""
+    try:
+        real = path.expanduser().resolve()
+    except (OSError, RuntimeError):  # a link loop: compare as written
+        real = Path(os.path.abspath(path.expanduser()))
+    return Path(str(real).casefold()) if sys.platform in ("darwin", "win32") else real
+
+
 def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None = None) -> Config:
     cfg = Config()
     paths = [Path(path).expanduser()] if path is not None else CONFIG_PATHS
@@ -785,6 +813,7 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
     cfg.data_dir = str(Path(cfg.data_dir).expanduser())
     if cfg.runs_dir != RUNS_IN_DATA_DIR:
         cfg.runs_dir = str(Path(cfg.runs_dir).expanduser())
+    _check_runs_dir(cfg)
     # A zero-length deque silently drops every frame. A turn needs at least one.
     if not 1 <= cfg.ring_size <= sys.maxsize:
         raise ConfigError(f"ring_size must be between 1 and {sys.maxsize} (check SKYDIVE_RING_SIZE or the config file)")

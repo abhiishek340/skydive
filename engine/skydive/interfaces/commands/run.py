@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from skydive import __version__
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.redaction import redact
-from skydive.system.config import Config, split_spec
+from skydive.system.config import AUDIT_FOLDER, Config, split_spec
 from skydive.system.keys import KEY_ENV_FOR, usable_decider
 
 if TYPE_CHECKING:
@@ -230,7 +230,7 @@ async def _run_task(args: argparse.Namespace, cfg: Config) -> int:
         if unknown and cfg.app_policy:
             out(f"warning: app_policy does not apply in skydive run: {unknown}")
     audit = (
-        AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
+        AuditLog(Path(cfg.data_dir) / AUDIT_FOLDER, keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
         if cfg.audit_log
         else None
     )

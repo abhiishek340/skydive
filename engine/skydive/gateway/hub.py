@@ -37,7 +37,7 @@ from skydive.policy.audit import AuditLog
 from skydive.policy.never_touch import NeverTouchRefused
 from skydive.storage import pictures
 from skydive.storage.queue import QueueStore
-from skydive.system.config import Config
+from skydive.system.config import AUDIT_FOLDER, Config
 from skydive.system.telemetry import prune_run_logs
 
 # The longest control request line (MCP and friends): an act of many long
@@ -304,7 +304,7 @@ async def serve(host: str, port: int, cfg: Config, *, token: str | None = None, 
     # Run log retention, at every brain start (also when this brain writes no run logs).
     prune_run_logs(cfg)
     audit = (
-        AuditLog(Path(cfg.data_dir) / "audit", keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
+        AuditLog(Path(cfg.data_dir) / AUDIT_FOLDER, keep_days=cfg.audit_keep_days, keep_mb=cfg.audit_keep_mb)
         if cfg.audit_log
         else None
     )

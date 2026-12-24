@@ -50,9 +50,10 @@ from PIL import Image
 
 from skydive.policy import audit
 from skydive.policy.categories import secure_field
+from skydive.system.config import PICTURES_FOLDER
 from skydive.system.types import Frame
 
-FOLDER = "receipt-pictures"
+FOLDER = PICTURES_FOLDER
 SUFFIX = ".jpg"
 MAX_WIDTH = 640
 QUALITY = 60
@@ -196,9 +197,10 @@ def prune(
     """The audit log's retention rule (policy/audit.prune) for pictures:
     whole pictures older than `keep_days`, then the oldest until the folder
     fits `keep_mb` MiB; never one written in the last day; links, folders
-    and other files stay. Returns what was removed."""
+    and every file not named like a picture this module writes stay.
+    Returns what was removed."""
     return audit.prune(
-        Path(directory), keep_days=keep_days, keep_mb=keep_mb, now=now, suffix=SUFFIX, what="receipt picture"
+        Path(directory), keep_days=keep_days, keep_mb=keep_mb, now=now, matches=_ID.fullmatch, what="receipt picture"
     )
 
 

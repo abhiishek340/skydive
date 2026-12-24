@@ -7,12 +7,13 @@ from pathlib import Path
 
 from skydive.interfaces.commands.args import config_from_args
 from skydive.policy.audit import verify
+from skydive.system.config import AUDIT_FOLDER
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
     paths = [Path(p) for p in args.paths] if args.paths else None
     if paths is None:
-        folder = Path(config_from_args(args).data_dir) / "audit"
+        folder = Path(config_from_args(args).data_dir) / AUDIT_FOLDER
         paths = sorted(folder.glob("*.jsonl")) if folder.is_dir() else []
         if not paths:
             print(f"no audit logs in {folder}")

@@ -290,6 +290,14 @@ def test_retention_removes_old_pictures_and_keeps_recent_ones_and_other_files(tm
     assert not old.exists() and recent.exists() and other.exists()
 
 
+def test_retention_removes_only_files_named_like_a_picture(tmp_path):
+    folder = tmp_path / pictures.FOLDER
+    old = picture(folder, name(1), 40)
+    others = [picture(folder, n, 400) for n in ("holiday.jpg", "s_" + "ab" * 16 + ".jsonl", name(2) + ".old")]
+    assert pictures.prune(folder, keep_days=30, keep_mb=0) == [old]
+    assert all(p.exists() for p in others)
+
+
 def test_retention_by_size_removes_the_oldest_first(tmp_path):
     folder = tmp_path / pictures.FOLDER
     mib = 1024 * 1024
