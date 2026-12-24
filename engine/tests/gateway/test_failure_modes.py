@@ -59,7 +59,7 @@ MODEL_FAILURES = [
     (
         "bad key",
         http_status(401, '{"error": {"message": "Incorrect key", "code": "invalid_api_key"}}'),
-        "The model service rejected the API key: check it in Settings > Models (HTTP 401",
+        "The model service rejected the API key: check it in Settings > Agent (HTTP 401",
     ),
     (
         "rate limited",

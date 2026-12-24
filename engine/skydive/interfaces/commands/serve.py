@@ -58,7 +58,7 @@ def serve_notes(cfg: Config) -> list[str]:
         if from_app is not None:
             notes.append(
                 f"model {cfg.provider} needs {env}, which is not saved in SkyDive.app: tasks will fail "
-                "until you paste it in Settings > Models or pick another model"
+                "until you paste it in Settings > Agent or pick another model"
             )
         else:
             notes.append(

@@ -96,7 +96,7 @@ class Watchers:
             raise ValueError(f"{MAX_WATCHES} watches are already running: cancel one first")
         decider = self.decider()
         if decider is None:
-            raise ValueError("watching needs a safety model that can see the screen (Settings > Models)")
+            raise ValueError("watching needs a safety model that can see the screen (Settings > Agent)")
         w = Watch(f"w{next(_ids)}", condition, self.s.clock.now())
         self.watches[w.id] = w
         w.task = asyncio.create_task(self._run(w, decider))

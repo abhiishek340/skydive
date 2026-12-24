@@ -192,7 +192,7 @@ class VoiceService:
         s.last_error = str(exc)
         if isinstance(exc, MissingSTTKey):
             message = (
-                f"No key for {exc.vendor_label} speech to text. Add it in Settings > Models, or pick "
+                f"No key for {exc.vendor_label} speech to text. Add it in Settings > Agent, or pick "
                 "on-device speech in Settings > Voice."
             )
         elif isinstance(exc, AudioTooLong):

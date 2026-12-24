@@ -250,7 +250,7 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
         elif app_key_saved is False:
             lines.append(
                 f"FAIL: SkyDive.app uses {app_provider}, but no {account} is saved in the app yet, so every "
-                "request in the app fails. Paste it in SkyDive > Settings > Models."
+                "request in the app fails. Paste it in SkyDive > Settings > Agent."
             )
         else:
             lines.append(f"SkyDive.app uses {app_provider}; could not check the Keychain for {account}.")
@@ -328,7 +328,7 @@ def doctor_fixes(
             "No model is reachable: no API key in the environment and no local server running. Pick one: "
             "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
             "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
-            "Using the app instead? Paste the key in SkyDive.app > Settings > Models; the app hands it "
+            "Using the app instead? Paste the key in SkyDive.app > Settings > Agent; the app hands it "
             "only to the SkyDive it starts, not to this terminal. To try it with no model at all: "
             "skydive run --provider fake:demo --text hi"
         )
@@ -366,7 +366,7 @@ def doctor_fixes(
     if app_name and app_account and app_key_saved is False:
         fixes.append(
             f"SkyDive.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in SkyDive > Settings > Models, or pick "
+            f"every request in the app fails. Paste the key in SkyDive > Settings > Agent, or pick "
             "Local there to use Ollama on this Mac with no key."
         )
     return fixes

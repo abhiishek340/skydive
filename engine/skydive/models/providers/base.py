@@ -67,7 +67,7 @@ def failure_text(exc: BaseException) -> str:
     if isinstance(exc, ProviderError) and exc.status is not None:
         detail = str(exc)  # "HTTP 401 from host: ..."
         if exc.status in (401, 403):
-            plain = "the model service rejected the API key: check it in Settings > Models"
+            plain = "the model service rejected the API key: check it in Settings > Agent"
         elif exc.status == 429:
             plain = "the model service is rate limiting or out of credit: wait and try again"
         elif exc.status == 404:

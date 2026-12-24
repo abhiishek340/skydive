@@ -96,7 +96,7 @@ class HandsFree:
             await s.emit(
                 "handsfree.state",
                 on=False,
-                reason=f"No key for {label} speech to text: add it in Settings > Models, or pick on-device speech",
+                reason=f"No key for {label} speech to text: add it in Settings > Agent, or pick on-device speech",
             )
             return
         self.on, self.wake_word = True, wake_word
