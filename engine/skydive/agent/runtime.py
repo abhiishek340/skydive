@@ -10,6 +10,7 @@ newest frame, held modifiers and confirmed commands.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 from skydive.agent.config import (  # noqa: F401  (re-exported)
@@ -38,6 +39,21 @@ from skydive.models.providers.base import failure_text
 from skydive.storage import pictures
 from skydive.system.clock import ActionTiming  # noqa: F401  (re-exported)
 from skydive.system.types import Frame
+
+# Words that ask SkyDive to report something back (English and Spanish, the
+# request languages; agent/runtime.py's early step_done shortcut skips these).
+_ASKS = re.compile(
+    r"\?|\b(tell me|tell us|what|which|who|whose|when|where|why|how (many|much|tall|long|big|old|far|high)|"
+    r"find out|look up|summari[sz]e|check (if|whether)|is there|are there|"
+    r"let me know|dime|qu[eé]|cu[aá]l|cu[aá]nto|qui[eé]n|d[oó]nde|cu[aá]ndo|por qu[eé])\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_answer(task: str) -> bool:
+    """The request asks for information back (a question, "tell me ..."), so
+    it is done only when the planner says what it found."""
+    return bool(_ASKS.search(task or ""))
 
 
 class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
@@ -213,6 +229,10 @@ class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
                 and threshold is not None
                 and self.decider is not None
                 and not self.cfg.dry_run
+                # A request for an answer ends with the planner's own words,
+                # never by the screen check alone (seen live: "tell me how
+                # tall it is" ended on the open article with no height).
+                and not asks_for_answer(self.task)
             ):
                 # Overlap: the planner starts on the same frame while step_done
                 # judges it; the planner's commands wait for the answer.
