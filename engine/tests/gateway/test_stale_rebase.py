@@ -22,6 +22,7 @@ fake client that answers as the macOS app does.
 from __future__ import annotations
 
 import asyncio
+import json
 from io import BytesIO
 
 from brain_host import as_brain_host
@@ -313,7 +314,14 @@ def test_after_a_stale_target_the_next_turn_plans_on_a_fresh_picture(monkeypatch
             await refuse(ws, first)
             requests.append(await until(ws, "media.frame.request"))
             await show(ws, s, 20, page("blue", dropdown=True), changed=[0, 0, W, H], lag=0.0)
-            nxt = (await until(ws, "computer.commands"))["cmds"][0]
+            # The brain compares pictures and plans again first: a slow runner
+            # (CI's Windows) took longer than until's 3 s.
+            async with asyncio.timeout(10):
+                while True:
+                    event = json.loads(await ws.recv())
+                    if event["type"] == "computer.commands":
+                        nxt = event["data"]["cmds"][0]
+                        break
             assert nxt["line"] == 'done "searched"' and nxt["frame_seq"] == 20
             await ack(ws, nxt)
             await until(ws, "task.updated", state="done")
