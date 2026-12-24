@@ -108,3 +108,27 @@ def test_later_lines_of_a_listed_field_type_where_the_first_line_went():
     # place the caret with: it stays whole, and asks.
     whole = [c for c in p.feed('type #7 "\\nb"') + p.flush() if isinstance(c, Command)]
     assert [c.raw for c in whole] == ['type #7 "\\nb"']
+
+
+def test_the_checker_reads_each_piece_with_the_line_it_came_from(monkeypatch):
+    # Seen live: the Return between "milk" and "bread" for a TextEdit shopping
+    # list was judged "not part of the task" (p=0.05): the checker read only
+    # "press return".
+    import asyncio
+
+    from skydive.models.deciders.fake import FakeDecider
+
+    texts = []
+
+    class Seeing(FakeDecider):
+        async def decide(self, questions, *a, text="", **kw):
+            texts.append(text)
+            return await super().decide(questions, *a, text=text, **kw)
+
+    as_brain_host(monkeypatch, "macos")
+    g = SafetyGate(Seeing({"risk": 0}), platform="macos")
+    pieces = [c for c in parse_all('type "milk\\nbread"') if isinstance(c, Command)]
+    asyncio.run(g.assess(pieces[1], None, "Task: write a shopping list"))
+    assert 'press return (part of: type "milk\\nbread")' in texts[0]
+    asyncio.run(g.assess(LineParser().feed("press return\n")[0], None, "Task: x"))
+    assert "part of" not in texts[1]

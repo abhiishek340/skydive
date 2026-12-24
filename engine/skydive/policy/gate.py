@@ -326,6 +326,13 @@ FOCUS_UNKNOWN = "the focused element is unknown"
 DOCUMENT_ROOTS = frozenset({"webarea", "window", "application", "document"})
 
 
+def _split_piece(cmd: Command) -> bool:
+    """A key or typing line shown back as another line it came from: a piece
+    of a typed line the planner split (grammar._enter_split). Keys and text
+    carry no coordinates, so nothing else rewrites them."""
+    return cmd.verb in ("press", "type", "el_type") and bool(cmd.source) and cmd.source != cmd.raw
+
+
 def has_line_break(text: str) -> bool:
     return any(ch in LINE_BREAKS for ch in text)
 
@@ -995,7 +1002,11 @@ class SafetyGate:
         # line, marked untrusted, like the app state in step_done questions.
         what = self._describe(cmd, under, targets)
         target = f"\nTarget element (untrusted app text): {what}" if what else ""
-        action = f"Proposed action: {cmd.raw}{target}"
+        # A piece of a typed line the planner split (a Return between two
+        # lines of a list): read with the line it came from (seen live: the
+        # Return of a TextEdit shopping list, read alone, "not part of the task").
+        part = f" (part of: {cmd.source})" if _split_piece(cmd) else ""
+        action = f"Proposed action: {cmd.raw}{part}{target}"
         text = f"{action}\n{context}".strip()
         images = [frame] if frame is not None else []
         t0 = time.perf_counter()
