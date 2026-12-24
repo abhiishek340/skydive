@@ -140,3 +140,32 @@ def test_the_turn_after_typing_sees_the_text_drawn():
     turns = [f for t, f in log.events if t == "turn"]
     assert len(turns) == 2
     assert turns[1]["frame_seq"] == before + 5  # the burst's last frame, not its first
+
+
+def test_an_inspect_goes_out_with_the_picture_it_cropped_and_an_outline_refusal_says_nothing():
+    # Seen live in Finder: after each scroll, `inspect` went to the client with
+    # the turn's old picture, the client refused it (stale_target), and the
+    # model read "inspect ... failed: the screen changed under that point" and
+    # scrolled again, for 15 turns. The zoom is the model's either way.
+    def after_scroll(brain):
+        brain.ring.push(frame(brain.clock.now() + 0.01, "black"))
+
+    brain, provider, cropped = live(["scroll 640 400 0 300\ninspect 0 0 100 100\n", 'done "ok"\n'], lambda b: None)
+    run = brain.executor.execute
+    sent = {}
+
+    async def execute(cmd, f):
+        res = await run(cmd, f)
+        if cmd.verb == "scroll":
+            after_scroll(brain)
+        if cmd.verb == "inspect":
+            sent["frame"] = f
+            res.error = "stale_target"
+        return res
+
+    brain.executor.execute = execute
+    asyncio.run(brain.run("look closer"))
+    assert cropped and sent["frame"] is cropped[0]
+    seen = provider.calls[1]["messages"][1].content
+    text = seen if isinstance(seen, str) else " ".join(b.get("text", "") for b in seen if isinstance(b, dict))
+    assert "inspect" not in text or "failed" not in text, text

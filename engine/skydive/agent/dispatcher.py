@@ -362,7 +362,10 @@ class Dispatcher(BrainState):
             self.print(f"answer: {len(cmd.args['text'])} chars")
             self.said.append(cmd.args["text"])
         elif cmd.verb == "inspect":
-            self._inspect(cmd, await self._picture_after_actions(frame))
+            # Cropped from, and outlined on, the same picture: the turn's own
+            # is too old for the client once a line of the turn has acted.
+            frame = await self._picture_after_actions(frame)
+            self._inspect(cmd, frame)
         elif cmd.verb == "done":
             self._done_summary = cmd.args["text"] or "done"
 
@@ -598,7 +601,9 @@ class Dispatcher(BrainState):
             self._not_run(cmd)
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)  # not on screen: its kept slot is free
-            if res.error == "stale_target" and rebase.line_points(cmd) and self.rebases_pixel_lines:
+            if cmd.verb == "inspect":
+                pass  # the zoom is in the next turn's pictures: only the client's outline failed
+            elif res.error == "stale_target" and rebase.line_points(cmd) and self.rebases_pixel_lines:
                 self.feedback.append(self._changed_feedback(cmd) + self._stale_point_hint(cmd, res.error))
             else:
                 self.feedback.append(f"{cmd.as_written} failed: {res.error}{self._stale_point_hint(cmd, res.error)}")
