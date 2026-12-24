@@ -19,6 +19,7 @@ from skydive.control.executor import ExecResult
 from skydive.control.grammar import (
     GUIDE_VERBS,
     MUTATING,
+    POINTER,
     Command,
     parse_line,
 )
@@ -38,6 +39,9 @@ from skydive.system.clock import ActionTiming
 from skydive.system.platforms import resolve_platform
 from skydive.system.telemetry import mask_inputs
 from skydive.system.types import Frame
+
+# A pixel line refused because the screen changed under its point.
+STALE_POINT_HINT = "the screen changed under that point: do not repeat these coordinates"
 
 # Lines whose planned pointer (InputState.advance) is wrong when they do not run.
 POINTER_VERBS = frozenset({"move", "click", "double", "drag", "scroll"})
@@ -492,9 +496,19 @@ class Dispatcher(BrainState):
             self._not_run(cmd)
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)  # not on screen: its kept slot is free
-            self.feedback.append(f"{cmd.as_written} failed: {res.error}")
+            self.feedback.append(f"{cmd.as_written} failed: {res.error}{self._stale_point_hint(cmd, res.error)}")
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
+
+    def _stale_point_hint(self, cmd: Command, error: str) -> str:
+        """Why a pixel line failed with stale_target and what to do instead:
+        the model otherwise repeats the same coordinates on a page that keeps
+        changing until it runs out of turns."""
+        if cmd.verb not in POINTER or str(error).split(":")[0].strip() != "stale_target":
+            return ""
+        if getattr(self, "table", None) is not None:
+            return f" ({STALE_POINT_HINT}; use the element's #N if the list has it)"
+        return f" ({STALE_POINT_HINT})"
 
     def _note_before_picture(self, cmd: Command) -> Frame | None:
         """Receipt pictures (P-25): the run's first line that acts on an app

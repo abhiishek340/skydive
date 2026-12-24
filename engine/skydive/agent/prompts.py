@@ -164,8 +164,8 @@ Element commands (this turn lists the app's accessibility elements as #N):
 press #N                  (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
 type #N "text"            (focus field #N and type into it)
 focus #N                  (focus element #N)
-- Prefer these over coordinates whenever the element you need is in the list: they are faster and do not miss.
-- Use coordinates only for things the list does not have. If an element command fails with stale_target, the app changed: use the next turn's list.
+- When the list has the element you need, use its #N, not coordinates: #N is re-read when it runs, so it hits even while the page changes.
+- Use coordinates only for things the list does not have. Never repeat a coordinate click that failed with stale_target: use the element's #N, or the new screenshot. If an element command fails with stale_target, use the next turn's list.
 """
 
 

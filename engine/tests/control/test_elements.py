@@ -415,6 +415,40 @@ def test_stale_element_result_replans_on_a_newer_frame(monkeypatch):
     asyncio.run(run())
 
 
+def test_a_stale_pixel_click_is_told_not_to_repeat_its_coordinates(monkeypatch):
+    # Seen in use: on a page that kept changing, the planner retried the same
+    # pixels after each stale_target until it ran out of turns.
+    planner = FakeProvider(script=["click 44 18\n", 'done "new"'])
+    monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client(decider="fake") as (ws, s):
+            await send(ws, "ax.elements", **payload(FIELD, SEARCH))
+            await asyncio.sleep(0.05)
+            await send(ws, "input.text.append", text="click the search field")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == "click 44 18"
+            await ws.send(frame(18, "red"))
+            await send(
+                ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=False, error="stale_target")]
+            )
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            await until(ws, "task.updated", state="done")
+            replan = planner.calls[1]["messages"][1].content
+            assert "click 44 18 failed: stale_target (the screen changed under that point" in replan
+            assert "do not repeat these coordinates; use the element's #N" in replan
+
+    asyncio.run(run())
+
+
+def test_the_prompt_prefers_element_ids_over_pixels():
+    p = system_prompt(elements=True)
+    assert "use its #N, not coordinates" in p
+    assert "Never repeat a coordinate click that failed with stale_target" in p
+    assert "Never repeat a coordinate click" not in system_prompt()  # no table, no element advice
+
+
 def test_local_executor_refuses_element_commands():
     from skydive.control.executor import Executor
     from skydive.control.quartz import DryRunBackend
