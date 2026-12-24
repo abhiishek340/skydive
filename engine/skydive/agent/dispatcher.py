@@ -258,11 +258,11 @@ class Dispatcher(BrainState):
     def _stopping(self) -> bool:
         return (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing
 
-    async def _await_focus_report(self) -> bool:
+    async def _await_focus_report(self) -> dict | None:
         """Wait briefly for a focus report newer than the last line that
-        moved focus; True when one came. Brains without a client's focus
-        reports never wait (SessionBrain waits)."""
-        return False
+        moved focus; the element it names, or None. Brains without a
+        client's focus reports never wait (SessionBrain waits)."""
+        return None
 
     def _skip_interrupted(self, cmd: Command, timing: ActionTiming, mouse: bool) -> None:
         """A line a takeover or stop caught after its safety check started: it
@@ -390,8 +390,7 @@ class Dispatcher(BrainState):
                 and assessed.reason == FOCUS_UNKNOWN
                 and not self.input.planned_held
                 and not self.executor.held.keys
-                and await self._await_focus_report()
-                and (focused := self.client_focus()) is not None
+                and (focused := await self._await_focus_report()) is not None
             ):
                 # Asked only because focus was not known yet (a Return right
                 # after Cmd+L and a URL, before the client's focus report):

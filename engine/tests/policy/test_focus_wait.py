@@ -45,3 +45,16 @@ def test_a_report_of_a_button_still_asks(monkeypatch):
 
     ran, asked = run(monkeypatch, [], [SCRIPT], on_cmd=report, focus=dict(role="AXWindow"), step_done=1.0)
     assert asked and asked[0].startswith("press return") and "press return" not in ran
+
+
+def test_one_early_report_tagged_after_the_typing_counts_as_the_real_client_sends_it(monkeypatch):
+    # The macOS client reads focus every 0.5 s and sends a report only when it
+    # changed: the read after the typing comes once, about 0.4 s later, before
+    # FOCUS_REPORT_LAG_S. Seen live: the Return asked anyway.
+    async def report(ws, c, ran):
+        if c["line"] == 'type "amazon.com"':
+            await asyncio.sleep(0.4)
+            await send(ws, "client.state", **STATE, ax_focus=dict(ADDRESS, after_cmd=c["cmd_id"]))
+
+    ran, asked = run(monkeypatch, [], [SCRIPT], on_cmd=report, focus=dict(role="AXWindow"), step_done=1.0)
+    assert asked == [] and "press return" in ran

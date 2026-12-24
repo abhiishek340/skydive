@@ -743,7 +743,8 @@ RECOVERY_HINTS = {
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
-FOCUS_WAIT_S = 2.0  # how long a Return or text waits for that report before asking
+FOCUS_WAIT_S = 2.5  # how long a Return or text waits for that report before asking
+FOCUS_WAIT_LAG_S = 0.25  # while waiting: a read tagged after the last focus move counts this soon
 
 
 def _cmd_serial(cmd_id: object) -> int:
@@ -822,24 +823,26 @@ class SessionBrain(Brain):
         s.focus_moved_t = self.input.focus_moved_t
         s.focus_moved_serial = s.serial
 
-    async def _await_focus_report(self, timeout: float = FOCUS_WAIT_S) -> bool:
-        """Wait up to `timeout` for the client's focus report to catch up with
-        the last line that moved focus (client_focus); True when one came.
-        Only a client that reports focus (client.state `ax_focus`) is waited
-        for, and never past a stop."""
+    async def _await_focus_report(self, timeout: float = FOCUS_WAIT_S) -> dict | None:
+        """Wait up to `timeout` for a focus report read after the last line
+        that moved focus; the element it names, or None. The client tags each
+        read with the last command it had run (`after_cmd`) and sends a report
+        only when something changed, so the read that follows a line may come
+        sooner than FOCUS_REPORT_LAG_S and be the only one: here it counts
+        once FOCUS_WAIT_LAG_S has passed. Only a client that reports focus
+        (client.state `ax_focus`) is waited for, and never past a stop."""
         s = self.executor.s
         if s.local or not getattr(s, "reports_focus", False):
-            return False
+            return None
         deadline = self.clock.now() + timeout
-        while self.clock.now() < deadline:
-            if self.client_focus() is not None:
-                return True
-            if self._stopping():
-                return False
+        while True:
+            if (f := self.client_focus(lag=FOCUS_WAIT_LAG_S)) is not None:
+                return f
+            if self._stopping() or self.clock.now() >= deadline:
+                return None
             await asyncio.sleep(0.05)
-        return self.client_focus() is not None
 
-    def client_focus(self) -> dict | None:
+    def client_focus(self, lag: float | None = None) -> dict | None:
         """The focused element of the target app (the frontmost app without
         one) from the client's last client.state `ax_focus`: {role, title,
         context?}, where context is the title and text of the dialog around
@@ -853,7 +856,7 @@ class SessionBrain(Brain):
         Also, a report counts only once it arrived FOCUS_REPORT_LAG_S after
         that line ran."""
         s = self.executor.s
-        if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + FOCUS_REPORT_LAG_S:
+        if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + (FOCUS_REPORT_LAG_S if lag is None else lag):
             return None
         f = s.state.get("ax_focus")
         if not isinstance(f, dict):
