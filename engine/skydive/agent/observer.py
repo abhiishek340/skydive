@@ -22,6 +22,7 @@ from skydive.control.grammar import (
 )
 from skydive.control.mapping import Mapping
 from skydive.models.deciders import base as dq
+from skydive.perception.elements import SNAP_FIELD_ROLES, click_target
 from skydive.policy.categories import secure_field
 from skydive.policy.gate import FOCUS_KEYS, keys_into_field
 from skydive.policy.recipient import TargetCheck, check_target, task_recipient
@@ -292,6 +293,53 @@ class Observer(BrainState):
             "el_point",
             {"el": n, "element": el, "table": table.table, "label": label},
             line,
+            cmd.index,
+            source=cmd.as_written,
+        )
+
+    def _snap_click(self, cmd: Command, frame: Frame | None = None) -> Command:
+        """A left click at X Y on exactly one control of this turn's table
+        (`click_target`: the smallest under the point, nothing overlapping
+        it in part) becomes `press #N`: the client re-reads the element when
+        it runs, so the click lands even while the page moves, where the
+        pixels would fail as `stale_target`. Not a double or right click (no
+        element line does those), a click on words read from the screen, or
+        one inside a password field the client reported. The line keeps what
+        the model wrote as its source."""
+        table = self.table
+        a = cmd.args
+        if (
+            table is None
+            or cmd.verb != "click"
+            or a.get("button") != "left"
+            or a.get("count") != 1
+            or a.get("screen_text")
+            or self._in_secure_field(frame, a["x"], a["y"])
+        ):
+            return cmd
+        n = click_target(table.elements, a["x"], a["y"])
+        if n is None:
+            return cmd
+        el = table.elements[n]
+        return Command(
+            "el_press", {"el": n, "element": el, "table": table.table}, f"press #{n}", cmd.index, source=cmd.as_written
+        )
+
+    def _type_into(self, cmd: Command, pressed: Command | None) -> Command:
+        """`type "text"` right after a click that became `press #N` on a text
+        field (`pressed`) becomes `type #N "text"`: it goes into that field
+        even if focus moved meanwhile."""
+        if pressed is None or cmd.verb != "type" or pressed.verb != "el_press" or self.table is None:
+            return cmd
+        el = pressed.args["element"]
+        if el.get("role") not in SNAP_FIELD_ROLES or pressed.args.get("table") != self.table.table:
+            return cmd
+        n = pressed.args["el"]
+        text = cmd.args["text"]
+        return Command(
+            "el_type",
+            {"el": n, "element": el, "table": self.table.table, "text": text},
+            f"type #{n} {quote(text)}",
             cmd.index,
             source=cmd.as_written,
         )

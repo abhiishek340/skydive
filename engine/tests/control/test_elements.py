@@ -418,7 +418,7 @@ def test_stale_element_result_replans_on_a_newer_frame(monkeypatch):
 def test_a_stale_pixel_click_is_told_not_to_repeat_its_coordinates(monkeypatch):
     # Seen in use: on a page that kept changing, the planner retried the same
     # pixels after each stale_target until it ran out of turns.
-    planner = FakeProvider(script=["click 44 18\n", 'done "new"'])
+    planner = FakeProvider(script=["click 60 50\n", 'done "new"'])  # on no listed element: stays a pixel click
     monkeypatch.setattr("skydive.gateway.session.get_provider", lambda *_: planner)
 
     async def run():
@@ -427,7 +427,7 @@ def test_a_stale_pixel_click_is_told_not_to_repeat_its_coordinates(monkeypatch):
             await asyncio.sleep(0.05)
             await send(ws, "input.text.append", text="click the search field")
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == "click 44 18"
+            assert c["line"] == "click 60 50"
             await ws.send(frame(18, "red"))
             await send(
                 ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=False, error="stale_target")]
@@ -438,7 +438,7 @@ def test_a_stale_pixel_click_is_told_not_to_repeat_its_coordinates(monkeypatch):
             replan = planner.calls[1]["messages"][1].content
             # Whether the brain rebased the line or not, the planner hears the
             # point moved and that repeating the pixels will not help.
-            assert "click 44 18" in replan and "the screen changed" in replan
+            assert "click 60 50" in replan and "the screen changed" in replan
             assert "do not repeat these coordinates; use the element's #N" in replan
 
     asyncio.run(run())

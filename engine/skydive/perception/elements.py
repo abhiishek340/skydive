@@ -66,6 +66,64 @@ ACTIONABLE = {
 }
 
 
+# Rows a pixel click may become `press #N` on (`click_target`): one control
+# each, where pressing it does what a click on it does. Not rows and cells (a
+# click picks a spot inside them), text areas (a click places the caret) or
+# combo boxes (a click on the arrow opens them).
+SNAP_ROLES = {
+    "AXButton",
+    "AXCheckBox",
+    "AXRadioButton",
+    "AXMenuItem",
+    "AXMenuButton",
+    "AXPopUpButton",
+    "AXLink",
+    "AXDisclosureTriangle",
+    "AXTab",
+    "AXTextField",
+    "AXSearchField",
+}
+SNAP_FIELD_ROLES = {"AXTextField", "AXSearchField"}
+
+
+def _holds(el: dict, x: int, y: int) -> bool:
+    return el["x"] <= x < el["x"] + el["w"] and el["y"] <= y < el["y"] + el["h"]
+
+
+def _inside(inner: dict, outer: dict) -> bool:
+    return (
+        outer["x"] <= inner["x"]
+        and outer["y"] <= inner["y"]
+        and inner["x"] + inner["w"] <= outer["x"] + outer["w"]
+        and inner["y"] + inner["h"] <= outer["y"] + outer["h"]
+    )
+
+
+def click_target(rows: dict[int, dict], x: int, y: int) -> int | None:
+    """The row a left click at x y would press, when that is unambiguous:
+    the smallest row under the point with a role in SNAP_ROLES, enabled, and
+    every other row under the point either holds it whole (a group, a cell,
+    a link around a button) or lies inside it and is not actionable (the
+    button's own text or icon). None otherwise: two controls of the same
+    size, a row that overlaps it only in part, a disabled one, none."""
+    under = [(n, el) for n, el in rows.items() if _holds(el, x, y)]
+    snappable = sorted((el["w"] * el["h"], n) for n, el in under if el.get("role") in SNAP_ROLES)
+    if not snappable:
+        return None
+    area, n = snappable[0]
+    if len(snappable) > 1 and snappable[1][0] == area:
+        return None  # two controls of the same size there: which one is a guess
+    el = rows[n]
+    if el.get("enabled") is False:
+        return None
+    for m, other in under:
+        if m == n or _inside(el, other):
+            continue
+        if not _inside(other, el) or other.get("role") in ACTIONABLE:
+            return None
+    return n
+
+
 def _clean_text(v: Any) -> str | None:
     """One line of printable text, capped; None when empty or not a string.
     Format characters (zero-width space and joiners, soft hyphen, direction

@@ -57,7 +57,7 @@ def test_with_a_table_a_click_on_a_listed_button_then_typing_asks(monkeypatch):
 
 def test_a_click_on_a_listed_text_field_then_typing_does_not_ask(monkeypatch):
     ran, asked = run(monkeypatch, [SEARCH], ['click 10 54\ntype "Jev"\ndone "x"\n'])
-    assert asked == [] and 'type "Jev"' in ran
+    assert asked == [] and 'type #3 "Jev"' in ran  # sent as element lines (Dispatcher._run_as)
 
 
 def test_a_tab_then_a_password_in_one_batch_asks(monkeypatch):

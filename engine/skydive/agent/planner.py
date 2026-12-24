@@ -122,6 +122,7 @@ class Planner(BrainState):
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        self._snapped_press = None  # a new turn: text typed now follows no earlier click
         if self.table is not None and wants_screen_text(self.table, frame, self.cfg.ocr, self.cfg.ocr_min_elements):
             self.table = await self._with_screen_text(self.table, frame)
         # A new turn: lines that move focus have run, and client_focus() reads

@@ -285,6 +285,8 @@ class Dispatcher(BrainState):
     async def _dispatch(
         self, cmd: Command, timing: ActionTiming, frame: Frame, assessment: asyncio.Future | None = None
     ) -> None:
+        # Only the very next line may follow a click sent as `press #N` into its field.
+        pressed, self._snapped_press = self._snapped_press, None
         if (self.killswitch.stopped or self.interrupted.is_set()) and not self.input.releasing:
             self._not_run(cmd)
             timing.extra["skipped"] = "interrupted"
@@ -453,8 +455,12 @@ class Dispatcher(BrainState):
         # A pixel line whose frame the client would refuse as too old, or
         # that it refused (stale_target), goes out once with the newest
         # frame when its target looks the same there (Rebase).
+        # A left click on exactly one listed control goes as `press #N`
+        # (_run_as): the client re-reads the element, so it needs no rebase.
+        run = self._run_as(cmd, frame, timing, pressed)
+        snapped = run is not cmd
         sent, judged, rebased, res = frame, verdict, False, None
-        if self._rebase_due(cmd, frame):
+        if not snapped and self._rebase_due(cmd, frame):
             rebased = True
             r = await self._rebase(cmd, frame, verdict, planned)
             if r.outcome == "stopped":
@@ -468,8 +474,14 @@ class Dispatcher(BrainState):
             else:
                 res = ExecResult(cmd, error=f"denied: {verdict.reason}")
         if res is None:
-            res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, sent)
-        if res.error == "stale_target" and not rebased and self.rebases_pixel_lines and rebase.line_points(cmd):
+            res = await self.executor.execute(replace(run, args={**run.args, **flags}) if flags else run, sent)
+        if (
+            res.error == "stale_target"
+            and not snapped
+            and not rebased
+            and self.rebases_pixel_lines
+            and rebase.line_points(cmd)
+        ):
             r = await self._rebase(cmd, frame, verdict, planned)
             if r.outcome == "stopped":
                 self._skip_interrupted(cmd, timing, mouse)
@@ -507,7 +519,7 @@ class Dispatcher(BrainState):
                 res = ExecResult(cmd, error=f"denied: {verdict.reason}")
             else:
                 flags = {"secure_ok": True} if secure_ok(cmd, verdict) else {}
-                res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, frame)
+                res = await self.executor.execute(replace(run, args={**run.args, **flags}) if flags else run, frame)
         if refused_secure(cmd, res) and not secure_ok(cmd, verdict):
             # The client found a password field focused that the brain could
             # not know of (a click then text before its focus report or
@@ -579,6 +591,29 @@ class Dispatcher(BrainState):
                 self._turn_failure = (cmd.as_written, str(res.error).split(":")[0].strip())
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
+
+    def _run_as(self, cmd: Command, frame: Frame, timing: ActionTiming, pressed: Command | None) -> Command:
+        """The line sent for `cmd`, which the gate has judged as written: a
+        left click on exactly one listed control goes as `press #N`, and text
+        typed right after such a click into a text field as `type #N "text"`
+        (observer._snap_click, _type_into). The client re-reads the element
+        when it runs, so the step lands even while the page moves, where the
+        pixels would fail as `stale_target`. Only when the executor can run
+        element lines (a client that sent the table, not a local run). The
+        receipt shows the line that ran and, beside it, the line as written."""
+        if not getattr(self.executor, "runs_elements", False):
+            return cmd
+        run = self._type_into(cmd, pressed)
+        if run is cmd:
+            run = self._snap_click(cmd, frame)
+        if run is cmd:
+            return cmd
+        if run.verb == "el_press":
+            self._snapped_press = run
+        timing.extra["written"] = cmd.as_written
+        timing.command = run.raw
+        self._log("snapped", line=mask_inputs(cmd.as_written), sent=mask_inputs(run.raw))
+        return run
 
     def _stale_point_hint(self, cmd: Command, error: str) -> str:
         """Why a pixel line failed with stale_target and what to do instead:

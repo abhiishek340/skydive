@@ -500,7 +500,10 @@ def test_brain_skips_the_decider_only_for_element_typing(monkeypatch):
 def test_brain_pixel_lines_all_wait_for_the_decider(monkeypatch):
     # FIELD centre is (44, 18), SEARCH (105, 18) in the 128x96 test frame.
     ran, risk = asyncio.run(run_task(monkeypatch, 'click 44 18\ntype "Jev"\nclick 105 18\ndone "searched"\n'))
-    assert ran[:3] == ["click 44 18", 'type "Jev"', "click 105 18"]
+    # Each pixel line waited for the decider, judged as written; what went to
+    # the client is the element line each became (a click on one listed
+    # control, and the text typed after it into that field).
+    assert ran[:3] == ["press #1", 'type #1 "Jev"', "press #2"]
     assert len(risk) == 3
 
 

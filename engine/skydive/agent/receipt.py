@@ -205,6 +205,9 @@ def receipt_lines(timings: Sequence[ActionTiming]) -> list[dict[str, Any]]:
         }
         if (approved := t.extra.get("approved")) is not None:
             entry["asked"], entry["approved"] = True, bool(approved)
+        if isinstance(written := t.extra.get("written"), str):
+            # What ran is `line` (a click snapped to `press #N`); the model wrote this.
+            entry["written"] = written[:MAX_LINE]
         out.append(entry)
     return out
 

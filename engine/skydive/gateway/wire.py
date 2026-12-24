@@ -619,6 +619,11 @@ class WireSink(Executor):
         self.front = front
         self.clipboard_said = False
 
+    @property
+    def runs_elements(self) -> bool:
+        """The client resolves `#N` in the tables it sent (a local run cannot)."""
+        return not self.s.local
+
     async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
         s = self.s
         if self.scripted and not s.scripted_ok(s.mode):
@@ -1090,6 +1095,9 @@ class SessionBrain(Brain):
 
     def _parse_batch(self, lines: list[str], frame: Frame) -> list[Command]:
         table = self.elements.for_frame(frame.width, frame.height) if self.elements else None
+        # The batch's table is this turn's: the gate names what a click lands
+        # on from it, and a click on one listed control becomes `press #N`.
+        self.table = table
         commands: list[Command] = []
         for line in lines:
             c = parse_line(line, width=frame.width, height=frame.height, elements=table)

@@ -97,6 +97,9 @@ class BrainState:
         # None = no tables here, coordinates only.
         self.elements = elements
         self.table: ElementTable | None = None  # the table shown to the model this turn
+        # The line before, when it was a click sent as `press #N`: text typed
+        # right after it goes to that element (Dispatcher._run_as).
+        self._snapped_press: Command | None = None
         # (role, name) of the rows recent element lines named: ranking keeps
         # them in the prompt (perception/ranking.py).
         self.recent_elements: deque[tuple[str, str]] = deque(maxlen=8)
@@ -265,6 +268,10 @@ class BrainState:
         def _plan(self, cmd: Command, frame: Frame | None = None) -> dict: ...
 
         def _snap(self, cmd: Command) -> Command: ...
+
+        def _snap_click(self, cmd: Command, frame: Frame | None = None) -> Command: ...
+
+        def _type_into(self, cmd: Command, pressed: Command | None) -> Command: ...
 
         def _inspect(self, cmd: Command, frame: Frame) -> None: ...
 

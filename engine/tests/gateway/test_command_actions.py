@@ -53,13 +53,13 @@ def test_note_validates_against_the_spec():
 
 def test_lines_sent_to_the_client_carry_their_action(monkeypatch):
     sent = []
-    asyncio.run(run_task(monkeypatch, 'type #1 "Jev"\npress #2\nclick 44 18\ndone "searched"\n', sent=sent))
+    asyncio.run(run_task(monkeypatch, 'type #1 "Jev"\npress #2\nclick 60 50\ndone "searched"\n', sent=sent))
     actions = {c["line"]: c.get("action") for c in sent}
     assert actions['type #1 "Jev"']["verb"] == "el_type"
     assert actions['type #1 "Jev"']["kind"] == "element" and actions['type #1 "Jev"']["fast"] is True
     assert actions["press #2"]["kind"] == "element" and "fast" not in actions["press #2"]
     assert actions["press #2"]["risk"] == 0.0  # the decider scored it
-    assert actions["click 44 18"]["kind"] == "pointer"
+    assert actions["click 60 50"]["kind"] == "pointer"  # on no listed element: stays a pixel click
     for line, action in actions.items():
         assert action is not None, line
         assert action["asked"] is False  # nothing asked in this run
