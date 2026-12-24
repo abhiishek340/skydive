@@ -566,7 +566,11 @@ class Dispatcher(BrainState):
             status = "ok, simulated"
         if verdict.action == "confirm":
             status += ", would ask user" if self.cfg.dry_run else ""
-        self.confirmed.append(f"{cmd.as_written} ({status})")
+        if not cmd.rest or res.error is not None:
+            # A split line's pieces report once, as written: after the last
+            # piece, or where one fails (seen live: each piece reporting the
+            # whole line read as the text typed again and again).
+            self.confirmed.append(f"{cmd.as_written} ({status})")
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])

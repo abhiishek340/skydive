@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from skydive.control import drawing as draw
@@ -239,6 +239,9 @@ class Command:
     # The line as the model wrote it, when `raw` was rewritten (coordinates
     # converted from the model's grid). Shown back to that model.
     source: str | None = None
+    # The pieces still to come of the same written line, when the planner
+    # split it (_enter_split): the line is reported once, after its last piece.
+    rest: int = 0
 
     def summary(self) -> str:
         return self.raw
@@ -885,7 +888,7 @@ def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
         return None
     if p.verb == "el_type" and not parts[0]:
         return None
-    out: list[Parsed] = []
+    out: list[Command] = []
     for k, part in enumerate(parts):
         if k:
             enter = parse_line("press return", index=index + len(out))
@@ -898,8 +901,10 @@ def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
             verb, args, raw = "el_type", {**p.args, "text": part}, f"type #{p.args['el']} {quote(part)}"
         else:
             verb, args, raw = "type", {"text": part}, f"type {quote(part)}"
-        out.append(Command(verb=verb, args=args, raw=raw, index=index + len(out), source=p.as_written))
-    return out
+        out.append(Command(verb=verb, args=args, raw=raw, index=index + len(out)))
+    # Every piece is shown back as the line the model wrote, once (`rest`).
+    shown: list[Parsed] = [replace(c, source=p.as_written, rest=len(out) - 1 - k) for k, c in enumerate(out)]
+    return shown
 
 
 def parse_all(
