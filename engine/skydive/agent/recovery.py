@@ -5,10 +5,16 @@ from __future__ import annotations
 from skydive.agent.config import (
     RunResult,
 )
+from skydive.agent.receipt import CLIENT_REFUSALS
 from skydive.agent.state import BrainState
 from skydive.control.grammar import (
     Command,
 )
+
+
+def refusal_words(code: str) -> str:
+    """A client's refusal code in plain words (agent/receipt.py), or the code."""
+    return CLIENT_REFUSALS.get(code, code.replace("_", " "))
 
 
 class Recovery(BrainState):
@@ -47,6 +53,18 @@ class Recovery(BrainState):
         self._turn_actions.append(cmd.as_written)
         return self._repeat_streak >= 1 and self._turn_actions == self._prev_actions[: i + 1]
 
+    def _fails_again(self, cmd: Command) -> str:
+        """Why an action line should not run because it already failed the
+        same way in each of the last two turns that acted (the repeat streak
+        of failures), else "". Unlike `_repeats` this holds however much the
+        screen moved: a refused line posts nothing, so trying it a third time
+        only uses a turn."""
+        prev = self._prev_failure
+        if self._fail_streak < 1 or prev is None or cmd.as_written != prev[0]:
+            return ""
+        self._failed_again = prev
+        return f"it failed the same way in the last two turns ({refusal_words(prev[1])})"
+
     def _after_repeat(self, changes0: int | None, result: RunResult) -> bool:
         """After a turn: update the repeat streak, warn on the first repeat.
         True when the turn only tried to repeat itself again (every action
@@ -65,10 +83,27 @@ class Recovery(BrainState):
         else:
             self._repeat_streak = 0
         self._prev_actions = list(acts)
+        # The same line failing the same way as last turn counts even when
+        # the screen moved: the client refused it each time (stale_target on
+        # a page that never stops moving), and nothing ran.
+        failure = self._turn_failure
+        self._fail_streak = self._fail_streak + 1 if failure is not None and failure == self._prev_failure else 0
+        self._prev_failure = failure
         if len(self._repeat_blocked) == len(acts):
             result.status = "stuck"
-            result.error = ("the same actions kept repeating: " + "; ".join(self._repeat_blocked))[:300]
+            if (failed := self._failed_again) is not None:
+                line = "type [redacted]" if failed[0].startswith("type ") else failed[0]
+                result.error = f"the same step kept failing: {line} ({refusal_words(failed[1])})"[:300]
+            else:
+                result.error = ("the same actions kept repeating: " + "; ".join(self._repeat_blocked))[:300]
             return True
+        self._failed_again = None
+        if self._fail_streak == 1 and failure is not None:
+            self.feedback.append(
+                f"{failure[0]} failed the same way twice ({refusal_words(failure[1])}). Do not write it again: it "
+                "will be skipped. Reach that control another way: its #N from the element list, or the "
+                "keyboard (Tab to it, or a shortcut that focuses it). Or say what is blocking you."
+            )
         if self._repeat_streak == 1:
             self.feedback.append(
                 "You wrote exactly the same actions as last turn: " + "; ".join(acts) + ". They did not finish "

@@ -34,10 +34,12 @@ from skydive.system.types import Frame
 
 if TYPE_CHECKING:
     from skydive.agent.external_tools import ExternalTools
+    from skydive.agent.rebase import Rebased
     from skydive.agent.undo import UndoJournal
     from skydive.models.costs import CostMeter
     from skydive.perception.elements import ElementStore, ElementTable
     from skydive.pointer import Pointer
+    from skydive.policy.recipient import TargetCheck
     from skydive.storage.app_notes import AppNotes
 
 
@@ -53,6 +55,10 @@ class BrainState:
     # at the previous app. The server's brain stops or recovers on each line
     # in its own _dispatch.
     stops_on_refused_line = True
+    # A pixel line on an old frame goes out with the newest one when its
+    # target looks the same there (agent/rebase.py): only for a client that
+    # refuses lines on old frames (the server's brain).
+    rebases_pixel_lines = False
     # The task of the current run, set by Brain.run (declared for the type checker only).
     task: str
 
@@ -186,6 +192,14 @@ class BrainState:
         self._prev_actions: list[str] = []
         self._repeat_streak = 0
         self._repeat_blocked: list[str] = []  # display lines for the stuck result
+        # The first action line that failed this turn and the client's code
+        # for why (stale_target, no_target_app...), and the last turn's: the
+        # same line failing the same way turn after turn is stuck, however
+        # much the screen moves meanwhile (a page that never stops moving).
+        self._turn_failure: tuple[str, str] | None = None
+        self._prev_failure: tuple[str, str] | None = None
+        self._fail_streak = 0
+        self._failed_again: tuple[str, str] | None = None  # a line skipped for that, for the stuck result
 
     # ------------------------------------------------------------------ utils
     def _log(self, type_: str, **fields: Any) -> None:
@@ -206,6 +220,26 @@ class BrainState:
         def _repeats(self, cmd: Command) -> bool: ...
 
         def _after_repeat(self, changes0: int | None, result: RunResult) -> bool: ...
+
+        def _fails_again(self, cmd: Command) -> str: ...
+
+        def _rebase_due(self, cmd: Command, frame: Frame) -> bool: ...
+
+        async def _rebase(
+            self, cmd: Command, frame: Frame, verdict: Verdict, planned: tuple[str, tuple[str, ...]] | None
+        ) -> Rebased: ...
+
+        async def _rechecking(self, cmd: Command, frame: Frame) -> None: ...
+
+        @staticmethod
+        def _changed_feedback(cmd: Command) -> str: ...
+
+        @staticmethod
+        def _in_secure_field(frame: Frame | None, x: int, y: int) -> bool: ...
+
+        def _recipient_check(self, cmd: Command) -> TargetCheck | None: ...
+
+        def _unsure_about(self, cmd: Command) -> str: ...
 
         def _cursor_px(self, frame: Frame) -> tuple[int, int] | None: ...
 

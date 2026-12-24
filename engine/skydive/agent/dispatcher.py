@@ -24,6 +24,7 @@ from skydive.control.grammar import (
     parse_line,
 )
 from skydive.control.links import SCHEME
+from skydive.perception import rebase
 from skydive.policy.action import KINDS, NON_INPUT
 from skydive.policy.gate import (
     AX_FOCUS_FAILED,
@@ -291,7 +292,16 @@ class Dispatcher(BrainState):
             return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
             return
-        if cmd.verb in MUTATING and self._repeats(cmd):
+        skip = failing = ""
+        if cmd.verb in MUTATING:
+            repeated = self._repeats(cmd)  # records the action either way
+            failing = self._fails_again(cmd)
+            skip = failing or ("the same action already ran in the last two turns" if repeated else "")
+        if skip:
+            if failing:
+                # The lines after it were planned on it having run (text for
+                # the field it would have clicked): the rest of the turn goes too.
+                self.interrupt("repeated failing line")
             self._not_run(cmd)
             if assessment is not None:
                 assessment.cancel()
@@ -301,7 +311,7 @@ class Dispatcher(BrainState):
             timing.extra["verdict"] = "deny"
             timing.extra["repeat_skipped"] = True
             self._repeat_blocked.append("type [redacted]" if cmd.verb in ("type", "el_type") else cmd.as_written)
-            self.confirmed.append(f"{cmd.as_written} (skipped: the same action already ran in the last two turns)")
+            self.confirmed.append(f"{cmd.as_written} (skipped: {skip})")
             self.print(f"  SKIPPED {cmd.raw}: repeated")
             self._log("repeat_skipped", line=cmd.raw)
             self._finish_timing(timing)
@@ -342,6 +352,7 @@ class Dispatcher(BrainState):
             context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
             assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **self._plan(cmd, frame)))
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
+        planned: tuple[str, tuple[str, ...]] | None = None
         hold_at = self.input.press_point(cmd) if mouse and cmd.verb == "hold" else None
         if mouse and cmd.verb == "hold" and hold_at is None:
             # With no known point, a refused release could not move back to
@@ -365,6 +376,9 @@ class Dispatcher(BrainState):
                 timing.extra["unchecked"] = True  # the gate never decided (the client's check is still open)
                 self._skip_interrupted(cmd, timing, mouse)
                 return
+            # What the gate said before anyone was asked: a rebased line
+            # judged the same on a newer frame keeps the answer (_rebase).
+            planned = (assessed.action, tuple(assessed.categories))
             verdict = await self.gate.finalize(cmd, assessed)
             if verdict.action != "deny" and self._stopping():
                 self._skip_interrupted(cmd, timing, mouse)
@@ -411,7 +425,41 @@ class Dispatcher(BrainState):
         if secure_ok(cmd, verdict):
             flags["secure_ok"] = True
         before = self._note_before_picture(cmd)
-        res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, frame)
+        # A pixel line whose frame the client would refuse as too old, or
+        # that it refused (stale_target), goes out once with the newest
+        # frame when its target looks the same there (Rebase).
+        sent, judged, rebased, res = frame, verdict, False, None
+        if self._rebase_due(cmd, frame):
+            rebased = True
+            r = await self._rebase(cmd, frame, verdict, planned)
+            if r.outcome == "stopped":
+                self._skip_interrupted(cmd, timing, mouse)
+                return
+            verdict = r.verdict
+            if r.outcome == "send":
+                sent = r.frame
+            elif r.outcome == "changed":
+                res = ExecResult(cmd, error="stale_target")  # not sent: the planner hears where it changed
+            else:
+                res = ExecResult(cmd, error=f"denied: {verdict.reason}")
+        if res is None:
+            res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, sent)
+        if res.error == "stale_target" and not rebased and self.rebases_pixel_lines and rebase.line_points(cmd):
+            r = await self._rebase(cmd, frame, verdict, planned)
+            if r.outcome == "stopped":
+                self._skip_interrupted(cmd, timing, mouse)
+                return
+            verdict = r.verdict
+            if r.outcome == "send":
+                sent = r.frame
+                res = await self.executor.execute(replace(cmd, args={**cmd.args, **flags}) if flags else cmd, sent)
+            elif r.outcome == "denied":
+                res = ExecResult(cmd, error=f"denied: {verdict.reason}")
+        if verdict is not judged:  # judged again on a newer frame, and decided again
+            timing.extra["verdict"] = verdict.action
+            self._note_verdict(timing, verdict)
+        if sent is not frame:
+            timing.extra["rebased_to"] = sent.seq
         if verdict.fast and res.error and res.error.startswith(AX_FOCUS_FAILED):
             # The fast path assumed AX focus. The field refused it, and the
             # client did not fall back to a click or keys at the element's
@@ -496,7 +544,14 @@ class Dispatcher(BrainState):
             self._not_run(cmd)
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)  # not on screen: its kept slot is free
-            self.feedback.append(f"{cmd.as_written} failed: {res.error}{self._stale_point_hint(cmd, res.error)}")
+            if res.error == "stale_target" and rebase.line_points(cmd) and self.rebases_pixel_lines:
+                self.feedback.append(self._changed_feedback(cmd) + self._stale_point_hint(cmd, res.error))
+            else:
+                self.feedback.append(f"{cmd.as_written} failed: {res.error}{self._stale_point_hint(cmd, res.error)}")
+            if cmd.verb in MUTATING and self._turn_failure is None:
+                # The repeat guard's view: the same line failing the same way
+                # next turn is stuck, however much the screen moves.
+                self._turn_failure = (cmd.as_written, str(res.error).split(":")[0].strip())
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
 

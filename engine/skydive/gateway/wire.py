@@ -791,6 +791,7 @@ class SessionBrain(Brain):
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
+    rebases_pixel_lines = True  # the client refuses a line on an old frame (agent/rebase.py)
     executor: WireSink  # every session brain sends its lines to the session's client
 
     def frontmost_app(self) -> str | None:
@@ -915,7 +916,11 @@ class SessionBrain(Brain):
             self._refused_turn = True
             self.interrupt("command rejected")
             if error == "stale_target":
-                if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
+                # The next turn plans on a newer picture than the one the line
+                # last went out with (the planned frame, or the newest one it
+                # was rebased onto); _turn asks for a fresh one if it is old.
+                base = timing.extra.get("rebased_to", frame.seq)
+                if not await s.ring.wait_for(lambda f: f.seq > base, 5):
                     self.killswitch.trigger("the screen did not update")
             elif app_quit(error, s):
                 # The shared app is gone: no other line can reach it, so the
@@ -945,6 +950,15 @@ class SessionBrain(Brain):
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
+
+    async def _rechecking(self, cmd: Command, frame: Frame) -> None:
+        """A rebased line is judged again on a newer frame: the client shows
+        the check again, where the line would act on that frame."""
+        s = self.executor.s
+        if (point := target(cmd, frame)) is not None:
+            await s.emit("computer.safety.started", cmd_id=s.cmd_id, target=point, frame_seq=frame.seq)
+        else:
+            await s.emit("computer.safety.started", cmd_id=s.cmd_id)
 
     def _client_cannot(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Future | None) -> bool:
         """`copy` needs the macOS app, and so does `open` unless the client

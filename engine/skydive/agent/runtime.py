@@ -29,6 +29,7 @@ from skydive.agent.config import (  # noqa: F401  (re-exported)
 from skydive.agent.dispatcher import Dispatcher
 from skydive.agent.observer import Observer
 from skydive.agent.planner import Planner
+from skydive.agent.rebase import Rebase
 from skydive.agent.receipt import build_receipt, ending_reason
 from skydive.agent.recovery import Recovery
 from skydive.agent.verifier import Verifier
@@ -39,11 +40,12 @@ from skydive.system.clock import ActionTiming  # noqa: F401  (re-exported)
 from skydive.system.types import Frame
 
 
-class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
+class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
     """The planning loop. Its roles live in their own modules: Observer
     (what it sees), Planner (one turn), Dispatcher (running lines),
-    Verifier (whether the screen shows the work) and Recovery (interrupts,
-    repeats); the state they share is BrainState."""
+    Rebase (a delayed pixel line sent with the newest frame), Verifier
+    (whether the screen shows the work) and Recovery (interrupts, repeats);
+    the state they share is BrainState."""
 
     def add_utterance(self, text: str) -> None:
         """Final transcript. If the task started from a partial, upgrade it."""
@@ -222,6 +224,7 @@ class Brain(Recovery, Observer, Dispatcher, Planner, Verifier):
             self._turn_cut = False
             self._turn_rejected = False
             self._turn_actions, self._repeat_blocked = [], []
+            self._turn_failure = None
             changes0 = self.ring.changes
             self._taken_feedback, self._taken_images = None, []
             turn_task = asyncio.create_task(self._turn(turn))
