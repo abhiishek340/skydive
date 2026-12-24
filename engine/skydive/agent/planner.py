@@ -296,12 +296,11 @@ class Planner(BrainState):
         disp_task = asyncio.create_task(dispatcher())
         replan_task = None
         replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
-        # A turn right after one stopped for needs_replan runs unwatched: on a
-        # page that never stops moving (seen live on amazon.com, with a model
-        # checker) every turn was stopped before its first line ran.
-        replanned_last = self._replanned_last_turn
-        self._replanned_last_turn = False
-        if replan and not self.cfg.guide and not replanned_last:
+        # The watch stops a task's turn once at most: on a page that never
+        # stops moving (seen live on amazon.com, with a model checker) it
+        # stopped every turn, then every other turn. Each line still gets a
+        # fresh picture and its own safety check (B-M11, the gate).
+        if replan and not self.cfg.guide and not self._replanned_last_turn:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
         stream = self.provider.stream(messages, images=images, tools=tools, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None

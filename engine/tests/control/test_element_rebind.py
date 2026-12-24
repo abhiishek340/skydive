@@ -24,7 +24,9 @@ def store_with(*tables):
 
 def test_the_same_element_in_the_newest_table_is_sent_there():
     moved = dict(SEARCH, n=17, x=SEARCH["x"] + REBIND_PX)
-    s = store_with(table("e1", SEARCH), table("e9", dict(n=2, role="AXLink", title="Cart", x=1100, y=20, w=60, h=30), moved, seq=9))
+    s = store_with(
+        table("e1", SEARCH), table("e9", dict(n=2, role="AXLink", title="Cart", x=1100, y=20, w=60, h=30), moved, seq=9)
+    )
     assert s.current_ref("e1", 13, SEARCH) == ("e9", 17)
 
 
