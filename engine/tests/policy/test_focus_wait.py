@@ -58,3 +58,61 @@ def test_one_early_report_tagged_after_the_typing_counts_as_the_real_client_send
 
     ran, asked = run(monkeypatch, [], [SCRIPT], on_cmd=report, focus=dict(role="AXWindow"), step_done=1.0)
     assert asked == [] and "press return" in ran
+
+
+DOCUMENT = dict(role="AXTextArea", title="Untitled")
+LINES = 'press cmd+n\ntype "one two"\npress return\ntype "three four"\ndone "x"\n'
+
+
+def count_risk_calls(monkeypatch):
+    from skydive.models.deciders import fake
+
+    seen: list[str] = []
+    decide = fake.FakeDecider.decide
+
+    async def counted(self, questions, *a, text="", **kw):
+        if any(q.name == "risk" for q in questions):
+            seen.append(text.split("\n", 1)[0])
+        return await decide(self, questions, *a, text=text, **kw)
+
+    monkeypatch.setattr(fake.FakeDecider, "decide", counted)
+    return seen
+
+
+def test_lines_typed_into_a_document_wait_and_ask_nothing_more(monkeypatch):
+    # Seen live: three lines for a new TextEdit document took 5 s each. Each
+    # piece after the first was "focus unknown" (typing counted as moving
+    # focus, and the client sends no new report while focus stays put), so it
+    # waited for a report and the checker was called a second time. Typing in
+    # a text field keeps focus there, a Return in a text area too, and a
+    # re-check on a reported text field keeps the first risk score.
+    lag(monkeypatch)
+    calls = count_risk_calls(monkeypatch)
+
+    async def report(ws, c, ran):
+        if c["line"] == "press cmd+n":
+            await asyncio.sleep(0.4)  # as the real client: one read, about 0.4 s later
+            await send(ws, "client.state", **STATE, ax_focus=dict(DOCUMENT, after_cmd=c["cmd_id"]))
+
+    ran, asked = run(monkeypatch, [], [LINES], on_cmd=report, focus=dict(role="AXWindow"), step_done=1.0)
+    assert asked == []
+    assert ran[:4] == ["press cmd+n", 'type "one two"', "press return", 'type "three four"']
+    for line in ("press return", 'type "one two"', 'type "three four"'):
+        assert calls.count(f"Proposed action: {line}") == 1, calls
+
+
+def test_a_return_on_a_reported_single_line_field_still_waits_for_a_new_report(monkeypatch):
+    # A Return in a one-line field submits it, and the page may move focus:
+    # the next line is not judged on the field's old report.
+    lag(monkeypatch)
+    monkeypatch.setattr("skydive.gateway.wire.FOCUS_WAIT_S", 0.3)
+
+    async def report(ws, c, ran):
+        if c["line"] == "press cmd+l":
+            await asyncio.sleep(0.4)
+            await send(ws, "client.state", **STATE, ax_focus=dict(ADDRESS, after_cmd=c["cmd_id"]))
+
+    script = 'press cmd+l\ntype "amazon.com"\npress return\ntype "white socks"\ndone "x"\n'
+    ran, asked = run(monkeypatch, [], [script], on_cmd=report, focus=dict(role="AXWindow"), step_done=1.0)
+    assert "press return" in ran
+    assert asked and asked[0].startswith('type "white socks"')

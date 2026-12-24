@@ -664,6 +664,10 @@ class Verdict:
     # line of the same streamed batch whose uncertain target the user already
     # answered for falls back to it instead of asking again.
     before_unsure: Verdict | None = field(default=None, repr=False, compare=False)
+    # The risk score the verdict was judged with, when a decider was asked:
+    # a line judged again on the focus a report then named keeps it
+    # (`known_risk`) instead of asking the decider a second time.
+    scored: RiskResult | None = field(default=None, repr=False, compare=False)
 
     @property
     def outcome(self) -> str:
@@ -1070,6 +1074,7 @@ class SafetyGate:
         recipient: TargetCheck | None = None,
         unsure: str = "",
         focus_unknown: bool = False,
+        known_risk: RiskResult | None = None,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -1089,11 +1094,14 @@ class SafetyGate:
         text goes where an earlier pixel click or Tab left focus on an element
         the brain cannot name, which may be a password field (no element table
         lists one); it asks like spaced text with unknown focus.
+        `known_risk`: the score an earlier assessment of this same line got
+        (Verdict.scored), used instead of asking the decider again; every
+        rule and floor still runs.
 
         Fails closed (D-007): when a stage cannot judge (raises), the action
         asks, with stage "error"."""
         try:
-            v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast, focus_unknown)
+            v = await self._pipeline(cmd, frame, context, under, targets, held, allow_fast, focus_unknown, known_risk)
             v = self._target_stage(self._apply_app_policy(cmd, v), recipient)
             return self._unsure_stage(v, unsure)
         except asyncio.CancelledError:
@@ -1126,8 +1134,10 @@ class SafetyGate:
         held: Iterable[str],
         allow_fast: bool,
         focus_unknown: bool = False,
+        known_risk: RiskResult | None = None,
     ) -> Verdict:
         findings = self.findings(cmd, under, targets, held)
+        scored: RiskResult | None = None
 
         def decided(v: Verdict, stage: str) -> Verdict:
             return replace(
@@ -1135,6 +1145,7 @@ class SafetyGate:
                 stage=stage,
                 categories=tuple(categories(findings)),
                 evidence=tuple(f.evidence for f in findings if f.category != Category.BENIGN),
+                scored=scored,
             )
 
         # 1: never-touch apps (T7.4): no input, whatever any later stage says.
@@ -1159,7 +1170,8 @@ class SafetyGate:
         why = self.fast_allow(cmd, held) if allow_fast and always is None else None
         if why is not None:
             return decided(Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True), "classifier")
-        result = await self.risk(cmd, frame, context, under, targets)
+        result = known_risk if known_risk is not None else await self.risk(cmd, frame, context, under, targets)
+        scored = result
         score, ms, backend, seen = result.score, result.ms, result.backend, result.seen
         # Trust a back-out name (Cancel, S-14) or a name that commits nothing
         # (Reply, P-05) only when a model saw the button.

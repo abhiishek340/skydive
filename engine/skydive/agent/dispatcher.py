@@ -11,7 +11,13 @@ from skydive.agent.config import (
     SCREEN_QUIET_S,
     global_shortcut,
 )
-from skydive.agent.input_state import REFUSED_SECURE_FOCUS, moves_focus, no_screen_effect
+from skydive.agent.input_state import (
+    MULTILINE_ROLES,
+    REFUSED_SECURE_FOCUS,
+    TEXT_ROLES,
+    moves_focus,
+    no_screen_effect,
+)
 from skydive.agent.receipt import stop_reason
 from skydive.agent.state import BrainState
 from skydive.control import drawing as draw
@@ -35,6 +41,8 @@ from skydive.policy.gate import (
     SECURE_FIELD,
     SECURE_VERBS,
     Verdict,
+    has_line_break,
+    leaves_field_at,
 )
 from skydive.policy.recipient import task_recipient
 from skydive.storage import pictures
@@ -401,7 +409,11 @@ class Dispatcher(BrainState):
                 # still ask (a button, a password field). Not with keys held:
                 # their chord is judged as planned.
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
-                assessed = await self.gate.assess(cmd, frame, context, targets=[focused])
+                # On a text field the first score stands (seen live: a second
+                # decider call for each line typed into a document, 2-4 s
+                # each); any other focus is scored again with its name.
+                kept = assessed.scored if focused.get("role") in TEXT_ROLES else None
+                assessed = await self.gate.assess(cmd, frame, context, targets=[focused], known_risk=kept)
                 if self._stopping():
                     timing.extra["unchecked"] = True
                     self._skip_interrupted(cmd, timing, mouse)
@@ -543,7 +555,7 @@ class Dispatcher(BrainState):
             else:
                 res = await self.executor.execute(replace(cmd, args={**cmd.args, "secure_ok": True}), frame)
         timing.dispatched_t = res.posted_t if res.posted_t is not None else self.clock.now()
-        if moves_focus(cmd):
+        if moves_focus(cmd) and not self._keeps_focus(cmd):
             self._note_focus_moved()
         if mouse and res.error is None:
             self.input.held_at = hold_at if cmd.verb == "hold" else None
@@ -596,6 +608,21 @@ class Dispatcher(BrainState):
                 self._turn_failure = (cmd.as_written, str(res.error).split(":")[0].strip())
             self._stop_on_refused(cmd, stop_reason(cmd, timing.extra))
         self._finish_timing(timing)
+
+    def _keeps_focus(self, cmd: Command) -> bool:
+        """A line that leaves keyboard focus where the client last reported
+        it, so that report still counts: plain text typed into a text field
+        (no Tab, Escape or line break), or a lone Return in a multi-line text
+        area. A Return in a one-line field submits it, and the page may move
+        focus; on anything else typed keys may be shortcuts."""
+        focused = self.client_focus()
+        role = focused.get("role") if focused else None
+        if role not in TEXT_ROLES:
+            return False
+        if cmd.verb == "type":
+            text = cmd.args.get("text", "")
+            return leaves_field_at(text) < 0 and not has_line_break(text)
+        return cmd.verb == "press" and cmd.args.get("keys") == ["return"] and role in MULTILINE_ROLES
 
     async def _picture_after_actions(self, frame: Frame) -> Frame:
         """The picture a look (`inspect`) should crop. `frame` is the turn's

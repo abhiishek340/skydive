@@ -21,6 +21,8 @@ from skydive.policy.gate import MODIFIER_KEYS, leaves_field_at, typed_chars
 # submits the field's form or does nothing; it presses no button).
 # "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
+# Text fields where Return starts a new line instead of submitting.
+MULTILINE_ROLES = {"AXTextArea"}
 
 Point = tuple[int, int]
 
