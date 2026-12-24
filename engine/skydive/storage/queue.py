@@ -18,7 +18,10 @@ request in a readable file is dropped on its own.
 Only one live session owns the file at a time (`claim`): two sessions that
 both restored it could run a request twice. A session refused while another
 owns it (an app reconnecting before its old session's close is handled)
-waits, and is told when the owner lets go, so it can claim the file then.
+waits in line (`wait`). When the file is free (`offer`: the owner let go, or
+a waiting session's own queue shrank) each waiting session in line order is
+asked whether it takes it; one that cannot yet (every saved request must fit
+beside its own) keeps its place, and the file is left as it was.
 """
 
 from __future__ import annotations
@@ -69,7 +72,7 @@ class QueueStore:
     def __init__(self, path: str | Path):
         self.path = Path(path).expanduser()
         self.owner: str | None = None  # the live session the saved queue belongs to
-        self.waiting: dict[str, Callable[[], None]] = {}  # refused sessions, in order, and how to tell them
+        self.waiting: dict[str, Callable[[], bool]] = {}  # sessions in line, in order, and how to offer it
 
     @classmethod
     def for_port(cls, data_dir: str | Path, port: int) -> QueueStore:
@@ -78,28 +81,38 @@ class QueueStore:
         return cls(Path(data_dir).expanduser() / f"queue-{port}.json")
 
     # ------------------------------------------------------------ ownership
-    def claim(self, session: str, when_free: Callable[[], None] | None = None) -> bool:
-        """`session` takes the saved queue, unless another live session has
-        it. Refused, `when_free` (when given) is called once that session
-        lets go, for the first session still waiting."""
+    def claim(self, session: str) -> bool:
+        """`session` takes the saved queue, unless another live session has it."""
         if self.owner not in (None, session):
-            if when_free is not None:
-                self.waiting[session] = when_free
             return False
         self.waiting.pop(session, None)
         self.owner = session
         return True
 
+    def wait(self, session: str, when_free: Callable[[], bool]) -> None:
+        """`session` waits in line for the saved queue, keeping its place when
+        it already waits. `when_free` is called when the file is free, and
+        tells whether the session took it (claim)."""
+        self.waiting.setdefault(session, when_free)
+
     def release(self, session: str) -> None:
-        """`session` is closing (or no longer keeps a queue): the file keeps
-        the queue as last saved, and the next waiting session is told."""
+        """`session` is closing (or no longer keeps a queue): it leaves the
+        line, and when it owned the saved queue, the file keeps the queue as
+        last saved and the waiting sessions are offered it."""
         self.waiting.pop(session, None)
         if self.owner != session:
             return
         self.owner = None
-        if self.waiting:
-            next_session = next(iter(self.waiting))
-            self.waiting.pop(next_session)()
+        self.offer()
+
+    def offer(self) -> None:
+        """The saved queue is free: each waiting session, in line order, until
+        one takes it. One that does not keeps its place."""
+        for session, when_free in list(self.waiting.items()):
+            if self.owner is not None:
+                return
+            if self.waiting.get(session) is when_free and when_free():
+                return
 
     def owns(self, session: str) -> bool:
         return self.owner == session

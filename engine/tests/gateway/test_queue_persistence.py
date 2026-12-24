@@ -570,33 +570,157 @@ def test_a_second_sessions_own_requests_still_run_once_it_takes_the_saved_queue(
     asyncio.run(go())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="known defect: the hand-over restores only what fits in MAX_QUEUED and saves over the rest",
-)
+async def full_waiting_session(tmp_path, store, events, saved_count=2):
+    """`a` owns the saved queue; `b` asked for so much of its own that the
+    saved requests would not fit beside it: b waits in line."""
+    a, _ = new_session(tmp_path, store, events)
+    b, script_b = new_session(tmp_path, store, events)
+    await connect(a)
+    await connect(b)
+    await b.start("running", user=True)
+    await settle()
+    for i in range(MAX_QUEUED + 1 - saved_count):
+        await b.start(f"own request {i}", user=True)
+    return a, b, script_b
+
+
 def test_a_second_session_with_a_full_queue_never_loses_the_saved_requests(tmp_path):
-    """Taking the saved queue behind a session's own requests: what does not
-    fit in the session's queue stays saved, never dropped from the file."""
+    """Taking the saved queue behind a session's own requests: it is taken
+    only when every saved request fits beside them. Until then the session
+    stays in line and the file is left as it was."""
 
     async def go():
         store = QueueStore(tmp_path / "data" / "queue-1.json")
         store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        before = store.path.read_bytes()
         events: list = []
-        a, _ = new_session(tmp_path, store, events)
-        b, _ = new_session(tmp_path, store, events)
-        await connect(a)
-        await connect(b)
-        await b.start("running", user=True)
-        await settle()
-        own = [f"own request {i}" for i in range(MAX_QUEUED - 1)]
-        for text in own:
-            await b.start(text, user=True)
+        a, b, _ = await full_waiting_session(tmp_path, store, events)
         await a.close()
         await settle()
-        assert store.owns(b.id)
-        saved_now = [r.text for r in store.load()]
-        assert "reply to Anna" in saved_now + [q.text for q in b.queue]
-        assert "book a table" in saved_now + [q.text for q in b.queue]
+        assert store.owner is None and b.id in store.waiting  # still in line
+        assert [q.text for q in b.queue] == [f"own request {i}" for i in range(MAX_QUEUED - 1)]
+        assert store.path.read_bytes() == before
         await b.close()
+        assert store.path.read_bytes() == before and not store.waiting
+
+    asyncio.run(go())
+
+
+def test_a_waiting_session_takes_the_saved_queue_once_it_has_room(tmp_path):
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        events: list = []
+        a, b, script_b = await full_waiting_session(tmp_path, store, events)
+        await a.close()
+        await settle()
+        assert not store.owns(b.id)
+        script_b.finish("running")  # own request 0 starts: the queue shrinks by one, room for both
+        await settle(60)
+        assert store.owns(b.id) and b.id not in store.waiting
+        own = [f"own request {i}" for i in range(1, MAX_QUEUED - 1)]
+        assert [q.text for q in b.queue] == [*own, "reply to Anna", "book a table"]
+        assert [r.text for r in store.load()] == [*own, "reply to Anna", "book a table"]
+        views = task_views(events)
+        assert views["reply to Anna"]["paused"] is True and views["book a table"]["paused"] is True
+        assert all("paused" not in views[t] for t in own)  # the session's own still run in turn
+        for text in ["own request 0", *own]:
+            script_b.finish(text)
+            await settle(60)
+        assert script_b.started == ["running", "own request 0", *own]  # what came back waits for the user
+        assert [r.text for r in store.load()] == ["reply to Anna", "book a table"]
+        await b.close()
+
+    asyncio.run(go())
+
+
+def test_a_dismissed_request_makes_room_too(tmp_path):
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        events: list = []
+        a, b, _ = await full_waiting_session(tmp_path, store, events)
+        await a.close()
+        await settle()
+        await b._on_task({"task_id": b.queue[-1].task_id}, "task.dismiss")
+        await settle()
+        assert store.owns(b.id)
+        assert [q.text for q in b.queue][-2:] == ["reply to Anna", "book a table"]
+        await b.stop()
+        await b.close()
+
+    asyncio.run(go())
+
+
+def test_a_waiting_session_never_writes_the_file(tmp_path):
+    """While another session owns the saved queue, or while this one waits
+    for room, nothing it does to its own queue touches the file."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        before = store.path.read_bytes()
+        events: list = []
+        a, b, _ = await full_waiting_session(tmp_path, store, events)
+        assert store.owns(a.id)
+        ids = [q.task_id for q in b.queue]
+        await b._on_task({"task_id": ids[-1]}, "task.activate")  # reorder
+        await b._on_task({"task_id": ids[0]}, "task.dismiss")
+        await b.start("one more", user=True)
+        assert store.path.read_bytes() == before  # a owns it
+        await a.close()
+        await settle()
+        assert not store.owns(b.id) and store.path.read_bytes() == before  # b waits for room
+        await b.stop()  # b's own requests go; then the saved ones fit, and come back paused
+        await settle()
+        assert store.owns(b.id)
+        assert [q.text for q in b.queue] == ["reply to Anna", "book a table"]
+        assert task_views(events)["reply to Anna"]["paused"] is True
+        assert [r.text for r in store.load()] == ["reply to Anna", "book a table"]
+        await b.close()
+
+    asyncio.run(go())
+
+
+def test_a_session_that_disconnects_while_waiting_leaves_the_line(tmp_path):
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        before = store.path.read_bytes()
+        events: list = []
+        a, b, _ = await full_waiting_session(tmp_path, store, events)
+        assert b.id in store.waiting
+        await b.close()
+        assert b.id not in store.waiting
+        await a.close()
+        await settle()
+        assert store.owner is None and not store.waiting and store.path.read_bytes() == before
+        c, _ = new_session(tmp_path, store, events)
+        await connect(c)
+        assert store.owns(c.id) and [q.text for q in c.queue] == ["reply to Anna", "book a table"]
+        await c.close()
+
+    asyncio.run(go())
+
+
+def test_a_session_first_in_line_without_room_lets_a_later_one_take_it(tmp_path):
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        events: list = []
+        a, b, script_b = await full_waiting_session(tmp_path, store, events)
+        c, _ = new_session(tmp_path, store, events)
+        await connect(c)
+        assert list(store.waiting) == [b.id, c.id]
+        await a.close()
+        await settle()
+        assert store.owns(c.id) and [q.text for q in c.queue] == ["reply to Anna", "book a table"]
+        assert list(store.waiting) == [b.id]
+        script_b.finish("running")  # room in b now, but c has the saved queue: never run twice
+        await settle(60)
+        assert not store.owns(b.id) and "reply to Anna" not in [q.text for q in b.queue]
+        await b.stop()
+        await b.close()
+        await c.close()
 
     asyncio.run(go())

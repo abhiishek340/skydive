@@ -1379,6 +1379,9 @@ class Session:
             self.queue_paused = False
         self.task_service.resumed &= {q.task_id for q in self.queue}
         self._save_queue()
+        store = self.queue_store
+        if store is not None and store.owner is None and self.id in store.waiting:
+            store.offer()  # this session waits for room beside its own requests: maybe now
 
     def _queue_held(self) -> bool:
         """Nothing waits, or the next request waits for the user: the queue
@@ -1414,28 +1417,52 @@ class Session:
         restart; the user starts or removes them. Only for a client that
         shows them (QUEUE_RESTORE), and only one live session at a time:
         while another has them (a reconnect before the old session's close
-        is handled), this one takes them once it lets go, behind its own."""
+        is handled), this one waits in line and takes them once it lets go,
+        behind its own (_take_saved_queue)."""
+        if self._take_saved_queue():
+            await self.publish_tasks()
+
+    def _take_saved_queue(self) -> int | None:
+        """Take the brain's saved queue: how many requests came back, or None
+        when this session did not take it and waits in line.
+
+        Never lose a saved request: the session takes the saved queue only
+        when every saved request fits beside its own waiting ones (at most
+        MAX_QUEUED). Until then it stays in line and the file is left as it
+        was (only the owner writes it); it asks again whenever its own queue
+        shrinks (_queue_changed), and when the owner lets go."""
         store = self.queue_store
         if store is None or QUEUE_RESTORE not in self.capabilities or self.closed:
-            return
-        if not store.claim(self.id, lambda: self._in_background(self._restore_queue())):
-            return
-        restored = 0
+            return None
+        if store.owner not in (None, self.id):
+            store.wait(self.id, self._offered_saved_queue)
+            return None
+        saved = store.load()
+        if len(self.queue) + len(saved) > MAX_QUEUED:
+            store.wait(self.id, self._offered_saved_queue)
+            return None
+        store.claim(self.id)
         own = [q.task_id for q in self.queue]  # asked in this session, before the saved queue came back
-        for r in store.load()[: MAX_QUEUED - len(self.queue)]:
+        for r in saved:
             t = self.tasks.add(r.text, queued=True)
             self.task_service.user_tasks.add(t.id)
             self.tasks.waiting.add(t.id)
             self.queue.append(Queued(t.id, r.text, r.mode, None, r.scheduled, r.run_key))
-            restored += 1
         self._save_queue()  # this session's own waiting requests too, from now on
-        if restored:
+        if saved:
             if not self.queue_paused:
                 # Only what came back waits for the user: the session's own
                 # requests were not paused, and still run in turn.
                 self.task_service.resumed.update(own)
             self.queue_paused = True
-            await self.publish_tasks()
+        return len(saved)
+
+    def _offered_saved_queue(self) -> bool:
+        """The saved queue is free (QueueStore.offer): take it if it fits."""
+        restored = self._take_saved_queue()
+        if restored:
+            self._in_background(self.publish_tasks())  # the client shows them, paused
+        return restored is not None
 
     def _drop_queue(self, reason: str) -> None:
         while self.queue:
