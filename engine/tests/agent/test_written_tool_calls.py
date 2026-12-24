@@ -63,3 +63,23 @@ def test_a_turn_written_as_calls_runs_its_commands():
     brain, _, _, _ = make(script)
     result = asyncio.run(brain.run("wait a moment"))
     assert [t.command for t in result.timings] == ["wait 100", 'done "waited"']
+
+
+def test_calls_with_no_arguments_run_nothing_and_are_counted():
+    # Seen live: a reply of nothing but `<invoke name="open"></invoke>`, over
+    # and over to the token limit, read as 17 bare `open` lines, each rejected.
+    w = WrittenCalls()
+    out = w.feed('<invoke name="open">\n</invoke>\n\n<invoke name="scroll">\n</invoke>\n') + w.flush()
+    assert out.strip() == "" and w.empty == 2
+    w = WrittenCalls()
+    assert w.feed('<invoke name="done">\n<parameter name="text">ok</parameter>\n</invoke>\n').strip() == 'done "ok"'
+    assert w.empty == 0
+
+
+def test_a_turn_of_empty_calls_gets_one_plain_line_of_feedback():
+    script = ['<invoke name="open">\n</invoke>\n' * 5, 'done "x"\n']
+    brain, provider, _, _ = make(script, early_done_threshold=None)
+    asyncio.run(brain.run("open something"))
+    seen = provider.calls[1]["messages"][1].content
+    text = seen if isinstance(seen, str) else " ".join(b.get("text", "") for b in seen if isinstance(b, dict))
+    assert text.count("tool-call tags") == 1 and "rejected" not in text, text

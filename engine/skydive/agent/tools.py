@@ -92,6 +92,7 @@ class WrittenCalls:
         self._call: tuple[str, dict[str, str]] | None = None  # inside <invoke>
         self._param: tuple[str, list[str]] | None = None  # a value still open over lines
         self._passing = False  # the current line's start was already passed on
+        self.empty = 0  # calls written with none of the arguments their tool needs
 
     def feed(self, chunk: str) -> str:
         self._buf += chunk
@@ -147,6 +148,11 @@ class WrittenCalls:
             if s.startswith("</invoke"):
                 name, args = self._call
                 self._call = None
+                if not args:
+                    # An empty call (seen live: the same one over and over to
+                    # the token limit) says nothing to run.
+                    self.empty += 1
+                    return ""
                 return self._command(name, args) + "\n"
             if m := _PARAM.match(s):
                 rest = s[m.end() :]
@@ -177,3 +183,9 @@ class WrittenCalls:
             whole = props.get(key, {}).get("type") == "integer" and _WHOLE_NUMBER.fullmatch(value.strip())
             values[key] = int(value) if whole else value
         return tool_call_line(name, json.dumps(values), self.tools)
+
+
+EMPTY_CALLS_FEEDBACK = (
+    "Your last reply was tool-call tags with nothing in them, so nothing ran. Write each command as one plain "
+    'line, as in the list above (open "https://example.com", click 400 300).'
+)

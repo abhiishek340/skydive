@@ -13,7 +13,7 @@ from skydive.agent.config import (
 )
 from skydive.agent.prompts import build_context, system_prompt
 from skydive.agent.state import BrainState
-from skydive.agent.tools import COMMAND_TOOLS, TOOL_HINT, WrittenCalls
+from skydive.agent.tools import COMMAND_TOOLS, EMPTY_CALLS_FEEDBACK, TOOL_HINT, WrittenCalls
 from skydive.control.grammar import (
     MUTATING,
     Command,
@@ -389,6 +389,8 @@ class Planner(BrainState):
                     self._turn_cut = True
                 else:
                     handle(parser.flush(), self.clock.now(), line_start)
+            if written.empty and not n_cmds:
+                self.feedback.append(EMPTY_CALLS_FEEDBACK)
             queue.put_nowait(None)
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:
