@@ -568,3 +568,35 @@ def test_a_second_sessions_own_requests_still_run_once_it_takes_the_saved_queue(
         await b.close()
 
     asyncio.run(go())
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="known defect: the hand-over restores only what fits in MAX_QUEUED and saves over the rest",
+)
+def test_a_second_session_with_a_full_queue_never_loses_the_saved_requests(tmp_path):
+    """Taking the saved queue behind a session's own requests: what does not
+    fit in the session's queue stays saved, never dropped from the file."""
+
+    async def go():
+        store = QueueStore(tmp_path / "data" / "queue-1.json")
+        store.save([SavedRequest("reply to Anna", None), SavedRequest("book a table", None)])
+        events: list = []
+        a, _ = new_session(tmp_path, store, events)
+        b, _ = new_session(tmp_path, store, events)
+        await connect(a)
+        await connect(b)
+        await b.start("running", user=True)
+        await settle()
+        own = [f"own request {i}" for i in range(MAX_QUEUED - 1)]
+        for text in own:
+            await b.start(text, user=True)
+        await a.close()
+        await settle()
+        assert store.owns(b.id)
+        saved_now = [r.text for r in store.load()]
+        assert "reply to Anna" in saved_now + [q.text for q in b.queue]
+        assert "book a table" in saved_now + [q.text for q in b.queue]
+        await b.close()
+
+    asyncio.run(go())
