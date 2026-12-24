@@ -50,6 +50,12 @@ _ASKS = re.compile(
 )
 
 
+def _answers(summary: str | None) -> bool:
+    """A done line that says something, not just done."""
+    text = (summary or "").strip().strip(".").lower()
+    return len(text) > 3 and text not in ("done", "finished", "complete", "completed", "ok")
+
+
 def asks_for_answer(task: str) -> bool:
     """The request asks for information back (a question, "tell me ..."), so
     it is done only when the planner says what it found."""
@@ -336,6 +342,14 @@ class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
                         continue
                     result.status, result.summary = "unverified", summary
                     result.error = "the model said done, but its last action changed nothing on screen"
+                    break
+                if asks_for_answer(self.task) and not self._turn_mutated and _answers(summary):
+                    # A request for information, answered in a turn that only
+                    # read the screen: "has the expected effect happened" does
+                    # not fit it (seen live: the Maps answer was refused and
+                    # the run read the same page three more times).
+                    self._log("done_answered", turn=turn)
+                    result.status, result.summary = "done", summary
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 # The check can take a while. A stop meanwhile keeps its reason;

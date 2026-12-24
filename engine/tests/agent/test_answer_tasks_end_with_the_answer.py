@@ -31,3 +31,26 @@ def test_which_requests_ask_for_an_answer():
         assert asks_for_answer(task), task
     for task in ("Send the weekly report", "Open TextEdit and type hello", "search amazon for white socks"):
         assert not asks_for_answer(task), task
+
+
+def test_an_answer_given_in_a_reading_turn_ends_the_question_task():
+    # Seen live: Google Maps showed 39 min, the planner answered and wrote done,
+    # step_done refused it, and the run read the same page three more times.
+    from skydive.models.deciders.fake import FakeDecider
+
+    scripts = ['open "https://maps.example/dir"\n', 'answer "39 min"\ndone "It is 39 min."\n', 'done "again"\n']
+    brain, provider, _, _ = make(scripts, decider=FakeDecider({"risk": 0, "step_done": 0.1}), max_turns=3)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("What is the driving time from Salt Lake City to Park City?"))
+    assert result.status == "done" and "39 min" in result.summary
+    assert len(provider.calls) == 2
+
+
+def test_an_action_tasks_done_is_still_checked_on_screen():
+    from skydive.models.deciders.fake import FakeDecider
+
+    scripts = ['click 10 10\ndone "clicked"\n', 'done "clicked"\n']
+    brain, provider, _, _ = make(scripts, decider=FakeDecider({"risk": 0, "step_done": 0.1}), max_turns=2)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("Press the blue button"))
+    assert result.status != "done"
