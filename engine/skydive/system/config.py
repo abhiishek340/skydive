@@ -195,11 +195,16 @@ def check_base_url(vendor: str, url: str) -> None:
         )
 
 
-# Turn limits when the user has not set max_turns. Drive tasks often need
-# more than six turns: 4 of 14 real Drive runs stopped at 6 before finishing.
-# The repeat detector and Esc twice still stop a run that goes nowhere.
+# Turn limits when the user has not set max_turns. A run that acts
+# (Background, Drive) gets ACTING_MAX_TURNS: a real web task (search, pick a
+# result, add it to the cart) takes more than ten turns, and 4 of 14 real
+# Drive runs stopped at 6 before finishing. Dry-run and Guide keep six: they
+# act on nothing, so more turns only plan more. The repeat detector (the same
+# actions on a still screen, or the same line failing the same way) and Esc
+# twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
-DRIVE_MAX_TURNS = 10
+ACTING_MAX_TURNS = 15
+ACTING_MODES = ("background", "drive")
 
 
 RUNS_IN_DATA_DIR = "@data_dir/runs"
@@ -229,9 +234,10 @@ class Config:
     exclude_bundle_ids: list[str] = field(default_factory=list)
 
     # brain
-    # 0: the mode's default, DRIVE_MAX_TURNS in Drive (and a live terminal
-    # run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
-    # file, SKYDIVE_MAX_TURNS or --max-turns, is used in every mode.
+    # 0: the mode's default, ACTING_MAX_TURNS in Background and Drive (and
+    # a live terminal run), DEFAULT_MAX_TURNS in Dry-run and Guide. Any other
+    # value, from the config file, SKYDIVE_MAX_TURNS or --max-turns, is used
+    # in every mode.
     max_turns: int = 0
     max_seconds: float = 120.0
     max_tokens: int = 600
@@ -461,11 +467,12 @@ class Config:
 
     def turns_for(self, mode: str) -> int:
         """The turn limit for a run in `mode` (dry-run, background, drive,
-        guide). The user's own max_turns wins; otherwise Drive gets more
-        turns than the other modes."""
+        guide). The user's own max_turns wins; otherwise Background and Drive,
+        which act, get ACTING_MAX_TURNS and Dry-run and Guide
+        DEFAULT_MAX_TURNS."""
         if self.max_turns > 0:
             return self.max_turns
-        return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+        return ACTING_MAX_TURNS if mode in ACTING_MODES else DEFAULT_MAX_TURNS
 
     def public_dict(self) -> dict[str, Any]:
         """Config for logs. Contains env var names only, never values."""
@@ -706,9 +713,10 @@ def _below_floor(name: str, asked: float) -> bool:
 def _only_lowers(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
     """Drop a working-directory value above the trusted one, or below the
     least that works (_CWD_CONFIG_FLOORS), and say which. max_turns 0 means
-    the mode's own limit (DEFAULT_MAX_TURNS, or DRIVE_MAX_TURNS in Drive): with a trusted 0 the ceiling is the smaller
-    one, and a working-directory 0 is a raise unless the trusted limit is
-    already at least the larger one."""
+    the mode's own limit (DEFAULT_MAX_TURNS, or ACTING_MAX_TURNS in
+    Background and Drive): with a trusted 0 the ceiling is the smaller one,
+    and a working-directory 0 is a raise unless the trusted limit is already
+    at least the larger one."""
     out, raised, broken = {}, [], []
     for key, value in data.items():
         name = str(key).replace("-", "_")
@@ -716,7 +724,7 @@ def _only_lowers(cfg: Config, data: dict[str, Any]) -> dict[str, Any]:
             trusted = getattr(cfg, name)
             asked = _checked(name, trusted, value)
             ceiling = DEFAULT_MAX_TURNS if name == "max_turns" and trusted == 0 else trusted
-            if asked > ceiling or (name == "max_turns" and asked == 0 and 0 < trusted < DRIVE_MAX_TURNS):
+            if asked > ceiling or (name == "max_turns" and asked == 0 and 0 < trusted < ACTING_MAX_TURNS):
                 raised.append(f"{key} = {value!r}")
                 continue
             if _below_floor(name, asked):

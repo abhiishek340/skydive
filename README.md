@@ -213,7 +213,7 @@ deny = ["all"]
 | `receipt_pictures_keep_mb` | `100` | Then remove the oldest until the folder fits; 0 = no limit | no |
 | `dry_run` | `true` | Plan without posting input | |
 | **Run limits** | | | |
-| `max_turns` | `0` | 0 = 10 in Drive and live terminal runs, 6 otherwise | lower only |
+| `max_turns` | `0` | 0 = 15 in Background, Drive and live terminal runs, 6 in Dry-run and Guide | lower only |
 | `max_seconds` | `120` | Time limit per task | lower only |
 | `max_tokens` | `600` | Reply size per planner turn | lower only |
 | `frames_per_turn` | `1` | Frames per planner turn | lower only |
