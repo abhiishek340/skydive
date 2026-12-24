@@ -1245,8 +1245,9 @@ class Session:
         instant: the lines come from an instant command (exempt from D-012's blind check).
         front: the user asked for this open directly: its `open` line asks the
         client to bring the app forward, in Background too (WireSink).
-        user_task: a task the user started (not scheduled, not another app's):
-        in whole-screen Background the model's own opens come forward too.
+        user_task: a task asked for now (the user's or another app's, not a
+        scheduled run): in whole-screen Background the model's own opens come
+        forward too.
 
         Raises DeciderRequired in Drive without a safety model that sees the screen (D-012)."""
         cfg = self.cfg
@@ -1266,8 +1267,10 @@ class Session:
         # `open "Google Chrome"` fifteen times behind VS Code). The pointer is
         # still never moved and keys still go to the app by pid. One-app
         # (Private) frames follow the target anyway.
-        # Only a task the user started now: a routine on a schedule or a
-        # request from another app never pulls a window forward.
+        # Not for a routine on a schedule (nobody asked just now). A request
+        # from another app (MCP) needs to see what it opens too: on the whole
+        # screen it could not work at all otherwise (seen live: TextEdit
+        # opened behind Chrome twelve times).
         sees_only_front = user_task and self.mode == "background" and not self.private_capture and not self.local
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider), front=front or sees_only_front)
         sink.held.keys = list(self.state.get("held", []))
@@ -1652,7 +1655,7 @@ class Session:
                 planning=True,
                 model=NoModel() if routine else None,
                 front=front,
-                user_task=user and not scheduled,
+                user_task=not scheduled,
             )
         except Exception:
             self.task_mode = None

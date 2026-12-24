@@ -572,11 +572,11 @@ def test_a_users_instant_open_comes_forward_and_no_other_open_does(monkeypatch):
     asyncio.run(run())
 
 
-def test_on_the_whole_screen_a_users_task_brings_its_open_forward_and_another_apps_does_not(monkeypatch):
+def test_on_the_whole_screen_a_tasks_open_comes_forward_for_the_user_and_another_app(monkeypatch):
     """Seen live: in Background on the whole screen the model opened Chrome
     behind VS Code fifteen times, never seeing it. In a task the user started,
-    the model's `open` now carries `front` there; a request from another app
-    (MCP) does not."""
+    the model's `open` now carries `front` there, and so does a request from
+    another app (MCP); a scheduled run's does not (test above)."""
     turns = iter(['open "Safari"\n', 'done "ok"\n', 'open "Safari"\n', 'done "ok"\n'])
 
     class Planner:
@@ -598,9 +598,10 @@ def test_on_the_whole_screen_a_users_task_brings_its_open_forward_and_another_ap
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
             await asyncio.wait_for(s.job, 5)
 
-            await s.start("open Safari and find the weather", user=False)  # an MCP client is not the user
+            # A request from another app (MCP) must see what it opens too.
+            await s.start("open Safari and find the weather", user=False)
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == 'open "Safari"' and "front" not in c
+            assert c["line"] == 'open "Safari"' and c["front"] is True
             await ack(ws, c)
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
             await asyncio.wait_for(s.job, 5)
