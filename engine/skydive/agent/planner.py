@@ -295,7 +295,11 @@ class Planner(BrainState):
         assessments = []
         disp_task = asyncio.create_task(dispatcher())
         replan_task = None
-        replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
+        # Off unless asked for: in live use every needs_replan it raised was a
+        # page that kept moving (Amazon, Wikipedia, Hacker News, a form), each
+        # costing a turn, while each line already gets a fresh picture, an
+        # element re-read or a changed-target check, and its own safety check.
+        replan = bool(self.cfg.replan_check)
         # The watch stops a task's turn once at most: on a page that never
         # stops moving (seen live on amazon.com, with a model checker) it
         # stopped every turn, then every other turn. Each line still gets a

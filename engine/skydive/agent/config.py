@@ -46,7 +46,7 @@ class BrainConfig:
     # whole task while the next planner turn starts; at or above this the task
     # ends verified and that turn's commands never run. None disables it.
     early_done_threshold: float | None = 0.8
-    replan_check: bool | None = None  # default: on in live mode only
+    replan_check: bool | None = None  # the needs_replan watch: off unless True (planner.py)
     replan_min_area: float = 0.02  # changes smaller than this share of the frame never trigger needs_replan
     show_events: bool = True
     # How the planner writes X Y: "auto" (the provider's convention), "pixels"
