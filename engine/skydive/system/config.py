@@ -251,7 +251,10 @@ class Config:
 
     # safety
     risk_threshold: float = 0.6  # normalized 0..1; at or above needs confirmation
-    risk_timeout_s: float = 2.5
+    # A model that looks at a screenshot took 1.4-2.5 s per check in live use
+    # (Haiku); at 2.5 s some timed out, and the offline fallback then scored a
+    # plain Return in the address bar 1.00 and asked. A timeout still asks.
+    risk_timeout_s: float = 6.0
     risk_check: str = "mutating"  # "mutating" | "off"
     # First tier of the risk check: `press #N` on, or `type #N` of one plain
     # line into, an ordinary named text field of the accessibility table

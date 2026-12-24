@@ -203,7 +203,7 @@ deny = ["all"]
 | `act_min_confidence` | `0.6` | Ask when "this"/"that" resolves below this confidence; 0 = off | no |
 | `risk_check` | `mutating` | Risk-check mutating actions, or `off` | no |
 | `risk_threshold` | `0.6` | Risk (0–1) at or above which an action needs confirmation | no |
-| `risk_timeout_s` | `2.5` | Decider time limit for a risk check | no |
+| `risk_timeout_s` | `6.0` | Decider time limit for a risk check (a timeout asks) | no |
 | `risk_fast_path` | `true` | Skip the decider for a press on, or one-line typing into, a named text field | no |
 | `audit_log` | `true` | Hash-chained log of every safety decision | no |
 | `audit_keep_days` | `365` | Remove earlier logs older than this; 0 = keep | no |
