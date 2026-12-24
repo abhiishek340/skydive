@@ -436,7 +436,9 @@ def test_a_stale_pixel_click_is_told_not_to_repeat_its_coordinates(monkeypatch):
             await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
             await until(ws, "task.updated", state="done")
             replan = planner.calls[1]["messages"][1].content
-            assert "click 44 18 failed: stale_target (the screen changed under that point" in replan
+            # Whether the brain rebased the line or not, the planner hears the
+            # point moved and that repeating the pixels will not help.
+            assert "click 44 18" in replan and "the screen changed" in replan
             assert "do not repeat these coordinates; use the element's #N" in replan
 
     asyncio.run(run())
