@@ -762,6 +762,7 @@ def recoverable(error: object, mode: str) -> str | None:
 
 
 APP_QUIT = "The app you shared quit"
+SCREEN_LOCKED = "The screen is locked: SkyDive does not act on a locked Mac"
 
 
 def app_quit(error: object, s: Session) -> bool:
@@ -788,6 +789,12 @@ def client_to_session(at: object, frame: Frame | None) -> float | None:
     if not isinstance(at, (int, float)) or not isinstance(client_ts, (int, float)):
         return None
     return at + (frame.t - client_ts)
+
+
+def screen_locked(state: dict) -> bool:
+    """The client says the screen is locked, or the lock screen is the app in
+    front (macOS reports loginwindow there)."""
+    return state.get("screen_locked") is True or state.get("frontmost_app") == "loginwindow"
 
 
 class SessionBrain(Brain):
@@ -889,6 +896,17 @@ class SessionBrain(Brain):
             self._not_run(cmd)
             if assessment:
                 assessment.cancel()
+            return
+        if cmd.verb in MUTATING and s.mode in ("background", "drive") and screen_locked(s.state):
+            # Seen live: a task opened Chrome and typed while the Mac sat at
+            # the lock screen (frontmost app loginwindow). Nothing acts on a
+            # locked Mac; the task ends and says why.
+            if assessment is not None:
+                assessment.cancel()
+            self._not_run(cmd)
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            self.killswitch.trigger(SCREEN_LOCKED)
             return
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
