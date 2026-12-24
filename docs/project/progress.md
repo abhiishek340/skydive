@@ -3027,3 +3027,53 @@ The recipient check saw only element rows, so a chat app that shows the contact 
 - In Private mode the Windows and Linux clients send the target's title only while it is in front; macOS reads the
   target's focused window whenever AX can. Wayland sends no title.
 - Any title that names the recipient's first name counts, chat window or not (backlog P-14).
+
+### 2026-12-23 — Review follow-ups: P-30 hand-over, run logs beside pruned folders, stale `frontmost_app`
+
+Three defects from a review, each proven by a failing test first and fixed in its own commit.
+
+- **P-30, a hand-over lost saved requests:** a session that waited for the saved queue (an app reconnecting
+  before its old session's close is handled) restored only what fitted beside its own waiting requests
+  (`store.load()[:MAX_QUEUED - len(queue)]`) and then saved its queue over the file. The rule now
+  (`gateway/session.py` `_take_saved_queue`, `storage/queue.py`): a waiting session takes the saved queue only when
+  every saved request fits beside its own (at most `MAX_QUEUED`); until then it stays in line and the file is left
+  as it was (only the owner writes it). It asks again whenever its own queue shrinks and whenever the owner lets go;
+  the store offers the free queue to the sessions in line, in order, until one takes it, so a session first in line
+  without room keeps its place but does not block a later one with room. A session that disconnects leaves the
+  line. What comes back is still paused behind the session's own requests.
+- **Run logs pruned by another folder's rule:** with `runs_dir` set to `data_dir/audit`, the audit retention
+  removed any old `*.jsonl` there, an open run log included (the receipt pictures folder had the same shape).
+  `system/config.py` now refuses a `runs_dir` that is, or sits inside, `data_dir/audit` or
+  `data_dir/receipt-pictures` (resolved: `..`, links, `~`; without case on macOS and Windows), worded like the
+  other `runs_dir` refusals. Defence in depth: `policy/audit.prune` now goes through `system/retention.prune_files`
+  and removes only names shaped like an audit log (`AUDIT_LOG_NAME`: date-time-pid-6 hex `.jsonl`), and receipt
+  pictures prune only their picture ids; run logs already matched only `RUN_LOG_NAME`. The three patterns cannot
+  match one another. Not refused: a `runs_dir` that contains those folders (`data_dir` itself, or `.`, which an
+  existing test keeps valid): no pruner looks below its own folder.
+- **Stale `frontmost_app`:** the brain merged each `client.state` into the previous one, and the macOS client's
+  Codable left a nil `frontmost_app` out, so after the user switched away from the target in Private mode the brain
+  could keep the target's name: the Private Drive Insert check and `WireGate.app()` / `never_touch_rule` then saw it
+  in front. The spec already treated the report as a whole snapshot (`held` and `pointer` required, `window_title`
+  and `ax_focus` absent mean none), so: the brain replaces its state with each report (a field left out is unknown
+  or none; `drive_consent`, a setting, keeps its own handling); the spec and `spec/README.md` say so, and that
+  clients send `frontmost_app` on every report, null included; the macOS `ClientState` encodes `frontmost_app`
+  explicitly as null (other optional fields stay out). The Rust clients already serialized it as null; a test now
+  checks the key is present. The same merge kept `screen_locked: true` after an unlock (the macOS client sends it
+  only while locked), refusing scheduled runs for the rest of the session: fixed by the same change.
+
+**Results** (this Mac; worktree venv `.venv-t`, `SKYDIVE_PYTHON` set to it; every new test failed before its fix):
+
+| Check | Result |
+|---|---|
+| P-30 tests (`engine/tests/gateway/test_queue_persistence.py`, strict xfail now a test of the rule + 5 new) | no hand-over while the saved requests would not fit, file byte for byte unchanged; taken once a request starts or one is dismissed, saved ones paused and the session's own still run in turn; a later session in line with room takes it, never both; a waiting session that disconnects leaves the line; reorder, dismiss, a new request and Stop by a non-owner never write the file |
+| Retention tests (`test_storage_paths.py` 25 new, `test_audit_retention.py` 2 new and names updated, `test_receipt_pictures.py` 1 new) | `runs_dir` in or under `data_dir/audit` or `data_dir/receipt-pictures` refused from the config file, the environment and the command line, also via `..`, a link and `~`; nearby folders still accepted; the audit prune leaves run logs and every other non-audit name; an audit log's own name matches its pattern; the picture prune leaves non-picture names |
+| `client.state` tests (`engine/tests/gateway/test_client_state_snapshot.py`, 8; Swift `clientStateSendsAMissingFrontmostAppAsNull`; Rust `client_state_never_names_another_app` checks the key) | a report without `frontmost_app` (or with null) forgets the earlier name; `never_touch_rule` refuses Private Drive input once the target left the front; a Private Drive Insert is refused over the wire; a missing `screen_locked` means unlocked; every optional field left out is gone; consent survives a report without `drive_consent`; macOS encodes the explicit null and round-trips |
+| Python: whole suite; ruff check, ruff format --check; mypy gate (`make ci-types`) | **6632 passed**, 27 skipped, 2 xfailed (S-18); clean; `types: ok` |
+| Swift: whole suite (`macos/scripts/test.sh`); `make ci-swift-lint` | **953 passed** (322 + 370 + 261); clean |
+| Rust: whole suite (`--test-threads=1`); clippy `-D warnings` (host); `cargo fmt --check` | **446 passed**, 0 failed, 4 ignored; clean; clean |
+
+**Not done or not measured:**
+- The macOS change was not exercised against the live desktop or a running app (testers may not drive the user's
+  apps); the Windows clippy target and `make check-windows` / `check-linux` were not rerun (no Rust source changed,
+  only a test).
+- Older macOS builds still leave a nil `frontmost_app` out; the brain now reads that as unknown, which is safe.
