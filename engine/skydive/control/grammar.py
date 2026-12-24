@@ -845,8 +845,36 @@ class LineParser:
             if stripped:
                 self.prose.append(stripped)
             return []
+        if (split := _enter_split(p, self.count)) is not None:
+            self.count += 2
+            return split
         self.count += 1
         return [p]
+
+
+# Characters that break a line when typed (policy/gate.py LINE_BREAKS).
+_LINE_BREAKS = frozenset("\n\r\x03\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+def _enter_split(p: Parsed, index: int) -> list[Parsed] | None:
+    """`type "amazon.com\\n"`: one line of text and then Enter, as models
+    write a URL or a search. Read as `type "amazon.com"` and `press return`,
+    so the gate judges the Return as a Return (a model watching the screen
+    scores it) instead of asking for every multi-line text. Text with a line
+    break anywhere else is left whole: typing it presses Return mid-text."""
+    if not isinstance(p, Command) or p.verb != "type" or not p.raw.lstrip().lower().startswith(("type ", "write ")):
+        return None
+    text = p.args.get("text")
+    if not isinstance(text, str):
+        return None
+    body = text[:-2] if text.endswith("\r\n") else text[:-1] if text[-1:] in ("\n", "\r") else None
+    if not body or any(ch in _LINE_BREAKS for ch in body):
+        return None
+    typed = Command(
+        verb="type", args={**p.args, "text": body}, raw=f"type {quote(body)}", index=index, source=p.as_written
+    )
+    enter = parse_line("press return", index=index + 1)
+    return [typed, enter] if isinstance(enter, Command) else None
 
 
 def parse_all(
