@@ -680,8 +680,13 @@ class WireSink(Executor):
                 # front now, on the whole screen): never sent, so it cannot
                 # act on the new app or the old one behind it.
                 return ExecResult(cmd, error="stale_target")
-            # The client resolves #N in this table and re-reads the element.
-            item["element"] = dict(table=cmd.args["table"], n=cmd.args["el"])
+            # The client resolves #N in this table and re-reads the element:
+            # the newest table when the same element is listed there (the
+            # client keeps only its last few, and a busy page sends many).
+            table_id, n = cmd.args["table"], cmd.args["el"]
+            if store is not None and isinstance(cmd.args.get("element"), dict):
+                table_id, n = store.current_ref(table_id, n, cmd.args["element"])
+            item["element"] = dict(table=table_id, n=n)
             if cmd.args.get("ax_only"):
                 # The line took the gate's fast path: no click or keys at the
                 # element's centre if AX focus fails (ax_focus_failed).

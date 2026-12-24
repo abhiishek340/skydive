@@ -37,6 +37,9 @@ PROMPT_VALUE_CHARS = 60
 # its first table (it reads AX a little after the session opens: ~100-200 ms
 # measured). Paid once per session at most, and only when no table came yet.
 FIRST_TABLE_WAIT_S = 1.0
+# How far a re-listed element may sit from where the model saw it (frame px)
+# for a line to be sent against the newest table (ElementStore.current_ref).
+REBIND_PX = 4
 # A whole-screen client that sends the frontmost app's tables, naming it.
 SCREEN_TABLES = "ax.elements.screen"
 MAX_OWNERS_KEPT = 16  # tables whose app the store remembers (ElementStore.switched)
@@ -315,6 +318,38 @@ class ElementStore:
         if owner is None:
             return latest.pid is not None
         return owner != (latest.pid, latest.app)
+
+    def current_ref(self, table_id: str, n: int, element: dict) -> tuple[str, int]:
+        """The newest table's id and number for `element` (row `n` of table
+        `table_id`), when that table is older and the newest one, from the
+        same app and frame size, lists exactly one element with the same role
+        and name within REBIND_PX of where it was; else `(table_id, n)`.
+        The client keeps only its last few tables: on a page that keeps
+        changing (seen live on amazon.com, a new table four times a second)
+        the one a line was written against was gone by the time it was sent,
+        and `press #13` failed as stale_target eight times in a row. The
+        client still re-reads the element before acting."""
+        t = self.latest
+        if t is None or t.table == table_id or self.switched(table_id):
+            return table_id, n
+        role, name = element.get("role"), element_name(element)
+        if not role or not name:
+            return table_id, n
+        x, y, w, h = (element.get(k) for k in ("x", "y", "w", "h"))
+        if not all(isinstance(v, int) for v in (x, y, w, h)):
+            return table_id, n
+        same = [
+            (m, e)
+            for m, e in t.elements.items()
+            if e.get("role") == role
+            and element_name(e) == name
+            and all(isinstance(e.get(k), int) for k in ("x", "y", "w", "h"))
+            and abs(e["x"] - x) <= REBIND_PX
+            and abs(e["y"] - y) <= REBIND_PX
+            and abs(e["w"] - w) <= REBIND_PX
+            and abs(e["h"] - h) <= REBIND_PX
+        ]
+        return (t.table, same[0][0]) if len(same) == 1 else (table_id, n)
 
     def receive(self, data: dict) -> None:
         """An `ax.elements` payload: a full table, or `unchanged: true` saying
