@@ -3138,3 +3138,59 @@ app asks for it, and SkyDive never asked.
 - A table is read only when the session has a target app. On the whole screen there is no table, only `ax.query`, so
   a Background run on the whole screen still plans in pixels (its hit test does benefit from the awake tree).
   Pixel `click X Y` lines are not snapped to a listed `#N` the way `point X Y` is (`observer._snap`).
+
+### 2026-12-23 — Anthropic key only: Drive, the screen check, hand-off endings, DeciderRequired
+
+The owner hit these in the app with only an Anthropic key (`anthropic:claude-haiku-5-5`).
+
+**Done:**
+- **The planner's model is the checker when the default has no key (D-012 consequence).** The default safety
+  checker (`openai:gpt-6-luna`) had no key, so the brain used the offline checker: Drive was refused and every
+  Background task ended unverified. The Mac app has no setting for the checker. Now `keys.usable_decider` uses
+  `structured:<planner spec>` when three things hold: the configured checker is the built-in default, its key is
+  missing, and the planner's vendor has a key and takes images (`supports_images`). Otherwise it uses `local`, as
+  before.
+  - A checker the user configured is never replaced. A config that names the default spec counts as the default.
+  - `skydive serve` prints "safety checker: using structured:... (the planner's model): openai:gpt-6-luna has no
+    key". `skydive run` prints the same line, and `skydive doctor` says which checker runs.
+  - `decider_sees_screen` is true for the result. Its calls reach the cost ledger as `decider` lines under the
+    planner's name (P-06).
+  - D-012 records the trade-off: less independent than a separate model, strictly better than the offline checker.
+- **The after-task screen check says why it has no answer.** The check is `step_done`, asked of the safety checker.
+  With `local` (or a text-only model) it never has an answer, so every acting task ends unverified. The ending now
+  says "no safety model that can see the screen is set up, so SkyDive could not check it". A model checker that
+  fails says "the safety model gave no answer about the screen". Before, both read "the screen check gave no
+  answer".
+- **A handed-over open ends with the model's result.** "open chorme" ended its task "done" with "No app or folder
+  by that name: asking the model", and the model ran a second task with the same title. The app's record of the
+  request kept the hand-off note as its outcome. Now the model's turn runs the same task, started again by id:
+  - it stays active through the hand-off;
+  - the hand-off is a note on the task;
+  - the task ends with the model's result.
+
+  If the model's turn cannot start, the task ends with the reason.
+- **DeciderRequired reads plainly on every path.** The instant path builds its brain inside the task, and
+  `task_crashed` wrapped the error as "Unexpected error (DeciderRequired: ...)". `task_crashed` and the hand-off now
+  send the message as it is, with the `decider_required` code. The message no longer asks an Anthropic user for an
+  OpenAI key: "Drive needs a safety model that can see the screen. In Settings > Agent, pick a model that takes
+  images and add its API key, or use Background or Dry Run."
+- **Instant commands' safety checks are metered.** They ran outside any metered run, so a model checker's calls
+  never reached the ledger or the daily cap. They are now charged to the instant task.
+- **Brain messages name the app's tab: Settings > Agent.** Eight messages said "Settings > Models"; the Mac app's tab
+  is Agent (`SettingsTabs.swift`).
+
+**Results** (this Mac; worktree venv `.venv-t`):
+
+| Check | Result |
+|---|---|
+| New Python tests (24) | `models/test_planner_decider.py` (16): fallback with only an Anthropic key; default kept when its key is set; explicit checkers kept; no planner key, keyless planners (fake, ollama, ChatGPT plan, Codex), a planner without images and a typo all fall back to `local`; serve, doctor notes. `control/test_instant_requests.py` (7): handed-over open ends with the model's `done` and `asked` result as one task, never shown finished with the note; the model's turn refused (busy, DeciderRequired) ends the task with why; Drive with `local` gives the plain message for an open and a scroll; an instant command's checks reach the ledger. `agent/test_offline_done.py` (1): a failing model checker's wording. Each failed before its fix |
+| Python: whole suite; ruff check, ruff format --check; mypy gate | **6615 passed**, 27 skipped, 3 xfailed; clean; `types: ok` |
+| Swift, Rust | **not run**: no Swift or Rust file changed |
+
+**Not done or not measured:**
+- No real model was called: the fallback was checked with built (never called) provider objects and scripted
+  planners. The app was not run.
+- Keyless planners never become the checker. With the ChatGPT plan or Local (Ollama), Drive is still refused
+  unless an OpenAI key or another checker is set.
+- The Mac app still has no setting for the safety model (D-012's onboarding note). Insert and MCP `act` checks
+  are still unmetered: they have no task to charge.
