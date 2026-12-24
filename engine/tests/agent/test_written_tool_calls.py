@@ -93,3 +93,27 @@ def test_numbers_for_a_call_with_no_tool_spec_go_bare_and_declared_text_stays_qu
     assert [x for x in lines(text) if x.strip()] == ["inspect 456 90 510 200"]
     typed = '<invoke name="type">\n<parameter name="text">2048</parameter>\n</invoke>\n'
     assert [x for x in lines(typed) if x.strip()] == ['type "2048"']
+
+
+def _prompt_text(call):
+    seen = call["messages"][1].content
+    return seen if isinstance(seen, str) else " ".join(b.get("text", "") for b in seen if isinstance(b, dict))
+
+
+def test_a_turn_of_only_empty_calls_does_not_use_up_the_task_turns():
+    # Seen live: 13 of 434 Sonnet turns in a day were tags with nothing in
+    # them, so the turn ran nothing but still counted; tasks that needed every
+    # turn (Finder, 2048) ran out. Such a turn gives one back, and the model
+    # is told the new total.
+    empty = '<invoke name="click">\n</invoke>\n'
+    brain, provider, _, _ = make([empty, empty, 'done "x"\n'], max_turns=2, early_done_threshold=None)
+    result = asyncio.run(brain.run("click something"))
+    assert result.status == "done", result
+    assert "Turn 3 of 4" in _prompt_text(provider.calls[2])
+
+
+def test_only_two_empty_turns_a_task_are_given_back():
+    empty = '<invoke name="click">\n</invoke>\n'
+    brain, provider, _, _ = make([empty] * 4 + ['done "x"\n'], max_turns=1, early_done_threshold=None)
+    result = asyncio.run(brain.run("click something"))
+    assert result.status == "max_turns" and len(provider.calls) == 3, (result.status, len(provider.calls))

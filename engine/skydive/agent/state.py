@@ -43,6 +43,11 @@ if TYPE_CHECKING:
     from skydive.storage.app_notes import AppNotes
 
 
+# At most this many turns a task are given back for a reply of only empty
+# tool-call tags, so a model that keeps writing them still ends.
+SPARE_EMPTY_TURNS = 2
+
+
 class BrainState:
     """What every role of the brain shares: its collaborators, the run's
     state and the per-turn flags (set in __init__). The role classes
@@ -200,6 +205,9 @@ class BrainState:
         # whether the back-and-forth hint was given (Recovery._scrolled_back_and_forth).
         self._scroll_turns: list[int] = []
         self._scroll_hinted = False
+        # Turns given back for replies that were only empty tool-call tags
+        # (Planner._turn), on top of max_turns: see turn_limit.
+        self._spare_turns = 0
         # The first action line that failed this turn and the client's code
         # for why (stale_target, no_target_app...), and the last turn's: the
         # same line failing the same way turn after turn is stuck, however
@@ -210,6 +218,11 @@ class BrainState:
         self._failed_again: tuple[str, str] | None = None  # a line skipped for that, for the stuck result
 
     # ------------------------------------------------------------------ utils
+    @property
+    def turn_limit(self) -> int:
+        """The task's turns: max_turns plus any given back for empty replies."""
+        return self.cfg.max_turns + self._spare_turns
+
     def _log(self, type_: str, **fields: Any) -> None:
         if self.telemetry:
             self.telemetry.event(type_, **fields)

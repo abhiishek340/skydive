@@ -205,7 +205,7 @@ class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
             await self.ground_target(task, first)
         result = RunResult("max_turns")
         turn = 0
-        while turn < self.cfg.max_turns:
+        while turn < self.turn_limit:
             if self.killswitch.stopped:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
@@ -337,7 +337,7 @@ class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
                     )
                     if self._after_repeat(changes0, result):
                         break
-                    if turn < self.cfg.max_turns:
+                    if turn < self.turn_limit:
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
@@ -374,7 +374,7 @@ class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
-                    if not self.cfg.dry_run and turn < self.cfg.max_turns:
+                    if not self.cfg.dry_run and turn < self.turn_limit:
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."

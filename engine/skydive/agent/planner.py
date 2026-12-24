@@ -12,7 +12,7 @@ from skydive.agent.config import (
     _mono_to_session,
 )
 from skydive.agent.prompts import build_context, system_prompt
-from skydive.agent.state import BrainState
+from skydive.agent.state import SPARE_EMPTY_TURNS, BrainState
 from skydive.agent.tools import COMMAND_TOOLS, EMPTY_CALLS_FEEDBACK, TOOL_HINT, WrittenCalls
 from skydive.control.grammar import (
     MUTATING,
@@ -187,7 +187,7 @@ class Planner(BrainState):
                 task=self.task,
                 frame=frame,
                 turn=turn,
-                max_turns=self.cfg.max_turns,
+                max_turns=self.turn_limit,
                 held=self.executor.held.describe(),
                 confirmed=self.confirmed,
                 feedback=feedback,
@@ -391,6 +391,11 @@ class Planner(BrainState):
                     handle(parser.flush(), self.clock.now(), line_start)
             if written.empty and not n_cmds:
                 self.feedback.append(EMPTY_CALLS_FEEDBACK)
+                if self._spare_turns < SPARE_EMPTY_TURNS and not (self.killswitch.stopped or self.interrupted.is_set()):
+                    # Nothing ran, so the turn is given back (seen live: 13 of
+                    # 434 Sonnet turns in a day, in tasks that then ran out).
+                    self._spare_turns += 1
+                    self._log("spare_turn", turn=turn, spare=self._spare_turns)
             queue.put_nowait(None)
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:
