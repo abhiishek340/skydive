@@ -208,6 +208,10 @@ class BrainState:
         # Turns given back for replies that were only empty tool-call tags
         # (Planner._turn), on top of max_turns: see turn_limit.
         self._spare_turns = 0
+        # Wait-only turns in a row on an unchanged screen, and whether the
+        # model was told nothing is loading (Recovery._waited_on_a_still_screen).
+        self._still_waits = 0
+        self._still_wait_hinted = False
         # The first action line that failed this turn and the client's code
         # for why (stale_target, no_target_app...), and the last turn's: the
         # same line failing the same way turn after turn is stuck, however

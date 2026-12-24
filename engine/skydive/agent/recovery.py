@@ -16,6 +16,13 @@ from skydive.control.grammar import (
 _SCROLL = re.compile(r"^scroll\s+-?\d+\s+-?\d+\s+(-?\d+)\s+(-?\d+)\s*$")
 # Turns of scrolls in alternating directions before the model is told.
 BACK_AND_FORTH_TURNS = 4
+# Wait-only turns in a row, with the screen unchanged, before the model is
+# told nothing is loading (Recovery._waited_on_a_still_screen).
+STILL_WAIT_TURNS = 2
+STILL_WAIT_HINT = (
+    "You have waited for several turns and the screen did not change: nothing is loading. Act on what is "
+    "shown now, or answer from it."
+)
 BACK_AND_FORTH_HINT = (
     "You have scrolled back and forth for several turns. Write what you have already found as note lines, "
     "then answer or finish; scroll only toward something you have not seen yet."
@@ -94,6 +101,7 @@ class Recovery(BrainState):
         the same scroll down a page, that keeps changing the screen is making
         progress, not stuck."""
         acts = self._turn_actions
+        self._waited_on_a_still_screen(changes0)
         if not acts:
             return False  # a turn without actions (say, wait) neither repeats nor resets
         # Counted, not timed: a changed frame pushed during the turn can carry
@@ -133,6 +141,21 @@ class Recovery(BrainState):
                 "skipped."
             )
         return False
+
+    def _waited_on_a_still_screen(self, changes0: int | None) -> None:
+        """Seen live on Google Flights: `wait 5000` for five turns while the
+        element list stayed the same; the results were already on screen.
+        After STILL_WAIT_TURNS wait-only turns with no change the model is
+        told once that nothing is loading."""
+        moved = changes0 is not None and self.ring.changes > changes0
+        if self._turn_verbs == {"wait"} and not moved:
+            self._still_waits += 1
+        else:
+            self._still_waits = 0
+        if self._still_waits >= STILL_WAIT_TURNS and not self._still_wait_hinted:
+            self._still_wait_hinted = True
+            self.feedback.append(STILL_WAIT_HINT)
+            self._log("hint", kind="still_wait", turns=self._still_waits)
 
     def _scrolled_back_and_forth(self, acts: list[str]) -> None:
         """Tell the model, once, when its last turns scrolled in alternating
