@@ -104,7 +104,34 @@ git -C /tmp/freefall-upstream fetch origin '+refs/pull/*/head:refs/upstream-pr/*
 
 | Symptom | Fix |
 |---|---|
-| Permissions lost after a rebuild | Ad-hoc signatures change each build: rebuild with `make app-stable` and grant the permissions once more; later `make app-stable` builds keep them |
+| Permissions lost after a rebuild | Ad-hoc signatures change each build: see [When a rebuild drops Accessibility](#when-a-rebuild-drops-accessibility) |
 | App cannot find its engine | Run `make app` from the repository root, then Retry. Log: `~/Library/Logs/SkyDive/brain.log` |
 | `~/.skydive` refused as shared | `chmod 700 ~/.skydive` |
 | "brain could not prove it is the one SkyDive started" | Another program holds port 8765: quit it, or restart it with `skydive serve` |
+
+### When a rebuild drops Accessibility
+
+macOS ties Accessibility (and Screen Recording) to the app's signature. A
+self-signed or ad-hoc build gets a new one each time, so the rebuilt
+SkyDive.app can lose the permission while System Settings still shows
+SkyDive as on. Without it SkyDive can't read buttons, fields or what has
+focus in other apps: the agent works from pixels and asks before every Return.
+
+How you can tell:
+
+- The popover shows "SkyDive can't read other apps. Turn on Accessibility for SkyDive".
+- Each task starts with the note "Accessibility is off for SkyDive, so it can't see buttons or what has focus and will ask more; turn it on in System Settings."
+- The run log's `client_hello` lists no `ax.elements`.
+
+To fix it:
+
+1. Click **Open Settings…** on the notice. It opens System Settings > Privacy & Security > Accessibility.
+2. If SkyDive is in the list, select it and remove it with **−**: that entry belongs to the old build. Turning it off and on again isn't enough.
+3. Add the new build with **+** (`macos/build/SkyDive.app`), or click **Open Settings…** again so macOS lists it, then turn it on.
+4. Do the same for Screen Recording if the popover asks for it. Input Monitoring is only needed for Esc twice to stop Background tasks. macOS may ask you to quit and reopen SkyDive for Screen Recording.
+5. Wait a few seconds. The notice goes, and SkyDive opens a new session (after the running task, if there is one), so the brain gets element tables again.
+
+If the list still looks wrong, reset SkyDive's entry and grant it again:
+`tccutil reset Accessibility ai.skydive.app`.
+
+To stop this happening, build with `make app-stable`. It signs with a local identity, so later builds keep the permissions you granted.
