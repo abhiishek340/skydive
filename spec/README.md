@@ -180,7 +180,17 @@ into on its own).
   such tables only from a client that declares the capability, refuses one
   that names a never-touch app, refuses an element line written against an
   earlier app's table, and shows the app's name with the table. The macOS
-  client declares it when it captures; the Windows and Linux clients do not.
+  client declares it when it captures and Accessibility is on; the Windows
+  and Linux clients do not.
+- Accessibility (macOS): without it the macOS client can read no element,
+  focus or password field, so it declares none of `ax.query`, `ax.elements`,
+  `ax.elements.screen` and `secure_rects`, sends no `ax.elements` table (not
+  even an empty one) and no `client.state` `ax_focus`. When Accessibility
+  comes or goes after `session.create`, the app opens a new session (after
+  the running task), since capabilities are read only from `session.create`.
+  For a macOS session without `ax.elements` (whole screen or target app) the
+  brain starts each planned task with one note saying Accessibility is off;
+  Windows and Linux sessions never get it.
 - A client without UI denies every `confirm.request`.
 - While a task runs, a client sends a frame at least every second or two (an
   unchanged screen too). With no new frame for 10 s the brain stops the task

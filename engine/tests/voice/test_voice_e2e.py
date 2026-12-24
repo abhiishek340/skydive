@@ -19,6 +19,7 @@ import pytest
 from brain_host import as_brain_host
 from test_voice_local import offline, whisper  # noqa: F401  (fixtures)
 
+from skydive.gateway.session import ACCESSIBILITY_OFF_NOTE
 from skydive.models.deciders.local import LocalDecider
 from skydive.models.providers.fake import FakeProvider
 from skydive.system.config import Config
@@ -305,7 +306,8 @@ def test_the_offline_decider_never_reports_done_as_verified(offline, whisper, mo
         return c.of("task.updated")[-1]
 
     last = wire(local("en"), body, monkeypatch, verifier=False)
-    assert last["state"] == "stopped" and last["notes"] == ["typed hello"]
+    # A Mac client that sends no element tables (no `ax.elements`): the task says why first.
+    assert last["state"] == "stopped" and last["notes"] == [ACCESSIBILITY_OFF_NOTE, "typed hello"]
 
 
 @pytest.mark.parametrize("lang", ["en", "fr", "ar"])

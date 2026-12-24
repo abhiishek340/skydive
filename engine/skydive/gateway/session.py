@@ -162,6 +162,12 @@ QUEUE_RESTORE = "queue_restore"
 # The client reports the password fields of each frame (media.frame.meta
 # secure_rects): only then can a frame be cleared for a receipt picture (P-25).
 SECURE_RECTS = "secure_rects"
+# A Mac client declares `ax.elements` only while it has Accessibility: without
+# it no button, field or focus can be read, so every planned task says why.
+ACCESSIBILITY_OFF_NOTE = (
+    "Accessibility is off for SkyDive, so it can't see buttons or what has focus and will ask more;"
+    " turn it on in System Settings."
+)
 # Longest request text (typed, spoken, replayed): longer is never a request,
 # and it would reach the model, the task list and History whole.
 MAX_REQUEST_CHARS = 10000
@@ -1075,6 +1081,15 @@ class Session:
         if key.startswith("ax_"):  # only an ax.query's reply: never a command's acknowledgement
             self.resolve(key, d)
 
+    def accessibility_note(self) -> str | None:
+        """The sentence a planned task starts with when this is a Mac client
+        that sends no element tables (`ax.elements` missing: SkyDive.app
+        declares it only while it has Accessibility). Never for Windows or
+        Linux clients, nor a local session."""
+        if self.local or "ax.elements" in self.capabilities or resolve_platform(self.platform) != "macos":
+            return None
+        return ACCESSIBILITY_OFF_NOTE
+
     def takes_tables(self) -> bool:
         """Whether this session takes `ax.elements` tables: from a client bound
         to one target app (they hold that app's elements and nothing else), or
@@ -1643,6 +1658,8 @@ class Session:
             self.task_mode = None
             raise
         t = self.task_service.begin(text, key=key or queued, user=user)
+        if note := self.accessibility_note():
+            self.tasks.note(note, t.id)
         b.cost_task = f"{self.id}:{t.id}"
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
