@@ -1784,7 +1784,9 @@ class Session:
                 if intent.kind == "undo":
                     b.journal = None  # the undo itself is not a step to undo
                 await self.publish_tasks()
-                await b.raw(lines)
+                # A model safety checker's calls are charged to this task (P-06).
+                with metering(self.meter, f"{self.id}:{t.id}"):
+                    await b.raw(lines)
                 if intent.kind == "undo":
                     self.undo_ran(b)
             # Typed text is masked: History never keeps what was typed (dictation included).
@@ -1814,7 +1816,8 @@ class Session:
         except Exception as exc:
             handoff = False
             await self.task_crashed(t, exc)
-        if not handoff:
+        if not handoff:  # else the model's turn notes the task's whole cost
+            self._note_cost(t)
             self.task_service.end(t.id)
         await self.publish_tasks()
         await self.label("Listening")

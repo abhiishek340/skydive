@@ -12,6 +12,7 @@ from test_instant import NoNetwork, ack, client, send, until
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, parse_line
 from skydive.gateway.session import Refused
+from skydive.system.config import Config
 
 # ------------------------------------------------------------------ grammar
 # Each phrasing and the one line it runs (macOS keys, pointer at 10,10 on a
@@ -739,3 +740,34 @@ def test_drive_without_a_screen_checker_says_so_plainly(monkeypatch, text):
     assert end == {"status": "error", "reason": DeciderRequired.MESSAGE}
     assert "Unexpected" not in DeciderRequired.MESSAGE and "OpenAI" not in DeciderRequired.MESSAGE
     assert "Settings > Agent" in DeciderRequired.MESSAGE  # the Mac app's tab (SettingsTabs.swift)
+
+
+def test_an_instant_commands_safety_checks_are_charged_to_its_task(monkeypatch, tmp_path):
+    """With a model as the safety checker (the planner's own, D-012), the
+    checks an instant command makes are model calls: they reach the cost
+    ledger, charged to the task, like a planned task's (P-06). Before: they
+    ran outside any metered run and were never counted."""
+    from skydive.models.costs import CostMeter, report
+    from skydive.models.deciders.fake import FakeDecider
+
+    NoNetwork(monkeypatch)
+
+    class Billed(FakeDecider):
+        name = "structured:x:priced"
+
+        async def decide(self, questions, **kw):
+            report("x:priced", 300, 20, kind="decider")
+            return await super().decide(questions, **kw)
+
+    monkeypatch.setattr("skydive.gateway.session.get_decider", lambda spec, cfg=None: Billed({"risk": 0}))
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            s.meter = CostMeter(Config(costs={"x:priced": {"input": 2.0, "output": 10.0}}), tmp_path / "c.jsonl")
+            await send(ws, "input.text.append", text="Can you open youtube.com?")
+            await ack_all(ws, s)
+            return s.id, s.meter.task_total(f"{s.id}:1"), s.tasks.notes(1)
+
+    sid, (usd, tin, tout), notes = asyncio.run(run())
+    assert tin > 0 and tout > 0 and usd > 0
+    assert any(n.startswith("Cost") or "$" in n for n in notes), notes  # the task says what it cost
