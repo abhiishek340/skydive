@@ -124,7 +124,9 @@ async def _run_task(args: argparse.Namespace, cfg: Config) -> int:
         return 2
     decider_spec = usable_decider(cfg)
     if decider_spec != cfg.decider:
-        out(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
+        from skydive.interfaces.commands.serve import decider_note
+
+        out(decider_note(cfg.decider, decider_spec))
     try:
         decider = get_decider(decider_spec, cfg)
     except ValueError as exc:  # a spec without a model, or a decider missing from this build

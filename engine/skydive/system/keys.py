@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-from skydive.system.config import Config, split_spec
+from skydive.system.config import DEFAULT_DECIDER, Config, split_spec
 
 # The env var named in fixes and notes for each keyed vendor.
 KEY_ENV_FOR = {
@@ -78,11 +78,39 @@ def vendor_has_key(cfg: Config, spec: str) -> bool:
     return vendor is None or cfg.api_key(vendor) is not None
 
 
+def planner_decider(cfg: Config) -> str | None:
+    """`structured:<planner spec>` when the planner can be the safety checker:
+    its vendor needs a key and has one, and it takes images. None otherwise.
+
+    Keyless planners never qualify: scripted fakes replay fixed lines, a local
+    server may run a text-only model, and the ChatGPT plan signs in by itself."""
+    from skydive.models.deciders import unknown_decider
+    from skydive.models.providers import get_provider
+
+    vendor = key_vendor(cfg.provider)
+    if vendor is None or cfg.api_key(vendor) is None:
+        return None
+    spec = f"structured:{cfg.provider}"
+    if unknown_decider(spec, cfg):
+        return None
+    try:
+        provider = get_provider(cfg.provider, cfg)
+    except Exception:  # a spec without a model, a vendor missing from this build
+        return None
+    return spec if getattr(provider, "supports_images", False) is True else None
+
+
 def usable_decider(cfg: Config, spec: str | None = None) -> str:
-    """The decider spec to run: `spec` (default cfg.decider), or the offline
-    'local' checker when its key is missing."""
-    spec = spec or cfg.decider
-    return spec if vendor_has_key(cfg, spec) else "local"
+    """The decider spec to run: `spec` (default cfg.decider) when its key is
+    set. Without it: for the built-in default only, the planner's own model
+    (planner_decider, D-012); otherwise the offline 'local' checker. A
+    decider the user chose is never swapped for another company's model."""
+    chosen = spec or cfg.decider
+    if vendor_has_key(cfg, chosen):
+        return chosen
+    if spec is None and chosen == DEFAULT_DECIDER and (planner := planner_decider(cfg)):
+        return planner
+    return "local"
 
 
 # SkyDive.app: provider names in Settings -> brain vendor. Keys live in the

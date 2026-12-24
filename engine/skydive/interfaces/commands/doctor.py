@@ -24,7 +24,15 @@ if TYPE_CHECKING:
     import httpx
 
 from skydive.models.providers import unknown_vendor
-from skydive.system.keys import APP_ID, APP_PROVIDERS, KEY_ENV_FOR, app_keychain_service, key_vendor, vendor_has_key
+from skydive.system.keys import (
+    APP_ID,
+    APP_PROVIDERS,
+    KEY_ENV_FOR,
+    app_keychain_service,
+    key_vendor,
+    usable_decider,
+    vendor_has_key,
+)
 
 DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
@@ -368,10 +376,18 @@ def doctor_notes(cfg: Config) -> list[str]:
     """Things that work but could be better. Not problems."""
     notes = []
     if not vendor_has_key(cfg, cfg.decider):
-        notes.append(
-            f"The safety checker {cfg.decider} has no key, so SkyDive uses the offline 'local' checker. "
-            "That works; set OPENAI_API_KEY for a smarter one."
-        )
+        used = usable_decider(cfg)
+        if used == "local":
+            notes.append(
+                f"The safety checker {cfg.decider} has no key, so SkyDive uses the offline 'local' checker. "
+                "That works, but Drive is refused and finished tasks cannot be checked on screen; set "
+                "OPENAI_API_KEY, or use a model that takes images, for a checker that sees the screen."
+            )
+        else:
+            notes.append(
+                f"The safety checker {cfg.decider} has no key, so SkyDive checks with {used}, the planner's "
+                "own model. A separate model (OPENAI_API_KEY) would be a more independent check."
+            )
     return notes
 
 

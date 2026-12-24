@@ -160,6 +160,19 @@ the first SkyDive commit on top of `736c837`.
   - Dry-run and Guide are unchanged.
 
   Implemented in M5 (T5.3), with the existing tests that encode the upstream design migrated.
+- **Consequence: the planner's model as the checker (2026-12-23).** The Mac app has no setting for the safety
+  model, and the default one is OpenAI's. An owner with only an Anthropic key was refused Drive, and every
+  Background task ended unverified. Now, when the default checker has no key, the brain uses the planner's own
+  model as the checker (`structured:<planner spec>`) if the planner's vendor has a key and the model takes images.
+  Otherwise it uses the offline checker, as before. A checker the user configured is never replaced. The brain
+  prints which checker it uses when it starts.
+  - Planner and checker from the same vendor, often the same model, are less independent than a separate model:
+    they can share blind spots, and a page that misleads the planner may mislead the check too.
+  - It is still strictly better than the offline checker, which cannot see the screen at all. That model already
+    receives the screen, so no new company sees it.
+  - A separate checker (`decider = "openai:gpt-6-luna"` with its key) remains the stronger setup.
+  - Keyless planners never become the checker: scripted fakes, local servers that may run a text-only model, and
+    the ChatGPT plan.
 
 ## D-015 — Local repository rebuilt with only SkyDive's own commits (Accepted 2026-12-15, owner)
 

@@ -207,11 +207,15 @@ RUNS_IN_DATA_DIR = "@data_dir/runs"
 AUDIT_FOLDER = "audit"  # the audit logs (policy/audit.py)
 PICTURES_FOLDER = "receipt-pictures"  # receipt pictures (storage/pictures.py)
 
+# The safety checker when none is configured. Without its key, the planner's
+# own model checks the screen when it can (keys.usable_decider, D-012).
+DEFAULT_DECIDER = "openai:gpt-6-luna"
+
 
 @dataclass
 class Config:
     provider: str = "openrouter:google/gemini-3.1-flash-lite"
-    decider: str = "openai:gpt-6-luna"
+    decider: str = DEFAULT_DECIDER
     dry_run: bool = True
 
     # capture

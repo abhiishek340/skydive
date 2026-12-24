@@ -179,7 +179,7 @@ deny = ["all"]
 |---|---|---|---|
 | **Models** | | | |
 | `provider` | `openrouter:google/gemini-3.1-flash-lite` | Planner, `vendor:model` | no |
-| `decider` | `openai:gpt-6-luna` | Fast yes/no model: `local`, `openai:<model>`, `structured:<provider>`, `jev`, `nemotron`. `local` is offline but cannot see the screen: done is unverified, Drive is refused, clicks/presses/links ask in Background | no |
+| `decider` | `openai:gpt-6-luna` | Fast yes/no model: `local`, `openai:<model>`, `structured:<provider>`, `jev`, `nemotron`. Left at the default with no OpenAI key, the planner's own model checks (`structured:<provider>`) when its key is set and it takes images, else `local` (D-012). `local` is offline but cannot see the screen: done is unverified, Drive is refused, clicks/presses/links ask in Background | no |
 | `fallback` | `[]` | Planners tried in order on 429, 5xx, timeout or refused connection, before any reply | no |
 | `presets.<name>` | — | OpenAI-compatible gateway: `base_url`, `key_env`, optional `coordinate_space`, `headers`, `payload`. Use as `--provider <name>:<model>` | no |
 | `base_urls.<vendor>` | built in | Endpoint per vendor (also `SKYDIVE_<VENDOR>_BASE_URL`). Cleartext `http://` only to loopback unless `SKYDIVE_ALLOW_CLEARTEXT_BASE_URL=1` | no |

@@ -16,6 +16,15 @@ from skydive.system.config import Config, split_spec
 from skydive.system.keys import APP_KEYS_ENV, KEY_ENV_FOR, key_vendor, usable_decider, vendor_has_key
 
 
+def decider_note(configured: str, used: str) -> str:
+    """Why the safety checker that runs is not the configured one, for
+    `skydive serve` and `skydive run` (keys.usable_decider)."""
+    if used == "local":
+        return f"safety checker {configured} has no key, using the offline 'local' checker"
+    # The planner's own model (D-012): it already sees the screen.
+    return f"safety checker: using {used} (the planner's model): {configured} has no key"
+
+
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
     from skydive.models.deciders import unknown_decider
@@ -26,7 +35,7 @@ def serve_notes(cfg: Config) -> list[str]:
         notes.append(f"safety checker {cfg.decider} is refused: {why}: using the offline 'local' checker")
         cfg.decider = "local"
     elif (decider := usable_decider(cfg)) != cfg.decider:
-        notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
+        notes.append(decider_note(cfg.decider, decider))
         cfg.decider = decider
     if (
         not vendor_has_key(cfg, cfg.stt)
