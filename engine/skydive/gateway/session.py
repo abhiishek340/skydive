@@ -1693,15 +1693,19 @@ class Session:
     async def task_crashed(self, t: Task, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Failed"."""
         # SkyDive's own plain-word failures read as they are; anything else
-        # is named (`Type: message`) instead of a bare "Failed".
-        plain = isinstance(exc, (Refused, NoFreshFrame, ScreenFeedStopped))
+        # is named (`Type: message`) instead of a bare "Failed". Drive with
+        # no screen checker (D-012) keeps its own code, as at task start.
+        plain = isinstance(exc, (Refused, NoFreshFrame, ScreenFeedStopped, DeciderRequired))
         message = sentence(
             redact(str(exc)) if plain else f"Unexpected error ({redact(f'{type(exc).__name__}: {exc}')})"
         )
         message = message[:300]
         self.task_service.fail(t.id, message)
         log(f"task {t.id} failed: {message}")
-        await self.emit("error", code="task", message=message)
+        if isinstance(exc, DeciderRequired):
+            await self.emit("error", code="decider_required", message=message)
+        else:
+            await self.emit("error", code="task", message=message)
 
     # ------------------------------------------------------- instant commands
     INSTANT_ERRORS = {

@@ -574,9 +574,12 @@ def plain_line(text: str) -> bool:
 class DeciderRequired(ValueError):
     """Drive mode needs a safety model that can see the screen (D-012)."""
 
+    # Settings > Agent is the Mac app's model tab (SettingsTabs.swift). With
+    # no OpenAI key, a keyed planner that takes images is the checker
+    # (keys.usable_decider), so any such model works, not only OpenAI's.
     MESSAGE = (
-        "Drive needs a safety model that can see the screen. Add one (an OpenAI key in Settings > Models "
-        "works), or use Background or Dry-run."
+        "Drive needs a safety model that can see the screen. In Settings > Agent, pick a model that takes "
+        "images and add its API key, or use Background or Dry Run."
     )
 
     def __init__(self, message: str = MESSAGE):

@@ -626,3 +626,25 @@ def test_a_blocked_instant_type_ending_masks_its_text(monkeypatch):
     assert "did not run" in message
     for words in [end["reason"], *said]:
         assert "rm -rf" not in words, words
+
+
+@pytest.mark.parametrize("text", ["Can you open youtube.com?", "scroll down"])
+def test_drive_without_a_screen_checker_says_so_plainly(monkeypatch, text):
+    """Before: an instant command in Drive with no safety model that sees the
+    screen ended "Unexpected error (DeciderRequired: ...)"."""
+    from skydive.policy.gate import DeciderRequired
+
+    NoNetwork(monkeypatch)
+
+    async def run():
+        async with client("drive", decider="local") as (ws, s):
+            await send(ws, "input.text.append", text=text)
+            err = await until(ws, "error")
+            await s.job
+            return err, last_ending(s)
+
+    err, end = asyncio.run(run())
+    assert err == {"code": "decider_required", "message": DeciderRequired.MESSAGE}
+    assert end == {"status": "error", "reason": DeciderRequired.MESSAGE}
+    assert "Unexpected" not in DeciderRequired.MESSAGE and "OpenAI" not in DeciderRequired.MESSAGE
+    assert "Settings > Agent" in DeciderRequired.MESSAGE  # the Mac app's tab (SettingsTabs.swift)
