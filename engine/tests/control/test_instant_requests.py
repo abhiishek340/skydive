@@ -11,6 +11,7 @@ from test_instant import NoNetwork, ack, client, send, until
 
 from skydive.control import quick_commands as instant
 from skydive.control.grammar import Command, parse_line
+from skydive.gateway.session import Refused
 
 # ------------------------------------------------------------------ grammar
 # Each phrasing and the one line it runs (macOS keys, pointer at 10,10 on a
@@ -448,9 +449,9 @@ def test_a_failed_open_goes_to_the_model_when_one_is_ready(monkeypatch, text):
             await ack(ws, c, ok=False, error="open_not_found")
             await until(ws, "computer.label.updated", label="Thinking")
             await ack_all(ws, s)
-            first, last = list(s.task_service.endings.values())
-            assert first["reason"] == "No app or folder by that name: asking the model"
-            assert last["status"] == "done"
+            # One task: the model's turn ran the request's own task.
+            (only,) = s.task_service.endings.values()
+            assert only["status"] == "done" and "asking the model" not in only["reason"]
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna"]
@@ -532,7 +533,7 @@ def test_a_request_queued_behind_the_open_runs_after_the_models_turn(monkeypatch
             await s.job
             assert order[0].startswith("say ") and order[-1] == "scroll 64 48 0 360", order
             titles = [s.tasks.get(i).title for i in s.task_service.endings]
-            assert titles == ["can you open chorme", "can you open chorme", "scroll down"], titles
+            assert titles == ["can you open chorme", "scroll down"], titles
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna"]
@@ -626,6 +627,96 @@ def test_a_blocked_instant_type_ending_masks_its_text(monkeypatch):
     assert "did not run" in message
     for words in [end["reason"], *said]:
         assert "rm -rf" not in words, words
+
+
+def task_updates(s):
+    """Every task.updated the session sends, as it is sent."""
+    updates, emit = [], s.emit
+
+    async def recording(kind, **data):
+        if kind == "task.updated":
+            updates.append(data)
+        await emit(kind, **data)
+
+    s.emit = recording
+    return updates
+
+
+@pytest.mark.parametrize(
+    ("reply", "status", "reason"),
+    [
+        (ACTS, "done", "Opened Google Chrome"),
+        ('say "There is no app called chorme"\n', "asked", "There is no app called chorme"),
+    ],
+    ids=["done", "asked"],
+)
+def test_a_handed_over_open_ends_with_the_models_result(monkeypatch, reply, status, reason):
+    """Before: the request's task ended "done" with the hand-off note ("No
+    app or folder by that name: asking the model") and the model's result went
+    to a second task with the same title. Now the request is one task, still
+    running while the model works, and it ends with the model's result."""
+    built = planner(monkeypatch, reply)
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            updates = task_updates(s)
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, c, ok=False, error="open_not_found")
+            await until(ws, "computer.label.updated", label="Thinking")
+            await ack_all(ws, s)
+            await asyncio.sleep(0.05)
+            return s.task_service.endings, updates, [t.title for t in s.tasks.list()]
+
+    endings, updates, titles = asyncio.run(run())
+    assert built == ["openai:gpt-6-luna"]
+    assert titles == ["can you open chorme"]  # one task, not two
+    assert list(endings.values()) == [{"status": status, "reason": reason}]
+    # It never showed as finished in between, with the hand-off note as its ending.
+    assert [u.get("ending") for u in updates if u["state"] in ("done", "stopped")] == [
+        {"status": status, "reason": reason}
+    ]
+    assert any("asking the model" in n for n in updates[-1]["notes"])  # the note stays, as a note
+
+
+def _refusals():
+    from skydive.policy.gate import DeciderRequired
+
+    return [
+        (
+            Refused("Busy with a task: stop it first"),
+            "instant",
+            "“can you open chorme” did not run: Busy with a task: stop it first",
+        ),
+        (DeciderRequired(), "decider_required", DeciderRequired.MESSAGE),  # plain, never wrapped
+    ]
+
+
+@pytest.mark.parametrize(("exc", "code", "message"), _refusals(), ids=["busy", "decider_required"])
+def test_a_handed_over_open_the_model_cannot_start_ends_with_why(monkeypatch, exc, code, message):
+    """The model's task could not start (another request took the turn, no
+    screen checker in Drive...): the request ends with that reason, never
+    "done" with the hand-off note."""
+    planner(monkeypatch)
+
+    async def run():
+        async with client("background", decider="fake") as (ws, s):
+            await send(ws, "input.text.append", text="can you open chorme")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+
+            async def refuse(*a, **kw):
+                raise exc
+
+            s.start = refuse
+            await ack(ws, c, ok=False, error="open_not_found")
+            err = await until(ws, "error", code=code)
+            await asyncio.sleep(0.05)
+            return err, s.task_service.endings, s.turn_busy(), s.task_service.current
+
+    err, endings, busy, current = asyncio.run(run())
+    assert err["message"] == message
+    assert list(endings.values()) == [{"status": "error", "reason": message}]
+    assert not busy and current is None
 
 
 @pytest.mark.parametrize("text", ["Can you open youtube.com?", "scroll down"])

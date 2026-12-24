@@ -1522,7 +1522,8 @@ class Session:
         stays behind the user's window.
 
         A user's new request while a task runs waits in the queue (T11.1);
-        `queued` is its task id when the queue starts it.
+        `queued` is its task id when the queue starts it, or when a failed
+        instant open hands its task to the model (_hand_over).
 
         `mode` is this task's own: the session's mode is back when it ends.
         `pointer` is where the request was made (push to talk, {x, y} global
@@ -1789,8 +1790,10 @@ class Session:
             # Typed text is masked: History never keeps what was typed (dictation included).
             self.tasks.note("instant: " + mask_inputs("; ".join(b.confirmed)), t.id)
             if (why := self._instant_failure(b, lines)) and retry and self._hand_to_model(why):
+                # The model's turn runs this same task (_hand_over): it stays
+                # active and ends with the model's result. This is only a note.
                 handoff = True
-                self.task_service.ended(t.id, "done", "No app or folder by that name: asking the model")
+                self.tasks.note("No app or folder by that name: asking the model", t.id)
             elif why:
                 self.task_service.stopped.add(t.id)
                 message = f"“{mask_inputs(t.title)[:80]}” did not run: {why}"[:300]  # typed text masked
@@ -1809,8 +1812,10 @@ class Session:
         except TimeoutError:
             await self._timed_out(t)
         except Exception as exc:
+            handoff = False
             await self.task_crashed(t, exc)
-        self.task_service.end(t.id)
+        if not handoff:
+            self.task_service.end(t.id)
         await self.publish_tasks()
         await self.label("Listening")
         self._task_mode_over(asyncio.current_task())  # the session's mode for what follows
@@ -1863,16 +1868,37 @@ class Session:
         if self.stops != stops:
             # Esc between the failed open and the model's turn: the user
             # stopped this request, so the model never starts it.
+            self.task_service.stopped.add(task_id)
             self.task_service.ended(task_id, "stopped", "Stopped by you")
+            self._end_handed_over(task_id)
             await self.publish_tasks()
             return
         try:
-            await self.start(text, mode, decider=decider, user=user, pointer=pointer, instant_ok=False, front=front)
+            # The same task (`queued`: started again by id), so its ending is
+            # the model's result, not the hand-off.
+            await self.start(
+                text, mode, decider=decider, user=user, pointer=pointer, instant_ok=False, front=front, queued=task_id
+            )
         except Exception as exc:
-            message = f"“{text[:80]}” did not run: {redact(str(exc))}"[:300]
+            plain = isinstance(exc, DeciderRequired)
+            message = redact(str(exc)) if plain else f"“{text[:80]}” did not run: {redact(str(exc))}"
+            message = message[:300]
             log(f"instant handoff: {message}")
-            await self.emit("error", code="instant", message=message)
+            self.task_service.fail(task_id, message)
+            self._end_handed_over(task_id)
+            await self.publish_tasks()
+            if plain:
+                await self.emit("error", code="decider_required", message=message)
+            else:
+                await self.emit("error", code="instant", message=message)
             self.queue_next()
+
+    def _end_handed_over(self, task_id: int) -> None:
+        """A handed-over request that the model's turn never took: it ends
+        here. Another task may own the turn by now; it keeps it."""
+        self.tasks.done(task_id)
+        if self.task_service.current == task_id:
+            self.task_service.current = None
 
     def undo_lines(self, plain: list[str]) -> list[str]:
         """The lines "undo" runs (T8.5): the journal's decision, or `plain`

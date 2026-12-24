@@ -497,9 +497,10 @@ def test_an_open_with_no_such_app_goes_to_the_model(monkeypatch):
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])  # the model's done line
             await until(ws, "task.updated", title="can you open chorme", state="done")
             await asyncio.wait_for(s.job, 3)
-            endings = list(s.task_service.endings.values())
-            assert endings[0]["reason"].startswith("No app or folder by that name")
-            assert endings[-1]["status"] == "done"
+            # One task, ended by the model's turn; the hand-off is only a note.
+            (ending,) = s.task_service.endings.values()
+            assert ending["status"] == "done" and not ending["reason"].startswith("No app or folder")
+            assert any(n.startswith("No app or folder by that name") for n in s.tasks.notes(1))
 
     asyncio.run(run())
     assert built == ["openai:gpt-6-luna"]
