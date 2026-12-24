@@ -339,11 +339,11 @@
     },
     "ClientState": {
       "x-events": ["client.state"], "x-direction": "client-to-brain", "x-swift": "ClientState",
-      "description": "Sent on change. With a target app, frontmost_app is the target's name or null: another app's name is never sent, nor another app's window_title.",
+      "description": "Sent on change. Each report is the client's whole state and replaces the one before: an optional field left out means none or unknown, never the earlier report's value (drive_consent alone, a setting, stays as it was when left out). With a target app, frontmost_app is the target's name or null: another app's name is never sent, nor another app's window_title.",
       "type": "object", "required": ["held", "pointer"], "additionalProperties": false,
       "properties": {
         "held": {"type": "array", "items": {"type": "string"}},
-        "frontmost_app": {"type": ["string", "null"]},
+        "frontmost_app": {"type": ["string", "null"], "description": "The app in front, or null when there is none to name (with a target app: the target is not in front). Clients send it on every report, null included; a report without it means the same as null: the app in front is unknown."},
         "pointer": {"type": "object", "required": ["x", "y"], "additionalProperties": false,
                     "properties": {"x": {"type": "number"}, "y": {"type": "number"}}},
         "drive_consent": {"type": "boolean"},

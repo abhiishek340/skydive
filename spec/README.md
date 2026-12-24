@@ -93,6 +93,11 @@ into on its own).
 - Accessibility reads only the bound target. Secure text fields and everything
   under them are never read or listed. Another app's name never goes to the
   brain (`client.state.frontmost_app` is the target's name or null).
+- Each `client.state` is the client's whole state and replaces the one
+  before: an optional field left out means none or unknown, never the earlier
+  report's value. Clients send `frontmost_app` on every report, as null when
+  there is no app to name; a report without it means the same as null.
+  `drive_consent` is a setting: a report without it leaves consent as it was.
 - `client.state.window_title` (optional, P-14) is the focused window's title of
   the target app (the frontmost app without one), cleaned and at most 200
   characters. A client never sends a never-touch app's title, nor in Private

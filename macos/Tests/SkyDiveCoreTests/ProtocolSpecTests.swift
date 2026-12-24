@@ -87,6 +87,24 @@ import Testing
         #expect(Set(defs.values.compactMap { $0["x-swift"] as? String }) == Set(Self.decoders.keys))
     }
 
+    /// Each client.state replaces the one before (spec ClientState): a report
+    /// that left `frontmost_app` out while another app was in front (Private
+    /// mode) could leave the brain with the target still in front. The client
+    /// says so with an explicit null, the other optional fields stay out.
+    @Test func clientStateSendsAMissingFrontmostAppAsNull() throws {
+        let s = ClientState(held: [], frontmostApp: nil, pointerX: 1, pointerY: 2)
+        let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
+        #expect(json["frontmost_app"] is NSNull)
+        #expect(Set(json.keys) == ["held", "frontmost_app", "pointer"])
+        guard case .object(let wire) = try JSONValue.from(s) else { Issue.record("not an object"); return }
+        #expect(wire["frontmost_app"] == .null)  // as ClientSession sends it
+        let named = ClientState(held: [], frontmostApp: "Notes", pointerX: 1, pointerY: 2)
+        #expect(try JSONValue.from(named) == JSONValue.from(["held": JSONValue.array([]), "frontmost_app": .string("Notes"),
+                                                             "pointer": .object(["x": .number(1), "y": .number(2)])]))
+        #expect(try JSONDecoder().decode(ClientState.self, from: JSONEncoder().encode(s)) == s)
+        #expect(try JSONDecoder().decode(ClientState.self, from: JSONEncoder().encode(named)) == named)
+    }
+
     @Test func clientPayloadsEncodeOnlySpecKeys() throws {
         let defs = try Self.defs()
         func keys(_ value: some Encodable) throws -> Set<String> {

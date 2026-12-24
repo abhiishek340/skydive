@@ -481,6 +481,24 @@ public struct ClientState: Codable, Equatable, Sendable {
         let context = focusContext.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         self.ax_focus = axFocus.map { Focus(role: $0.role, title: $0.title, context: context, after_cmd: focusAfterCmd) }
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case held, frontmost_app, pointer, ax_focus, screen_locked, window_title
+    }
+
+    /// Each report replaces the one before (spec ClientState): `frontmost_app`
+    /// always goes, as null when no app is named (in Private mode: the target
+    /// is not in front), so the brain never keeps an earlier name. The other
+    /// optional fields are left out when there is nothing to say.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(held, forKey: .held)
+        try c.encode(frontmost_app, forKey: .frontmost_app)
+        try c.encode(pointer, forKey: .pointer)
+        try c.encodeIfPresent(ax_focus, forKey: .ax_focus)
+        try c.encodeIfPresent(screen_locked, forKey: .screen_locked)
+        try c.encodeIfPresent(window_title, forKey: .window_title)
+    }
 }
 
 public struct FrameMeta: Codable, Equatable, Sendable {

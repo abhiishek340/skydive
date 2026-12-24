@@ -941,12 +941,16 @@ class Session:
         held = d.get("held", [])
         if not isinstance(held, list) or len(held) > MAX_HELD_KEYS or not all(isinstance(k, str) for k in held):
             raise ValueError("invalid held keys")
-        # A report without ax_focus means nothing is focused (or the
-        # client cannot tell): never keep an older focus. The same for the
-        # window title: never another app's left over from an earlier report.
-        self.state.pop("ax_focus", None)
-        self.state.pop("window_title", None)
-        self.state.update(d)
+        # Each report is the client's whole state (spec ClientState: sent on
+        # change, an optional field absent when there is nothing to say), so
+        # it replaces the one before: a field it leaves out is unknown or
+        # none, never the earlier report's. No older focus, no other app's
+        # window title, no lock after an unlock, and above all no target
+        # "still in front" once the client stopped naming it (Private mode:
+        # the Drive Insert check, WireGate.app and never_touch_rule).
+        # drive_consent is a setting, not state: handled below, kept as is
+        # by a report without it.
+        self.state = dict(d)
         if "window_title" in self.state:
             self._keep_window_title(d.get("frontmost_app"))
         self.state_t = time.monotonic()

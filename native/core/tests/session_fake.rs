@@ -983,6 +983,9 @@ fn client_state_never_names_another_app() {
     c.send_state(vec![], Point { x: 1.0, y: 2.0 }, Some(&other)).unwrap();
     let state = brain.expect("client.state");
     assert_eq!(state["frontmost_app"], Value::Null);
+    // An explicit null, never a left-out key: each report replaces the one
+    // before, and the brain must not keep the target "in front" (spec ClientState).
+    assert!(state.get("frontmost_app").is_some(), "frontmost_app is sent as null");
     assert!(state.get("window_title").is_none(), "nor its window title");
     let me = FrontApp {
         binding: Some(APP),
