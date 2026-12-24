@@ -20,6 +20,10 @@ import Testing
         cfg.mode = .dryRun
         cfg.captureEnabled = false
         cfg.inputTap = false
+        // No real app is read: with none named, each frame's element table
+        // walks the frontmost app on the same queue as the reads timed here,
+        // and a hung frontmost app (seen: Chrome) held them past every wait.
+        cfg.targetApp = "SkyDive Test App That Does Not Exist"
         let s = ClientSession(config: cfg)
         let dummy = URLSession(configuration: .ephemeral).webSocketTask(with: URL(string: "ws://127.0.0.1:1/v1/session")!)
         s.connection.task = dummy  // never resumed: nothing leaves the process
