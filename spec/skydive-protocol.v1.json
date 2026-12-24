@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers", "open", "queue_restore", "frame.request", "secure_rects"],
+  "x-capabilities": ["ax.query", "ax.elements", "ax.elements.screen", "live", "voice.out", "draw", "draw.visible", "routines", "never_touch", "voice_confirm", "hands_free", "voice_transcript", "receipts", "watchers", "open", "queue_restore", "frame.request", "secure_rects"],
   "x-client-errors": {
     "stale_target": "the element or window changed, moved or went away since the frame or element table the line was read from",
     "no_frame_mapping": "the line names no frame the client still has, or its point cannot be placed on the screen",
@@ -428,7 +428,7 @@
     },
     "AXElements": {
       "x-events": ["ax.elements"], "x-direction": "client-to-brain", "x-swift": "AXElements",
-      "description": "Only from a client bound to one target app (pid plus start time).",
+      "description": "From a client bound to one target app (pid plus start time), or, from a client that declares ax.elements.screen in a whole-screen session without a target app, the frontmost app's table, which names that app (app, bundle_id, pid). A whole-screen table without app holds no elements: nothing readable is in front. A table naming another app than the one before replaces every earlier table.",
       "type": "object", "required": ["table", "frame_seq", "frame"], "additionalProperties": false,
       "properties": {
         "table": {"type": "string"},
@@ -436,9 +436,15 @@
         "frame": {"$ref": "#/$defs/Size"},
         "elements": {"type": "array", "maxItems": 150, "items": {"$ref": "#/$defs/AXElement"}},
         "truncated": {"type": "boolean"},
-        "unchanged": {"type": "boolean"}
+        "unchanged": {"type": "boolean"},
+        "app": {"type": "string"},
+        "bundle_id": {"type": "string"},
+        "pid": {"type": "integer", "minimum": 1, "maximum": 2147483647}
       },
-      "examples": [{"table": "t1", "frame_seq": 17, "frame": [1280, 800], "elements": [{"n": 1, "role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]}]
+      "examples": [
+        {"table": "t1", "frame_seq": 17, "frame": [1280, 800], "elements": [{"n": 1, "role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]},
+        {"table": "e4", "frame_seq": 30, "frame": [1280, 831], "app": "Google Chrome", "bundle_id": "com.google.Chrome", "pid": 501, "elements": [{"n": 1, "role": "AXTextField", "placeholder": "Search Amazon", "x": 340, "y": 118, "w": 508, "h": 32}]}
+      ]
     },
 
     "SessionCreated": {

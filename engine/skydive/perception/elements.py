@@ -7,8 +7,11 @@ element by id (`press #12`, `type #7 "Jev"`, `focus #3`) instead of guessing
 pixels. The client re-reads the element before acting and refuses with
 `stale_target` when its role, name or frame changed since the table.
 
-Privacy: tables are accepted only from a client that limits capture and input
-to one target app; the client reads only that app's process. Elements whose
+Privacy: tables are accepted from a client that limits capture and input to
+one target app (the client reads only that app's process), or, on the whole
+screen, from a client that declares `ax.elements.screen`: its tables hold the
+frontmost app's elements, name the app, never a never-touch app's (refused
+here too) and leave out what another app's window hides. Elements whose
 centre is outside the frame are dropped here as well, so nothing the
 screenshot does not show reaches a model through the table.
 """
@@ -34,6 +37,9 @@ PROMPT_VALUE_CHARS = 60
 # its first table (it reads AX a little after the session opens: ~100-200 ms
 # measured). Paid once per session at most, and only when no table came yet.
 FIRST_TABLE_WAIT_S = 1.0
+# A whole-screen client that sends the frontmost app's tables, naming it.
+SCREEN_TABLES = "ax.elements.screen"
+MAX_OWNERS_KEPT = 16  # tables whose app the store remembers (ElementStore.switched)
 # help: the AX help text (tooltip); ancestor: the nearest named ancestor of an
 # element without a name of its own; dialog: the title and text of the dialog,
 # sheet or alert around it. The safety gate reads all three.
@@ -92,6 +98,11 @@ class ElementTable:
     # Words read from the frame when the app exposes few elements (ocr.py),
     # numbered from ocr.TEXT_ID_BASE. Not the client's: never sent to it as ids.
     text: dict[int, dict] = field(default_factory=dict)
+    # On the whole screen (no target app): the frontmost app the client read
+    # the table from (`ax.elements.screen`). None in a target-app session.
+    app: str | None = None
+    bundle_id: str | None = None
+    pid: int | None = None
 
     def get(self, n: int) -> dict | None:
         return self.elements.get(n) or self.text.get(n)
@@ -187,7 +198,20 @@ def parse_table(data: dict) -> ElementTable:
         if len(out) >= MAX_ELEMENTS:
             break
     capped = len(out) >= MAX_ELEMENTS and len(els) > len(out)
-    return ElementTable(table, frame_seq, w, h, out, truncated=data.get("truncated") is True or capped)
+    pid = _int(data.get("pid"))
+    if pid is not None and pid < 1:
+        raise ValueError("invalid element table pid")
+    return ElementTable(
+        table,
+        frame_seq,
+        w,
+        h,
+        out,
+        truncated=data.get("truncated") is True or capped,
+        app=_clean_text(data.get("app")),
+        bundle_id=_clean_text(data.get("bundle_id")),
+        pid=pid,
+    )
 
 
 class ElementStore:
@@ -201,6 +225,9 @@ class ElementStore:
         self.expected = expected
         self.first_table_timeout = FIRST_TABLE_WAIT_S
         self._first_wait_spent = False
+        # table id -> (pid, app) of the tables received lately (whole-screen
+        # tables name their app), so a line against an old app's table is caught.
+        self._owners: dict[str, tuple[int | None, str | None]] = {}
         self._changed = asyncio.Event()  # frame updates, including unchanged tables
         self._replaced = asyncio.Event()  # Live lookups wait for new contents only
         self.received = 0
@@ -211,9 +238,25 @@ class ElementStore:
 
     def put(self, table: ElementTable) -> None:
         self.latest = table
+        self._owners[table.table] = (table.pid, table.app)
+        while len(self._owners) > MAX_OWNERS_KEPT:
+            del self._owners[next(iter(self._owners))]
         self.received += 1
         self._changed.set()
         self._replaced.set()
+
+    def switched(self, table_id: str) -> bool:
+        """The table `table_id` (one an element line was written against) came
+        from another app than the newest table: on the whole screen another
+        app is in front now, and its `#N` must not run (`stale_target`). An
+        unknown id counts as switched once the newest table names an app."""
+        latest = self.latest
+        if latest is None or table_id == latest.table:
+            return False
+        owner = self._owners.get(table_id)
+        if owner is None:
+            return latest.pid is not None
+        return owner != (latest.pid, latest.app)
 
     def receive(self, data: dict) -> None:
         """An `ax.elements` payload: a full table, or `unchanged: true` saying

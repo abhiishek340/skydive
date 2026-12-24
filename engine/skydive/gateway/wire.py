@@ -669,6 +669,12 @@ class WireSink(Executor):
         if cmd.verb in ELEMENT_REF_VERBS:
             if cmd.args.get("table") is None:
                 return ExecResult(cmd, error="no element table")
+            store = getattr(s, "elements", None)
+            if store is not None and store.switched(cmd.args["table"]):
+                # Written against an earlier app's table (another app is in
+                # front now, on the whole screen): never sent, so it cannot
+                # act on the new app or the old one behind it.
+                return ExecResult(cmd, error="stale_target")
             # The client resolves #N in this table and re-reads the element.
             item["element"] = dict(table=cmd.args["table"], n=cmd.args["el"])
             if cmd.args.get("ax_only"):

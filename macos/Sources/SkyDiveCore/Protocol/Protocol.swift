@@ -349,13 +349,23 @@ public struct AXElements: Codable, Equatable, Sendable {
     public var elements: [AXElementInfo]?
     public var truncated: Bool?
     public var unchanged: Bool?
-    public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil) {
+    /// On the whole screen (no target app), the app the table was read from:
+    /// the frontmost app. Absent for a table with no app (nothing readable
+    /// in front) and in a session with a target app.
+    public var app: String?
+    public var bundle_id: String?
+    public var pid: Int?
+    public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil,
+                app: String? = nil, bundleID: String? = nil, pid: Int32? = nil) {
         self.table = table
         frame_seq = frameSeq
         self.frame = frame
         self.elements = elements
         self.truncated = truncated
         self.unchanged = unchanged
+        self.app = app
+        bundle_id = bundleID
+        self.pid = pid.map(Int.init)
     }
 }
 

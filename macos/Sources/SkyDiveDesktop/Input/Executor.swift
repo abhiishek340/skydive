@@ -1078,8 +1078,19 @@ public final class Executor {
             ExecOutcome(ok: false, error: why, via: "none", observed: detail.map { ["detail": $0] } ?? [:])
         }
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
-        guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
-        guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
+        let pid: pid_t
+        if let name = targetApp {
+            guard let p = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+            guard expected.pid == p, node.pid == p else { return fail("off_target_element") }
+            pid = p
+        } else {
+            // The whole screen: the table was the frontmost app's. With
+            // another app in front now (or none, or SkyDive), it no longer
+            // holds: nothing is acted on, not the old app behind, not the new.
+            guard let p = frontmostPID(), !isOwnProcess(p) else { return fail("stale_target", "no app in front") }
+            guard expected.pid == p, node.pid == p else { return fail("stale_target", "another app is in front") }
+            pid = p
+        }
         if mode != .dryRun, !cmd.isShow, let app = appOf(pid), neverTouch.matches(name: app.name, bundleID: app.bundleID) {
             return fail(NeverTouchList.refusal)
         }

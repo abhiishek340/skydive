@@ -84,7 +84,7 @@ class LiveService:
                     grounder = None
             ax = s.ax_query if "ax.query" in s.capabilities else None
             decider = get_decider(cfg.decider, cfg)
-            elements = s.elements if s.target_app and not s.local else None
+            elements = s.elements if s.takes_tables() else None
             resolver = Resolver(
                 ax, grounder, s.ring.newest, chooser=decider, elements=elements, fresh=lambda: check_picture(s)
             )

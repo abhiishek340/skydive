@@ -277,6 +277,9 @@ public final class ClientSession {
         // (media.frame.request), since a still screen sends only heartbeats
         // that repeat the last one (ScreenCapturer.quietTick).
         if config.captureEnabled { c.append("frame.request") }
+        // ax.elements.screen: on the whole screen (no target app) this client
+        // sends the frontmost app's element table, naming the app.
+        if config.captureEnabled { c.append("ax.elements.screen") }
         // secure_rects: each frame's meta lists the password fields read for
         // it (Accessibility), so the brain may keep a frame that shows none
         // as a receipt picture, on this Mac only (P-25).
@@ -744,7 +747,7 @@ public final class ClientSession {
         if frames.count > 64, let oldest = frames.keys.min() { frames[oldest] = nil }
         latest = f.mapping
         events.frame(f)
-        refreshElements(seq: f.seq, mapping: f.mapping)
+        refreshElements(seq: f.seq, mapping: f.mapping, blank: blank, unchanged: f.changedRect == [])
     }
 
     // MARK: password fields (media.frame.meta secure_rects)
@@ -839,14 +842,46 @@ public final class ClientSession {
     var pendingElements: (seq: UInt32, mapping: Mapping)?
     public private(set) var elementReads: [Double] = []  // ms per table read, for logs and benches
 
-    /// After each frame, read the target app's element table for it and send
-    /// it when it changed (else a short `unchanged` note, so the brain knows
-    /// the table it has still holds for this frame). Only with a target app:
-    /// the table holds that app's elements and nothing else (in Private mode,
-    /// of the process instance the capture is bound to). One read at a time;
-    /// the newest frame waiting goes next.
-    func refreshElements(seq: UInt32, mapping: Mapping) {
-        guard config.targetApp != nil, !stopped else { return }
+    /// The app a whole-screen table was read from.
+    struct TableApp: Equatable {
+        var pid: pid_t
+        var name: String?
+        var bundleID: String?
+    }
+    /// The app the last whole-screen table came from (nil: none, or a table
+    /// with no app). A table from another app drops every earlier table, so
+    /// a `#N` written against the old app fails as `stale_target`.
+    var lastTableApp: TableApp?
+
+    /// After each frame, read the element table for it and send it when it
+    /// changed (else a short `unchanged` note, so the brain knows the table
+    /// it has still holds for this frame). With a target app, the table
+    /// holds that app's elements and nothing else (in Private mode, of the
+    /// process instance the capture is bound to). On the whole screen, the
+    /// frontmost app's (never SkyDive's, never a never-touch app's:
+    /// `AXSearch.app`), without what another app's window hides, and named
+    /// in the table. One read at a time; the newest frame waiting goes next.
+    /// `blank`: a gray frame with nothing of the screen on it. `unchanged`:
+    /// the frame repeats the last picture.
+    func refreshElements(seq: UInt32, mapping: Mapping, blank: Bool = false, unchanged: Bool = false) {
+        guard !stopped else { return }
+        let wholeScreen = config.targetApp == nil
+        if wholeScreen && config.captureMode != .screen { return }  // "app" with no target captures nothing
+        if wholeScreen && blank {
+            // Nothing of the screen is on the frame: no app's elements either.
+            publishTable(seq: seq, mapping: mapping, entries: [], truncated: false, app: nil)
+            return
+        }
+        if wholeScreen, unchanged, !readingElements, let last = lastTable, let app = lastTableApp,
+           last.size == [mapping.shotW, mapping.shotH], Apps.frontmost?.processIdentifier == app.pid
+        {
+            // The same picture with the same app in front: the table holds
+            // (no walk of the app's tree for every heartbeat).
+            if connection.isOpen {
+                send(EventType.axElements, AXElements(table: last.id, frameSeq: seq, frame: last.size, elements: nil, unchanged: true))
+            }
+            return
+        }
         let bound = capturer?.bound
         if config.isPrivate && bound == nil { return }
         if readingElements {
@@ -867,14 +902,17 @@ public final class ClientSession {
             let read = {
                 let t0 = Date()
                 let app = AXSearch.app(target: target, bound: bound, neverTouch: neverTouch)
-                let (entries, truncated) = ElementReader.table(of: app, mapping: mapping)
+                let occluders = wholeScreen ? app.map { WindowStack.occluders(pid: $0.processIdentifier) } : nil
+                let (entries, truncated) = ElementReader.table(of: app, mapping: mapping, occluders: occluders)
+                let owner = wholeScreen ? app.map { TableApp(pid: $0.processIdentifier, name: $0.localizedName, bundleID: $0.bundleIdentifier) } : nil
                 let ms = Date().timeIntervalSince(t0) * 1000
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.readingElements = false
                     self.elementReads.append(ms)
                     if self.elementReads.count > 200 { self.elementReads.removeFirst(100) }
-                    self.publishTable(seq: seq, mapping: mapping, entries: entries, truncated: truncated)
+                    self.publishTable(seq: seq, mapping: mapping, entries: owner == nil && wholeScreen ? [] : entries,
+                                      truncated: truncated, app: owner)
                     if let next = self.pendingElements {
                         self.pendingElements = nil
                         self.refreshElements(seq: next.seq, mapping: next.mapping)
@@ -896,7 +934,16 @@ public final class ClientSession {
         return web.wake(pid: app.processIdentifier, name: app.localizedName, bundleID: app.bundleIdentifier, neverTouch: neverTouch)
     }
 
-    func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool) {
+    /// `app`: on the whole screen, the app the entries were read from (nil
+    /// with no readable app in front: then no entries).
+    func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool, app: TableApp? = nil) {
+        let wholeScreen = config.targetApp == nil
+        if wholeScreen, app != lastTableApp {
+            // Another app in front: no table of the old one resolves any more.
+            tables.removeAll()
+            lastTable = nil
+            lastTableApp = app
+        }
         guard connection.isOpen else { return }
         let size = [mapping.shotW, mapping.shotH]
         if let last = lastTable, last.size == size, ElementOrdering.sameTable(last.entries, entries) {
@@ -906,7 +953,9 @@ public final class ClientSession {
         let id = tables.add(entries)
         lastTable = (id, entries, size)
         send(EventType.axElements, AXElements(table: id, frameSeq: seq, frame: size, elements: entries.map(\.info),
-                                              truncated: truncated ? true : nil))
+                                              truncated: truncated ? true : nil,
+                                              app: wholeScreen ? app.map { $0.name ?? $0.bundleID ?? "pid \($0.pid)" } : nil, bundleID: wholeScreen ? app?.bundleID : nil,
+                                              pid: wholeScreen ? app?.pid : nil))
     }
 
     /// The frontmost app name the brain may see (it goes into the planner's

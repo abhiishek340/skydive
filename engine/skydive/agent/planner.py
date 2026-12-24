@@ -199,6 +199,7 @@ class Planner(BrainState):
                 space=self.space,
                 elements=table.lines(self.space, order=ranked.shown) if table and ranked else None,
                 elements_truncated=bool(table and (table.truncated or (ranked and ranked.dropped))),
+                elements_app=table.app if table else None,
                 guide=self.cfg.guide,
                 app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
                 marks=marks,

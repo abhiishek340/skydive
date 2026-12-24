@@ -58,10 +58,14 @@ public enum AXSearch {
     }
 
     /// What a walk listed, in reading order, and the index of the focused
-    /// element among them (nil when it is not listed).
+    /// element among them (nil when it is not listed). `windowOf`: for each
+    /// item, the index of the window it was found under (nil: reached some
+    /// other way); `windowFrames`: those windows' frames.
     struct Walked<N> {
         var items: [(N, AXElementInfo)]
         var focused: Int?
+        var windowOf: [Int?] = []
+        var windowFrames: [CGRect?] = []
     }
 
     /// Roles whose frame bounds what of their content can be seen: a scroll
@@ -79,13 +83,14 @@ public enum AXSearch {
     static func walk<N: AXReadable>(windows: [N], focused: N?, mapping m: Mapping, limit: Int, maxNodes: Int) -> Walked<N> {
         let screen = CGRect(x: m.display.x, y: m.display.y, width: m.display.widthPt, height: m.display.heightPt)
         var out: [(N, AXElementInfo)] = []
+        var windowOf: [Int?] = []
         var focusedAt: Int?
         // Each node with the nearest named ancestor and the dialog text it
-        // inherits (ElementContext), for the brain's safety gate, and the
-        // visible area around it.
-        var stack = windows.map { ($0, "", "", screen) }
+        // inherits (ElementContext), for the brain's safety gate, the
+        // visible area around it and the window it is in.
+        var stack = windows.enumerated().map { ($1, "", "", screen, $0) }
         var seen = 0
-        while let (n, ancestor, dialog, clip) = stack.popLast(), seen < maxNodes, out.count < limit {
+        while let (n, ancestor, dialog, clip, window) = stack.popLast(), seen < maxNodes, out.count < limit {
             seen += 1
             let role = n.role, subrole = n.subrole
             if isSecure(role: role, subrole: subrole) { continue }  // and nothing under it
@@ -97,6 +102,7 @@ public enum AXSearch {
             {
                 if focusedAt == nil, let fo = focused, n.same(fo) { focusedAt = out.count }
                 out.append((n, info))
+                windowOf.append(window)
             }
             // Text fields and buttons rarely hold more actionable children.
             if !AXNode.textRoles.contains(role) {
@@ -104,7 +110,7 @@ public enum AXSearch {
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own) ? dialogText(n, title: own) : dialog
                 let childClip = clipRoles.contains(role) ? f.flatMap { Self.sized($0) ? clip.intersection($0) : nil } ?? clip : clip
-                stack.append(contentsOf: n.children.reversed().map { ($0, childAncestor, childDialog, childClip) })
+                stack.append(contentsOf: n.children.reversed().map { ($0, childAncestor, childDialog, childClip, window) })
             }
         }
         // The field being typed into is listed even when the walk ended (or
@@ -116,8 +122,9 @@ public enum AXSearch {
         {
             focusedAt = out.count
             out.append((fo, info))
+            windowOf.append(nil)
         }
-        return Walked(items: out, focused: focusedAt)
+        return Walked(items: out, focused: focusedAt, windowOf: windowOf, windowFrames: windows.map(\.frame))
     }
 
     /// A frame with an area: some containers report none (0 x 0), and those

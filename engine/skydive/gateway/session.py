@@ -76,7 +76,7 @@ from skydive.models.deciders import Question, get_decider
 from skydive.models.deciders.base import Decider
 from skydive.models.providers import get_provider, unknown_vendor
 from skydive.models.providers.router import get_planner
-from skydive.perception.elements import ElementStore
+from skydive.perception.elements import SCREEN_TABLES, ElementStore
 from skydive.perception.frame_ring import FrameRing
 from skydive.perception.layout import LayoutError, checked_displays, checked_secure_rects
 from skydive.policy.action import KINDS, NON_INPUT
@@ -644,7 +644,7 @@ class Session:
             self.app_notes = False
         # A client that says it sends element tables (and may: _on_ax_elements)
         # gets its first table waited for, briefly, by a request sent before it.
-        self.elements.expected = "ax.elements" in self.capabilities and bool(self.target_app) and not self.local
+        self.elements.expected = "ax.elements" in self.capabilities and self.takes_tables()
 
     async def create(self, data: Event, auth: dict | None = None) -> None:
         self._read_capabilities(data)
@@ -1057,11 +1057,34 @@ class Session:
         if key.startswith("ax_"):  # only an ax.query's reply: never a command's acknowledgement
             self.resolve(key, d)
 
+    def takes_tables(self) -> bool:
+        """Whether this session takes `ax.elements` tables: from a client bound
+        to one target app (they hold that app's elements and nothing else), or
+        from a whole-screen client that declares `ax.elements.screen` (the
+        frontmost app's, naming it; spec/README.md). Never a local session."""
+        if self.local:
+            return False
+        if self.target_app:
+            return True
+        return self.capture_mode == "screen" and SCREEN_TABLES in self.capabilities
+
     async def _on_ax_elements(self, d: Event, _kind: str) -> None:
-        # Only from a client bound to one target app: its tables hold that
-        # app's elements and nothing else (PROTOCOL.md).
-        if not self.target_app or self.local:
-            raise ValueError("element tables need a client with a target app")
+        if not self.takes_tables():
+            raise ValueError("element tables need a client with a target app, or one that declares ax.elements.screen")
+        if not self.target_app and d.get("unchanged") is not True:
+            app = d.get("app")
+            if app is None:
+                if d.get("elements"):
+                    raise ValueError("a whole-screen element table names its app")
+            elif not isinstance(app, str) or not app.strip():
+                raise ValueError("invalid element table app")
+            never_touch = NeverTouch(list(getattr(self.cfg, "never_touch", []) or []))
+            named = [n for n in (app, d.get("bundle_id")) if isinstance(n, str)]
+            if any(never_touch.matches(client_app_name(self.platform, n, never_touch.entries) or n) for n in named):
+                # The client never reads a never-touch app; if it did, none of
+                # it reaches a model, and no line can act on an older table.
+                self.elements.clear()
+                raise ValueError("element table of a never-touch app")
         self.elements.receive(d)
 
     async def _on_task(self, d: Event, kind: str) -> None:
@@ -1217,7 +1240,7 @@ class Session:
             gate=WireGate(self, decision, instant=instant),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
+            elements=self.elements if self.takes_tables() else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
             config=self._brain_config(guide),

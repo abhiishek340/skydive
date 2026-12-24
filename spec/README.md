@@ -170,6 +170,17 @@ into on its own).
   client declares it when it captures and Accessibility is on; it reads the
   shared app, else the frontmost app, so a password field in another visible
   window is not reported. The Windows and Linux clients do not declare it.
+- `ax.elements.screen` (capability): in a whole-screen session (`capture:
+  "screen"`) without a target app, the client sends `ax.elements` tables of
+  the frontmost app and names it (`app`, `bundle_id`, `pid`). It never reads
+  a never-touch app or itself (then the table has no `app` and no elements),
+  lists only elements on the frame and not hidden by another app's window,
+  and drops every earlier table when another app comes to the front, so a
+  `#N` written against the old app fails as `stale_target`. The brain takes
+  such tables only from a client that declares the capability, refuses one
+  that names a never-touch app, refuses an element line written against an
+  earlier app's table, and shows the app's name with the table. The macOS
+  client declares it when it captures; the Windows and Linux clients do not.
 - A client without UI denies every `confirm.request`.
 - While a task runs, a client sends a frame at least every second or two (an
   unchanged screen too). With no new frame for 10 s the brain stops the task
