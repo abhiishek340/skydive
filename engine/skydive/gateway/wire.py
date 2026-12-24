@@ -162,13 +162,17 @@ async def stale_picture(s: Session) -> float | None:
     if age is None or age <= PICTURE_FRESH_S:
         return None
     asked = s.clock.now()
+    newest = s.ring.newest()
+    asked_seq = newest.seq if newest is not None else -1
     await s.emit("media.frame.request", request_id="fr_" + uuid.uuid4().hex[:12])
 
     def fresh(f: Frame) -> bool:
         # A heartbeat sent after the request still repeats the old picture:
         # only pixels captured just before they were sent count.
         lag = picture_lag(f)
-        return f.t > asked and lag is not None and lag <= PICTURE_FRESH_S
+        # A frame numbered after the newest one when the request went out:
+        # its arrival time can equal `asked` on a coarse clock (Windows).
+        return f.seq > asked_seq and lag is not None and lag <= PICTURE_FRESH_S
 
     if await s.ring.wait_for(fresh, FRAME_REQUEST_WAIT_S) is not None:
         return None
