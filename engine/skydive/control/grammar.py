@@ -802,6 +802,10 @@ class LineParser:
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
+    # The brain's planner reads `type "x\\n"` as type + press return
+    # (_enter_split). Off by default: the shared line vectors and the clients'
+    # parsers keep the line whole.
+    split_enter: bool = False
 
     def __post_init__(self) -> None:
         if self.space not in COORDINATE_SPACES:
@@ -845,7 +849,7 @@ class LineParser:
             if stripped:
                 self.prose.append(stripped)
             return []
-        if (split := _enter_split(p, self.count)) is not None:
+        if self.split_enter and (split := _enter_split(p, self.count)) is not None:
             self.count += 2
             return split
         self.count += 1

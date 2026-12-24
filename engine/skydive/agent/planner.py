@@ -253,7 +253,13 @@ class Planner(BrainState):
             compacted=list(budget.steps),
         )
 
-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        parser = LineParser(
+            width=frame.width,
+            height=frame.height,
+            space=self.space,
+            elements=table if table else None,
+            split_enter=True,  # `type "x\\n"` is type + press return (control/grammar.py _enter_split)
+        )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
         watchers: list[asyncio.Task] = []

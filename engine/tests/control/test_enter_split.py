@@ -5,8 +5,18 @@ so the gate judges the Return itself instead of asking about "multiline text"
 import pytest
 from brain_host import as_brain_host
 
-from skydive.control.grammar import Command, parse_all
+from skydive.control.grammar import Command, LineParser
 from skydive.policy.gate import SafetyGate
+
+
+def parse_all(text):
+    p = LineParser(split_enter=True)  # as the planner reads model lines
+    return p.feed(text) + p.flush()
+
+
+def test_the_shared_parser_keeps_the_line_whole():
+    p = LineParser()
+    assert [c.raw for c in p.feed('type "q\\n"') + p.flush()] == ['type "q\\n"']
 
 
 def lines(text):
