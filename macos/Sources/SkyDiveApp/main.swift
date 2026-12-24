@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         state.observeScreenLock()  // scheduled runs are refused while the screen is locked (T11.3)
+        state.watchPermissions()  // the popover says when Accessibility or Screen Recording is off
         state.routines.startSchedules()  // Settings > Routines: the app's own schedules
         let u = UpdateController(state: state)
         u.changed = { [weak self] in self?.refreshUpdateItem() }
@@ -176,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// The cursor goes to the ask field each time the command box shows.
     func popoverDidShow(_ notification: Notification) {
         NotificationCenter.default.post(name: PopoverView.shown, object: nil)
+        state.refreshPermissions()  // a permission just granted in System Settings: its notice goes
     }
 
     /// macOS acts on this shortcut itself: an input-source shortcut

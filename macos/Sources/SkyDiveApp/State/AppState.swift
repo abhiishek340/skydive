@@ -859,7 +859,7 @@ final class AppState: ObservableObject {
                                allDisplays: shareAllDisplays && captureMode == .screen,
                                seeSkyDive: letModelSeeSkyDive, drawingsVisible: drawingsVisible,
                                pointerTolerance: pointerTolerance.effective(for: mode),
-                               receiptPictures: receiptPictures)
+                               receiptPictures: receiptPictures, accessibility: !accessibilityOff)
     }
 
     /// A setting the session reads when it starts (Share, "Ask before…",
@@ -1297,6 +1297,10 @@ final class AppState: ObservableObject {
             guard let self, let s, self.session === s else { return }
             self.takeoverNote = note
         }
+        s.events.accessibilityChanged = { [weak self, weak s] on in
+            guard let self, let s, self.session === s else { return }
+            self.accessibilityChanged(on)
+        }
         takeoverNote = nil
         status = .connecting
         session = s
@@ -1472,6 +1476,51 @@ final class AppState: ObservableObject {
     @Published var lastProblem: String?
     /// Shown for the whole session when Background runs without the takeover tap (S-07).
     @Published var takeoverNote: String?
+
+    // MARK: - Permissions the agent needs
+
+    /// SkyDive lacks Accessibility: it can read no button, field or focus in
+    /// other apps (a rebuilt, self-signed app loses it). The popover says so
+    /// until it is granted. False until first checked (`watchPermissions`).
+    @Published var accessibilityOff = false
+    /// SkyDive lacks Screen Recording: no frame of the screen can be taken.
+    @Published var screenRecordingOff = false
+    /// Reads the permissions without prompting; replaced in tests.
+    var permissionsNow: () -> AppPermissions = {
+        AppPermissions(accessibility: AXPermission.trusted, screenRecording: ScreenCapturer.hasPermission)
+    }
+    private var permissionTimer: Timer?
+    private var permissionObserver: NSObjectProtocol?
+
+    /// Checks the permissions now, every few seconds and whenever SkyDive
+    /// comes forward, so the popover's notices come and go with them.
+    func watchPermissions() {
+        refreshPermissions()
+        permissionTimer?.invalidate()
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPermissions() }
+        }
+        if permissionObserver == nil {
+            permissionObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                        object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshPermissions() }
+            }
+        }
+    }
+
+    func refreshPermissions() {
+        let p = permissionsNow()
+        if accessibilityOff == p.accessibility { accessibilityOff = !p.accessibility }
+        if screenRecordingOff == p.screenRecording { screenRecordingOff = !p.screenRecording }
+    }
+
+    /// The session reported Accessibility coming or going after it said
+    /// otherwise in session.create: a new session tells the brain (after the
+    /// running task, like any other session setting).
+    func accessibilityChanged(_ on: Bool) {
+        accessibilityOff = !on
+        sessionSettingsChanged()
+    }
 
     /// Ordinary at the talk keys, not problems worth keeping on screen.
     static let passingCodes: Set<String> = ["audio_busy", "audio_empty", "confirm_voice", "confirm_click"]
@@ -1881,6 +1930,10 @@ struct SessionSettings: Equatable {
     var drawingsVisible: Bool
     var pointerTolerance: PointerTolerance
     var receiptPictures: Bool  // reaches our brain as a serve flag (P-25)
+    /// Accessibility, which decides the element capabilities the session
+    /// declares (ClientSession.axTrusted). Never "tighter": a change waits
+    /// for the running task.
+    var accessibility: Bool
 
     private var shareRank: Int { (captureMode == .app ? ShareScope.oneApp : allDisplays ? .allDisplays : .thisDisplay).rank }
 
@@ -2039,6 +2092,12 @@ enum HistoryStore {
         guard (try? data.write(to: url, options: .atomic)) != nil else { return }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
+}
+
+/// The permissions the popover warns about, as read without prompting.
+struct AppPermissions: Equatable {
+    var accessibility: Bool
+    var screenRecording: Bool
 }
 
 /// Permission checks; none of these prompt.

@@ -104,13 +104,28 @@ struct PopoverView: View {
 
     // MARK: - Notices
 
-    /// The background-control warning (S-07). It is a safety notice, so it is
-    /// pinned: no other notice, and no "+N" cycling, can hide it.
-    var pinnedNotice: Notice? {
-        guard let note = state.takeoverNote, state.session != nil else { return nil }
-        return Notice("takeover", priority: 0, NoticeRow(.warning, note, actions: [
-            .button(L("Open Settings…")) { PermissionsModel.open("Privacy_ListenEvent") },
-        ]))
+    /// Notices no other notice, and no "+N" cycling, can hide, and that
+    /// have no dismiss: the background-control warning (S-07), and a missing
+    /// permission that leaves the agent blind (a rebuilt, self-signed app
+    /// loses Accessibility without a word). Each goes once its cause does.
+    var pinnedNotices: [Notice] {
+        var list: [Notice] = []
+        if let note = state.takeoverNote, state.session != nil {
+            list.append(Notice("takeover", priority: 0, NoticeRow(.warning, note, actions: [
+                .button(L("Open Settings…")) { PermissionsModel.open("Privacy_ListenEvent") },
+            ])))
+        }
+        if state.accessibilityOff {
+            list.append(Notice("accessibility", priority: 0, NoticeRow(.critical, L("SkyDive can't read other apps. Turn on Accessibility for SkyDive"), actions: [
+                .button(L("Open Settings…")) { PermissionsModel.open("Privacy_Accessibility") },
+            ])))
+        }
+        if state.screenRecordingOff {
+            list.append(Notice("screenRecording", priority: 0, NoticeRow(.critical, L("SkyDive can't see your screen. Turn on Screen Recording for SkyDive"), actions: [
+                .button(L("Open Settings…")) { PermissionsModel.open("Privacy_ScreenCapture") },
+            ])))
+        }
+        return list
     }
 
     /// What Copy on a problem puts on the pasteboard: the message with typed
@@ -185,11 +200,11 @@ struct PopoverView: View {
         }
     }
 
-    var hasNotice: Bool { pinnedNotice != nil || !slotNotices.isEmpty }
+    var hasNotice: Bool { !pinnedNotices.isEmpty || !slotNotices.isEmpty }
 
     var notices: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let pinned = pinnedNotice { pinned.row }
+            ForEach(pinnedNotices) { $0.row }
             NoticeSlot(notices: slotNotices)
         }
     }

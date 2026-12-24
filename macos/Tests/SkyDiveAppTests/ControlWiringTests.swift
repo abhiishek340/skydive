@@ -848,6 +848,46 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         s.session = nil
     }
 
+    /// Accessibility came or went (a rebuild dropped it, the user turned it
+    /// back on): the brain learns only from a new session.create, so the app
+    /// reconnects, after the running task like any other session setting.
+    @Test func anAccessibilityChangeReconnectsWhenIdle() {
+        let rig = Rig("settings-accessibility-idle")
+        defer { rig.tearDown() }
+        let s = rig.consented()
+        s.session = ClientSession(config: SessionConfig())  // never started
+        s.accessibilityChanged(false)
+        #expect(s.accessibilityOff && rig.brainStarts == 1)
+        s.session = ClientSession(config: SessionConfig())
+        s.accessibilityChanged(true)
+        #expect(!s.accessibilityOff && rig.brainStarts == 2)
+        s.session = nil
+    }
+
+    @Test func anAccessibilityChangeWaitsForTheRunningTask() {
+        let rig = Rig("settings-accessibility-task")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        let session = s.session
+        s.accessibilityChanged(false)
+        #expect(s.accessibilityOff && rig.brainStarts == 0 && s.session === session)  // the task keeps its session
+        #expect(s.settingsWaitForTask && !s.stoppedForSettings)
+        s.tasks[0].state = "done"
+        s.applyWaitingSettings()
+        #expect(rig.brainStarts == 1 && !s.settingsWaitForTask)
+        s.session = nil
+    }
+
+    @Test func accessibilityBackBeforeTheTaskEndedLeavesNothingToApply() {
+        let rig = Rig("settings-accessibility-undone")
+        defer { rig.tearDown() }
+        let s = running(rig)
+        s.accessibilityChanged(false)
+        s.accessibilityChanged(true)
+        #expect(!s.settingsWaitForTask && rig.brainStarts == 0)
+        s.session = nil
+    }
+
     @Test func aQueuedRequestAlsoHoldsTheChange() {
         let rig = Rig("settings-wait-queued")
         defer { rig.tearDown() }

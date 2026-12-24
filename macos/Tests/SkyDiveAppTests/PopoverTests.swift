@@ -52,12 +52,61 @@ private func popoverState(_ suite: String) -> AppState {
         s.status = .unreachable("refused")
         s.lastProblem = "The brain stopped answering."
         let view = PopoverView(state: s)
-        #expect(view.pinnedNotice?.id == "takeover")
+        #expect(view.pinnedNotices.map(\.id) == ["takeover"])
         #expect(!view.slotNotices.contains { $0.id == "takeover" })
-        #expect(view.pinnedNotice?.row.actions.count == 1)  // Open Settings…, and no dismiss
-        #expect(view.pinnedNotice?.row.actions.allSatisfy { $0.id != NoticeAction.dismiss {}.id } == true)
+        #expect(view.pinnedNotices.first?.row.actions.count == 1)  // Open Settings…, and no dismiss
+        #expect(view.pinnedNotices.first?.row.actions.allSatisfy { $0.id != NoticeAction.dismiss {}.id } == true)
         s.session = nil  // the note belongs to a session
-        #expect(PopoverView(state: s).pinnedNotice == nil)
+        #expect(PopoverView(state: s).pinnedNotices.isEmpty)
+    }
+
+    /// A rebuilt, self-signed app can lose Accessibility without a word: the
+    /// agent then sees no button and no focus. The popover says so for as long
+    /// as it lasts (pinned, no dismiss), with a button to the right pane.
+    @Test func missingAccessibilityIsPinnedUntilItIsGranted() throws {
+        let s = popoverState("ai.skydive.tests.popover.accessibility")
+        #expect(PopoverView(state: s).pinnedNotices.isEmpty)  // granted (the default until checked)
+        s.accessibilityOff = true
+        s.status = .unreachable("refused")
+        s.lastProblem = "The brain stopped answering."
+        let view = PopoverView(state: s)
+        let row = try #require(view.pinnedNotices.first { $0.id == "accessibility" }?.row)
+        #expect(row.text == "SkyDive can't read other apps. Turn on Accessibility for SkyDive")
+        #expect(row.actions.count == 1 && row.actions.allSatisfy { $0.id != NoticeAction.dismiss {}.id })
+        #expect(!view.slotNotices.contains { $0.id == "accessibility" })  // no "+N" can hide it
+        #expect(view.hasNotice)
+        s.accessibilityOff = false
+        #expect(PopoverView(state: s).pinnedNotices.isEmpty)
+    }
+
+    @Test func missingScreenRecordingIsPinnedToo() throws {
+        let s = popoverState("ai.skydive.tests.popover.screen")
+        s.screenRecordingOff = true
+        let row = try #require(PopoverView(state: s).pinnedNotices.first { $0.id == "screenRecording" }?.row)
+        #expect(row.text == "SkyDive can't see your screen. Turn on Screen Recording for SkyDive")
+        #expect(row.actions.count == 1)
+        s.accessibilityOff = true
+        #expect(PopoverView(state: s).pinnedNotices.map(\.id) == ["accessibility", "screenRecording"])
+        s.screenRecordingOff = false
+        s.accessibilityOff = false
+        #expect(!PopoverView(state: s).hasNotice)
+    }
+
+    /// Checked on launch, every few seconds and when SkyDive comes forward:
+    /// the notice comes and goes with the permission.
+    @Test func checkingPermissionsShowsAndHidesTheNotices() {
+        let s = popoverState("ai.skydive.tests.popover.permission-check")
+        var now = AppPermissions(accessibility: false, screenRecording: true)
+        s.permissionsNow = { now }
+        s.refreshPermissions()
+        #expect(s.accessibilityOff && !s.screenRecordingOff)
+        #expect(PopoverView(state: s).pinnedNotices.map(\.id) == ["accessibility"])
+        now = AppPermissions(accessibility: true, screenRecording: false)
+        s.refreshPermissions()
+        #expect(!s.accessibilityOff && s.screenRecordingOff)
+        now = AppPermissions(accessibility: true, screenRecording: true)
+        s.refreshPermissions()
+        #expect(PopoverView(state: s).pinnedNotices.isEmpty)
     }
 
     @Test func connectedAndReadyShowsNoBrainNotice() {

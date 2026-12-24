@@ -22,11 +22,16 @@ public enum Strings {
         "Open Settings…", "Other…", "Quit SkyDive", "Recent", "Remove", "Retry", "Settings…", "Show All", "Stop",
         "Stop listening", "Stop task", "Stop watching", "Talk", "Talk while it watches and acts",
         "Talk without a key", "Turn off Hands-Free", "Turn off Live", "Type into the field you were in", "Up Next",
-        "Watching",
+        "Watching", "SkyDive can't read other apps. Turn on Accessibility for SkyDive",
+        "SkyDive can't see your screen. Turn on Screen Recording for SkyDive",
     ]
 
     static let table: [String: [String: String]] = [
         "es": [
+            "SkyDive can't read other apps. Turn on Accessibility for SkyDive":
+                "SkyDive no puede leer otras apps. Activa Accesibilidad para SkyDive",
+            "SkyDive can't see your screen. Turn on Screen Recording for SkyDive":
+                "SkyDive no puede ver tu pantalla. Activa Grabación de pantalla para SkyDive",
             "Allow": "Permitir", "Answer": "Respuesta", "Ask SkyDive": "Pide algo a SkyDive", "Cancel": "Cancelar",
             "Copy Answer": "Copiar la respuesta", "Dismiss Answer": "Descartar la respuesta",
             "Insert Answer": "Insertar la respuesta", "Show All in History": "Mostrar todo en el historial",
@@ -47,6 +52,10 @@ public enum Strings {
             "Watching": "Vigilando",
         ],
         "fr": [
+            "SkyDive can't read other apps. Turn on Accessibility for SkyDive":
+                "SkyDive ne peut pas lire les autres apps. Activez Accessibilité pour SkyDive",
+            "SkyDive can't see your screen. Turn on Screen Recording for SkyDive":
+                "SkyDive ne peut pas voir votre écran. Activez Enregistrement de l’écran pour SkyDive",
             "Allow": "Autoriser", "Answer": "Réponse", "Ask SkyDive": "Demandez à SkyDive", "Cancel": "Annuler",
             "Copy Answer": "Copier la réponse", "Dismiss Answer": "Ignorer la réponse",
             "Insert Answer": "Insérer la réponse", "Show All in History": "Tout afficher dans l’historique",
