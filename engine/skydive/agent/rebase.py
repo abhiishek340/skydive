@@ -86,7 +86,15 @@ class Rebase(BrainState):
         points = rebase.line_points(cmd)
         if newest is None or newest.seq <= frame.seq:
             return Rebased("changed", frame, verdict)
-        same = rebase.region_unchanged(frame, newest, points) and all(
+        # A scroll moves an area, not one control: a page that keeps changing
+        # under it (seen live on Wikipedia) is no reason to drop it. The
+        # layout must still match, and it is judged again below.
+        looks_same = (
+            rebase.same_layout(frame, newest)
+            if cmd.verb == "scroll"
+            else rebase.region_unchanged(frame, newest, points)
+        )
+        same = looks_same and all(
             self._in_secure_field(frame, x, y) == self._in_secure_field(newest, x, y) for x, y in points
         )
         self._log("rebase", line=cmd.raw, from_seq=frame.seq, to_seq=newest.seq, unchanged=same)

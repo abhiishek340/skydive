@@ -389,3 +389,25 @@ async def wait_any(ws, kinds):
             event = json.loads(await ws.recv())
             if event["type"] in kinds:
                 return event["type"], event["data"]
+
+
+def test_a_refused_scroll_goes_out_on_the_newest_frame_even_where_the_page_changed(monkeypatch):
+    # Seen live on Wikipedia: `scroll 640 600 0 600` failed as stale_target on
+    # a page still changing, and the planner gave up on scrolling. A scroll
+    # moves an area, not one control: it goes out again on the newest frame.
+    planner, _ = setup(monkeypatch, [["scroll 200 35 0 600"], ['done "scrolled"']])
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            await start(ws, s)
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            assert first["line"] == "scroll 200 35 0 600"
+            await show(ws, s, 19, page("blue", dropdown=True), changed=[0, 0, W, H])
+            await refuse(ws, first)
+            again = (await until(ws, "computer.commands"))["cmds"][0]
+            assert again["line"] == "scroll 200 35 0 600" and again["frame_seq"] == 19
+            await ack(ws, again)
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
