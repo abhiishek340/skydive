@@ -126,3 +126,9 @@ def test_the_brain_has_plain_words_for_every_refusal_that_can_stop_a_task():
     client's own text; the ones the user sees most often have words."""
     for code in ("never_touch", "off_target_app", "off_target_window", "no_target_app", "stale_target", "bad_command"):
         assert code in CLIENT_REFUSALS
+
+
+def test_the_quick_command_stale_message_says_why_and_what_to_do():
+    msg = Session.INSTANT_ERRORS["stale_target"]
+    assert "the screen changed before it could act" in msg and "nothing was done" in msg
+    assert "try again" not in msg

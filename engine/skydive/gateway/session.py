@@ -1759,7 +1759,7 @@ class Session:
         "open_invalid_url": "check the link or mail address",
         "open_not_found": "no app or folder by that name",
         "off_target_app": "it is outside the shared app",
-        "stale_target": "the screen changed; try again",
+        "stale_target": "the screen changed before it could act, so nothing was done; ask again once it settles",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts: switch to Background or Drive",
         NO_ACK: "the app did not answer in time",
