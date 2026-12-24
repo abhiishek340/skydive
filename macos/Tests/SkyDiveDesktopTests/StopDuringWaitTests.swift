@@ -57,7 +57,9 @@ extension MainThreadTimingTests {
         commands(s, [("c_3", "release mouse")])
         await until(2) { sent.results.count == 3 }
         let took = Date().timeIntervalSince(start)
-        let limit = ProcessInfo.processInfo.environment["TSAN_OPTIONS"] == nil ? 0.2 : 0.6
+        // Far below the 5 s wait it cancelled; a loaded CI runner took 203 ms
+        // against an earlier 0.2 s limit.
+        let limit = ProcessInfo.processInfo.environment["TSAN_OPTIONS"] == nil ? 1.0 : 2.0
         #expect(took < limit, "the release took \(Int(took * 1000)) ms")
 
         let r = sent.results
