@@ -667,11 +667,16 @@ public final class Executor {
         /// The field holds more than plain text (headings, paragraphs, lists,
         /// links): a rich-text editor. Setting its whole value would flatten it.
         var holdsStructure: () -> Bool = { false }
-        /// The field is part of a web page (Chromium or WebKit), where key
-        /// events posted to the process do not reach the page's editor.
+        /// The field is part of a web page (Chromium or WebKit). Text events
+        /// posted to the process do not reach the page's editor; plain key
+        /// events (Escape, Shift) do.
         var inWebContent = false
+        /// The process that owns the field: where the key-up after typing in
+        /// a web page goes. 0 (tests) sends none.
+        var pid: pid_t = 0
 
         init(_ node: AXNode) {
+            pid = node.pid
             isSecure = node.isSecure
             holdsStructure = { node.children.contains { $0.role != (kAXStaticTextRole as String) } }
             inWebContent = node.attr("AXEditableAncestor") != nil
@@ -866,11 +871,13 @@ public final class Executor {
         // 1) Replace the selection (inserts at the caret, like typing).
         if field.isSettable(kAXSelectedTextAttribute), isCurrent(), field.set(kAXSelectedTextAttribute, text) {
             if field.isSecure {
+                announceTyping(in: field)
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: field.summary(), planned: planned)
             }
             if let after = waitForAXInsert(text, before: before, field: field, requireCountIncrease: false) {
+                announceTyping(in: field)
                 var obs = field.summary()
-                obs["value"] = after
+                obs["value"] = field.inWebContent && field.pid > 0 ? settledValue(field) : after
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
             }
         }
@@ -889,15 +896,33 @@ public final class Executor {
         let nextValue = (before == "\n" || before == "\r\n") && !text.hasPrefix("\n") ? text : before + text
         if field.isSettable(kAXValueAttribute), isCurrent(), field.set(kAXValueAttribute, nextValue) {
             if field.isSecure {
+                announceTyping(in: field)
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: field.summary(), planned: planned)
             }
             if let after = waitForAXInsert(text, before: before, field: field, requireCountIncrease: true) {
+                announceTyping(in: field)
                 var obs = field.summary()
-                obs["value"] = after
+                obs["value"] = field.inWebContent && field.pid > 0 ? settledValue(field) : after
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: obs, planned: planned)
             }
         }
         return nil
+    }
+
+    /// After text went into a web page's field through accessibility, one
+    /// Shift press (down and up) to the page's process. The page saw `input`
+    /// and `change` but no key, and some widgets read typed text only on a key
+    /// up: a date picker kept no date and wiped the field when its calendar
+    /// closed (seen live: the field read right until the next click, so the
+    /// model typed the date again and again). Shift never edits the text or
+    /// moves the caret, unlike End or an arrow. Best effort: a failed post
+    /// leaves the text as typed.
+    func announceTyping(in field: AXTextField) {
+        guard field.inWebContent, field.pid > 0, isCurrent() else { return }
+        var none = HeldState()
+        guard let keys = try? EventPlanner.plan(.press(keys: ["shift"]), mapping: nil, held: &none) else { return }
+        try? postAll(keys, to: .process(field.pid))
+        lastProcessKeysAt = uptime()  // the page may reformat the text on that key: read it settled
     }
 
     /// Return confirms and Escape cancels the focused element when it supports it.
