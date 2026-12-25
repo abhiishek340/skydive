@@ -408,7 +408,10 @@ public final class Executor {
     /// `secureOK`: the brain's gate let this `type` line, or this press or
     /// hold of a key that types or pastes, into a password field
     /// (`secure_ok`); without it typing into one is refused (S-16).
-    public func execute(_ cmd: Command, mapping: Mapping?, front: Bool = false, secureOK: Bool = false) -> ExecOutcome {
+    /// `sameTab`: an `open` of a web link after the task already opened one;
+    /// it goes to that link's tab when the client can tell which it is (`open`).
+    public func execute(_ cmd: Command, mapping: Mapping?, front: Bool = false, secureOK: Bool = false,
+                        sameTab: Bool = false) -> ExecOutcome {
         // Points and ink: the overlay draws them, in every mode. The session
         // runs these on the main thread, so they read and write no executor
         // state (held input, the pending Cmd+A) that a command still running
@@ -431,7 +434,7 @@ public final class Executor {
         if cmd.element != nil {  // only executeElement acts on table ids
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
-        if case .open(let name) = cmd { return open(name, front: front) }
+        if case .open(let name) = cmd { return open(name, front: front, sameTab: sameTab) }
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -908,6 +911,48 @@ public final class Executor {
         return failed ? "open_failed" : nil
     }
 
+    /// The browser process the last web link opened in, or nil: a later
+    /// `same_tab` link to that same process goes to its tab in front.
+    public internal(set) var linkTabPID: pid_t?
+
+    static func isWebLink(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
+
+    /// The process a `same_tab` link may go to in place, or nil to open a new
+    /// tab as usual: a web link, no key held (a held Shift would change the
+    /// keys below), and the browser it opens in is the very process the
+    /// task's earlier link went to.
+    func sameTabPID(_ url: URL, browser: URL?) -> pid_t? {
+        guard Self.isWebLink(url), held.isEmpty, let last = linkTabPID,
+              let handler = browser ?? defaultHandler(url), let pid = runningPID(handler.path), pid == last
+        else { return nil }
+        return pid
+    }
+
+    /// Goes to `url` in the browser's tab in front: Cmd+L, the address,
+    /// Forward Delete (drops an inline autocomplete suggestion after the typed
+    /// text, which Return would otherwise load), Return; to the process, so
+    /// the real pointer and the user's front app stay put. `activate`: bring
+    /// the browser forward first, as an open would. Error string or nil.
+    /// Replaceable in tests.
+    public lazy var performSameTab: (pid_t, URL, Bool) -> String? = { [unowned self] pid, url, activate in
+        if activate { NSRunningApplication(processIdentifier: pid)?.activate() }
+        var keys = HeldState()
+        do {
+            let focus = try EventPlanner.plan(.press(keys: ["cmd", "l"]), mapping: nil, held: &keys)
+            let text = try EventPlanner.plan(.type(text: url.absoluteString), mapping: nil, held: &keys)
+            let go = try EventPlanner.plan(.press(keys: ["forwarddelete"]), mapping: nil, held: &keys)
+                + EventPlanner.plan(.press(keys: ["return"]), mapping: nil, held: &keys)
+            try self.postAll(focus, to: .process(pid))
+            usleep(200_000)  // the address bar takes focus and selects its text
+            try self.postAll(text, to: .process(pid))
+            usleep(100_000)
+            try self.postAll(go, to: .process(pid))
+        } catch {
+            return "open_failed"
+        }
+        return nil
+    }
+
     /// Set by the session. Missing capture identity must never select a default browser.
     public var targetBrowser: () -> URL? = { nil }
     public var defaultHandler: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
@@ -928,7 +973,7 @@ public final class Executor {
     /// looked like nothing happened. Every refusal below still runs first. A
     /// session with a target app opens only that app. What the brain gets back
     /// is the kind (app or folder), never another app's name.
-    func open(_ name: String, front: Bool = false) -> ExecOutcome {
+    func open(_ name: String, front: Bool = false, sameTab: Bool = false) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
         if mode == .guide { return fail(Self.guideRefusal) }
@@ -982,7 +1027,18 @@ public final class Executor {
         }
         let t = clock.now()
         // Guide and dry-run returned above: only Background and Drive get here.
+        if sameTab, case .link(let url, let browser) = target, let pid = sameTabPID(url, browser: browser) {
+            // The task's earlier link went to this browser process: show this
+            // page in that tab (the one in front there) instead of a new tab.
+            if let err = performSameTab(pid, url, mode == .drive || front) { return fail(err) }
+            if mode == .background { lastPID = pid }
+            return ExecOutcome(ok: true, via: "same-tab", postedAt: t, observed: ["open": kind, "tab": "same"])
+        }
         if let err = performOpen(target, mode == .drive || front) { return fail(err) }
+        if case .link(let url, let browser) = target, Self.isWebLink(url) {
+            // Where the next `same_tab` link of the task may go.
+            linkTabPID = (browser ?? defaultHandler(url)).flatMap { runningPID($0.path) }
+        }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
         // "Safari"` came back as no_target_app, or went to the app used before.

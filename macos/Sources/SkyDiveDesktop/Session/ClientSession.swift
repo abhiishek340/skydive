@@ -1512,7 +1512,8 @@ public final class ClientSession {
             backend.isCurrent = { [weak self] in self?.generation == ticket }  // B-M7
             // `front`: an open the user asked for comes forward, in Background too.
             // `secure_ok`: the brain asked before this line types into a password field (S-16).
-            let out = backend.execute(command, mapping: mapping, front: cmd.front == true, secureOK: cmd.secure_ok == true)
+            let out = backend.execute(command, mapping: mapping, front: cmd.front == true, secureOK: cmd.secure_ok == true,
+                                      sameTab: cmd.same_tab == true)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 self.finish(cmd, out)

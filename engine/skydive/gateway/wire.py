@@ -29,6 +29,7 @@ from skydive.control.grammar import (
     element_text,
     parse_line,
 )
+from skydive.control.links import instant_link
 from skydive.control.quartz import DryRunBackend
 from skydive.perception.elements import _clean_text
 from skydive.policy.action import KINDS, unside
@@ -597,6 +598,15 @@ def shown_nothing(reply: dict[str, Any]) -> bool:
 AX_CONFIRMED = frozenset({"ax-press", "ax-confirm", "ax-focus", "ax-insert", "ax-value", "ax-select-all"})
 
 
+def is_web_link(text: object) -> bool:
+    """An `open` text that names an http or https page (a bare `example.com`
+    included), not an app, a folder or a mail draft."""
+    if not isinstance(text, str):
+        return False
+    link = instant_link(text.strip())
+    return link is not None and link.partition(":")[0].lower() in ("http", "https")
+
+
 def ax_confirmed(reply: dict[str, Any]) -> str | None:
     """The `via` of an acknowledgement whose effect the client confirmed
     through accessibility, or None (posted events, a dry run, no report). A
@@ -624,6 +634,10 @@ class WireSink(Executor):
         # Background, opens a model plans mid-task never take focus.
         self.front = front
         self.clipboard_said = False
+        # This task already opened a web link: the next one goes to that
+        # link's tab (`same_tab`), so a task that visits three pages leaves one
+        # tab, not three (asked for by the user after live tests).
+        self.opened_link = False
 
     @property
     def runs_elements(self) -> bool:
@@ -670,6 +684,9 @@ class WireSink(Executor):
             item["target"] = point
         if self.front and cmd.verb == "open":
             item["front"] = True
+        web_link = cmd.verb == "open" and is_web_link(cmd.args.get("text"))
+        if web_link and self.opened_link:
+            item["same_tab"] = True
         if cmd.verb == "copy":
             # The picture is cut from the frame the model looked at, so it is
             # exactly what it asked for and nothing the client did not send.
@@ -736,6 +753,8 @@ class WireSink(Executor):
                     acked_t=acked,
                 )
             )
+        if web_link and s.mode != "dry-run":
+            self.opened_link = True
         if cmd.verb == "copy" and s.mode != "dry-run" and not self.clipboard_said:
             # The picture replaced whatever the user had copied: say so, once per task.
             self.clipboard_said = True

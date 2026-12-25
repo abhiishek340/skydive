@@ -135,6 +135,13 @@ into on its own).
   including one the model finishes after the name matched no app) brings what
   it opened forward, in Background as in Drive. Without it a Background open
   never takes focus. Refusals run first, and dry-run opens nothing.
+- An `open` line for an http or https link with `same_tab: true` (the task
+  already opened a link) shows the page in the tab that earlier link opened,
+  so one task leaves one tab. The macOS client does so only when the link
+  opens in the same browser process as the task's earlier link and no key is
+  held: it sends Cmd+L, the address, Forward Delete and Return to that
+  process. Otherwise, and in clients that do not know the flag, the link
+  opens as usual. Refusals run first, and dry-run opens nothing.
 - `input.text.append` with `replay: true` (History's Replay as Dry Run) runs
   as a dry run for that task only; the session keeps its mode.
 - Never-touch apps (`session.created.never_touch`, capability `never_touch`): a

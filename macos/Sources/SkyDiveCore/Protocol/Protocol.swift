@@ -643,6 +643,9 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// spoken): bring the app forward in Background too. Opens the model plans
     /// mid-task never carry it, so Background still never takes focus then.
     public var front: Bool?
+    /// Only with an `open` of a web link after the task already opened one:
+    /// show it in that link's tab when this client can tell which tab that is.
+    public var same_tab: Bool?
     /// Only with a `type` line, or a press or key hold that types a character
     /// or pastes: the brain's gate let it into a password field (the user said
     /// yes, or turned confirmations off). Without it the client refuses to type
@@ -652,7 +655,8 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// the client parses and checks the line itself and goes by the line.
     public var action: CommandAction?
     public init(cmdID: String, line: String, frameSeq: UInt32? = nil, mode: String? = nil, element: ElementRef? = nil,
-                axOnly: Bool? = nil, front: Bool? = nil, secureOK: Bool? = nil, action: CommandAction? = nil) {
+                axOnly: Bool? = nil, front: Bool? = nil, sameTab: Bool? = nil, secureOK: Bool? = nil,
+                action: CommandAction? = nil) {
         self.cmd_id = cmdID
         self.line = line
         self.frame_seq = frameSeq
@@ -660,6 +664,7 @@ public struct WireCommand: Codable, Equatable, Sendable {
         self.element = element
         self.ax_only = axOnly
         self.front = front
+        self.same_tab = sameTab
         self.secure_ok = secureOK
         self.action = action
     }
