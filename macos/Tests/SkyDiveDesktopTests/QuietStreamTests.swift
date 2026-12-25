@@ -61,7 +61,9 @@ import Testing
         let (c, sent) = running()
         var died: [String] = []
         c.onStreamDied = { died.append($0) }
-        try await Task.sleep(nanoseconds: 150_000_000)
+        // Wait for the heartbeat to be running: a busy CI runner sent only one
+        // frame in a fixed 150 ms (seen on CI), which tested the runner, not this.
+        for _ in 0..<40 where sent.count < 2 { try await Task.sleep(nanoseconds: 50_000_000) }
         #expect(sent.count >= 2)
         c.streamDied("capture stopped: The user declined TCCs for application, window, display capture")
         let before = sent.count
