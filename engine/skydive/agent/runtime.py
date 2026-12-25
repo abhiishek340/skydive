@@ -62,6 +62,18 @@ def asks_for_answer(task: str) -> bool:
     return bool(_ASKS.search(task or ""))
 
 
+EARLY_DONE = "Done (checked on the screen): "
+
+
+def early_done_summary(task: str, limit: int = 160) -> str:
+    """What a task the screen check ended before the model's next turn says:
+    the request it did, in one line (the model wrote no summary of its own)."""
+    text = " ".join(task.split())
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "\u2026"
+    return EARLY_DONE + text
+
+
 class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
     """The planning loop. Its roles live in their own modules: Observer
     (what it sees), Planner (one turn), Dispatcher (running lines),
@@ -280,7 +292,9 @@ class Brain(Recovery, Observer, Rebase, Dispatcher, Planner, Verifier):
                         continue  # the loop's top waits for the user, then plans again
                     self._log("early_done", turn=turn + 1, p=p)
                     result.status, result.verified_p = "done", p
-                    result.summary = f"verified complete by step_done (p={p:.2f}) without another planner turn"
+                    # Plain words for the user; the score is in the log (early_done).
+                    # Seen live: the internal note itself shown as the answer.
+                    result.summary = early_done_summary(self.task)
                     break
                 hold.set()
                 self._hold = None

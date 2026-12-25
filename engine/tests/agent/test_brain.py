@@ -174,11 +174,23 @@ def test_early_step_done_ends_task_before_the_next_turn_acts():
     brain.cfg.dry_run = False
     result = asyncio.run(brain.run("t"))
     assert result.status == "done" and result.verified_p == 0.9 and result.turns == 1
-    assert "step_done" in result.summary
+    # The user reads plain words, not the internal score (seen live).
+    assert result.summary == "Done (checked on the screen): t"
     # The second turn streamed (overlapped) but its click was held, then dropped.
     assert len(provider.calls) == 2
     assert len(clicks(backend)) == 1
     assert [t.command for t in result.timings] == ["click 10 10"]
+
+
+def test_an_early_done_summary_is_one_short_line():
+    from skydive.agent.runtime import early_done_summary
+
+    assert (
+        early_done_summary("Set the slider\n on this page to 4.")
+        == "Done (checked on the screen): Set the slider on this page to 4."
+    )
+    long = early_done_summary("word " * 100)
+    assert len(long) <= len("Done (checked on the screen): ") + 160 and long.endswith("\u2026")
 
 
 def test_early_step_done_below_threshold_lets_the_turn_act():

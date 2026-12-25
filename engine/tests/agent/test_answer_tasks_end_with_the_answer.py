@@ -21,7 +21,8 @@ def test_an_action_task_may_still_end_on_the_screen_check():
     brain, provider, _, _ = make(scripts)
     brain.cfg.dry_run = False
     result = asyncio.run(brain.run("Open TextEdit"))
-    assert "step_done" in result.summary  # (the overlapped planner call is made, then dropped)
+    # (the overlapped planner call is made, then dropped) The user reads plain words.
+    assert result.summary == "Done (checked on the screen): Open TextEdit"
 
 
 def test_which_requests_ask_for_an_answer():
