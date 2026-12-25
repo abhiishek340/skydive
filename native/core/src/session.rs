@@ -760,6 +760,7 @@ impl<T: Transport> Client<T> {
                     &ConfirmReply {
                         confirm_id: r.confirm_id.clone(),
                         approved,
+                        timed_out: None, // a policy answer, never a time-out
                     },
                 )?;
             }

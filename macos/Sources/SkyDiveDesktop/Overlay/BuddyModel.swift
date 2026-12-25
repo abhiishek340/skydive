@@ -129,6 +129,11 @@ public final class BuddyModel: ObservableObject {
     }
     public var onStop: (() -> Void)?
     public var onConfirm: ((String, Bool) -> Void)?
+    /// The countdown ran out with no answer. Unset: answered as a no through
+    /// `onConfirm`. The session tells the brain it was a time-out, so the user
+    /// is not told they declined (seen live: "You declined press #16" after
+    /// the 3 s default ran out while nobody looked).
+    public var onConfirmTimedOut: ((String) -> Void)?
 
     var flight: Flight?
     var landing: [(Double, () -> Void)] = []
@@ -184,11 +189,15 @@ public final class BuddyModel: ObservableObject {
         Announcer.shared.announce("SkyDive asks to \(summary.lowercased()). Allow or cancel within \(Int(countdown)) seconds", high: true)
     }
 
-    public func answerConfirm(_ approved: Bool) {
+    public func answerConfirm(_ approved: Bool, timedOut: Bool = false) {
         guard let c = confirm else { return }
         confirm = nil
         if !approved { cancelPreview() }  // declined or timed out: the previewed line will not run
-        onConfirm?(c.id, approved)
+        if timedOut, !approved, let onConfirmTimedOut {
+            onConfirmTimedOut(c.id)
+        } else {
+            onConfirm?(c.id, approved)
+        }
         set(state: approved ? .working : .idle)
     }
 
@@ -379,7 +388,7 @@ public final class BuddyModel: ObservableObject {
         }
         if let r = stateReset, t > r { stateReset = nil; set(state: .idle, text: "") }
         if let b = bubble, b.expired(at: t) { bubble = nil }
-        if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no
+        if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false, timedOut: true) }  // time-out means no
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
         if let r = ripple, t - r.time > 0.6 { ripple = nil }

@@ -139,9 +139,10 @@ into on its own).
   already opened a link) shows the page in the tab that earlier link opened,
   so one task leaves one tab. The macOS client does so only when the link
   opens in the same browser process as the task's earlier link and no key is
-  held: it sends Cmd+L, the address, Forward Delete and Return to that
-  process. Otherwise, and in clients that do not know the flag, the link
-  opens as usual. Refusals run first, and dry-run opens nothing.
+  held: it sends Cmd+L to that process, sets the focused address bar's value
+  through accessibility, sends Forward Delete (dropping an autocomplete
+  suggestion) and Return once the value reads back as the link. When any step
+  fails, and in clients that do not know the flag, the link opens as usual. Refusals run first, and dry-run opens nothing.
 - `input.text.append` with `replay: true` (History's Replay as Dry Run) runs
   as a dry run for that task only; the session keeps its mode.
 - Never-touch apps (`session.created.never_touch`, capability `never_touch`): a

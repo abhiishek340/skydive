@@ -105,6 +105,26 @@ import Testing
         #expect(input.writes.count == 1 && ex.postedCount == 0)
     }
 
+    @Test func aSelectionTheAppAppliesAMomentLaterIsAccepted() {
+        // Chromium accepts the range and reports it a few reads later.
+        let ex = executor(), input = Field()
+        ex.axTypeSettleTimeout = 0.2
+        ex.axTypeSleep = { _ in }
+        var field = input.field()
+        var pending: NSRange?
+        var readsSinceSet = 0
+        field.setRange = { pending = $0; readsSinceSet = 0; return true }
+        field.readRange = {
+            readsSinceSet += 1
+            if readsSinceSet >= 3, let p = pending { input.range = p }
+            return input.range
+        }
+        let out = ex.selectAll(field: field, pid: 42, planned: []) { _ in true }
+        #expect(out.ok)
+        #expect(out.via == "ax-select-all")
+        #expect(ex.selectedAll != nil)
+    }
+
     @Test func stopAndInterveningCommandsDiscardTheSelection() {
         let ex = executor(), input = Field()
         _ = ex.selectAll(field: input.field(), pid: 42, planned: []) { _ in true }

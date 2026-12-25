@@ -780,6 +780,11 @@ RECOVERY_HINTS = {
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
+    "rich_text_unreachable": "that field is a formatted text editor that already holds text, and in the "
+    "background SkyDive cannot type into it without replacing its formatting, so nothing was typed. Tell the "
+    "user with say what to type there, or that Drive mode can type into it.",
+    "selection_unverified": "the field's text could not be selected, so nothing was selected or replaced. Type "
+    "into the field with type #N, or click at the end of its text and delete what must go before typing.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops

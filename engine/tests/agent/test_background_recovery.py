@@ -188,6 +188,11 @@ def test_recoverable_table_and_prompts():
     assert recoverable("element_disabled: Save", "background") == RECOVERY_HINTS["element_disabled"]
     for mode in ("drive", "guide"):
         assert recoverable("no_target_app", mode) is None
+    # A select-all the client could not confirm changed nothing: the planner
+    # tries another way (seen live: a form task stopped on it). A replacement
+    # it could not confirm may have written text, so that one still stops.
+    assert recoverable("selection_unverified", "background") == RECOVERY_HINTS["selection_unverified"]
+    assert recoverable("replacement_unverified", "background") is None
     for error in ("stale_target", "open_failed", "", None, "deny"):
         assert recoverable(error, "background") is None
     # The terminal runner has no open command: its prompt is unchanged.

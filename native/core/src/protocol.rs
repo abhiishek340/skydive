@@ -324,6 +324,9 @@ pub struct InputNack {
 pub struct ConfirmReply {
     pub confirm_id: String,
     pub approved: bool,
+    /// The prompt's countdown ran out with no answer (`approved` is false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_out: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]

@@ -620,6 +620,7 @@ public final class Executor {
         } catch {
             return fail("\(error)")
         }
+        if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) { lastProcessKeysAt = uptime() }
         var observed: [String: String] = ["pid": String(pid)]
         if let f = app.focused { observed.merge(f.summary.mapValues { $0 }, uniquingKeysWith: { a, _ in a }) }
         return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "pid-events", postedAt: t, observed: observed, planned: planned, cursor: cursor)
@@ -663,9 +664,17 @@ public final class Executor {
         var summary: () -> [String: String]
         var readRange: () -> NSRange? = { nil }
         var setRange: (NSRange) -> Bool = { _ in false }
+        /// The field holds more than plain text (headings, paragraphs, lists,
+        /// links): a rich-text editor. Setting its whole value would flatten it.
+        var holdsStructure: () -> Bool = { false }
+        /// The field is part of a web page (Chromium or WebKit), where key
+        /// events posted to the process do not reach the page's editor.
+        var inWebContent = false
 
         init(_ node: AXNode) {
             isSecure = node.isSecure
+            holdsStructure = { node.children.contains { $0.role != (kAXStaticTextRole as String) } }
+            inWebContent = node.attr("AXEditableAncestor") != nil
             readValue = { node.value }
             isSettable = { node.isSettable($0) }
             set = { node.set($0, $1 as CFString) }
@@ -715,7 +724,10 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "stale_target", via: "none")
         }
         let range = NSRange(location: 0, length: value.utf16.count)
-        guard field.isSettable(kAXSelectedTextRangeAttribute), isCurrent(), field.setRange(range), field.readRange() == range else {
+        // Chromium applies the selection a moment after accepting it: one
+        // read straight after the set still showed the caret (seen live).
+        guard field.isSettable(kAXSelectedTextRangeAttribute), isCurrent(), field.setRange(range),
+              waitForAXRange(field, range) else {
             return ExecOutcome(ok: false, error: "selection_unverified", via: "none")
         }
         selectedAll = SelectedAll(pid: pid, field: field, matchesFocus: matchesFocus, range: range, valueHash: value.hashValue)
@@ -778,6 +790,15 @@ public final class Executor {
         waitForAXValue(field) { Self.didAXInsert(text, before: before, after: $0, requireCountIncrease: requireCountIncrease) }
     }
 
+    func waitForAXRange(_ field: AXTextField, _ range: NSRange) -> Bool {
+        let maxPolls = max(0, Int((axTypeSettleTimeout * 1000 / 10).rounded()))
+        for attempt in 0...maxPolls {
+            if field.readRange() == range { return true }
+            if attempt < maxPolls { axTypeSleep(10_000) }
+        }
+        return false
+    }
+
     func waitForAXValue(_ field: AXTextField, matching accept: (String) -> Bool) -> String? {
         let stepUs: useconds_t = 10_000  // 10 ms
         let maxPolls = max(0, Int((axTypeSettleTimeout * 1000 / 10).rounded()))
@@ -786,6 +807,49 @@ public final class Executor {
             if attempt < maxPolls { axTypeSleep(stepUs) }
         }
         return nil
+    }
+
+    /// When the last key events to a process went out (system uptime), or 0.
+    var lastProcessKeysAt: TimeInterval = 0
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    /// How long after keys to a process its fields' values are not trusted yet.
+    static let keysSettle: TimeInterval = 0.5
+
+    /// The field's value to type after. Keys posted to a process are handled
+    /// later, on its own queue, so right after a Return the field may still
+    /// show the text that Return submits: typing the next line on top of that
+    /// read made one to-do item of two ("call the bankwater plants", seen
+    /// live, the text sent 10 ms after the Return). Soon after keys, the value
+    /// counts once two reads 50 ms apart agree, within about 300 ms.
+    func settledValue(_ field: AXTextField) -> String {
+        var value = field.readValue() ?? ""
+        guard uptime() - lastProcessKeysAt < Self.keysSettle else { return value }
+        for _ in 0..<6 {
+            axTypeSleep(50_000)
+            let next = field.readValue() ?? ""
+            if next == value { break }
+            value = next
+        }
+        return value
+    }
+
+    /// How long `type #N` waits for the field it focused to report focus.
+    static let focusLandTimeout: TimeInterval = 0.3
+
+    func waitUntilFocused(_ node: AXNode, in app: AXNode) {
+        let steps = Int(Self.focusLandTimeout / 0.03)
+        for _ in 0..<steps {
+            if let f = app.focused, CFEqual(f.element, node.element) { return }
+            axTypeSleep(30_000)
+        }
+    }
+
+    /// `type #N`'s insert: into the listed field itself when it is a text
+    /// field, never into whichever field the app reports focused (which can
+    /// still be the one before); else as `axType(_:app:)`.
+    func axType(_ text: String, into node: AXNode, app: AXNode) -> ExecOutcome? {
+        guard node.isText, node.pid == app.pid else { return axType(text, app: app, planned: []) }
+        return axType(text, field: AXTextField(node), planned: [])
     }
 
     /// Insert text into the focused text element of the app.
@@ -797,7 +861,7 @@ public final class Executor {
 
     func axType(_ text: String, field: AXTextField, planned: [OSEvent]) -> ExecOutcome? {
         guard !text.isEmpty else { return nil }
-        let before = field.isSecure ? "" : (field.readValue() ?? "")
+        let before = field.isSecure ? "" : settledValue(field)
         let t = clock.now()
         // 1) Replace the selection (inserts at the caret, like typing).
         if field.isSettable(kAXSelectedTextAttribute), isCurrent(), field.set(kAXSelectedTextAttribute, text) {
@@ -810,7 +874,16 @@ public final class Executor {
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: obs, planned: planned)
             }
         }
-        // 2) Set the whole value. Empty Chromium/Electron `contenteditable`
+        // 2) Set the whole value. Never over a rich-text editor that already
+        // holds text: the value is its plain text, so setting it flattened a
+        // page's headings and lists into lines and put the text at the end,
+        // not at the caret (seen live). There, a web page's editor refuses
+        // (key events do not reach it either), and an app's gets key events.
+        let empty = before.isEmpty || before == "\n" || before == "\r\n"
+        if !empty, field.holdsStructure() {
+            return field.inWebContent ? ExecOutcome(ok: false, error: "rich_text_unreachable", via: "none") : nil
+        }
+        // Empty Chromium/Electron `contenteditable`
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
         // not prepend a stray leading newline/space before the dictated text.
         let nextValue = (before == "\n" || before == "\r\n") && !text.hasPrefix("\n") ? text : before + text
@@ -928,25 +1001,45 @@ public final class Executor {
         return pid
     }
 
-    /// Goes to `url` in the browser's tab in front: Cmd+L, the address,
-    /// Forward Delete (drops an inline autocomplete suggestion after the typed
-    /// text, which Return would otherwise load), Return; to the process, so
-    /// the real pointer and the user's front app stay put. `activate`: bring
-    /// the browser forward first, as an open would. Error string or nil.
-    /// Replaceable in tests.
+    /// Goes to `url` in the browser's tab in front, all to the process so the
+    /// real pointer and the user's front app stay put: Cmd+L, then the
+    /// address bar's value set through accessibility, then Forward Delete,
+    /// then Return. Typed text did not work: the address bar autocompletes
+    /// between the 20-character chunks a `type` is sent in, and the page
+    /// loaded was a search for a mangled address (seen live). Setting the
+    /// value still lets Chrome append a selected suggestion ("/wiki/Boulder"
+    /// read back as "/wiki/Boulder,_Colorado"): Forward Delete drops it, and
+    /// the value is read back before Return. `activate`: bring the browser
+    /// forward first, as an open would. Error string or nil; on an error
+    /// `open` opens a new tab instead. Replaceable in tests.
     public lazy var performSameTab: (pid_t, URL, Bool) -> String? = { [unowned self] pid, url, activate in
         if activate { NSRunningApplication(processIdentifier: pid)?.activate() }
+        let address = url.absoluteString
         var keys = HeldState()
+        func press(_ k: [String]) throws {
+            try self.postAll(EventPlanner.plan(.press(keys: k), mapping: nil, held: &keys), to: .process(pid))
+        }
         do {
-            let focus = try EventPlanner.plan(.press(keys: ["cmd", "l"]), mapping: nil, held: &keys)
-            let text = try EventPlanner.plan(.type(text: url.absoluteString), mapping: nil, held: &keys)
-            let go = try EventPlanner.plan(.press(keys: ["forwarddelete"]), mapping: nil, held: &keys)
-                + EventPlanner.plan(.press(keys: ["return"]), mapping: nil, held: &keys)
-            try self.postAll(focus, to: .process(pid))
-            usleep(200_000)  // the address bar takes focus and selects its text
-            try self.postAll(text, to: .process(pid))
+            try press(["cmd", "l"])
+            // The address bar takes focus: a text field, never a password field.
+            var field: AXNode?
+            for _ in 0..<10 {
+                usleep(50_000)
+                if let f = AXNode.application(pid: pid).focused, f.pid == pid, f.isText, !f.isSecure {
+                    field = f
+                    break
+                }
+            }
+            guard let field else { return "no address bar took focus" }
+            guard field.set(kAXValueAttribute, address as CFString) else { return "the address was not set" }
             usleep(100_000)
-            try self.postAll(go, to: .process(pid))
+            try press(["forwarddelete"])
+            usleep(100_000)
+            guard field.value == address else {
+                try press(["escape"])  // the address bar shows the page's own address again
+                return "the address was not set"
+            }
+            try press(["return"])
         } catch {
             return "open_failed"
         }
@@ -1030,9 +1123,11 @@ public final class Executor {
         if sameTab, case .link(let url, let browser) = target, let pid = sameTabPID(url, browser: browser) {
             // The task's earlier link went to this browser process: show this
             // page in that tab (the one in front there) instead of a new tab.
-            if let err = performSameTab(pid, url, mode == .drive || front) { return fail(err) }
-            if mode == .background { lastPID = pid }
-            return ExecOutcome(ok: true, via: "same-tab", postedAt: t, observed: ["open": kind, "tab": "same"])
+            if performSameTab(pid, url, mode == .drive || front) == nil {
+                if mode == .background { lastPID = pid }
+                return ExecOutcome(ok: true, via: "same-tab", postedAt: t, observed: ["open": kind, "tab": "same"])
+            }
+            // Not sure the page is going there: a new tab, as without the flag.
         }
         if let err = performOpen(target, mode == .drive || front) { return fail(err) }
         if case .link(let url, let browser) = target, Self.isWebLink(url) {
@@ -1176,6 +1271,11 @@ public final class Executor {
         func focus() -> Bool {
             guard axSet(node, kAXFocusedAttribute, kCFBooleanTrue) else { return false }
             lastFocused = node
+            // Chromium accepts the focus at once and moves it a moment later:
+            // keys or an insert sent before then reach the field focused
+            // before (seen live: a form's textarea text typed onto the end of
+            // its text input). Wait, briefly, until the app reports it.
+            waitUntilFocused(node, in: app)
             return true
         }
         // The pixel path at the element's centre, for elements without the AX action.
@@ -1208,7 +1308,7 @@ public final class Executor {
                 return out
             }
             var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: focus, axOnly: axOnly, secureOK: secureOK,
-                                      axInsert: { self.axType(text, app: app, planned: []) },
+                                      axInsert: { self.axType(text, into: node, app: app) },
                                       clickCenter: { atCenter(.click(x: 0, y: 0, button: .left, count: 1)) })
             if out.ok { out.cursor = center }
             return out

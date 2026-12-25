@@ -1022,7 +1022,10 @@ class Session:
         # Only the confirmation being asked: never a command's acknowledgement
         # or an ax.query's reply, whatever id the client names.
         if (oc := self.open_confirm) is not None and key == oc.key:
-            self.resolve(key, d["approved"] is True)
+            # A prompt whose countdown ran out was not declined by anyone: it
+            # ends as no answer, and the user is told so (not "you declined").
+            timed_out = d.get("timed_out") is True and d["approved"] is not True
+            self.resolve(key, None if timed_out else d["approved"] is True)
 
     async def _on_input_nack(self, d: Event, _kind: str) -> None:
         escape = d.get("scope") == "escape"

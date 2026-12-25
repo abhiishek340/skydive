@@ -39,6 +39,7 @@
     "target_changed": "a key or button was held for another app; everything held was let go of",
     "selection_unverified": "select-all in a background text field could not be confirmed",
     "replacement_unverified": "text written over a selection could not be confirmed; it is never retried as an append",
+    "rich_text_unreachable": "a web page's rich-text editor that already holds text, which a background client cannot type into without flattening it; nothing was typed",
     "copy_failed": "the picture could not be put on the clipboard",
     "open_not_found": "no app or folder by that name",
     "open_scheme_refused": "only http, https and mailto links open",
@@ -334,8 +335,9 @@
     "ConfirmReply": {
       "x-events": ["confirm.reply"], "x-direction": "client-to-brain", "x-swift": "ConfirmReply",
       "type": "object", "required": ["confirm_id", "approved"], "additionalProperties": false,
-      "properties": {"confirm_id": {"type": "string"}, "approved": {"type": "boolean"}},
-      "examples": [{"confirm_id": "0004", "approved": false}]
+      "properties": {"confirm_id": {"type": "string"}, "approved": {"type": "boolean"},
+                     "timed_out": {"description": "Only with approved false: the prompt's countdown ran out and nobody answered. The brain ends the line as not answered, never as declined by the user. Additive in v1: a brain that does not know it reads a no.", "type": "boolean"}},
+      "examples": [{"confirm_id": "0004", "approved": false}, {"confirm_id": "0005", "approved": false, "timed_out": true}]
     },
     "ClientState": {
       "x-events": ["client.state"], "x-direction": "client-to-brain", "x-swift": "ClientState",

@@ -107,6 +107,7 @@ CLIENT_REFUSALS = {
     "open_invalid_url": "the link or mail address is not valid",
     "guide_mode": "Guide mode never acts",
     "secure_field": "the focused field is a password field",
+    "rich_text_unreachable": "that formatted text editor cannot be typed into in the background",
 }
 # The reasons the Windows and Linux clients (and the brain) give after
 # `bad_command:` for what macOS has a code of its own for, or says better

@@ -451,9 +451,12 @@ public struct DrawEvent: Codable, Equatable, Sendable {
 public struct ConfirmReply: Codable, Equatable, Sendable {
     public var confirm_id: String
     public var approved: Bool
-    public init(confirmID: String, approved: Bool) {
+    /// The prompt's countdown ran out with no answer (`approved` is false).
+    public var timed_out: Bool?
+    public init(confirmID: String, approved: Bool, timedOut: Bool? = nil) {
         self.confirm_id = confirmID
         self.approved = approved
+        self.timed_out = timedOut
     }
 }
 
