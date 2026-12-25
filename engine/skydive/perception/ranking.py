@@ -186,6 +186,16 @@ def _same_stem(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))
 
 
+# Request words that ask about money. A row that shows an amount ("£23.21")
+# has no words to match them, so over the budget it went first: seen live on
+# books.toscrape, "which Travel book is the cheapest" lost every price row and
+# the model scrolled and zoomed for 13 turns to read them off the screen.
+MONEY_WORDS = frozenset(
+    {"price", "prices", "priced", "cheap", "cheaper", "cheapest", "cost", "costs", "expensive", "fare", "fares"}
+)
+_AMOUNT = re.compile(r"[$£€¥₹]\s?\d|\d\s?(?:usd|eur|gbp|us dollars|dollars|euros|pounds)\b", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Request:
     """What the rows are scored against."""
@@ -244,6 +254,8 @@ def score(el: dict, req: Request, pairs: dict[tuple[str, str], int] | None = Non
                 if best == 2:
                     break
         s += (0.0, 1.0, 1.5)[best]
+    if req.words & MONEY_WORDS and _AMOUNT.search(row_text(el)):
+        s += 3  # an amount answers a question about price as a named word would
     role = element_role(el)
     if role in req.words or any(role in ROLE_WORDS.get(w, ()) for w in req.words):
         s += 2

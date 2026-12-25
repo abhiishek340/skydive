@@ -225,3 +225,23 @@ def test_the_planner_skips_request_words_under_the_budget(monkeypatch):
 
     r = planner_mod.Planner._rank(Fake(), table, [])
     assert r.shown == [1, 2] and r.dropped == 0
+
+
+def test_a_request_about_prices_keeps_the_rows_that_show_amounts():
+    # Seen live on books.toscrape: "which Travel book is the cheapest" over an
+    # 80-row budget dropped the price rows ("£23.21" has no words to match),
+    # so the model scrolled and zoomed for 13 turns to read them.
+    prices = [row(100 + i, role="AXStaticText", value=f"£{20 + i}.99") for i in range(11)]  # deep in reading order
+    els = big_table(extra=prices)
+    r = rank(els, rank_texts("tell me which book is the cheapest and its price"), budget=40)
+    assert all(p["n"] in r.shown for p in prices), r.shown
+    # Not when the request is about something else.
+    r = rank(els, rank_texts("open the travel category"), budget=40)
+    assert not any(p["n"] in r.shown for p in prices)
+
+
+def test_amounts_in_other_currencies_and_words_count_too():
+    req = Request.of("what is the cheapest fare")
+    for text in ("$89", "€ 12,50", "¥1,200", "From 89 US dollars", "₹499"):
+        assert score(row(1, role="AXStaticText", value=text), req) > 0, text
+    assert score(row(1, role="AXStaticText", value="4.5 out of 5"), req) == 0
