@@ -1229,6 +1229,7 @@ final class AppState: ObservableObject {
             }
             self.brainReportsVoiceLocal = created.voice_local
             self.rememberedTaskIDs.removeAll()
+            self.lastActiveTaskID = nil  // task ids restart with each brain session
             self.sendMemory()  // before any queued request, so its plan gets it
             self.routines.connected(accepts: created.routines == true)  // before a queued "run <name>"
             let queued = self.pendingText
@@ -1765,6 +1766,8 @@ final class AppState: ObservableObject {
 
     /// Task ids of this session already in memory (ids restart per brain session).
     var rememberedTaskIDs = Set<String>()
+    /// The task that last started, so its start clears the previous answer once.
+    var lastActiveTaskID: String?
 
     func remember(task: String) {
         memory.record(task: task)
@@ -1789,6 +1792,16 @@ final class AppState: ObservableObject {
 
     func taskUpdated(_ t: TaskUpdated) {
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
+        // A new task starting clears the last answer: it was about the request
+        // before, and left open it covers the screen the new task works on
+        // (seen while filming: a teaching answer stayed over the photo editor
+        // through three later requests). Only the first sight of a task id:
+        // its own progress updates must not clear an answer it just gave.
+        if t.state == "active", t.task_id != lastActiveTaskID {
+            lastActiveTaskID = t.task_id
+            answer = nil
+            answerNote = nil
+        }
         routines.offer(t)  // a routine candidate, for the user to save in Settings > Routines
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),

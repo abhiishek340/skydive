@@ -1143,3 +1143,30 @@ private func finished(_ title: String, id: String) -> TaskUpdated {
         s.session = nil
     }
 }
+
+// MARK: - A new task clears the last answer
+
+@MainActor
+@Suite struct AnswerClearsOnNextTaskTests {
+    @Test func aNewTaskClearsTheAnswerOfTheOneBefore() {
+        let rig = Rig("answer-next-task")
+        defer { rig.tearDown() }
+        let s = rig.state()
+        s.taskUpdated(TaskUpdated(taskID: "1", state: "active", title: "How do I make this look warmer?", origin: "user"))
+        s.showAnswer("Drag Temperature to the right.")
+        s.taskUpdated(TaskUpdated(taskID: "1", state: "done", title: "How do I make this look warmer?", origin: "user"))
+        #expect(s.answer == "Drag Temperature to the right.")  // stays while nothing new runs
+        s.taskUpdated(TaskUpdated(taskID: "2", state: "active", title: "Actually, you do it.", origin: "user"))
+        #expect(s.answer == nil)
+    }
+
+    @Test func aTasksOwnProgressNeverClearsItsAnswer() {
+        let rig = Rig("answer-same-task")
+        defer { rig.tearDown() }
+        let s = rig.state()
+        s.taskUpdated(TaskUpdated(taskID: "3", state: "active", title: "What is this?", origin: "user"))
+        s.showAnswer("The National Pantheon.")
+        s.taskUpdated(TaskUpdated(taskID: "3", state: "active", title: "What is this?", origin: "user"))
+        #expect(s.answer == "The National Pantheon.")
+    }
+}
