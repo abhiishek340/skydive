@@ -41,7 +41,8 @@ if TYPE_CHECKING:
 
 RATE = 24_000  # the client's PCM16 rate
 QUEUE_CHUNKS = 400  # about 16 s of 40 ms chunks: past it, audio is dropped rather than held
-WAKE = re.compile(r"^\s*(?:hey|ok|okay|hi)?[\s,]*(?:sky\s?dive)\b[\s,.:!]*", re.IGNORECASE)
+# "Hay": how speech-to-text hears "Hey" before a name (seen live: "HaySkyDive").
+WAKE = re.compile(r"^\s*(?:hey|hay|ok|okay|hi)?[\s,]*(?:sky\s?dive)\b[\s,.:!]*", re.IGNORECASE)
 
 
 def after_wake_word(text: str) -> str | None:

@@ -35,6 +35,8 @@ def utterance(seconds=1.0):
         ("hey skydive scroll down", "scroll down"),
         ("Sky dive: next tab", "next tab"),
         ("ok SkyDive. stop", "stop"),
+        ("Hay SkyDive, open my mail", "open my mail"),
+        ("HaySkyDive in Calculator", "in Calculator"),
         ("open my mail", None),
         ("I told skydive to stop", None),  # not at the start
         ("SkyDive", None),  # nothing after it

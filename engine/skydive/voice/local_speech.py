@@ -24,7 +24,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -41,6 +41,15 @@ WHISPER_WINDOW_S = 30
 # token until then, seconds of CPU for no words while the next press waits;
 # each pass gets this many tokens per second of audio, far above fast speech.
 WHISPER_TOKENS_PER_S = 15
+# A prompt Whisper reads before each utterance: words it should expect. Its
+# own name it heard as "Hayes Guide Live", "text area" as "Take Stereo" and
+# "star one" as "*1" (seen live, push to talk through a Mac's speaker and
+# microphone). Names and nouns only: a verb in the prompt ("tick") pulled
+# other words toward it. The UI words are English, so they go only with
+# English speech; the name and the user's custom words go with any language.
+PROMPT_NAME = "Hey SkyDive."
+PROMPT_ENGLISH = "Text area, checkbox, dropdown, select menu, radio button."
+PROMPT_MAX_TOKENS = 96  # well under Whisper's 224-token prompt limit
 
 
 UNSUPPORTED = (
@@ -349,25 +358,44 @@ class Model:
         )
         self.whisper = m.kind == "whisper"
         self.budget = 0  # tokens the current Whisper pass may decode; 0: the model's own limit
+        self.words: Sequence[str] = ()  # the user's custom words, for the current utterance's prompt
         if self.whisper:
             self._cap_decoding()
 
     def _cap_decoding(self) -> None:
-        """Bound each Whisper pass by `budget` (onnx-asr 0.13 decodes in `_decoding`)."""
+        """Bound each Whisper pass by `budget`, and put the prompt before its
+        transcription pass (onnx-asr 0.13 decodes in `_decoding`)."""
         inner: Any = getattr(self.asr, "asr", None)
         decoding = getattr(inner, "_decoding", None)
         if inner is None or decoding is None:
             return
+        vocab: dict[str, int] = getattr(inner, "_tokens", None) or {}
+        english = vocab.get("<|en|>")
+
+        def prompt_for(tokens: Any) -> list[int]:
+            # Only the transcription pass: [start, language, task, no timestamps].
+            # The language pass is one token, and an English prompt would sway it.
+            if "<|startofprev|>" not in vocab or tokens.shape[-1] < 4:
+                return []
+            words = getattr(self, "words", ())
+            return prompt_tokens(vocab, whisper_prompt(words, english=int(tokens[0, 1]) == english))
 
         def capped(features: Any, tokens: Any, max_length: int = 448) -> Any:
+            prefix = prompt_for(tokens)
+            if prefix:
+                np = self.np
+                tokens = np.hstack((np.repeat(np.array([prefix], dtype=tokens.dtype), tokens.shape[0], axis=0), tokens))
+                max_length += len(prefix)
             if self.budget:
                 max_length = min(max_length, tokens.shape[-1] + self.budget)
-            return decoding(features, tokens, max_length)
+            out = decoding(features, tokens, max_length)
+            return out[:, len(prefix) :] if prefix else out  # the prompt is never part of the transcript
 
         inner._decoding = capped
 
-    def transcribe(self, pcm: bytes, rate: int, language_hint: str = "") -> str:
+    def transcribe(self, pcm: bytes, rate: int, language_hint: str = "", words: Sequence[str] = ()) -> str:
         np = self.np
+        self.words = tuple(words)
         wave = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32) / 32768
         if rate != RATE and len(wave):
             at = np.arange(int(len(wave) * RATE / rate)) * rate / RATE
@@ -389,6 +417,50 @@ class Model:
         return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
 
 
+def whisper_prompt(words: Sequence[str], *, english: bool) -> str:
+    """What Whisper reads before an utterance: SkyDive's name, the UI words
+    when the speech is English, then the user's custom words."""
+    parts = [PROMPT_NAME, PROMPT_ENGLISH if english else ""]
+    custom = ", ".join(w for w in words if w.strip())
+    return " ".join(p for p in [*parts, f"{custom}." if custom else ""] if p)
+
+
+def prompt_tokens(vocab: dict[str, int], text: str) -> list[int]:
+    """`text` as Whisper prompt tokens: <|startofprev|>, then the longest
+    vocabulary match at each point of its byte-level spelling. Not Whisper's
+    own merge order, which a prompt does not need: any spelling of the words
+    sways the decoder the same way. [] when the vocabulary is not Whisper's."""
+    prev = vocab.get("<|startofprev|>")
+    if prev is None or not text:
+        return []
+    table = _byte_table()
+    spelled = "".join(table[b] for b in (" " + text).encode("utf-8"))
+    out, i, longest = [prev], 0, max(map(len, vocab), default=1)
+    while i < len(spelled) and len(out) <= PROMPT_MAX_TOKENS:
+        for j in range(min(len(spelled), i + longest), i, -1):
+            if (token := vocab.get(spelled[i:j])) is not None:
+                out.append(token)
+                i = j
+                break
+        else:
+            i += 1  # a byte the vocabulary lacks: skipped
+    return out
+
+
+def _byte_table() -> dict[int, str]:
+    """GPT-2's byte-to-character table, which Whisper's vocabulary is spelled in."""
+    chars = (
+        list(range(ord("!"), ord("~") + 1)) + list(range(ord("¡"), ord("¬") + 1)) + list(range(ord("®"), ord("ÿ") + 1))
+    )
+    table = {b: chr(b) for b in chars}
+    extra = 0
+    for b in range(256):
+        if b not in table:
+            table[b] = chr(256 + extra)
+            extra += 1
+    return table
+
+
 def whisper_parts(np: Any, wave: Any) -> list[Any]:
     """`wave` (16 kHz) in parts of at most WHISPER_WINDOW_S, each cut at the
     quietest 100 ms of its last 10 s, so a cut rarely splits a word."""
@@ -408,7 +480,7 @@ _model: Model | None = None
 _lock = threading.Lock()  # one load, and one utterance at a time
 
 
-def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = "") -> str:
+def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = "", words: Sequence[str] = ()) -> str:
     global _model
     with _lock:
         if _model is None or _model.spec != spec:
@@ -416,7 +488,7 @@ def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = ""
                 raise LocalSpeechError(why)
             _model = None  # free the other one first
             _model = Model(spec)
-        return _model.transcribe(pcm, rate, language_hint) if pcm is not None else ""
+        return _model.transcribe(pcm, rate, language_hint, words) if pcm is not None else ""
 
 
 def preload(spec: str) -> None:
@@ -429,6 +501,7 @@ class LocalTranscription:
     def __init__(self, spec: str, language_hint: str = ""):
         self.name = spec
         self.language_hint = language_hint
+        self.words: list[str] = []  # custom words (make_stt): Whisper reads them in its prompt
         self.last_ms = 0.0
 
     async def warm(self) -> None:
@@ -437,6 +510,6 @@ class LocalTranscription:
 
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         t0 = time.perf_counter()
-        text = await asyncio.to_thread(_run, self.name, pcm, rate, self.language_hint)
+        text = await asyncio.to_thread(_run, self.name, pcm, rate, self.language_hint, tuple(self.words))
         self.last_ms = (time.perf_counter() - t0) * 1000
         return text

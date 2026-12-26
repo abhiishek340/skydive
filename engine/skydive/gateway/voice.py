@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
@@ -83,18 +84,31 @@ class VoiceService:
     def busy(self) -> bool:
         return self.transcription is not None and not self.transcription.done()
 
+    def _note(self, outcome: str, **fields: object) -> None:
+        """How a spoken request ended, in the run log: the outcome and its
+        sizes and times, never the words. A press that starts no task always
+        leaves one of these, so a lost request can be told from a dropped one
+        (seen live: two of twelve spoken requests started nothing and left no
+        trace)."""
+        telemetry = getattr(self.s, "telemetry", None)
+        if telemetry is not None:
+            telemetry.event("voice", outcome=outcome, **fields)
+
     async def end(self, pointer: dict[str, float] | None, dictation: bool = False) -> None:
         """input.audio.end: the talk keys were released. `dictation`: the
         dictation keys were (T9.6): the words are typed, never planned."""
         emit = self.s.emit
+        heard_s = round(len(self.buffer) / (RATE * 2), 2)
         if self.invalid:
             # The client shows Thinking on release: say why nothing starts.
             self.invalid = False
+            self._note("invalid_audio")
             await emit("error", code="audio", message="Could not read the audio. Try again.")
             return
         if self.overflow:
             self.overflow = False
             self.buffer.clear()
+            self._note("too_long")
             await emit(
                 "error",
                 code="audio",
@@ -106,15 +120,18 @@ class VoiceService:
         # utterance can end while the first is transcribing.
         if self.busy():
             self.buffer.clear()  # never prepend it to the next utterance
+            self._note("busy", audio_s=heard_s)
             await emit("error", code="audio_busy", message="Still transcribing, try again")
             return
         if not self.buffer:
+            self._note("no_audio")
             await emit("error", code="audio_empty", message="No audio: hold the talk keys")
             return
         # Where a spoken "click" lands: the pointer when the talk keys were
         # released (instant commands), for this request only.
         if not dictation:
             self.s.prefetch_screen_text()  # the newest frame, while the speech is transcribed
+        self._note("transcribing", audio_s=heard_s)
         self.transcription = asyncio.create_task(self.listen(bytes(self.buffer), dictation, pointer))
         self.buffer.clear()
 
@@ -126,11 +143,15 @@ class VoiceService:
             stt = make_stt(s.cfg.stt, s.cfg)
             if "voice_transcript" in getattr(s, "capabilities", ()) and hasattr(stt, "on_delta"):
                 stt.on_delta = self._showing()  # the words as they stream in (T9.9)
-            text = await stt.transcribe(pcm, RATE) if heard_speech(pcm, RATE) else ""
+            t0 = time.perf_counter()
+            speech = heard_speech(pcm, RATE)
+            text = await stt.transcribe(pcm, RATE) if speech else ""
+            stt_ms = round((time.perf_counter() - t0) * 1000)
             # Speech-to-text writes noise as tags ("[BLANK_AUDIO]", "(coughing)"):
             # those are not a request, so nothing is planned for them.
             text = correct(clean_transcript(text), s.cfg.custom_words)  # T9.4
             if not text:
+                self._note("no_speech" if not speech else "no_words", stt_ms=stt_ms)
                 await s.emit("error", code="audio", message="No speech heard")
                 return
             failure = "Heard you, but the task did not start."
@@ -138,17 +159,29 @@ class VoiceService:
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
                 failure = "Heard stop, but could not stop the task."
+                self._note("stop", stt_ms=stt_ms)
                 await s.stop()
                 return
             if await s.answer_by_voice(text):
+                self._note("confirm_answer", stt_ms=stt_ms)
                 return  # a confirmation was open: the transcript was its answer, or none (T9.5)
             if dictation:
                 failure = "Heard you, but nothing was typed."
+                self._note("dictation", stt_ms=stt_ms, chars=len(text))
                 await s.dictate(text)  # typed into the focused field, never planned (T9.6)
                 return
-            if not s.guard_tripped():
-                await s.start(text, user=True, pointer=pointer)  # spoken by the user
+            if s.guard_tripped():
+                # The privacy guard stopped every frame: nothing may run, and
+                # the user is told so instead of hearing nothing back.
+                self._note("guard_tripped", stt_ms=stt_ms)
+                await s.emit(
+                    "error", code="audio", message="Heard you, but the screen check stopped, so nothing started."
+                )
+                return
+            self._note("started", stt_ms=stt_ms, chars=len(text))
+            await s.start(text, user=True, pointer=pointer)  # spoken by the user
         except Exception as exc:
+            self._note("failed", error=type(exc).__name__)
             await self.failed(exc, failure)
 
     def _showing(self) -> Callable[[str], Awaitable[None]]:
