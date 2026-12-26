@@ -3,7 +3,6 @@ name, the user's custom words, and (for English speech) a few UI words. Live,
 without it, push to talk heard "Hey SkyDive" as "Hayes Guide Live", "text
 area" as "Take Stereo" and "star one" as "*1"."""
 
-import numpy as np
 import pytest
 
 from skydive.voice import local_speech as ls
@@ -39,8 +38,17 @@ def test_a_long_prompt_is_capped():
 
 
 def test_the_byte_table_is_whispers():
-    whisper = pytest.importorskip("onnx_asr.models.whisper")
-    assert ls._byte_table() == whisper.bytes_to_unicode()
+    try:
+        from onnx_asr.models.whisper import bytes_to_unicode
+    except Exception:  # the local-stt extra is not installed (CI), or half there
+        pytest.skip("onnx-asr is not installed")
+    assert ls._byte_table() == bytes_to_unicode()
+
+
+def numpy():
+    # Only the decoder tests need numpy (the local-stt extra); CI's Python
+    # jobs run without it, and the prompt tests above still run there.
+    return pytest.importorskip("numpy")
 
 
 class Inner:
@@ -52,13 +60,14 @@ class Inner:
         self.calls = []
 
     def _decoding(self, features, tokens, max_length=448):
+        np = numpy()
         self.calls.append((tokens.tolist(), max_length))
         return np.hstack((tokens, np.full((tokens.shape[0], 1), 99, dtype=tokens.dtype)))
 
 
 def model(words=()):
     m = object.__new__(ls.Model)
-    m.np, m.budget, m.words = np, 0, tuple(words)
+    m.np, m.budget, m.words = numpy(), 0, tuple(words)
     m.asr = type("A", (), {})()
     m.asr.asr = Inner()
     m._cap_decoding()
@@ -66,6 +75,7 @@ def model(words=()):
 
 
 def test_the_transcription_pass_reads_the_prompt_and_never_returns_it(monkeypatch):
+    np = numpy()
     monkeypatch.setattr(ls, "PROMPT_ENGLISH", "")  # keep the fake vocabulary small
     m = model()
     start = np.array([[100, 50, 101, 102]])  # start, English, transcribe, no timestamps
@@ -77,12 +87,14 @@ def test_the_transcription_pass_reads_the_prompt_and_never_returns_it(monkeypatc
 
 
 def test_the_language_pass_reads_no_prompt():
+    np = numpy()
     m = model()
     m.asr.asr._decoding(None, np.array([[100]]), 3)
     assert m.asr.asr.calls[-1] == ([[100]], 3)
 
 
 def test_ui_words_only_with_english(monkeypatch):
+    np = numpy()
     monkeypatch.setattr(ls, "PROMPT_ENGLISH", "Sky.")  # spelled with the fake vocabulary
     m = model()
     m.asr.asr._decoding(None, np.array([[100, 50, 101, 102]]))
@@ -93,6 +105,7 @@ def test_ui_words_only_with_english(monkeypatch):
 
 
 def test_the_token_budget_counts_from_after_the_prompt(monkeypatch):
+    np = numpy()
     monkeypatch.setattr(ls, "PROMPT_ENGLISH", "")
     m = model()
     m.budget = 10
