@@ -1201,7 +1201,7 @@ public final class ClientSession {
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
                 if e.code == "insert" || e.code == "bad_event" { insertPending = false }  // that Insert will not come down
-                overlay?.model.showError(e.message)
+                overlay?.model.notice(e.message)
                 events.error(e)
             }
         default:

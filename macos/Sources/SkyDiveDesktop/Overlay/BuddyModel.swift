@@ -180,6 +180,21 @@ public final class BuddyModel: ObservableObject {
 
     public func showError(_ text: String) { set(state: .error, text: String(text.prefix(40))) }
 
+    /// Push to talk pressed (`true`) or released (`false`). While a
+    /// confirmation is open the prompt stays, waiting: the words are its
+    /// spoken answer (T9.5), and leaving the waiting state would answer no
+    /// before they were heard (seen live: every spoken yes became a no).
+    public func talking(_ pressed: Bool) {
+        guard confirm == nil else { return }
+        set(state: pressed ? .listening : .thinking)
+    }
+
+    /// A message from the brain. While a confirmation is open it shows as a
+    /// bubble ("Say yes or no"): the error state would close the prompt.
+    public func notice(_ text: String) {
+        if confirm != nil { say(text) } else { showError(text) }
+    }
+
     public func say(_ text: String) { bubble = Bubble(text: text, style: .say, start: Self.now) }
     public func transcript(_ text: String) { bubble = Bubble(text: text, style: .transcript, start: Self.now) }
 

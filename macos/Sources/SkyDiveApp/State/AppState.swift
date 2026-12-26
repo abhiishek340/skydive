@@ -1695,7 +1695,7 @@ final class AppState: ObservableObject {
         do {
             try mic.start()
             listening = true
-            overlay.model.set(state: .listening)
+            overlay.model.talking(true)
         } catch {
             if waits { pendingSpeech.removeLast() }
             overlay.model.showError("Microphone unavailable")
@@ -1713,7 +1713,7 @@ final class AppState: ObservableObject {
             session?.endAudio(dictation: dictating)
         }
         dictating = false
-        overlay.model.set(state: .thinking)
+        overlay.model.talking(false)
     }
 
     // MARK: - Companion: microphone, answer, memory
