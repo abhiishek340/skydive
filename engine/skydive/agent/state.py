@@ -137,6 +137,10 @@ class BrainState:
         self.feedback: list[str] = []
         self.transcript: list[str] = []
         self.hints: list[str] = []
+        # The person's earlier requests in this conversation (Memory on): the
+        # safety gate's alignment question reads them, so a follow-up such as
+        # "actually, you do it" is judged with what it follows.
+        self.prior_requests: list[str] = []
         # Hints that go to the model but stay out of run logs (the user's memory).
         self.private_hints: list[str] = []
         self.timings: list[ActionTiming] = []

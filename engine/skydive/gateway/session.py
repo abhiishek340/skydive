@@ -1357,6 +1357,7 @@ class Session:
             b.hints.append(hint)
             b.private_hints.append(hint)  # in the prompt, never in the run log
         if planning and not guide and (earlier := self.history):
+            b.prior_requests = [str(req) for req, _result, from_user in earlier if from_user][-3:]
             hint = history_hint(earlier)
             b.hints.append(hint)
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log

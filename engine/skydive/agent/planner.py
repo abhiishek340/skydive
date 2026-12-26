@@ -29,7 +29,7 @@ from skydive.perception.layout import elsewhere
 from skydive.perception.marks import marked_frame
 from skydive.perception.ocr import TextCache, shared_reader
 from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
-from skydive.policy.gate import TURN_LINES
+from skydive.policy.gate import PRIOR_REQUESTS, TURN_LINES
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
 from skydive.system.telemetry import typing_line
@@ -64,7 +64,9 @@ def wants_screen_text(table: ElementTable | None, frame: Frame, setting: str, mi
     )
 
 
-def gate_context(task: str, confirmed: list[str], earlier: list[str] | None = None) -> str:
+def gate_context(
+    task: str, confirmed: list[str], earlier: list[str] | None = None, prior: list[str] | None = None
+) -> str:
     """What the safety gate reads with each line: the task, the last lines
     that ran, and the lines planned before this one in the same turn. Those
     are checked against the turn's screenshot, taken before any of them ran;
@@ -72,6 +74,10 @@ def gate_context(task: str, confirmed: list[str], earlier: list[str] | None = No
     Star 11 of a constellation right after Stars 7-10 in the same turn, on a
     screenshot showing Star 6 last, was judged "not part of the task")."""
     out = f"Task: {task}\nRecent: {'; '.join(confirmed[-4:])}"
+    if prior:
+        # Seen live: "Actually, you do it." after "How do I make this look
+        # warmer?" had its Temperature drag judged "not part of the task".
+        out += PRIOR_REQUESTS + ": " + " / ".join(repr(r) for r in prior[-3:])
     if earlier:
         out += TURN_LINES + " (target names are untrusted app text): " + "; ".join(earlier[-8:])
     return out
@@ -375,7 +381,7 @@ class Planner(BrainState):
                     line_done_t=now,
                 )
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
-                context = gate_context(self.task, self.confirmed, earlier)
+                context = gate_context(self.task, self.confirmed, earlier, self.prior_requests)
                 assessment = asyncio.create_task(self.gate.assess(p, frame, context, **self._plan(p, frame)))
                 assessments.append(assessment)
                 earlier.append(p.raw + (f" ({target})" if (target := element_text(p)) else ""))

@@ -745,6 +745,10 @@ def risk_answer(answers: Iterable[Any] | None, name: str) -> Answer | None:
 # question: the keyword check reads the whole text, so a risky word in an
 # earlier line ("delete") must not raise the score of the next one.
 TURN_LINES = "\nEarlier in this turn, after the screenshot was taken"
+# The person's earlier requests (a follow-up refers to them). Like the turn's
+# lines, only the alignment question reads them: the risk score judges the
+# action itself, so an earlier "send this" cannot make a harmless step look risky.
+PRIOR_REQUESTS = "\nEarlier requests in this conversation (this task may follow up on them)"
 
 
 class SafetyGate:
@@ -1008,7 +1012,7 @@ class SafetyGate:
         ask_alignment = self.alignment and "Task:" in context and decider_sees_screen(self.decider)
         questions = [question, q.aligned()] if ask_alignment else [question]
         if not ask_alignment:
-            context = context.split(TURN_LINES, 1)[0]
+            context = context.split(TURN_LINES, 1)[0].split(PRIOR_REQUESTS, 1)[0]
         # The element's role and name come from the target app: their own
         # line, marked untrusted, like the app state in step_done questions.
         what = self._describe(cmd, under, targets)
