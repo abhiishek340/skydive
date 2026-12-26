@@ -805,6 +805,8 @@ class SafetyGate:
         self.live = live
         self.confirmations = confirmations
         self.held: set[str] = set()
+        # The last approved piece of a split typed line: (source line, piece, index).
+        self._piece_ok: tuple[str, str, int] | None = None
         pc = self.platform != "macos"
         self.confirm_combos = CONFIRM_COMBOS + {
             "windows": WINDOWS_CONFIRM_COMBOS,
@@ -1398,10 +1400,32 @@ class SafetyGate:
             **extra,
         )
 
+    def _same_piece_approved(self, cmd: Command) -> bool:
+        """The user just approved this same key, from the same typed line, and
+        only pieces of that line (typing no focus-moving key) ran since: a note
+        typed with blank lines asks once for its Return, not once per line break
+        (seen live: the second Return asked 10 ms after the first was approved)."""
+        ok = self._piece_ok
+        return ok is not None and _split_piece(cmd) and (cmd.source, cmd.raw) == ok[:2] and cmd.index > ok[2]
+
+    def _track_pieces(self, cmd: Command, v: Verdict) -> None:
+        ok = self._piece_ok
+        if not _split_piece(cmd) or (ok is not None and cmd.source != ok[0]):
+            self._piece_ok = None
+        elif cmd.verb in TEXT_VERBS and leaves_field_at(cmd.args.get("text", "")) >= 0:
+            self._piece_ok = None  # a Tab or Escape may have moved focus: ask again
+        if v.answered and v.action == "allow" and _split_piece(cmd) and cmd.source:
+            self._piece_ok = (cmd.source, cmd.raw, cmd.index)
+        elif v.action == "deny":
+            self._piece_ok = None
+
     async def finalize(self, cmd: Command, v: Verdict) -> Verdict:
         """Ask the user for confirmation in command order."""
         v = self.ordered_verdict(cmd, v)
+        if v.action == "confirm" and self.live and self._same_piece_approved(cmd):
+            v = replace(v, action="allow", reason=v.reason + " (confirmed by user for the same typed line)", fast=False)
         self._audit("decision", cmd, v)
+        self._track_pieces(cmd, v)
         if v.action == "confirm" and self.live:
             ok = False
             if self.confirm is not None:
@@ -1415,6 +1439,7 @@ class SafetyGate:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
             v.answered = ok
             self._audit("confirmation", cmd, v, approved=ok)
+            self._track_pieces(cmd, v)
         if v.action != "deny":
             if cmd.verb == "hold":
                 self.held.add(cmd.args["key"])
