@@ -27,6 +27,12 @@ from skydive.voice.utterance import yes_or_no
         ("no", False),
         ("No, cancel it.", False),
         ("cancela", False),
+        ("Actually, wait.", False),  # seen in the film's script: a hold is a no
+        ("No, wait.", False),
+        ("Hold on.", False),
+        ("Um, yes.", True),
+        ("Actually, send it.", True),
+        ("actually", None),  # a hesitation alone answers nothing
         ("yes no", None),  # both at once: no answer
         ("open mail", None),
         ("yes and also open my calendar please", None),  # long: a request, not an answer

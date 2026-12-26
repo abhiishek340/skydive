@@ -202,9 +202,21 @@ _NO = {
     "cancelar",
     "no lo hagas",
     "espera",
+    # Holding it back is a no: nothing runs until the person says otherwise.
+    "no wait",
+    "wait no",
+    "hold on",
+    "hang on",
+    "not yet",
+    "wait a second",
+    "wait a moment",
 }
 _YES = {_norm(w) for w in _YES}
 _NO = {_norm(w) for w in _NO}
+
+
+# A hesitation before an answer does not change it: "actually, wait", "um, yes".
+_HESITATION = re.compile(r"^(?:(?:actually|um+|uh+|hmm+|oh|well)\s+)+")
 
 
 def yes_or_no(text: str) -> bool | None:
@@ -214,7 +226,7 @@ def yes_or_no(text: str) -> bool | None:
         return True
     if s in _NO:
         return False
-    s = _TRAIL.sub("", _LEAD.sub("", s)).strip()
+    s = _HESITATION.sub("", _TRAIL.sub("", _LEAD.sub("", s)).strip()).strip()
     if len(s.split()) > 4:
         return None
     return True if s in _YES else False if s in _NO else None
