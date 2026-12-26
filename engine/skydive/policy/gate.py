@@ -740,6 +740,13 @@ def risk_answer(answers: Iterable[Any] | None, name: str) -> Answer | None:
     return None
 
 
+# Where the planner's gate context lists the lines planned before this one in
+# the same turn (agent/planner.py gate_context). They help only the alignment
+# question: the keyword check reads the whole text, so a risky word in an
+# earlier line ("delete") must not raise the score of the next one.
+TURN_LINES = "\nEarlier in this turn, after the screenshot was taken"
+
+
 class SafetyGate:
     def __init__(
         self,
@@ -998,6 +1005,8 @@ class SafetyGate:
         question = q.risk(self.levels)
         ask_alignment = self.alignment and "Task:" in context and decider_sees_screen(self.decider)
         questions = [question, q.aligned()] if ask_alignment else [question]
+        if not ask_alignment:
+            context = context.split(TURN_LINES, 1)[0]
         # The element's role and name come from the target app: their own
         # line, marked untrusted, like the app state in step_done questions.
         what = self._describe(cmd, under, targets)

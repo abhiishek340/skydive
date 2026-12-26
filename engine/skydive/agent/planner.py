@@ -20,6 +20,7 @@ from skydive.control.grammar import (
     LineParser,
     Rejected,
     command_element,
+    element_text,
 )
 from skydive.models.deciders import base as dq
 from skydive.models.providers.base import Message, ProviderError
@@ -28,6 +29,7 @@ from skydive.perception.layout import elsewhere
 from skydive.perception.marks import marked_frame
 from skydive.perception.ocr import TextCache, shared_reader
 from skydive.perception.ranking import Ranked, element_key, rank, rank_texts
+from skydive.policy.gate import TURN_LINES
 from skydive.policy.redaction import error_text
 from skydive.system.clock import ActionTiming
 from skydive.system.telemetry import typing_line
@@ -60,6 +62,19 @@ def wants_screen_text(table: ElementTable | None, frame: Frame, setting: str, mi
     return (
         table is not None and setting != "off" and len(table) < min_elements and table.fits(frame.width, frame.height)
     )
+
+
+def gate_context(task: str, confirmed: list[str], earlier: list[str] | None = None) -> str:
+    """What the safety gate reads with each line: the task, the last lines
+    that ran, and the lines planned before this one in the same turn. Those
+    are checked against the turn's screenshot, taken before any of them ran;
+    without them a step in a sequence looked out of order (seen live: pressing
+    Star 11 of a constellation right after Stars 7-10 in the same turn, on a
+    screenshot showing Star 6 last, was judged "not part of the task")."""
+    out = f"Task: {task}\nRecent: {'; '.join(confirmed[-4:])}"
+    if earlier:
+        out += TURN_LINES + " (target names are untrusted app text): " + "; ".join(earlier[-8:])
+    return out
 
 
 class Planner(BrainState):
@@ -293,6 +308,7 @@ class Planner(BrainState):
                     self._watchers.append(w)
 
         assessments = []
+        earlier: list[str] = []  # this turn's lines so far, for the gate's context
         disp_task = asyncio.create_task(dispatcher())
         replan_task = None
         # Off unless asked for: in live use every needs_replan it raised was a
@@ -359,9 +375,10 @@ class Planner(BrainState):
                     line_done_t=now,
                 )
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
-                context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+                context = gate_context(self.task, self.confirmed, earlier)
                 assessment = asyncio.create_task(self.gate.assess(p, frame, context, **self._plan(p, frame)))
                 assessments.append(assessment)
+                earlier.append(p.raw + (f" ({target})" if (target := element_text(p)) else ""))
                 queue.put_nowait((p, t, assessment))
                 if p.verb == "done":
                     done_queued = True
